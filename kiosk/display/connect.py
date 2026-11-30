@@ -237,7 +237,7 @@ class Connection:
     def _display(self, client, mode, online):
         if mode not in ('tv', 'kiosk'):
             raise PackageError('invalid_mode')
-        if PublicationStore(client.store).active() is None:
+        if client.active_publication() is None:
             if not online:
                 raise PackageError('no_publication')
             self.emit('synchronizing')
@@ -255,7 +255,8 @@ class Connection:
                         client.flush_ready()
                         client.synchronize()
                         client.switch_to_active(run)
-                        client.queue_ready(run)
+                        if run.pending is None:
+                            client.queue_ready(run)
                         client.flush_ready()
                         self.emit('connected', **self._facts(client))
                         delay = 5
@@ -266,5 +267,8 @@ class Connection:
                         if error_status(error) in ('access_refused', 'expired', 'time_required'):
                             online = False  # Stop new admission; keep the existing native window alive.
                         delay = max(5, getattr(error, 'retry_after', min(60, delay * 2)))
-                self.stop.wait(delay if online else .25)
+                deadline = time.monotonic() + (delay if online else .25)
+                while run.process.poll() is None and time.monotonic() < deadline and not self.stop.is_set():
+                    run.poll_visitor(online=online)
+                    self.stop.wait(min(.2, max(0, deadline - time.monotonic())))
         self.emit('display_closed')

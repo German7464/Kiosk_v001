@@ -17,6 +17,8 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import quote
 
+import base64
+
 from flask import (Flask, Response, abort, current_app, g, jsonify, render_template, request,
                    send_from_directory, session, url_for)
 from jinja2 import ChoiceLoader, FileSystemLoader
@@ -524,7 +526,7 @@ def create_maintenance_app(settings):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers.setdefault('Content-Security-Policy', (
             "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-            "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"))
+            "media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"))
         if getattr(g, 'new_terminal', False):
             response.set_cookie('maintenance_terminal', g.terminal, secure=True,
                                 httponly=True, samesite='Strict', max_age=365 * 86400)
@@ -579,6 +581,7 @@ def create_maintenance_app(settings):
                               admin_scope=permissions.admin_scope(db, row['user_id']),
                               admin=permissions.ACCOUNT_GRANT in held,
                               publisher=permissions.CONTENT_PUBLISH in held,
+                              mvp_feed=bool(app.config.get('MVP_FEED')),
                               page_publish=(row['state'] == 'active' and bool(row['trusted'])
                                             and permissions.CONTENT_PUBLISH in scoped),
                               software_update=(row['state'] == 'active' and bool(row['trusted'])
@@ -1119,6 +1122,99 @@ def create_maintenance_app(settings):
                 return call(_content_secret(row, refresh=True, editor=True))
             raise
 
+    @app.post('/api/feed/<operation>', endpoint='service.feed_action')
+    @_guard
+    def feed_action(operation):
+        if not app.config.get('MVP_FEED') or operation not in ('configure', 'draft', 'ready', 'uploads'):
+            abort(404)
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        value = body()
+        if operation == 'configure':
+            require(permission=permissions.ACCOUNT_GRANT, group=_authority().group_id)
+            fields(value, '')
+        elif operation == 'draft':
+            fields(value, 'identity expected_version payload')
+            with store.connection(write=False) as db:
+                account = accounts.find(db, row['user_id'])
+                value['public_name'] = account['display_name'].strip() or account['id']
+        elif operation == 'ready':
+            fields(value, 'identity version')
+        else:
+            fields(value, 'kind size')
+        return jsonify(_content_page(row, lambda secret: _content().feed(
+            operation, secret, payload=value)))
+
+    @app.route('/api/feed/uploads/<identity>', methods=['GET', 'POST'], endpoint='service.feed_upload')
+    @_guard
+    def feed_upload(identity):
+        if not app.config.get('MVP_FEED'):
+            abort(404)
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        payload = None
+        if request.method == 'POST':
+            from kiosk.publication.feed_uploads import CHUNK_BYTES
+            request.max_content_length = CHUNK_BYTES + 1
+            data = request.stream.read(CHUNK_BYTES + 1)
+            if not data or len(data) > CHUNK_BYTES:
+                raise MaintenanceError('media_chunk_refused', 413)
+            offset = request.headers.get('X-Kiosk-Offset', '')
+            if not offset.isascii() or not offset.isdecimal() or len(offset) > 10:
+                raise MaintenanceError('media_chunk_position', 400)
+            payload = dict(offset=int(offset), data=base64.b64encode(data).decode('ascii'))
+        return jsonify(_content_page(row, lambda secret: _content().feed(
+            'write' if payload is not None else 'status', secret, identity=identity, payload=payload)))
+
+    @app.post('/api/feed/uploads/<identity>/finish', endpoint='service.feed_finish')
+    @_guard
+    def feed_finish(identity):
+        if not app.config.get('MVP_FEED'):
+            abort(404)
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        return jsonify(_content_page(row, lambda secret: _content().feed(
+            'finish', secret, identity=identity)))
+
+    @app.get('/api/feed/preview/<identity>', endpoint='service.feed_preview')
+    @_guard
+    def feed_preview(identity):
+        if not app.config.get('MVP_FEED'):
+            abort(404)
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        payload = _content_page(row, lambda secret: _content().feed('preview', secret, identity=identity))
+        mime = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.mp4': 'video/mp4'}
+        response = Response(payload, mimetype=mime[Path(identity).suffix])
+        return response.make_conditional(request, accept_ranges=True, complete_length=len(payload))
+
+    @app.get('/api/feed/legacy-preview/<path:identity>', endpoint='service.feed_legacy_preview')
+    @_guard
+    def feed_legacy_preview(identity):
+        if not app.config.get('MVP_FEED'):
+            abort(404)
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        suffixes = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+                    '.gif': 'image/gif', '.webp': 'image/webp'}
+        mime = suffixes.get(Path(identity).suffix.lower())
+        if mime is None:
+            abort(404)
+        data = _content_page(row, lambda secret: _content().feed('legacy-preview', secret, identity=identity))
+        return Response(data, mimetype=mime)
+
+    @app.get('/api/feed/inbox', endpoint='service.feed_inbox')
+    @_guard
+    def feed_inbox():
+        if not app.config.get('MVP_FEED'):
+            abort(404)
+        row = require(permission=permissions.ACCOUNT_GRANT, group=_authority().group_id)
+        return jsonify(_content_page(row, lambda secret: _content().feed('inbox', secret)))
+
+    @app.get('/api/feed/targets', endpoint='service.feed_targets')
+    @_guard
+    def feed_targets():
+        if not app.config.get('MVP_FEED'):
+            abort(404)
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        return jsonify(_content_page(row, lambda secret: dict(
+            _content().feed('targets', secret), plan=_content().page_plan(secret))))
+
     def _native_content(ticket, chain, call):
         """Reuse the private Content session for the checked browser and native chain."""
         key = (ticket['session_id'], sha(encode(chain)))
@@ -1299,14 +1395,15 @@ def create_maintenance_app(settings):
         preview = _content_page(row, lambda secret: _content().page_preview(
             secret, device, target, revision))
         preview = dict(preview, mode=target.split('-', 1)[0])
+        content_origin = app.config['CONTENT_ORIGIN']
+        maintenance_origin = app.config['MAINTENANCE_ORIGIN']
+        feed = preview.get('feed_version') == 1
         response = current_app.make_response(render_template(
             'page_target_preview.html', preview=preview,
-            asset_origin=app.config['MAINTENANCE_ORIGIN'],
-            media_origin=app.config['CONTENT_ORIGIN']))
-        content_origin = app.config['CONTENT_ORIGIN']
+            asset_origin=maintenance_origin, media_origin=None if feed else content_origin))
         response.headers['Content-Security-Policy'] = (
             "default-src 'none'; script-src 'self'; style-src 'self'; img-src "
-            + content_origin + "; connect-src 'none'; frame-ancestors 'none'; base-uri "
+            + content_origin + " 'self'; media-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri "
             + content_origin + "; form-action 'none'")
         return response
 

@@ -832,6 +832,7 @@ async function refresh() {
   state.authenticated = data.authenticated === true;
   state.pagePublish = data.page_publish === true;
   state.pagesEditor = data.pages_editor === true;
+  if (typeof window.refreshMvpFeed === 'function') window.refreshMvpFeed(data);
   setVisible('software-updates', data.software_update === true);
   if (!data.software_update) {
     softwarePlan = null;

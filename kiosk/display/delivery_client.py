@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 from kiosk.delivery.protocol import DeliveryError, PROFILE, decode, digest, encode, fields, sha, text
 from kiosk.discovery import search as search_lan
-from kiosk.publication.exporter import PackageError, _json, verify_package
+from kiosk.publication.exporter import PackageError, _json, _plain_path, verify_package
 from kiosk.publication.store import PublicationStore
 from .cache import renderer_identity, verify_cached_view
 from .coordinator import _check_storage, _view_identity, _read_json, display_session
@@ -666,6 +666,38 @@ class Client:
                 queue.insert(0, body)
                 raise
 
+    def _submit_visitor(self, package, action, payload):
+        """One confirmed kiosk action through the existing pinned device transport."""
+        if action not in ('react', 'feedback'):
+            raise PackageError('visitor_action_refused')
+        digest(package)
+        accepted = self.native.accepted(package)
+        local = self.native.data
+        now = self.native.now()
+        if (accepted.get('kind') != 'pages' or accepted.get('display', {}).get('mode') != 'kiosk'
+                or local.get('revoked') or now >= local.get('credential', {}).get('expires_at', 0)
+                or now >= local.get('trust', {}).get('expires_at', 0) or not local['trust'].get('tls_pin')):
+            raise PackageError('visitor_scope_refused')
+        revision = self.store / 'pages' / 'revisions' / package
+        with _plain_path(revision, 'manifest.json').open('rb') as stream:
+            raw = stream.read(2 * 1024 * 1024 + 1)
+        if sha(raw) != package:
+            raise PackageError('visitor_scope_refused')
+        version = decode(raw).get('resource_contract')
+        if type(version) is not int or version != 2:
+            raise PackageError('visitor_scope_refused')
+        transport = self.connect(route=self.route_address)
+        result = transport.json('/api/v2/feed/' + action, body={'package': package, 'payload': payload})
+        if action == 'react':
+            fields(result, 'liked')
+            if type(result['liked']) is not bool or result['liked'] is not payload['liked']:
+                raise PackageError('visitor_result_refused')
+        else:
+            fields(result, 'accepted')
+            if result['accepted'] is not True:
+                raise PackageError('visitor_result_refused')
+        return result
+
     @contextmanager
     def display(self, mode='tv'):
         # Validate every fallback the existing coordinator may select before it can spawn.
@@ -683,7 +715,8 @@ class Client:
         if previous is not None:
             self.native.accepted(_view_identity(previous))
         try:
-            with display_session(self.store, self.cache, self.state, self.profile, self.shell, mode=mode) as run:
+            with display_session(self.store, self.cache, self.state, self.profile, self.shell,
+                                 mode=mode, visitor=self._submit_visitor) as run:
                 self.native.accepted(_view_identity(run.view))
                 if self.progress_target and _view_identity(run.view) != self.progress_target['package_id']:
                     self.activation_failed()  # Coordinator recovered the previous usable view.
@@ -778,7 +811,8 @@ def main():
                                 raise PackageError('no_publication')
                             client.native.accepted(target['package_id'])
                             client.switch_to_active(native)
-                            client.queue_ready(native)
+                            if native.pending is None:
+                                client.queue_ready(native)
                             client.flush_ready()
                             delay = args.interval
                             emit({'result': 'active', 'package_id': _view_identity(native.view), 'capture': client.capture.stats})
@@ -792,6 +826,7 @@ def main():
                                   'visible_package': _view_identity(native.view), 'retry_after': delay})
                         deadline = time.monotonic() + delay
                         while native.process.poll() is None and not stop.exists() and time.monotonic() < deadline:
+                            native.poll_visitor()
                             time.sleep(.2)
         return 0
     except (PackageError, DeliveryError) as error:

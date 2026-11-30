@@ -18,8 +18,8 @@ public final class PageReleaseProtocol {
     public static final long PLAN_VERSION=2, ENVELOPE_VERSION=2, ASSIGNMENT_VERSION=4, MANIFEST_VERSION=2;
     public static final String KIND="page-publication", RENDERER="pages-v1", ENTRYPOINT="data/page-release.json";
     public static final String PROFILE=DeliveryProtocol.PROFILE;
-    public static final String SHIPPED_JS_SHA256="3528358ae2bb2f8a85d2c5f58fed6ba8b1c98ea37d842931460657e6f063e20d";
-    public static final String SHIPPED_CSS_SHA256="d3fd8af903cacb3e5e5d33df69663002bfb3a9157f432997e448c8d8266a54cf";
+    public static final String SHIPPED_JS_SHA256="1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d";
+    public static final String SHIPPED_CSS_SHA256="a96e9cb0075b2d9ffc6de57c1bb9077f45cd1df9f8c2be95a0ecd45b1624cfad";
     public static final byte[] DOMAIN="Kiosk/PageRelease/v2\0".getBytes(StandardCharsets.US_ASCII);
     public static final byte[] PLAN_DOMAIN="Kiosk/PageReleasePlan/v2\0".getBytes(StandardCharsets.US_ASCII);
     public static final byte[] RENDERER_DOMAIN="Kiosk/PagesRenderer/v1\0".getBytes(StandardCharsets.US_ASCII);
@@ -338,9 +338,43 @@ public final class PageReleaseProtocol {
             default -> throw new Refused("page_release_object_identity");
         }
     }
+    private static final String FEED_DATASET = "dataset-6d76702d666565640000000000000001";
+    private static final long FEED_RESOURCE_CONTRACT = 2L;
+    private static final long MAX_VIDEO_BYTES = 25L * 1024 * 1024;
+    private static final List<String> IMAGE_SUFFIXES = List.of("png","jpg","jpeg","webp","gif");
+
+    static void feedFields(Map<String,Object> value)throws Refused{
+        require(value.keySet().containsAll(Set.of("author_name","gallery","video")),
+            "page_release_feed_fields");
+        Object author = value.get("author_name");
+        if (author != null) {
+            String name = text(author);
+            require(!name.isBlank() && name.codePointCount(0, name.length()) <= 120
+                && name.indexOf(0) < 0, "page_release_feed_fields");
+        }
+        List<Object> gallery = list(value.get("gallery"));
+        require(gallery.size() <= 3 && new HashSet<>(gallery).size() == gallery.size(),
+            "page_release_feed_fields");
+        for (Object image : gallery) {
+            require(text(image).matches("/static/uploads/mvp/[0-9a-f]{32}\\.(jpg|jpeg|png)"),
+                "page_release_feed_fields");
+        }
+        Object video = value.get("video");
+        if (video != null) {
+            require(gallery.isEmpty() && text(video).matches("/static/uploads/mvp/[0-9a-f]{32}\\.mp4"),
+                "page_release_feed_fields");
+        }
+    }
+
     static void eventPayload(Map<String,Object> payload)throws Exception{
         require(PublisherAuthority.canonical(payload).length<=32768,"page_release_object_payload");
-        exact(payload,"title","short_description","full_description","event_date","place","sort_order","status","images","tags");
+        if (payload.containsKey("author_name")) {
+            exact(payload,"title","short_description","full_description","event_date","place",
+                "sort_order","status","images","tags","author_name","gallery","video");
+            feedFields(payload);
+        } else {
+            exact(payload,"title","short_description","full_description","event_date","place","sort_order","status","images","tags");
+        }
         for(String field:List.of("title","short_description","full_description","place")){
             String value=str(payload,field);int maximum=field.equals("title")?300:field.equals("short_description")?4096:field.equals("full_description")?16384:512;
             require(value.length()<=maximum&&value.indexOf('\0')<0,"page_release_object_payload");
@@ -579,6 +613,18 @@ public final class PageReleaseProtocol {
         Map<String,Object> publicData=publicData(objects,eventIds);
         Map<String,Object> content=new LinkedHashMap<>();
         content.put("page",page);content.put("events",publicData.get("events"));content.put("tags",publicData.get("tags"));
+        Map<String,Object> datasets = obj(page,"datasets");
+        if (datasets.containsKey(FEED_DATASET)) {
+            require(datasets.size() == 1, "page_release_feed_dataset");
+            content.put("feed_version", 1L);
+            for (Object item : arr(content,"events")) {
+                Map<String,Object> event = map(item);
+                Map<String,Object> payload = obj(map(objects.get(event.get("id").toString())), "payload");
+                event.put("author_name", payload.get("author_name"));
+                event.put("gallery", payload.getOrDefault("gallery", List.of()));
+                event.put("video", payload.get("video"));
+            }
+        }
         return content;
     }
     static String uncheckedText(Object value){try{return text(value);}catch(Refused refused){throw new IllegalArgumentException(refused.code);}}
@@ -593,19 +639,29 @@ public final class PageReleaseProtocol {
     static Map<String,Object> decodeContent(byte[] payload)throws Exception{
         Map<String,Object> content=map(DeliveryJson.parse(payload,MAX_DOCUMENT));
         require(Arrays.equals(payload,PublisherAuthority.canonical(content)),"page_release_content_canonical");
-        exact(content,"page","events","tags");
+        if (content.containsKey("feed_version")) {
+            exact(content,"page","events","tags","feed_version");
+            require(signed(content.get("feed_version")) == 1, "page_release_content_fields");
+        } else {
+            exact(content,"page","events","tags");
+        }
         map(content.get("page"));list(content.get("events"));list(content.get("tags"));
         return content;
     }
-    static Set<String> imagePaths(Map<String,Object> content)throws Refused{
+    static Set<String> mediaPaths(Map<String,Object> content)throws Refused{
         Set<String> result=new TreeSet<>();
         for(Object item:arr(content,"events")){
             Map<String,Object> event=map(item);
+            if (content.containsKey("feed_version")) {
+                feedFields(event);
+                for (Object image : arr(event,"gallery")) result.add(text(image).substring(1));
+                if (event.get("video") != null) result.add(str(event,"video").substring(1));
+            }
             for(String field:List.of("image_kiosk","image_tv","image_thumb")){
                 Object value=event.get(field);if(value==null)continue;
                 String image=text(value);require(image.startsWith("/static/uploads/"),"page_release_image_reference");
                 String name=image.substring(1),suffix=name.contains(".")?name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT):"";
-                require(List.of("png","jpg","jpeg","webp","gif").contains(suffix),"page_release_image_reference");
+                require(IMAGE_SUFFIXES.contains(suffix),"page_release_image_reference");
                 require(safePath(name),"page_release_image_reference");result.add(name);
             }
         }
@@ -615,8 +671,10 @@ public final class PageReleaseProtocol {
         Map<String,Object> manifest=map(DeliveryJson.parse(raw,MAX_DOCUMENT));
         require(Arrays.equals(raw,PublisherAuthority.canonical(manifest)),"page_release_manifest_canonical");
         exact(manifest,"schema_version","kind","revision","renderer","resource_contract","files","entrypoints");
+        long resourceContract = signed(manifest.get("resource_contract"));
         require(signed(manifest.get("schema_version"))==MANIFEST_VERSION&&"pages".equals(str(manifest,"kind"))
-            &&RENDERER.equals(str(manifest,"renderer"))&&signed(manifest.get("resource_contract"))==1
+            &&RENDERER.equals(str(manifest,"renderer"))
+            &&(resourceContract == 1 || resourceContract == FEED_RESOURCE_CONTRACT)
             &&arr(manifest,"entrypoints").equals(List.of(ENTRYPOINT)),"page_release_manifest_contract");
         digest(str(manifest,"revision"));
         Map<String,Entry> entries=manifestRows(manifest.get("files"));
@@ -632,7 +690,9 @@ public final class PageReleaseProtocol {
         for(Entry entry:entries.values()){
             if(entry.path().equals(ENTRYPOINT))continue;
             String suffix=entry.path().contains(".")?entry.path().substring(entry.path().lastIndexOf('.')+1).toLowerCase(Locale.ROOT):"";
-            require(entry.path().startsWith("static/uploads/")&&List.of("png","jpg","jpeg","webp","gif").contains(suffix),
+            boolean video = resourceContract == FEED_RESOURCE_CONTRACT && suffix.equals("mp4")
+                && entry.size() > 0 && entry.size() <= MAX_VIDEO_BYTES;
+            require(entry.path().startsWith("static/uploads/") && (IMAGE_SUFFIXES.contains(suffix) || video),
                 "page_release_data_only");
         }
         return manifest;
@@ -647,7 +707,10 @@ public final class PageReleaseProtocol {
         Map<String,Object> manifest=parseManifest(raw,publication,files.packageFiles());
         require(files.packageFiles().containsKey(ENTRYPOINT),"page_release_entrypoint");
         Map<String,Object> content=decodeContent(files.packageFiles().get(ENTRYPOINT));
-        Set<String> expectedPaths=new HashSet<>();expectedPaths.add(ENTRYPOINT);expectedPaths.addAll(imagePaths(content));
+        require(content.containsKey("feed_version")
+            == (signed(manifest.get("resource_contract")) == FEED_RESOURCE_CONTRACT),
+            "page_release_manifest_contract");
+        Set<String> expectedPaths=new HashSet<>();expectedPaths.add(ENTRYPOINT);expectedPaths.addAll(mediaPaths(content));
         Set<String> manifestPaths=new HashSet<>();
         for(Object item:arr(manifest,"files"))manifestPaths.add(str(map(item),"path"));
         require(manifestPaths.equals(expectedPaths),"page_release_image_inventory");

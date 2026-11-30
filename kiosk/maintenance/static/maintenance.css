@@ -65,3 +65,34 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .button-link[aria-disabled="true"], .button-link[aria-disabled="true"]:hover {
   background: #28313d; color: #8f9baa; cursor: not-allowed;
 }
+.mvp-mode #software-updates,
+.mvp-mode #pages-article,
+.mvp-mode #publish-article {
+  display: none;
+}
+
+.mvp-mode button,
+.mvp-mode input,
+.mvp-mode select,
+.mvp-mode .button-link {
+  min-height: 44px;
+}
+
+.mvp-mode :focus-visible {
+  outline: 3px solid #2877d4;
+  outline-offset: 3px;
+}
+
+.feed-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin: .75rem 0;
+}
+
+.feed-preview :is(img, video) {
+  width: min(100%, 12rem);
+  max-height: 9rem;
+  object-fit: contain;
+}

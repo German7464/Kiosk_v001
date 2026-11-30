@@ -21,8 +21,11 @@ PAGE_RENDERER_NAME = 'pages-v1'
 PAGE_BOOTSTRAP = 'page_bootstrap.js'
 # Canonical cross-platform LF bytes. A CRLF checkout must fail closed instead of
 # deriving a different renderer identity from platform-dependent line endings.
-PAGE_JS_SHA256 = '3528358ae2bb2f8a85d2c5f58fed6ba8b1c98ea37d842931460657e6f063e20d'
-PAGE_CSS_SHA256 = 'd3fd8af903cacb3e5e5d33df69663002bfb3a9157f432997e448c8d8266a54cf'
+PAGE_JS_SHA256 = '1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d'
+PAGE_CSS_SHA256 = 'a96e9cb0075b2d9ffc6de57c1bb9077f45cd1df9f8c2be95a0ecd45b1624cfad'
+LEGACY_RENDERER = ('3528358ae2bb2f8a85d2c5f58fed6ba8b1c98ea37d842931460657e6f063e20d',
+                   'd3fd8af903cacb3e5e5d33df69663002bfb3a9157f432997e448c8d8266a54cf')
+ALLOWED_CACHE_RENDERERS = {(PAGE_JS_SHA256, PAGE_CSS_SHA256), LEGACY_RENDERER}
 PAGE_ASSETS = Path(__file__).resolve().parents[1] / 'static'
 PAGE_JS = PAGE_ASSETS / 'js/page_display.js'
 PAGE_CSS = PAGE_ASSETS / 'css/page_display.css'
@@ -107,15 +110,42 @@ def _bootstrap_source():
         '    const node = document.getElementById(id);\n'
         '    return node ? JSON.parse(node.textContent) : null;\n'
         '  }\n'
+        '  function visitorBridge() {\n'
+        '    if (window.__kioskFeedHost !== true || !window.chrome?.webview) return undefined;\n'
+        '    const channel = window.chrome.webview;\n'
+        '    let serial = 0, pending = null;\n'
+        '    channel.addEventListener("message", (event) => {\n'
+        '      const reply = event.data;\n'
+        '      if (!pending || !reply || reply.type !== "kiosk-feed-result" || reply.id !== pending.id) return;\n'
+        '      const call = pending; pending = null; clearTimeout(call.timer);\n'
+        '      if (reply.result) call.resolve(reply.result); else call.reject(new Error("feed_refused"));\n'
+        '    });\n'
+        '    function request(action, payload) {\n'
+        '      if (pending) return Promise.reject(new Error("feed_busy"));\n'
+        '      return new Promise((resolve, reject) => {\n'
+        '        const id = ++serial;\n'
+        '        const timer = setTimeout(() => { pending = null; reject(new Error("feed_unavailable")); }, 45000);\n'
+        '        pending = {id, resolve, reject, timer};\n'
+        '        try { channel.postMessage({type: "kiosk-feed-v1", id, action, payload}); }\n'
+        '        catch (error) { pending = null; clearTimeout(timer); reject(error); }\n'
+        '      });\n'
+        '    }\n'
+        '    return {react: (payload) => request("react", payload), feedback: (payload) => request("feedback", payload)};\n'
+        '  }\n'
         '  function boot() {\n'
         '    try {\n'
         '      const data = read("kiosk-page-data");\n'
         '      const media = read("kiosk-media") || {};\n'
         '      if (!window.KioskPageDisplay || !data || !data.page) { throw new Error("renderer"); }\n'
-        '      window.KioskPageDisplay.mount(document.getElementById("kiosk-page"), {\n'
+        '      window.kioskPage = window.KioskPageDisplay.mount(document.getElementById("kiosk-page"), {\n'
+        '        feed_version: data.feed_version,\n'
         '        page: data.page, events: data.events, tags: data.tags, media: media,\n'
-        '        mode: document.documentElement.getAttribute("data-mode")\n'
+        '        mode: document.documentElement.getAttribute("data-mode"),\n'
+        '        feed_state: window.__kioskFeedState, visitor: visitorBridge()\n'
         '      });\n'
+        '      if (window.__kioskFeedSuspended && window.kioskPage?.suspend) {\n'
+        '        document.getElementById("kiosk-page").inert = true; window.kioskPage.suspend();\n'
+        '      }\n'
         '      document.body.setAttribute("data-kiosk-ready", "1");\n'
         '    } catch (error) {\n'
         '      document.body.setAttribute("data-kiosk-failed", "1");\n'
@@ -133,7 +163,7 @@ def _index_html(mode, content_bytes, media):
     return (b'<!doctype html>\n<html lang="en" data-mode="' + mode.encode('ascii') + b'">\n'
             b'<head>\n<meta charset="utf-8">\n'
             b'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
-            b'script-src \'self\'; style-src \'self\'; img-src \'self\'; connect-src \'none\'; '
+            b'script-src \'self\'; style-src \'self\'; img-src \'self\'; media-src \'self\'; connect-src \'none\'; '
             b'object-src \'none\'; base-uri \'none\'; form-action \'none\'">\n'
             b'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             b'<title>Kiosk</title>\n'
@@ -160,6 +190,8 @@ def build_page_view(package, destination, *, mode, max_bytes=MAX_VIEW_BYTES, met
         if metadata is None:
             raise PackageError('page_target_metadata_required')
         manifest, content_bytes, files = verify_page_package(package, metadata)
+        if metadata['publication']['renderer'] != renderer_pin():
+            raise PackageError('page_release_renderer_mismatch')
         content = decode(content_bytes)
         page = content.get('page') if isinstance(content, dict) else None
         target = page.get('target') if isinstance(page, dict) else None
@@ -192,9 +224,12 @@ def build_page_view(package, destination, *, mode, max_bytes=MAX_VIEW_BYTES, met
                 name = path.relative_to(staging).as_posix()
                 payload = path.read_bytes()
                 inventory.append({'path': name, 'size': len(payload), 'sha256': sha(payload)})
-        descriptor = _json({'schema_version': 1, 'revision': manifest['revision'],
-                            'renderer': PAGE_RENDERER_NAME, 'mode': mode,
-                            'files': inventory, 'package_sha256': sha(encode(manifest))})
+        descriptor = {'schema_version': 1, 'revision': manifest['revision'],
+                      'renderer': PAGE_RENDERER_NAME, 'mode': mode,
+                      'files': inventory, 'package_sha256': sha(encode(manifest))}
+        if manifest['resource_contract'] == 2 and content.get('feed_version') == 1:
+            descriptor['feed_version'] = 1
+        descriptor = _json(descriptor)
         if len(descriptor) > DESCRIPTOR_RESERVE_BYTES:
             raise PackageError('view_limit')
         (staging / 'view.json').write_bytes(descriptor)
@@ -210,7 +245,7 @@ def build_page_view(package, destination, *, mode, max_bytes=MAX_VIEW_BYTES, met
             shutil.rmtree(staging, ignore_errors=True)
 
 
-def verify_page_view(root, *, package_identity, mode):
+def verify_page_view(root, *, package_identity, mode, expected_renderer=None, return_build=False):
     """Rehash every pages-v1 view artifact before activation or reuse."""
     try:
         root = Path(root).absolute()
@@ -228,7 +263,7 @@ def verify_page_view(root, *, package_identity, mode):
         if not isinstance(files, list) or not 4 <= len(files) <= 10004:
             raise PackageError('invalid_cached_view')
         names = set()
-        pin = renderer_pin()
+        asset_hashes = {}
         for entry in files:
             if not isinstance(entry, dict) or set(entry) != {'path', 'size', 'sha256'}:
                 raise PackageError('invalid_cached_view')
@@ -239,16 +274,24 @@ def verify_page_view(root, *, package_identity, mode):
             actual = _plain_path(root, name).read_bytes()
             if len(actual) != entry['size'] or sha(actual) != entry['sha256']:
                 raise PackageError('cached_view_integrity')
-            if name == 'page_display.js' and sha(actual) != pin['js_sha256']:
-                raise PackageError('cached_renderer_mismatch')
-            if name == 'page_display.css' and sha(actual) != pin['css_sha256']:
-                raise PackageError('cached_renderer_mismatch')
+            if name in ('page_display.js', 'page_display.css'):
+                asset_hashes[name] = entry['sha256']
             if not (name in ('index.html', 'page_display.js', 'page_display.css', PAGE_BOOTSTRAP)
                     or name.startswith('static/uploads/')):
                 raise PackageError('invalid_cached_view')
             names.add(name)
         required = {'index.html', 'page_display.js', 'page_display.css', PAGE_BOOTSTRAP}
         if not required <= names:
+            raise PackageError('invalid_cached_view')
+        pair = (asset_hashes['page_display.js'], asset_hashes['page_display.css'])
+        if pair not in ALLOWED_CACHE_RENDERERS:
+            raise PackageError('cached_renderer_mismatch')
+        build = authority.page_renderer_build_id(*pair)
+        if expected_renderer is not None and build != expected_renderer:
+            raise PackageError('cached_renderer_mismatch')
+        if 'feed_version' in descriptor and (
+                type(descriptor['feed_version']) is not int or descriptor['feed_version'] != 1
+                or pair != (PAGE_JS_SHA256, PAGE_CSS_SHA256)):
             raise PackageError('invalid_cached_view')
         actual = set()
         for parent, directories, filenames in os.walk(root, followlinks=False):
@@ -261,15 +304,15 @@ def verify_page_view(root, *, package_identity, mode):
                 actual.add(relative)
         if actual != names | {'view.json'}:
             raise PackageError('invalid_cached_view')
-        return root / 'index.html'
+        return build if return_build else root / 'index.html'
     except PackageError:
         raise
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         raise PackageError('invalid_cached_view') from None
 
 
-def _view_key(package_id, mode):
-    return sha(encode([package_id, mode, page_renderer_identity()]))
+def _view_key(package_id, mode, renderer=None):
+    return sha(encode([package_id, mode, renderer or page_renderer_identity()]))
 
 
 def _page_root(store_root):
@@ -356,7 +399,9 @@ def _prepare_page_view(store_root, cache_root, package_id, metadata, revision, *
                        max_bytes=DEFAULT_STORE_BYTES):
     """Build or re-verify one exact package view without reading the active pointer."""
     cache_root = Path(cache_root).absolute()
-    key = _view_key(package_id, mode)
+    renderer = metadata['publication']['renderer']
+    build = renderer['build_id']
+    key = _view_key(package_id, mode, build)
     guard = PublicationStore(cache_root, max_bytes=max_bytes)
     try:
         with guard._lease():
@@ -365,13 +410,17 @@ def _prepare_page_view(store_root, cache_root, package_id, metadata, revision, *
             if usage + POINTER_RESERVE_BYTES > max_bytes:
                 raise PackageError('view_cache_limit')
             if destination.exists():
-                return verify_page_view(destination, package_identity=package_id, mode=mode)
+                return verify_page_view(destination, package_identity=package_id, mode=mode,
+                                        expected_renderer=build)
+            if renderer != renderer_pin():
+                raise PackageError('cached_renderer_mismatch')
             available = max_bytes - usage - POINTER_RESERVE_BYTES
             if available <= 0:
                 raise PackageError('view_cache_limit')
             build_page_view(revision, destination, mode=mode,
                             max_bytes=min(available, MAX_VIEW_BYTES), metadata=metadata)
-            return verify_page_view(destination, package_identity=package_id, mode=mode)
+            return verify_page_view(destination, package_identity=package_id, mode=mode,
+                                    expected_renderer=build)
     except PackageError:
         raise
     except (OSError, ValueError):

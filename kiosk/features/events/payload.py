@@ -9,6 +9,10 @@ from kiosk.delivery.protocol import encode
 MAX_OBJECT_BYTES = 32768
 EVENT_FIELDS = frozenset({'title', 'short_description', 'full_description', 'event_date', 'place',
                           'sort_order', 'status', 'images', 'tags'})
+FEED_FIELDS = frozenset({'author_name', 'gallery', 'video'})
+UPLOAD_PREFIX = '/static/uploads/mvp/'
+IMAGE_SUFFIXES = ('.jpg', '.jpeg', '.png')
+MAX_PREPARED_VIDEO_BYTES = 25 * 1024 * 1024
 EVENT_TEXT_LIMIT = (('title', 300), ('short_description', 4096),
                     ('full_description', 16384), ('event_date', 64), ('place', 512))
 
@@ -19,12 +23,36 @@ class PayloadError(ValueError):
         super().__init__(code)
 
 
+def feed_media_path(value, extensions):
+    if not isinstance(value, str) or not value.startswith(UPLOAD_PREFIX):
+        return False
+    name = value.removeprefix(UPLOAD_PREFIX)
+    stem, dot, suffix = name.partition('.')
+    return (len(stem) == 32 and all(character in '0123456789abcdef' for character in stem)
+            and bool(dot) and dot + suffix in extensions)
+
+
+def validate_feed_fields(value, error=PayloadError):
+    author, gallery, video = (value.get(name) for name in ('author_name', 'gallery', 'video'))
+    if author is not None and (not isinstance(author, str) or not author.strip()
+                               or len(author) > 120 or '\x00' in author):
+        raise error('invalid_event_author')
+    if (not isinstance(gallery, list) or len(gallery) > 3
+            or any(not feed_media_path(item, IMAGE_SUFFIXES) for item in gallery)
+            or len(set(gallery)) != len(gallery)):
+        raise error('invalid_event_gallery')
+    if video is not None and (gallery or not feed_media_path(video, ('.mp4',))):
+        raise error('invalid_event_video')
+
+
 def validate_payload(value, error=PayloadError):
     """Return one valid Events draft payload or raise a stable coded error."""
     if not isinstance(value, dict) or len(encode(value)) > MAX_OBJECT_BYTES:
         raise error('draft_limit', 413)
-    if set(value) != EVENT_FIELDS:
+    if set(value) not in (EVENT_FIELDS, EVENT_FIELDS | FEED_FIELDS):
         raise error('invalid_event_fields')
+    if FEED_FIELDS <= value.keys():
+        validate_feed_fields(value, error)
     for name, maximum in EVENT_TEXT_LIMIT:
         item = value[name]
         if name == 'event_date' and item is None:

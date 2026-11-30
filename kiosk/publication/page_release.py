@@ -10,11 +10,14 @@ from __future__ import annotations
 
 from kiosk.delivery.protocol import MAX_METADATA_BYTES, decode, digest, encode, fields, sha, text
 from kiosk.features.events import derive
-from kiosk.features.events.payload import validate_payload
+from kiosk.features.events.payload import MAX_PREPARED_VIDEO_BYTES, validate_feed_fields, validate_payload
 from . import authority, pages, validate_manifest
 
 VERSION = authority.PAGE_PLAN_VERSION
 PAGE_ENTRYPOINT = 'data/page-release.json'
+FEED_DATASET = 'dataset-6d76702d666565640000000000000001'
+FEED_RESOURCE_CONTRACT = 2
+IMAGE_SUFFIXES = ('png', 'jpg', 'jpeg', 'webp', 'gif')
 MAX_DOCUMENT_BYTES = MAX_METADATA_BYTES
 MAX_REVISION_OBJECTS = 1000
 
@@ -161,7 +164,16 @@ def project_target(value, device_id, projection):
         public = derive(selected_events, {}, 1) if selected_events else {'events': [], 'tags': []}
     except (pages.PageError, ValueError, KeyError):
         _fail('page_release_projection_unavailable')
-    return {'page': projected, 'events': public['events'], 'tags': public['tags']}
+    content = {'page': projected, 'events': public['events'], 'tags': public['tags']}
+    if FEED_DATASET in projected['datasets']:
+        if set(projected['datasets']) != {FEED_DATASET}:
+            _fail('page_release_feed_dataset')
+        content['feed_version'] = 1
+        for event in content['events']:
+            payload = selected_events[str(event['id'])]['payload']
+            event.update(author_name=payload.get('author_name'),
+                         gallery=payload.get('gallery', []), video=payload.get('video'))
+    return content
 
 
 def target_metadata(destination, revision_sha, content_sha, publication):
@@ -219,7 +231,7 @@ def _manifest_group(publication, files):
                 or manifest['kind'] != 'pages'
                 or manifest['renderer'] != authority.PAGE_RENDERER
                 or type(manifest['resource_contract']) is not int
-                or manifest['resource_contract'] != 1
+                or manifest['resource_contract'] not in (1, FEED_RESOURCE_CONTRACT)
                 or manifest['entrypoints'] != [PAGE_ENTRYPOINT]):
             _fail('page_release_manifest_contract')
         digest(manifest['revision'])
@@ -250,8 +262,10 @@ def _manifest_group(publication, files):
         if name == PAGE_ENTRYPOINT:
             continue
         suffix = name.rsplit('.', 1)[-1].casefold() if '.' in name else ''
-        if (not name.startswith('static/uploads/') or suffix not in
-                ('png', 'jpg', 'jpeg', 'webp', 'gif')):
+        allowed = suffix in IMAGE_SUFFIXES
+        if suffix == 'mp4' and manifest['resource_contract'] == FEED_RESOURCE_CONTRACT:
+            allowed = 0 < entry['size'] <= MAX_PREPARED_VIDEO_BYTES
+        if not name.startswith('static/uploads/') or not allowed:
             _fail('page_release_data_only')
     return manifest
 
@@ -261,7 +275,12 @@ def _decode_content(payload):
         content = decode(payload)
         if encode(content) != payload:
             _fail('page_release_content_canonical')
-        _exact(content, 'page events tags', 'page_release_content_fields')
+        if isinstance(content, dict) and 'feed_version' in content:
+            _exact(content, 'page events tags feed_version', 'page_release_content_fields')
+            if type(content['feed_version']) is not int or content['feed_version'] != 1:
+                _fail('page_release_content_fields')
+        else:
+            _exact(content, 'page events tags', 'page_release_content_fields')
         if not isinstance(content['page'], dict) or not isinstance(content['events'], list) \
                 or not isinstance(content['tags'], list):
             _fail('page_release_content_fields')
@@ -272,11 +291,21 @@ def _decode_content(payload):
     return content
 
 
-def _image_paths(content):
+def media_paths(content):
     references = set()
     for event in content['events']:
         if not isinstance(event, dict):
             _fail('page_release_content')
+        if 'feed_version' in content:
+            try:
+                if not {'author_name', 'gallery', 'video'} <= event.keys():
+                    _fail('page_release_feed_fields')
+                validate_feed_fields(event)
+            except ValueError:
+                _fail('page_release_feed_fields')
+            references.update(path[1:] for path in event['gallery'])
+            if event['video'] is not None:
+                references.add(event['video'][1:])
         for field in ('image_kiosk', 'image_tv', 'image_thumb'):
             value = event.get(field)
             if value is None:
@@ -285,14 +314,16 @@ def _image_paths(content):
                 _fail('page_release_image_reference')
             name = value[1:]
             suffix = name.rsplit('.', 1)[-1].casefold() if '.' in name else ''
-            if suffix not in ('png', 'jpg', 'jpeg', 'webp', 'gif'):
+            if suffix not in IMAGE_SUFFIXES:
                 _fail('page_release_image_reference')
             references.add(name)
     return references
 
 
 def _check_data_only(manifest, files, content):
-    expected = {PAGE_ENTRYPOINT} | _image_paths(content)
+    if ('feed_version' in content) != (manifest['resource_contract'] == FEED_RESOURCE_CONTRACT):
+        _fail('page_release_manifest_contract')
+    expected = {PAGE_ENTRYPOINT} | media_paths(content)
     if {entry['path'] for entry in manifest['files']} != expected:
         _fail('page_release_image_inventory')
     if set(files['package']) != {'manifest.json'} | expected:

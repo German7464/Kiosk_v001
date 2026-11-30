@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/static/maintenance.css">
 </head>
 {% set app_marker = 'publication-v1' if request.path == '/' and request.full_path == '/?kiosk_app=publication-v1' else '' %}
-<body data-csrf="{{ csrf }}" data-kiosk-app="{{ app_marker }}">
+<body data-csrf="{{ csrf }}" data-kiosk-app="{{ app_marker }}"{% if config.MVP_FEED %} class="mvp-mode"{% endif %}>
 <header>
   <h1>Kiosk maintenance</h1>
   <p id="placement" class="muted"></p>
@@ -173,8 +173,40 @@
         displayed until a verified release is approved on this device.</p>
     </article>
 
+    {% if config.MVP_FEED %}
+    <article id="feed-article" class="hidden">
+      <h2>Лента</h2>
+      <button id="feed-configure" class="hidden" type="button">Подключить экраны к ленте</button>
+      <button id="feed-load" type="button">Показать черновики</button>
+      <ol id="feed-posts"></ol>
+      <form id="feed-draft">
+        <label>Заголовок <input name="title" maxlength="300" required></label>
+        <label>Текст <textarea name="description" rows="5" maxlength="16384"></textarea></label>
+        <label>Теги через запятую <input name="tags" maxlength="4096"></label>
+        <label>Порядок <input name="order" type="number" min="-100000" max="100000" value="0" required></label>
+        <label>До трёх JPG/PNG или один MP4
+          <input name="media" type="file" accept=".jpg,.jpeg,.png,.mp4" multiple>
+        </label>
+        <div id="feed-media"></div>
+        <div class="row">
+          <button type="submit">Сохранить черновик</button>
+          <button id="feed-ready" type="button" disabled>Отметить готовым</button>
+          <button id="feed-new" type="reset">Новый пост</button>
+        </div>
+      </form>
+      <p id="feed-state" role="status"></p>
+      <button id="feed-preview-targets" type="button">Предпросмотр экранов</button>
+      <ul id="feed-targets"></ul>
+    </article>
+    <article id="feed-inbox" class="hidden">
+      <h2>Сообщения посетителей</h2>
+      <button id="feed-inbox-load" type="button">Показать сообщения</button>
+      <ul id="feed-inbox-list"></ul>
+    </article>
+    {% endif %}
+
     <article id="page-article">
-      <h2>Page release</h2>
+      <h2>{% if config.MVP_FEED %}Публикация ленты{% else %}Page release{% endif %}</h2>
       <p class="muted">Hosted preview is optional. The built-in native reviewer independently verifies the exact
         frozen plan and package and signs only after an explicit local confirmation. Staff and administrators use the same review;
         the server enables it only for an active trusted session with current-group
@@ -308,5 +340,6 @@
   </div>
 </section>
 <script src="/static/maintenance.js"></script>
+{% if config.MVP_FEED %}<script src="/static/mvp_feed_admin.js"></script>{% endif %}
 </body>
 </html>

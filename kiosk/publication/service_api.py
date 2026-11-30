@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import base64
+import binascii
 import time
 import threading
 from functools import wraps
 
-from flask import Blueprint, Response, current_app, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request, send_from_directory
 
 from kiosk.delivery.protocol import DeliveryError, PROFILE, decode, encode, fields, sha
 from .workspace import WorkspaceError
@@ -263,6 +265,147 @@ def ready_draft():
     return jsonify(version=1, state='ready')
 
 
+def feed_uploads():
+    if not store().mvp_feed:
+        raise WorkspaceError('feed_unavailable', 404)
+    return current_app.extensions['feed_uploads']
+
+
+@service.post('/feed/configure')
+@guarded
+def feed_configure():
+    value, _ = body()
+    fields(value, 'secret')
+    feed_uploads()
+    return jsonify(targets=store().configure_feed(
+        value['secret'], [target['device_id'] for target in delivery().page_targets()]))
+
+
+@service.get('/feed/targets')
+@guarded
+def feed_targets():
+    feed_uploads()
+    secret = request.headers.get('X-Kiosk-Content-Session', '')
+    identity = store().authenticate(secret)
+    scope = identity.get('scope')
+    return jsonify(targets=[target for target in delivery().page_targets()
+                            if scope is None or target['device_id'] in scope['targets']])
+
+
+@service.post('/feed/draft')
+@guarded
+def feed_save():
+    value, _ = body()
+    fields(value, 'secret identity expected_version payload public_name')
+    uploads = feed_uploads()
+    if not isinstance(value['payload'], dict) or not isinstance(value['public_name'], str):
+        raise WorkspaceError('feed_draft_refused')
+    uploads.validate_media(value['secret'], value['identity'], value['payload'])
+    number = store().save_feed(value['secret'], value['identity'], value['expected_version'],
+                               value['payload'], value['public_name'])
+    return jsonify(version_number=number)
+
+
+@service.post('/feed/ready')
+@guarded
+def feed_ready():
+    value, _ = body()
+    fields(value, 'secret identity version')
+    feed_uploads()
+    store().feed_ready(value['secret'], value['identity'], value['version'])
+    return jsonify(state='ready')
+
+
+@service.post('/feed/uploads')
+@guarded
+def feed_upload_begin():
+    value, _ = body()
+    fields(value, 'secret kind size')
+    return jsonify(feed_uploads().begin(value['secret'], value['kind'], value['size']))
+
+
+@service.post('/feed/uploads/<identity>')
+@guarded
+def feed_upload_write(identity):
+    value, _ = body()
+    fields(value, 'secret offset data')
+    from .feed_uploads import CHUNK_BYTES
+    try:
+        if not isinstance(value['data'], str) or len(value['data']) > (CHUNK_BYTES + 2) // 3 * 4:
+            raise TypeError
+        data = base64.b64decode(value['data'], validate=True)
+    except (binascii.Error, ValueError, TypeError):
+        raise WorkspaceError('media_chunk_refused') from None
+    return jsonify(feed_uploads().write(value['secret'], identity, value['offset'], data))
+
+
+@service.post('/feed/uploads/<identity>/finish')
+@guarded
+def feed_upload_finish(identity):
+    value, _ = body()
+    fields(value, 'secret')
+    return jsonify(feed_uploads().finish(value['secret'], identity))
+
+
+@service.get('/feed/uploads/<identity>')
+@guarded
+def feed_upload_status(identity):
+    return jsonify(feed_uploads().status(request.headers.get('X-Kiosk-Content-Session', ''), identity))
+
+
+@service.get('/feed/preview/<name>')
+@guarded
+def feed_preview_media(name):
+    from .feed_uploads import NAME
+    uploads = feed_uploads()
+    if not NAME.fullmatch(name):
+        raise WorkspaceError('media_not_found', 404)
+    secret = request.headers.get('X-Kiosk-Content-Session', '')
+    path = '/static/uploads/mvp/' + name
+    with store().db() as db:
+        owner = uploads._actor(db, secret)
+        allowed = db.execute("SELECT 1 FROM feed_uploads WHERE name=? AND owner=? AND state='ready'",
+                             (name, owner)).fetchone() is not None
+        if not allowed:
+            for row in db.execute('SELECT payload FROM objects'):
+                data = decode(row['payload'])
+                if path in data.get('gallery', []) or path == data.get('video'):
+                    allowed = True
+                    break
+    if not allowed:
+        raise WorkspaceError('media_not_found', 404)
+    return send_from_directory(uploads.output, name)
+
+
+@service.get('/feed/inbox')
+@guarded
+def feed_inbox():
+    feed_uploads()
+    identity = store().authenticate(request.headers.get('X-Kiosk-Content-Session', ''))
+    if identity['role'] != 'administrator':
+        raise WorkspaceError('administrator_required', 403)
+    return jsonify(messages=current_app.extensions['feed_visitors'].inbox())
+
+
+@service.get('/feed/legacy-preview/<path:name>')
+@guarded
+def feed_legacy_preview(name):
+    from .exporter import _plain_path
+    feed_uploads()
+    token = request.headers.get('X-Kiosk-Content-Session', '')
+    path = '/static/uploads/' + name
+    with store().db() as db:
+        feed_uploads()._actor(db, token)
+        if not any(path in decode(row['payload']).get('images', []) for row in db.execute('SELECT payload FROM revisions')):
+            raise WorkspaceError('media_not_found', 404)
+    if name.startswith('mvp/') or name.rsplit('.', 1)[-1].lower() not in ('png', 'jpg', 'jpeg', 'webp', 'gif'):
+        raise WorkspaceError('media_not_found', 404)
+    root = current_app.config['PUBLIC_UPLOAD_DIR']
+    if not _plain_path(root, name).is_file():
+        raise WorkspaceError('media_not_found', 404)
+    return send_from_directory(root, name)
+
+
 @service.post('/settings')
 @guarded
 def save_settings():
@@ -381,10 +524,12 @@ def page_prepare():
     store().authenticate(value['secret'])
     from .page_materialize import PageMaterializeError, prepare_page_publication
     targets = delivery().page_targets()
+    media = current_app.extensions.get('feed_uploads')
     try:
         document = prepare_page_publication(
             store(), delivery(), value['secret'], targets, value['parents'],
-            current_app.config['PUBLIC_UPLOAD_DIR'])
+            current_app.config['PUBLIC_UPLOAD_DIR'],
+            verify_media=media.verify_package_media if media else None)
     except PageMaterializeError as error:
         raise WorkspaceError(error.code, 409) from None
     return jsonify(version=1, id=document['plan']['id'], document=document,
@@ -455,10 +600,17 @@ def page_status(identity):
 # sign, approve or return a service secret to the browser.
 def preview_media(preview):
     """Only the already-approved public media references from a preview."""
+    if preview.get('feed_version') == 1:
+        from .page_release import media_paths
+        prefix = 'static/uploads/'
+        return {'/' + name: ('/api/feed/preview/' + name.rsplit('/', 1)[-1]
+                              if name.startswith(prefix + 'mvp/')
+                              else '/api/feed/legacy-preview/' + name.removeprefix(prefix))
+                for name in sorted(media_paths(preview))}
     media = {}
     for event in preview.get('events', []):
-        for name in ('image_tv', 'image_kiosk', 'image_thumb'):
-            path = event.get(name) if isinstance(event, dict) else None
+        for field in ('image_tv', 'image_kiosk', 'image_thumb'):
+            path = event.get(field) if isinstance(event, dict) else None
             if (isinstance(path, str) and path.startswith('/static/uploads/')
                     and '..' not in path and '\\' not in path
                     and '?' not in path and '#' not in path):

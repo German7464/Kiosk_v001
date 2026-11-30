@@ -36,6 +36,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".StoredHarnessActivity" android:exported="true"
+            android:label="Kiosk" android:banner="@drawable/kiosk_tv_banner"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:enableOnBackInvokedCallback="false">
             <intent-filter>

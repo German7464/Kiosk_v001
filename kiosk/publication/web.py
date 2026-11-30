@@ -389,9 +389,20 @@ def configure(app):
     # configuration, never supplied by this delivery server's enrollment/login.
     workspace=Workspace(config['database'],base64.b64decode(config['root_spki'],validate=True),
                         config['group_id'],config['origin'],
-                        stage6_pages=config.get('stage6_pages') is True)
+                        stage6_pages=config.get('stage6_pages') is True,
+                        mvp_feed=config.get('mvp_feed') is True)
     if config.get('policy'):
         workspace.startup_policy(decode(Path(config['policy']).read_bytes()))
     app.extensions['roaming_workspace']=workspace
+    if workspace.mvp_feed:
+        from kiosk.delivery.feed_visitors import FeedVisitors
+        from .page_materialize import renderer_identity
+        from .feed_uploads import FeedUploads
+        app.extensions['feed_uploads'] = FeedUploads(
+            workspace, app.config['PRIVATE_UPLOAD_DIR'], app.config['PUBLIC_UPLOAD_DIR'],
+            ffprobe=config.get('ffprobe'), ffmpeg=config.get('ffmpeg'))
+        app.extensions['feed_visitors'] = FeedVisitors(workspace.path.with_name('feed-visitors.sqlite'))
+        if 'device_delivery' in app.extensions:
+            app.extensions['device_delivery'].feed_renderer = renderer_identity()['build_id']
     app.extensions['roaming_limiter']=AuthenticationLimiter(account_limit=90,source_limit=180)
     app.register_blueprint(editor)

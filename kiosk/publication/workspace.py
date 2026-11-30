@@ -39,12 +39,14 @@ def _exact_version(value, minimum=0):
 
 
 class Workspace:
-    def __init__(self, path, root_spki, group_id, origin, *, clock=time.time, stage6_pages=False):
+    def __init__(self, path, root_spki, group_id, origin, *, clock=time.time, stage6_pages=False,
+                 mvp_feed=False):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.root_spki = bytes(root_spki)
         self.group_id, self.origin, self.clock = text(group_id), authority.origin(origin), clock
         self.stage6_pages = stage6_pages
+        self.mvp_feed = stage6_pages and mvp_feed
         with self.db() as db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS policy (singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL, envelope BLOB NOT NULL);
@@ -414,7 +416,7 @@ class Workspace:
     def save_page(self, secret, identity, expected_version, payload, dependencies):
         return self._save(secret, identity, expected_version, payload, dependencies, page=True)
 
-    def _save(self, secret, identity, expected_version, payload, dependencies, *, page):
+    def _save(self, secret, identity, expected_version, payload, dependencies, *, page, creator=None):
         text(identity)
         _exact_version(expected_version)
         if not page:
@@ -446,6 +448,15 @@ class Workspace:
             old=db.execute('SELECT version FROM objects WHERE id=?',(identity,)).fetchone()
             if (old['version'] if old else 0)!=expected_version:
                 raise WorkspaceError('draft_version_conflict',409)
+            if not page and ('author_name' in payload or creator is not None):
+                if not self.mvp_feed or creator is None:
+                    raise WorkspaceError('feed_draft_route_required', 403)
+                previous = db.execute('SELECT payload FROM objects WHERE id=?', (identity,)).fetchone()
+                # Creator names survive edits by a different account. Legacy authorship
+                # is unknown because the previous column identifies the last editor.
+                author = decode(previous['payload']).get('author_name') if previous else creator
+                payload = dict(payload, author_name=author)
+                events.validate_payload(payload, WorkspaceError)
             if not old and db.execute('SELECT COUNT(*) FROM objects').fetchone()[0]>=MAX_OBJECTS:
                 raise WorkspaceError('draft_object_limit',413)
             if object_kind == 'assignment':
@@ -479,6 +490,131 @@ class Workspace:
                         pending.append(dependant)
             db.executemany('UPDATE objects SET ready=0 WHERE id=?', ((item,) for item in invalidated))
             return version
+
+    def save_feed(self, secret, identity, expected_version, payload, public_name):
+        if not self.mvp_feed:
+            raise WorkspaceError('feed_unavailable', 404)
+        if pages.kind(identity) != 'event':
+            raise WorkspaceError('invalid_object_identity')
+        return self._save(secret, identity, expected_version, dict(payload, author_name=None),
+                          {}, page=False, creator=public_name)
+
+    def configure_feed(self, secret, target_ids):
+        """Create the one-feed graph for the exact eligible installation targets."""
+        if not self.mvp_feed:
+            raise WorkspaceError('feed_unavailable', 404)
+        if not target_ids or len(target_ids) > 16 or len(set(target_ids)) != len(target_ids):
+            raise WorkspaceError('feed_targets_unavailable', 409)
+        dataset = page_release.FEED_DATASET
+        token = dataset.split('-', 1)[1]
+        block, page, profile = (f'{kind}-{token}' for kind in ('block', 'page', 'profile'))
+        layouts = {target: f'layout-{sha(encode([dataset, target]))[:32]}' for target in pages.PROFILES}
+        assignments = {device: f'assignment-{sha(encode([dataset, device]))[:32]}' for device in target_ids}
+        selection = dict(pages=[page], start_page=page, transition_seconds=10)
+        with self.db() as db:
+            device, _ = self._session(db, secret)
+            self._require_active_write(db)
+            self._edit_authority(device, 'profile')
+            self._require_events(db, 'dataset')
+            scope = device.get('scope')
+            if scope is not None and not set(target_ids) <= set(scope['targets']):
+                raise WorkspaceError('publisher_scope_refused', 403)
+            for row in db.execute("SELECT id,payload FROM objects WHERE id LIKE 'assignment-%'"):
+                assigned = decode(row['payload'])
+                if assigned['device'] in assignments and assignments[assigned['device']] != row['id']:
+                    raise WorkspaceError('feed_target_already_assigned', 409)
+            author = device['user_id']
+            refs = {row['id']: row['version'] for row in db.execute(
+                'SELECT id,version FROM objects WHERE ready=1 OR version=published_version ORDER BY id')
+                    if not pages.IDENTITY.fullmatch(row['id'])}
+            versions = {}
+
+            def put(identity, **payload):
+                payload['schema'] = 1
+                dependencies = {key: refs[key] if key in refs else versions[key]
+                                for key in pages.validate(identity, payload)}
+                previous = db.execute('SELECT * FROM objects WHERE id=?', (identity,)).fetchone()
+                if previous is not None:
+                    versions[identity] = self._update_feed_node(db, previous, payload, dependencies, author)
+                    return
+                raw, pins = encode(payload), encode(dependencies)
+                self._capacity(len(raw) * 2 + len(pins) * 2 + 16384)
+                db.execute('INSERT INTO revisions VALUES (?,1,?,?,?)', (identity, raw, author, pins))
+                db.execute('INSERT INTO objects(id,version,payload,author,dependencies,ready) VALUES (?,1,?,?,?,1)',
+                           (identity, raw, author, pins))
+                versions[identity] = 1
+
+            if len(refs) > 100:
+                raise WorkspaceError('feed_post_limit', 413)
+            put(dataset, name='Feed', module='events', events=list(refs))
+            put(block, name='Feed', dataset=dataset, tags=[], limit=100, appearance='cards')
+            for target, layout in layouts.items():
+                put(layout, target=target, columns=1, rows=1,
+                    placements=[dict(block=block, x=0, y=0, w=1, h=1)])
+            put(page, name='Feed', order=0, layouts=layouts, fallback='kiosk-landscape')
+            put(profile, name='Feed', selection=selection)
+            for device_id, assignment in assignments.items():
+                put(assignment, device=device_id, profile=profile, selection=None)
+            return len(assignments)
+
+    def feed_ready(self, secret, identity, version):
+        """Mark one post ready and repin only the admin-configured feed graph."""
+        if not self.mvp_feed or pages.kind(identity) != 'event':
+            raise WorkspaceError('feed_unavailable', 404)
+        dataset = page_release.FEED_DATASET
+        with self.db() as db:
+            device, _ = self._session(db, secret)
+            self._require_active_write(db)
+            self._edit_authority(device, 'event')
+            self._require_events(db, 'event')
+            row = db.execute('SELECT * FROM objects WHERE id=?', (identity,)).fetchone()
+            if row is None or row['version'] != _exact_version(version, 1):
+                raise WorkspaceError('draft_version_conflict', 409)
+            graph = {r['id']: r for r in db.execute('SELECT * FROM objects') if pages.IDENTITY.fullmatch(r['id'])}
+            if dataset not in graph:
+                raise WorkspaceError('feed_targets_not_configured', 409)
+            db.execute('UPDATE objects SET ready=1 WHERE id=?', (identity,))
+            refs = {}
+            for item in db.execute('SELECT * FROM objects ORDER BY id'):
+                if pages.IDENTITY.fullmatch(item['id']):
+                    continue
+                selected = item['version'] if item['ready'] else item['published_version']
+                if selected:
+                    refs[item['id']] = selected
+            if len(refs) > 100:
+                raise WorkspaceError('feed_post_limit', 413)
+            old = graph.pop(dataset)
+            payload = dict(decode(old['payload']), events=list(refs))
+            changed = {dataset: self._update_feed_node(db, old, payload, refs, device['user_id'])}
+            while True:
+                next_nodes = [item for item in graph.values()
+                              if decode(item['dependencies']).keys() & changed.keys()]
+                if not next_nodes:
+                    break
+                for item in next_nodes:
+                    refs = decode(item['dependencies'])
+                    if not refs.keys() <= changed.keys():
+                        # The isolated, single-dataset feed graph cannot pull in a
+                        # separate Pages draft as an incidental side effect.
+                        raise WorkspaceError('feed_graph_mixed_dependencies', 409)
+                    changed[item['id']] = self._update_feed_node(
+                        db, item, decode(item['payload']), {key: changed[key] for key in refs},
+                        device['user_id'])
+                    del graph[item['id']]
+
+    def _update_feed_node(self, db, row, payload, dependencies, author):
+        if (row['payload'] == encode(payload) and row['dependencies'] == encode(dependencies)):
+            db.execute('UPDATE objects SET ready=1 WHERE id=?', (row['id'],))
+            return row['version']
+        if db.execute('SELECT COUNT(*) FROM revisions').fetchone()[0] >= 10000:
+            raise WorkspaceError('revision_capacity', 507)
+        version = row['version'] + 1
+        raw, refs = encode(payload), encode(dependencies)
+        self._capacity(len(raw) * 2 + len(refs) * 2 + 16384)
+        db.execute('INSERT INTO revisions VALUES (?,?,?,?,?)', (row['id'], version, raw, author, refs))
+        db.execute('UPDATE objects SET version=?,payload=?,author=?,dependencies=?,ready=1 WHERE id=?',
+                   (version, raw, author, refs, row['id']))
+        return version
 
     def _ready(self, db, row, visiting=None, verified=None):
         visiting = set() if visiting is None else visiting
@@ -570,11 +706,9 @@ class Workspace:
             if sha(encode(dict(plan=plan, objects=snapshot))) != revision_sha256:
                 raise WorkspaceError('prepared_snapshot_changed', 409)
             try:
-                projected, selected_events = pages.target_content(snapshot, device_id, target)
-                public = events.derive(selected_events, {}, 1) if selected_events else dict(events=[], tags=[])
-            except (pages.PageError, events.MappingError, KeyError):
+                return page_release.project_target(dict(plan=plan, objects=snapshot), device_id, target)
+            except (page_release.PageReleaseError, KeyError):
                 raise WorkspaceError('target_preview_unavailable', 409) from None
-            return dict(page=projected, events=public['events'], tags=public['tags'])
 
     def _page_heads(self, db):
         """Only v2 plans belong to the page-release ancestry line."""

@@ -11,6 +11,7 @@ import time
 import threading
 import uuid
 
+from kiosk.delivery.protocol import decode, fields
 from kiosk.publication.exporter import PackageError, _json, _plain_path, verify_package
 from kiosk.publication.store import PublicationStore, _atomic_write, _directory
 from . import page_view
@@ -31,6 +32,43 @@ class DisplayRun:
     pending: tuple = None
     failed_view: str = ''
     receipt_pending: bool = False
+    visitor: object = field(default=None, repr=False)
+    visitor_sequence: int = 0
+
+    def poll_visitor(self, *, online=True):
+        """Consume one private native command. Never retain or resend a visitor payload."""
+        if self.visitor is None or self.process.poll() is not None:
+            return
+        try:
+            path = _plain_path(self.profile, 'feed-visitor-request.json')
+            with path.open('rb') as stream:
+                raw = stream.read(8193)
+            path.unlink()
+            if len(raw) > 8192:
+                return
+            request = decode(raw)
+            fields(request, 'session_id process_id sequence view package action payload created_ms')
+            sequence = request['sequence']
+            if (request['session_id'] != self.session or type(request['process_id']) is not int
+                    or request['process_id'] != self.process.pid or type(sequence) is not int
+                    or not self.visitor_sequence < sequence <= 2**31 - 1):
+                return
+            self.visitor_sequence = sequence
+        except (OSError, ValueError, TypeError, RecursionError):
+            return
+
+        result = None
+        try:
+            if online and _visible_visitor_request(self, request):
+                result = self.visitor(request['package'], request['action'], request['payload'])
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            pass
+        try:
+            _atomic_write(self.profile / 'feed-visitor-result.json', _json({
+                'session_id': self.session, 'process_id': self.process.pid,
+                'sequence': sequence, 'result': result}))
+        except (OSError, ValueError, TypeError):
+            pass
     _switch_lock: object = field(default_factory=threading.Lock, repr=False)
 
     def switch_to_active(self, *, timeout=20, retry=False, mode=None):
@@ -75,6 +113,7 @@ class DisplayRun:
         token, target, identity, target_mode = self.pending
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
+            self.poll_visitor()
             if self.process.poll() is not None:
                 raise PackageError('display_engine_exited')
             try:
@@ -84,6 +123,8 @@ class DisplayRun:
             if (isinstance(status, dict) and status.get('session_id') == self.session and
                     type(status.get('process_id')) is int and status['process_id'] == self.process.pid and
                     status.get('switch_request_id') == token):
+                if status.get('switch_state') == 'waiting':
+                    return False  # The existing command is polled until the visitor closes their activity.
                 if status.get('switch_state') == 'failed':
                     self.failed_view = target.parent.name
                     self.pending = None
@@ -105,6 +146,36 @@ class DisplayRun:
         raise PackageError('display_switch_timeout')
 
 
+def _visible_visitor_request(run, request):
+    created = request['created_ms']
+    if (type(created) is not int or not -1000 <= int(time.time() * 1000) - created <= 10000
+            or run.mode != 'kiosk' or request['package'] != _view_identity(run.view)
+            or request['view'] != run.view.parent.name):
+        return False
+    status = _read_json(run.profile, 'display-status.json')
+    if (status.get('session_id') != run.session or type(status.get('process_id')) is not int
+            or status['process_id'] != run.process.pid or status.get('view_key') != request['view']
+            or status.get('package_sha256') != request['package'] or status.get('mode') != 'kiosk'
+            or status.get('renderer_ready') is not True or status.get('navigation_success') is not True
+            or status.get('startup_failed') is not False or status.get('web_messages') is not True
+            or type(status.get('feed_version')) is not int or status['feed_version'] != 1):
+        return False
+    payload, action = request['payload'], request['action']
+    if action == 'react':
+        fields(payload, 'session request_id post_id liked')
+        if (type(payload['liked']) is not bool or not isinstance(payload['post_id'], str)
+                or re.fullmatch(r'[1-9][0-9]{0,18}', payload['post_id']) is None):
+            return False
+    elif action == 'feedback':
+        fields(payload, 'session request_id text')
+        if not isinstance(payload['text'], str) or not payload['text'].strip() or len(payload['text']) > 1000:
+            return False
+    else:
+        return False
+    return all(isinstance(payload[key], str) and re.fullmatch('[0-9a-f]{32}', payload[key])
+               for key in ('session', 'request_id'))
+
+
 def _view_identity(view):
     with _plain_path(view.parent, 'view.json').open('rb') as stream:
         descriptor = json.loads(stream.read(2 * 1024 * 1024 + 1))
@@ -118,8 +189,8 @@ def _save_ready(view, state, mode, process):
     identity = _view_identity(view)
     kind = page_view.view_kind(view)
     if kind == 'pages':
-        page_view.verify_page_view(view.parent, package_identity=identity, mode=mode)
-        build = page_view.page_renderer_identity()
+        build = page_view.verify_page_view(view.parent, package_identity=identity,
+                                           mode=mode, return_build=True)
     else:
         verify_cached_view(view.parent, package_identity=identity, mode=mode)
         build = renderer_identity()
@@ -152,7 +223,7 @@ def _read_json(root, name):
 
 
 def _confirmed_view(store, cache, state, mode):
-    """Only a previously confirmed view from this renderer build can be retried."""
+    """Retry a confirmed view only with its signed renderer identity and verified assets."""
     try:
         receipt = _read_json(state, 'last-ready-' + mode + '.json')
         if not isinstance(receipt, dict):
@@ -162,8 +233,7 @@ def _confirmed_view(store, cache, state, mode):
                                 'renderer_build', 'kind'}:
                 return None
             if (type(receipt['schema_version']) is not int or receipt['schema_version'] != 1
-                    or receipt['mode'] != mode or receipt['kind'] != 'pages'
-                    or receipt['renderer_build'] != page_view.page_renderer_identity()):
+                    or receipt['mode'] != mode or receipt['kind'] != 'pages'):
                 return None
             for field in ('package_sha256', 'view'):
                 if not isinstance(receipt[field], str) or not re.fullmatch('[0-9a-f]{64}', receipt[field]):
@@ -172,8 +242,12 @@ def _confirmed_view(store, cache, state, mode):
             metadata = json.loads(_plain_path(store / 'pages' / 'metadata',
                                               receipt['package_sha256'] + '.json').read_bytes())
             page_view.verify_page_package(package, metadata)
+            build = metadata['publication']['renderer']['build_id']
+            if receipt['renderer_build'] != build:
+                return None
             return page_view.verify_page_view(cache / 'pages' / receipt['view'],
-                                              package_identity=receipt['package_sha256'], mode=mode)
+                                              package_identity=receipt['package_sha256'], mode=mode,
+                                              expected_renderer=build)
         if (not isinstance(receipt, dict) or set(receipt) !=
                 {'schema_version', 'package_sha256', 'view', 'mode', 'renderer_build'} or
                 type(receipt['schema_version']) is not int or receipt['schema_version'] != 1 or
@@ -190,10 +264,12 @@ def _confirmed_view(store, cache, state, mode):
         return None
 
 
-def _spawn(shell, view, profile, session):
-    return subprocess.Popen([str(shell), '--view', str(view.parent), '--profile', str(profile), '--session', session,
-                             '--cache-root', str(view.parent.parent)],
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def _spawn(shell, view, profile, session, *, cache=None, visitor=False):
+    command = [str(shell), '--view', str(view.parent), '--profile', str(profile), '--session', session,
+               '--cache-root', str(cache or view.parent.parent)]
+    if visitor:
+        command.append('--feed-bridge')
+    return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _check_storage(shell, roots):
@@ -242,7 +318,7 @@ def _await_ready(process, profile, session, timeout):
 
 
 @contextmanager
-def display_session(store_root, cache_root, state_root, profile_root, shell, *, mode='kiosk', startup_timeout=20):
+def display_session(store_root, cache_root, state_root, profile_root, shell, *, mode='kiosk', startup_timeout=20, visitor=None):
     """Hold coordinator ownership until exit; try at most current then last confirmed."""
     if mode not in ('kiosk', 'tv'):
         raise PackageError('unsupported_display_mode')
@@ -272,7 +348,7 @@ def display_session(store_root, cache_root, state_root, profile_root, shell, *, 
                 process = None
                 try:
                     token = uuid.uuid4().hex
-                    process = _spawn(shell, view, profile, token)
+                    process = _spawn(shell, view, profile, token, cache=cache, visitor=visitor is not None)
                     _await_ready(process, profile, token, startup_timeout)
                     _save_ready(view, state, mode, process)
                 except (PackageError, OSError, ValueError, KeyError, TypeError, RecursionError) as error:
@@ -289,7 +365,8 @@ def display_session(store_root, cache_root, state_root, profile_root, shell, *, 
                     raise
                 try:
                     yielded = True
-                    yield DisplayRun(process, view, fallback, store, cache, state, profile, token, mode)
+                    yield DisplayRun(process, view, fallback, store, cache, state, profile, token, mode,
+                                     visitor=visitor)
                 finally:
                     _stop(process)
                 return

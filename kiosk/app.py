@@ -1,4 +1,4 @@
-from flask import Flask, render_template, send_from_directory
+from flask import Flask, abort, render_template, send_from_directory
 
 from kiosk.config import Config
 from kiosk.core.i18n import translate
@@ -41,6 +41,8 @@ def create_app(config_overrides=None):
 
     @app.get("/static/<path:filename>", endpoint="static")
     def static_file(filename):
+        if filename.startswith("uploads/mvp/"):
+            abort(404)
         if filename.startswith("uploads/"):
             return send_from_directory(app.config["PUBLIC_UPLOAD_DIR"], filename.removeprefix("uploads/"))
 

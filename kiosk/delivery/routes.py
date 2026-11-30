@@ -111,6 +111,38 @@ def status():
     return jsonify(state()._device(device()))
 
 
+@device_delivery.post('/feed/<action>')
+@guarded
+def feed_visitor(action):
+    workspace = current_app.extensions.get('roaming_workspace')
+    if not workspace or not workspace.mvp_feed:
+        raise DeliveryError('feed_unavailable', 404)
+    if workspace.fenced():
+        raise DeliveryError('feed_unavailable', 409)
+    owner = device()
+    value = body()
+    fields(value, 'package payload')
+    digest(value['package'])
+    with state().connection(write=False) as db:
+        row = db.execute('SELECT package_id,metadata_hash,configuration FROM page_assignments WHERE device_id=?',
+                         (owner['device_id'],)).fetchone()
+        if (row is None or value['package'] != row['package_id']
+                or decode(bytes(row['configuration']))['mode'] != 'kiosk'):
+            raise DeliveryError('feed_assignment_refused', 403)
+    from .publication import page_variant
+    root, metadata = page_variant(state(), row['package_id'], row['metadata_hash'])
+    from kiosk.publication.page_release import PAGE_ENTRYPOINT, _decode_content
+    raw = _plain_path(root / 'package', PAGE_ENTRYPOINT).read_bytes()
+    if sha(raw) != metadata['content_sha256']:
+        raise DeliveryError('feed_assignment_refused', 403)
+    content = _decode_content(raw)
+    if content.get('feed_version') != 1:
+        raise DeliveryError('feed_assignment_refused', 403)
+    posts = {str(event['id']) for event in content['events']}
+    return jsonify(current_app.extensions['feed_visitors'].submit(
+        owner['device_id'], action, value['payload'], allowed_posts=posts))
+
+
 @device_delivery.post('/device/renew')
 @guarded
 def renew():

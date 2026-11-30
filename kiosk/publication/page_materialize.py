@@ -18,6 +18,7 @@ PAGE_ENTRYPOINT = page_release.PAGE_ENTRYPOINT
 MAX_PAGE_FILES = 10001
 MAX_PAGE_FILE_BYTES = 64 * 1024 * 1024
 MAX_PAGE_BYTES = 192 * 1024 * 1024
+MAX_FEED_BYTES = 120 * 1024 * 1024
 
 _KIOSK_ROOT = Path(__file__).resolve().parents[1]
 PAGE_ASSETS = _KIOSK_ROOT / 'static' / 'js'
@@ -63,13 +64,14 @@ def materialize(content, revision_sha256, uploads_dir):
     content_bytes = encode(content)
     if len(content_bytes) > page_release.MAX_DOCUMENT_BYTES:
         _fail('page_release_document_limit')
-    references = page_release._image_paths(content)
+    references = page_release.media_paths(content)
+    maximum = MAX_FEED_BYTES if 'feed_version' in content else MAX_PAGE_BYTES
     package_files = {PAGE_ENTRYPOINT: content_bytes}
     total = len(content_bytes)
     for name in sorted(references):
         payload = _image_bytes(uploads_dir, name)
         total += len(payload)
-        if total > MAX_PAGE_BYTES:
+        if total > maximum:
             _fail('page_release_package_inventory')
         package_files[name] = payload
     if len(package_files) + 1 > MAX_PAGE_FILES:
@@ -85,7 +87,7 @@ def materialize(content, revision_sha256, uploads_dir):
         'kind': 'pages',
         'revision': revision_sha256,
         'renderer': authority.PAGE_RENDERER,
-        'resource_contract': 1,
+        'resource_contract': page_release.FEED_RESOURCE_CONTRACT if 'feed_version' in content else 1,
         'files': files,
         'entrypoints': [PAGE_ENTRYPOINT],
     }
@@ -113,7 +115,7 @@ def materialize(content, revision_sha256, uploads_dir):
     return {'content': content_bytes, 'files': transport, 'publication': publication}
 
 
-def prepare_page_publication(workspace, state, secret, targets, parents, uploads_dir):
+def prepare_page_publication(workspace, state, secret, targets, parents, uploads_dir, *, verify_media=None):
     """Freeze the current page plan and materialize every exact target variant.
 
     Target selection is server-managed delivery configuration, not request-provided
@@ -148,6 +150,8 @@ def prepare_page_publication(workspace, state, secret, targets, parents, uploads
         content = page_release.project_target(context['revision'], device_id, projection)
         artifact = materialize(content, page_release.revision_sha256(context['revision']),
                                uploads_dir)
+        if 'feed_version' in content and verify_media is not None:
+            verify_media(artifact['files'])
         requests.append({
             'device_id': device_id,
             'projection': projection,

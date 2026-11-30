@@ -118,6 +118,35 @@ class ContentClient:
         return self._request('POST', '/service/v1/draft/ready', dict(
             secret=secret, identity=identity, version=version))
 
+    def feed(self, operation, secret, *, payload=None, identity=None):
+        prefix = '/service/v1/feed'
+        if operation in ('configure', 'draft', 'ready', 'uploads'):
+            return self._request('POST', f'{prefix}/{operation}', dict(payload or {}, secret=secret))
+        if operation in ('inbox', 'targets'):
+            return self._request('GET', f'{prefix}/{operation}', headers={'X-Kiosk-Content-Session': secret})
+        if not isinstance(identity, str) or not identity.isascii():
+            raise ContentRefused('feed_identity_refused', 400)
+        import re
+        if operation == 'legacy-preview' and len(identity) <= 512 and all(
+                re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*', part) for part in identity.split('/')):
+            return self._request('GET', f'{prefix}/legacy-preview/{identity}',
+                                 headers={'X-Kiosk-Content-Session': secret},
+                                 binary=True, limit=MAX_ARTIFACT)
+        if operation == 'preview' and re.fullmatch(r'[0-9a-f]{32}\.(jpg|jpeg|png|mp4)', identity):
+            return self._request('GET', f'{prefix}/preview/{identity}',
+                                 headers={'X-Kiosk-Content-Session': secret},
+                                 binary=True, limit=MAX_ARTIFACT)
+        if not re.fullmatch(r'[0-9a-f]{32}', identity):
+            raise ContentRefused('feed_identity_refused', 400)
+        upload = f'{prefix}/uploads/{identity}'
+        if operation == 'write':
+            return self._request('POST', upload, dict(payload, secret=secret))
+        if operation == 'finish':
+            return self._request('POST', upload + '/finish', {'secret': secret})
+        if operation == 'status':
+            return self._request('GET', upload, headers={'X-Kiosk-Content-Session': secret})
+        raise ContentRefused('feed_operation_refused', 400)
+
     def save_settings(self, secret, expected_version, values):
         return self._request('POST', '/service/v1/settings', dict(
             secret=secret, expected_version=expected_version, values=values))

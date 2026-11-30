@@ -11,8 +11,8 @@ def stage6ReviewManifestSha256 = providers.gradleProperty('kioskReviewManifestSh
 def stage6Renderer = [
     js: rootProject.file('../kiosk/static/js/page_display.js'),
     css: rootProject.file('../kiosk/static/css/page_display.css'),
-    jsSha256: '3528358ae2bb2f8a85d2c5f58fed6ba8b1c98ea37d842931460657e6f063e20d',
-    cssSha256: 'd3fd8af903cacb3e5e5d33df69663002bfb3a9157f432997e448c8d8266a54cf'
+    jsSha256: '1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d',
+    cssSha256: 'a96e9cb0075b2d9ffc6de57c1bb9077f45cd1df9f8c2be95a0ecd45b1624cfad'
 ]
 android {
     namespace = 'org.kiosk.harness'

@@ -405,6 +405,9 @@ class DeliveryState(ProfileState):
             if row['mode'] == 'local' or row['capabilities'] is None:
                 continue
             capabilities = decode(bytes(row['capabilities']))
+            feed_renderer = getattr(self, 'feed_renderer', None)
+            if feed_renderer is not None and capabilities.get('pages_renderer') != feed_renderer:
+                continue
             if row['mode'] not in capabilities['modes']:
                 continue
             orientation = row['orientation']

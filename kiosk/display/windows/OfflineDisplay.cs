@@ -20,6 +20,7 @@ public sealed class ViewDescriptor {
     public string revision { get; set; }
     public string mode { get; set; }
     public string package_sha256 { get; set; }
+    public int feed_version { get; set; }
     public List<ViewFile> files { get; set; }
 }
 
@@ -28,6 +29,7 @@ public sealed class LocalView {
     public readonly Dictionary<string, ViewFile> Files = new Dictionary<string, ViewFile>(StringComparer.Ordinal);
     readonly string root;
     public readonly string Key, PackageIdentity, Mode, Renderer, Kind;
+    public readonly bool Feed;
 
     public static string PlainDirectory(string value) {
         string full = Path.GetFullPath(value);
@@ -65,6 +67,7 @@ public sealed class LocalView {
         if (path == "page_display.css") return "text/css; charset=utf-8";
         if (!path.StartsWith("static/uploads/", StringComparison.Ordinal)) return null;
         switch (Path.GetExtension(path).ToLowerInvariant()) {
+            case ".mp4": return path.StartsWith("static/uploads/mvp/", StringComparison.Ordinal) ? "video/mp4" : null;
             case ".jpg": case ".jpeg": return "image/jpeg";
             case ".png": return "image/png";
             case ".webp": return "image/webp";
@@ -105,14 +108,19 @@ public sealed class LocalView {
         }
         if (Kind == "pages") {
             if (!Files.ContainsKey("index.html") || !Files.ContainsKey("page_display.js") ||
-                !Files.ContainsKey("page_display.css") || !Files.ContainsKey("page_bootstrap.js") ||
-                Files["page_display.js"].sha256 != "@PAGE_RENDERER_JS_SHA256@" ||
-                Files["page_display.css"].sha256 != "@PAGE_RENDERER_CSS_SHA256@")
+                !Files.ContainsKey("page_display.css") || !Files.ContainsKey("page_bootstrap.js"))
                 throw new InvalidDataException("renderer_mismatch");
+            string js = Files["page_display.js"].sha256, css = Files["page_display.css"].sha256;
+            bool current = js == "@PAGE_RENDERER_JS_SHA256@" && css == "@PAGE_RENDERER_CSS_SHA256@";
+            bool previous = js == "3528358ae2bb2f8a85d2c5f58fed6ba8b1c98ea37d842931460657e6f063e20d" &&
+                            css == "d3fd8af903cacb3e5e5d33df69663002bfb3a9157f432997e448c8d8266a54cf";
+            if ((!current && !previous) || (view.feed_version != 0 && (view.feed_version != 1 || !current)))
+                throw new InvalidDataException("renderer_mismatch");
+            Feed = view.feed_version == 1;
         } else if (!Files.ContainsKey("index.html") || !Files.ContainsKey("events.js") ||
                    !Files.ContainsKey("events.css") ||
                    Files["events.js"].sha256 != "@RENDERER_JS_SHA256@" ||
-                   Files["events.css"].sha256 != "@RENDERER_CSS_SHA256@")
+                   Files["events.css"].sha256 != "@RENDERER_CSS_SHA256@" || view.feed_version != 0)
             throw new InvalidDataException("renderer_mismatch");
     }
 
@@ -130,6 +138,25 @@ public sealed class LocalView {
             }
             if (input.ReadByte() != -1 || Digest(bytes) != entry.sha256) throw new InvalidDataException("view_integrity");
             return bytes;
+        }
+    }
+
+    public FileStream OpenVideo(string relative) {
+        ViewFile entry = Files[relative];
+        if (Kind != "pages" || Mime(relative) != "video/mp4" || entry.size <= 0 ||
+            entry.size > 25 * 1024 * 1024) throw new InvalidDataException("video_refused");
+        var input = new FileStream(FilePath(relative), FileMode.Open, FileAccess.Read, FileShare.Read);
+        try {
+            using (var hash = SHA256.Create()) {
+                string digest = BitConverter.ToString(hash.ComputeHash(input)).Replace("-", "").ToLowerInvariant();
+                if (input.Length != entry.size || digest != entry.sha256)
+                    throw new InvalidDataException("view_integrity");
+            }
+            input.Position = 0;
+            return input;
+        } catch {
+            input.Dispose();
+            throw;
         }
     }
 
@@ -224,10 +251,11 @@ public static class OfflineDisplay {
                 return admin.StartupFailed ? 1 : 0;
             }
             if (args.Length < 4 || args[0] != "--view" || args[2] != "--profile") return 2;
-            bool diagnostics = false;
+            bool diagnostics = false, visitorBridge = false;
             string session = "", cacheRoot = "";
             for (int i = 4; i < args.Length; i++) {
                 if (args[i] == "--diagnostics" && !diagnostics) diagnostics = true;
+                else if (args[i] == "--feed-bridge" && !visitorBridge) visitorBridge = true;
                 else if (args[i] == "--session" && session.Length == 0 && i + 1 < args.Length) {
                     session = args[++i];
                     if (!System.Text.RegularExpressions.Regex.IsMatch(session, "\\A[0-9a-f]{32}\\z")) return 2;
@@ -235,8 +263,14 @@ public static class OfflineDisplay {
                     cacheRoot = LocalView.PlainDirectory(args[++i]);
                 } else return 2;
             }
-            if (cacheRoot.Length != 0 && (session.Length == 0 ||
-                !String.Equals(Path.GetDirectoryName(Path.GetFullPath(args[1])), cacheRoot, StringComparison.OrdinalIgnoreCase))) return 2;
+            if (cacheRoot.Length != 0) {
+                string viewParent = Path.GetDirectoryName(Path.GetFullPath(args[1]));
+                if (session.Length == 0 ||
+                        (!String.Equals(viewParent, cacheRoot, StringComparison.OrdinalIgnoreCase) &&
+                         !String.Equals(viewParent, Path.Combine(cacheRoot, "pages"), StringComparison.OrdinalIgnoreCase)))
+                    return 2;
+            }
+            if (visitorBridge && cacheRoot.Length == 0) return 2;
             var content = new LocalView(args[1]);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -250,7 +284,7 @@ public static class OfflineDisplay {
             using (var lease = new FileStream(Path.Combine(profile, "display.lock"), FileMode.OpenOrCreate,
                                               FileAccess.ReadWrite, FileShare.None)) {
                 using (var storage = new RuntimeStorage(profile)) {
-                    var window = new DisplayWindow(content, profile, diagnostics, session, cacheRoot, storage.BrowserDirectory);
+                    var window = new DisplayWindow(content, profile, diagnostics, session, cacheRoot, storage.BrowserDirectory, visitorBridge);
                     storage.StartWatch(reason => {
                         try {
                             byte[] data = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(
