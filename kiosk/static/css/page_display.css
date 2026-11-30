@@ -392,6 +392,15 @@
 }
 
 
+.kpd.kfeed {
+    height: 100vh;
+    height: 100dvh;
+}
+
+body:has(> main > .kfeed) {
+    margin: 0;
+}
+
 .kfeed__content {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto auto;

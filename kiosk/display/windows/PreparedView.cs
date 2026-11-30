@@ -16,20 +16,24 @@ public sealed class PreparedView : IDisposable {
     static readonly string IndexUrl = LocalView.Origin + "/index.html";
     bool navigated;
     public bool VisitorEnabled { get; private set; }
+    public string StartupDiagnostic { get; private set; }
     bool disposed;
     public PreparedView(LocalView view) { View = view; }
     public async Task<bool> Initialize(CoreWebView2Environment environment, Action<bool> resource, Action blocked,
             bool visitor, string feedState, bool suspend) {
         var work = InitializeCore(environment, resource, blocked, visitor, feedState, suspend);
         var result = await Task.WhenAny(work, Task.Delay(15000));
+        if (result != work) StartupDiagnostic = "prepare_timeout";
         return result == work && await work;
     }
     async Task<bool> InitializeCore(CoreWebView2Environment environment, Action<bool> resource, Action blocked,
             bool visitor, string feedState, bool suspend) {
+        string phase = "environment";
         try {
             await Browser.EnsureCoreWebView2Async(environment);
             if (disposed) return false;
             var core = Browser.CoreWebView2;
+            phase = "settings";
             core.Settings.AreHostObjectsAllowed = false;
             VisitorEnabled = View.Feed && View.Mode == "kiosk" && visitor;
             core.Settings.IsWebMessageEnabled = VisitorEnabled;
@@ -59,6 +63,7 @@ public sealed class PreparedView : IDisposable {
             core.NewWindowRequested += (s, e) => e.Handled = true;
             core.DownloadStarting += (s, e) => e.Cancel = true;
             core.PermissionRequested += (s, e) => e.State = CoreWebView2PermissionState.Deny;
+            phase = "resource_filter";
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (s, e) => {
                 string path = View.AllowedPath(e.Request.Uri, e.Request.Method);
@@ -80,6 +85,7 @@ public sealed class PreparedView : IDisposable {
                 }
             };
             if (View.Feed) {
+                phase = "feed_bootstrap";
                 string script = "Object.defineProperties(window, {" +
                     "__kioskFeedHost: {value:" + (VisitorEnabled ? "true" : "false") + "}," +
                     "__kioskFeedState: {value:" + feedState + "}," +
@@ -91,9 +97,13 @@ public sealed class PreparedView : IDisposable {
                         requested(this, message.WebMessageAsJson);
                 };
             }
+            phase = "navigation";
             core.Navigate(IndexUrl);
             return await ready.Task && !disposed;
-        } catch { return false; }
+        } catch (Exception failure) {
+            StartupDiagnostic = phase + "_" + failure.HResult.ToString("X8");
+            return false;
+        }
     }
 
     public async Task<string> FreezeForSwitch(bool foreground) {

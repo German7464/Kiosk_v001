@@ -69,6 +69,7 @@ public final class StoredHarnessActivity extends Activity {
     }
     void configureRoot(java.nio.file.Path root){if(created)throw new IllegalStateException("activity_already_created");configuredRoot=root;}
     void configureAdmission(PreparedAdmission.VerifierProvider verifiers){if(created)throw new IllegalStateException("activity_already_created");admissionVerifiers=verifiers;}
+    private boolean mvpProfile(){return getPackageName().endsWith(".mvpfeed");}
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);created=true;
         if(admissionVerifiers==PreparedAdmission.UNAVAILABLE)try{
@@ -92,7 +93,7 @@ public final class StoredHarnessActivity extends Activity {
             publisherRoot.setOnClickListener(v->choosePublisherRoot());
             LinearLayout adminRow=new LinearLayout(this);root.addView(adminRow);
             try {
-                software=SoftwareUpdateClient.load(this,delivery);
+                if(!mvpProfile()) software=SoftwareUpdateClient.load(this,delivery);
                 if(software!=null){
                     Button softwareButton=new Button(this);
                     softwareButton.setText("Software updates");adminRow.addView(softwareButton);
@@ -112,8 +113,10 @@ public final class StoredHarnessActivity extends Activity {
                 .setNegativeButton("Cancel",null).setPositiveButton("Confirm",(d,w)->network.execute(()->{try{delivery.reenroll();delivery.authorize();nativeStatus("Waiting for administrator approval. Code "+delivery.humanCode()+".");ui.post(()->{showPairing();scheduleDelivery(0);});}catch(Exception e){nativeStatus("Re-enrollment refused; check trusted time and bootstrap expiry.");}})).show();});
         }
         LinearLayout controls=new LinearLayout(this);installA=new Button(this);installB=new Button(this);
-        installA.setText("Install / resume A");installB.setText("Install / resume B");controls.addView(installA);controls.addView(installB);root.addView(controls);
-        LinearLayout modes=new LinearLayout(this);kiosk=new Button(this);tv=new Button(this);kiosk.setText("Kiosk mode");tv.setText("TV mode");modes.addView(kiosk);modes.addView(tv);root.addView(modes);
+        installA.setText("Install / resume A");installB.setText("Install / resume B");controls.addView(installA);controls.addView(installB);
+        if(!mvpProfile()) root.addView(controls);
+        LinearLayout modes=new LinearLayout(this);kiosk=new Button(this);tv=new Button(this);kiosk.setText("Kiosk mode");tv.setText("TV mode");modes.addView(kiosk);modes.addView(tv);
+        if(!mvpProfile()) root.addView(modes);
         frame=new FrameLayout(this);message=new TextView(this);message.setGravity(Gravity.CENTER);frame.addView(message,new FrameLayout.LayoutParams(-1,-1));root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         try{store=new FixturePublicationStore(configuredRoot==null?getFilesDir().getCanonicalFile().toPath().resolve("fixture-publications"):configuredRoot,faults,admissionVerifiers);}
@@ -620,12 +623,15 @@ public final class StoredHarnessActivity extends Activity {
         }
         if(watchdog!=null)ui.removeCallbacks(watchdog);
         state=active==null?"failed":"ready_previous_retained";
-        if(active==null){setDisplayOnly(false);visible=null;visibleMode=null;message.setText("No usable saved offline publication. Use a fixed fixture button or close and explicitly relaunch.");message.setVisibility(View.VISIBLE);}
+        if(active==null){setDisplayOnly(false);visible=null;visibleMode=null;message.setText(mvpProfile()
+            ? "Нет сохранённого выпуска. Подключите устройство и синхронизируйте ленту."
+            : "No usable saved offline publication. Use a fixed fixture button or close and explicitly relaunch.");message.setVisibility(View.VISIBLE);}
         Log.w("StoredHarness",code);done();
     }
     private void controls(boolean enabled){installA.setEnabled(enabled);installB.setEnabled(enabled);kiosk.setEnabled(enabled);tv.setEnabled(enabled);}
     private void done(){busy=false;controls(true);update();snapshot();if("ready".equals(state))scheduleSoftware(0);}
-    private void update(){status.setText("DEVELOPMENT playback; admission unverified\nstate="+state+" selected="+selectedMode+"\nvisible="+(visible==null?"none":visible)+" mode="+visibleMode);}
+    private void update(){status.setText((mvpProfile()?"Kiosk · Лента":"DEVELOPMENT playback; admission unverified")
+        +"\nstate="+state+" selected="+selectedMode+"\nvisible="+(visible==null?"none":visible)+" mode="+visibleMode);}
     private void snapshot(){
         String actualVisible=visible,actualState=state,actualMode=visibleMode;
         worker.execute(()->{

@@ -19,7 +19,7 @@ public final class PageReleaseProtocol {
     public static final String KIND="page-publication", RENDERER="pages-v1", ENTRYPOINT="data/page-release.json";
     public static final String PROFILE=DeliveryProtocol.PROFILE;
     public static final String SHIPPED_JS_SHA256="1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d";
-    public static final String SHIPPED_CSS_SHA256="a96e9cb0075b2d9ffc6de57c1bb9077f45cd1df9f8c2be95a0ecd45b1624cfad";
+    public static final String SHIPPED_CSS_SHA256="0ca6ba0516200fe629fefff12036b07955dac11734afcaa3bbcb49ce0a77c763";
     public static final byte[] DOMAIN="Kiosk/PageRelease/v2\0".getBytes(StandardCharsets.US_ASCII);
     public static final byte[] PLAN_DOMAIN="Kiosk/PageReleasePlan/v2\0".getBytes(StandardCharsets.US_ASCII);
     public static final byte[] RENDERER_DOMAIN="Kiosk/PagesRenderer/v1\0".getBytes(StandardCharsets.US_ASCII);

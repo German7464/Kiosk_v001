@@ -220,7 +220,7 @@ class PageViewTests(unittest.TestCase):
         self.assertEqual(pin['js_sha256'],
                          '1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d')
         self.assertEqual(pin['css_sha256'],
-                         'a96e9cb0075b2d9ffc6de57c1bb9077f45cd1df9f8c2be95a0ecd45b1624cfad')
+                         '0ca6ba0516200fe629fefff12036b07955dac11734afcaa3bbcb49ce0a77c763')
         with patch.object(page_view, 'PAGE_JS_SHA256', '0' * 64):
             with self.assertRaisesRegex(Exception, 'asset_pin'):
                 page_view.renderer_pin()

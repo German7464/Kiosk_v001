@@ -30,7 +30,7 @@ public sealed class DisplayWindow : Form {
     readonly Timer commands = new Timer { Interval = 500 };
     readonly Timer diagnostics = new Timer { Interval = 1000 };
     bool switching, diagnosticBusy, closing;
-    string requestId = "", switchState = "idle", runtimeVersion = "unavailable";
+    string requestId = "", switchState = "idle", runtimeVersion = "unavailable", prepareDiagnostic = "";
     int accepted, denied, blocked, switchesCompleted, switchesFailed;
     int diagnosticSamples, diagnosticTransitions, diagnosticFailures;
     string diagnosticCounter = "";
@@ -50,7 +50,8 @@ public sealed class DisplayWindow : Form {
                 process_id = processId, feed_version = active != null && active.View.Feed ? 1 : 0,
                 browser_process_id = active == null || active.Browser.CoreWebView2 == null ? 0 : active.Browser.CoreWebView2.BrowserProcessId,
                 navigation_success = active != null && !StartupFailed, renderer_ready = active != null && !StartupFailed,
-                startup_failed = StartupFailed, view_key = active == null ? "" : active.View.Key,
+                  startup_failed = StartupFailed, prepare_diagnostic = prepareDiagnostic,
+                  view_key = active == null ? "" : active.View.Key,
                 package_sha256 = active == null ? "" : active.View.PackageIdentity,
                 mode = active == null ? initial.Mode : active.View.Mode, switch_request_id = requestId, switch_state = switchState,
                 switches_completed = switchesCompleted, switches_failed = switchesFailed,
@@ -87,8 +88,10 @@ public sealed class DisplayWindow : Form {
             allowed => { if (allowed) accepted++; else denied++; Status(); },
             () => { blocked++; Status(); }, visitorBridge, feedState, active != null || !Foreground);
         if (!ready || closing) {
+            prepareDiagnostic = candidate.StartupDiagnostic ?? "document_not_ready";
             candidate.Dispose(); if (pending == candidate) pending = null; return false;
         }
+        prepareDiagnostic = "";
         var old = active;
         candidate.Browser.BringToFront();
         active = candidate; pending = null; pageVisitorId = 0;

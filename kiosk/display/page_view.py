@@ -22,7 +22,7 @@ PAGE_BOOTSTRAP = 'page_bootstrap.js'
 # Canonical cross-platform LF bytes. A CRLF checkout must fail closed instead of
 # deriving a different renderer identity from platform-dependent line endings.
 PAGE_JS_SHA256 = '1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d'
-PAGE_CSS_SHA256 = 'a96e9cb0075b2d9ffc6de57c1bb9077f45cd1df9f8c2be95a0ecd45b1624cfad'
+PAGE_CSS_SHA256 = '0ca6ba0516200fe629fefff12036b07955dac11734afcaa3bbcb49ce0a77c763'
 LEGACY_RENDERER = ('3528358ae2bb2f8a85d2c5f58fed6ba8b1c98ea37d842931460657e6f063e20d',
                    'd3fd8af903cacb3e5e5d33df69663002bfb3a9157f432997e448c8d8266a54cf')
 ALLOWED_CACHE_RENDERERS = {(PAGE_JS_SHA256, PAGE_CSS_SHA256), LEGACY_RENDERER}
