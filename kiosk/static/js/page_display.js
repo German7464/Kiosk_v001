@@ -208,6 +208,955 @@
         return referenced ? {available: false, path: null} : null;
     }
 
+    const FEED_TIMING = Object.freeze({
+        card: 10000, frame: 5000, reading: 20000, paused: 60000,
+        ended: 15000, stalled: 8000, formWarning: 75000, formExpiry: 90000,
+    });
+
+    function feedEntries(options, mode) {
+        const labels = new Map((Array.isArray(options.tags) ? options.tags : [])
+            .filter(isRecord).map((tag) => [eventIdentifier(tag.id), asText(tag.name)]));
+        const seen = new Set();
+
+        function resolve(reference, extension) {
+            if (typeof reference !== "string"
+                || !/^\/static\/uploads\/(?:[a-z0-9_-]+\/)*[a-z0-9_.-]+\.[a-z0-9]+$/i.test(reference)
+                || !extension.test(reference)) {
+                return null;
+            }
+            return mediaPath(options.media, reference);
+        }
+
+        return (Array.isArray(options.events) ? options.events : []).flatMap((event) => {
+            if (!isRecord(event)) {
+                return [];
+            }
+            const id = eventIdentifier(event.id);
+            if (!id || seen.has(id)) {
+                return [];
+            }
+            seen.add(id);
+            const gallery = (Array.isArray(event.gallery) ? event.gallery : []).slice(0, 3)
+                .map((reference) => resolve(reference, /\.(?:jpeg|jpg|png)$/i));
+            const legacy = displayMediaAvailability(event, mode, options.media);
+            const video = resolve(event.video, /\.mp4$/i);
+            const short = asText(event.short_description);
+            const full = asText(event.text) || asText(event.full_description) || asText(event.description) || short;
+            return [{
+                id, title: asText(event.title, "Без заголовка"),
+                author: asText(event.author_name).trim() || "Автор не указан",
+                short: short || full, full, gallery: gallery.length ? gallery : (legacy ? [legacy.path] : []),
+                video, missingVideo: Boolean(event.video && !video),
+                tags: (Array.isArray(event.tag_ids) ? event.tag_ids.map((value) => labels.get(eventIdentifier(value)))
+                    : (Array.isArray(event.tags) ? event.tags.map((tag) => asText(tag)) : [])).filter(Boolean),
+            }];
+        });
+    }
+
+    function mountFeed(container, initial, documentObject) {
+        const windowObject = documentObject.defaultView;
+        const root = create(documentObject, "section", "kpd kfeed");
+        const content = create(documentObject, "div", "kfeed__content");
+        const card = create(documentObject, "article", "kfeed__card");
+        const title = create(documentObject, "h1", "kfeed__title");
+        const author = create(documentObject, "p", "kfeed__author");
+        const description = create(documentObject, "p", "kfeed__description");
+        const tags = create(documentObject, "ul", "kfeed__tags");
+        const stage = create(documentObject, "div", "kfeed__media");
+        const asset = create(documentObject, "div", "kfeed__asset");
+        const controls = create(documentObject, "div", "kfeed__video-controls");
+        const galleryControls = create(documentObject, "div", "kfeed__gallery-controls");
+        const footer = create(documentObject, "nav", "kfeed__footer");
+        const status = create(documentObject, "p", "kfeed__status");
+        const modal = create(documentObject, "div", "kfeed__modal");
+        const listeners = [];
+        const timers = new Map();
+        const likes = new Map();
+        const pendingLikes = new Map();
+        let options = initial;
+        let mode;
+        let entries = [];
+        let index = 0;
+        let frame = 0;
+        let pinned = false;
+        let reading = false;
+        let expandedText = false;
+        let destroyed = false;
+        let player = null;
+        let manual = null;
+        let dialog = null;
+        let queued = null;
+        let pointer = null;
+        let session = null;
+        let volume = 100;
+        let lastVolume = 100;
+        let manualPosition = 0;
+        let nativeFullscreen = false;
+        let failure = false;
+        let suspended = false;
+
+        root.setAttribute("aria-label", "Лента публикаций");
+        footer.setAttribute("aria-label", "Управление лентой");
+        description.setAttribute("tabindex", "0");
+        status.setAttribute("role", "status");
+        modal.setAttribute("role", "dialog");
+        modal.setAttribute("aria-modal", "true");
+        modal.setAttribute("aria-label", "Обратная связь");
+
+        function listen(node, type, callback, options) {
+            node.addEventListener(type, callback, options);
+            return () => node.removeEventListener(type, callback, Boolean(options?.capture));
+        }
+
+        function on(node, type, callback, options) {
+            listeners.push(listen(node, type, callback, options));
+        }
+
+        function button(label, event, ariaLabel) {
+            const node = create(documentObject, "button", "kfeed__button", label);
+            node.type = "button";
+            if (ariaLabel) {
+                node.setAttribute("aria-label", ariaLabel);
+            }
+            on(node, "click", event);
+            return node;
+        }
+
+        function append(parent, ...nodes) {
+            for (const node of nodes) {
+                parent.appendChild(node);
+            }
+        }
+
+        function clearTimer(name) {
+            if (timers.has(name)) {
+                windowObject.clearTimeout(timers.get(name));
+                timers.delete(name);
+            }
+        }
+
+        function later(name, delay, callback) {
+            clearTimer(name);
+            if (destroyed || (inactive() && name !== "formWarn" && name !== "formExpire")) {
+                return;
+            }
+            timers.set(name, windowObject.setTimeout(() => {
+                timers.delete(name);
+                if (!destroyed) {
+                    callback();
+                }
+            }, delay));
+        }
+
+        function nextId() {
+            const crypto = windowObject.crypto;
+            if (!crypto || typeof crypto.getRandomValues !== "function") {
+                throw new Error("Visitor session unavailable");
+            }
+            return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                (value) => value.toString(16).padStart(2, "0")).join("");
+        }
+
+        function current() {
+            return entries[index];
+        }
+
+        function inactive() {
+            return suspended || Boolean(documentObject.hidden);
+        }
+
+        function canReplace() {
+            return !destroyed && !dialog && (!manual || manual.phase === "ended");
+        }
+
+        function snapshot() {
+            return {postId: current()?.id || null, pinned, frame};
+        }
+
+        function safeBoundary() {
+            if (!canReplace()) {
+                return false;
+            }
+            if (queued) {
+                const next = queued;
+                queued = null;
+                apply(next, snapshot());
+                return true;
+            }
+            if (typeof options.onSafeBoundary === "function") {
+                options.onSafeBoundary(snapshot());
+            }
+            return false;
+        }
+
+        function note(text) {
+            status.textContent = text;
+            setHidden(status, !text);
+        }
+
+        function closeSession() {
+            session = null;
+            likes.clear();
+            pendingLikes.clear();
+            note("");
+            refreshControls();
+        }
+
+        function displayDescription() {
+            const entry = current();
+            description.textContent = entry ? (expandedText ? entry.full : entry.short) : "";
+            description.setAttribute("data-expanded", String(expandedText));
+            moreButton.setAttribute("aria-expanded", String(expandedText));
+            moreButton.textContent = expandedText ? "Свернуть текст" : "Читать текст";
+            setHidden(moreButton, !entry || mode === "tv" || (!expandedText && !entry.full));
+            setHidden(description, !description.textContent);
+        }
+
+        function refreshControls() {
+            const entry = current();
+            const playing = manual?.phase === "playing";
+            const busy = Boolean(dialog || playing);
+            previousButton.disabled = busy || entries.length < 2;
+            nextButton.disabled = busy || entries.length < 2;
+            pinButton.textContent = pinned ? "Снять фиксацию" : "Зафиксировать";
+            pinButton.setAttribute("aria-pressed", String(pinned));
+            likeButton.setAttribute("aria-pressed", String(Boolean(entry && likes.get(entry.id))));
+            likeButton.textContent = entry && likes.get(entry.id) ? "♥" : "♡";
+            likeButton.disabled = !entry || pendingLikes.get(entry.id)?.busy === true;
+            setHidden(pinButton, !entry);
+            setHidden(continueButton, !entry || (!pinned && !reading && !manual));
+            setHidden(likeButton, !entry);
+            setHidden(watchButton, !entry?.video || Boolean(manual));
+            setHidden(galleryControls, mode === "tv" || !entry || entry.gallery.length < 2);
+            galleryCount.textContent = entry?.gallery.length ? (frame + 1) + " / " + entry.gallery.length : "";
+            setHidden(controls, !manual);
+            playButton.textContent = playing ? "Пауза" : (manual?.phase === "error" ? "Повторить" : "Пуск");
+            muteButton.textContent = volume ? "Без звука" : "Вернуть звук";
+            muteButton.setAttribute("aria-pressed", String(volume === 0));
+            volumeText.textContent = volume + "%";
+        }
+
+        function schedule() {
+            clearTimer("cycle");
+            if (inactive() || dialog || !current()) {
+                return;
+            }
+            if (manual) {
+                if (!pinned && manual.phase === "ended") {
+                    later("cycle", FEED_TIMING.ended, () => {
+                        closeSession();
+                        showPost(index + 1);
+                    });
+                } else if (!pinned && manual.phase !== "playing") {
+                    later("cycle", FEED_TIMING.paused, resumeCycle);
+                }
+                return;
+            }
+            if (pinned) {
+                return;
+            }
+            if (reading) {
+                later("cycle", FEED_TIMING.reading, resumeCycle);
+                return;
+            }
+            if (!current().video || failure) {
+                if (failure && entries.length === 1 && current().gallery.length <= 1) {
+                    return;
+                }
+                later("cycle", current().gallery.length > 1 ? FEED_TIMING.frame : FEED_TIMING.card, () => {
+                    if (frame + 1 < current().gallery.length) {
+                        showFrame(frame + 1);
+                    } else {
+                        showPost(index + 1);
+                    }
+                });
+            }
+        }
+
+        function activity() {
+            if (mode === "tv" || dialog || !current()) {
+                return;
+            }
+            if (!manual) {
+                reading = true;
+                stopPlayback();
+            }
+            refreshControls();
+            schedule();
+        }
+
+        function resumeCycle() {
+            if (dialog) {
+                return;
+            }
+            reading = false;
+            pinned = false;
+            const wasManual = Boolean(manual);
+            if (wasManual) {
+                manualPosition = Number(player?.node.currentTime) || 0;
+                manual = null;
+                leaveFullscreen();
+            }
+            closeSession();
+            if (wasManual && safeBoundary()) {
+                return;
+            }
+            if (wasManual && failure) {
+                showAsset();
+            } else {
+                syncPlayback();
+            }
+            refreshControls();
+            schedule();
+        }
+
+
+        function clearPlayer() {
+            if (player) {
+                const previous = player;
+                player = null;
+                previous.dispose.forEach((remove) => remove());
+                previous.node.pause();
+                previous.node.removeAttribute("src");
+                previous.node.load();
+            }
+            clearTimer("stall");
+        }
+
+        function stopPlayback() {
+            if (player) {
+                player.playRequest += 1;
+                player.node.muted = true;
+                player.node.pause();
+            }
+            clearTimer("stall");
+        }
+
+        function syncPlayback() {
+            if (!player || failure) {
+                return;
+            }
+            if (inactive() || dialog || (manual ? manual.phase !== "playing" : pinned || reading)) {
+                stopPlayback();
+                return;
+            }
+            startPlayback();
+        }
+
+        function watchProgress() {
+            if (!player || inactive() || dialog) {
+                return;
+            }
+            const active = player;
+            const position = Number(active.node.currentTime);
+            if (position > active.progress + 0.02 || position < active.progress) {
+                active.progress = position;
+                clearTimer("stall");
+            }
+            if (!timers.has("stall")) {
+                later("stall", FEED_TIMING.stalled, () => {
+                    if (player === active) {
+                        mediaFailed(active);
+                    }
+                });
+            }
+        }
+
+        function startPlayback() {
+            const active = player;
+            const request = ++active.playRequest;
+            active.node.muted = !manual || volume === 0;
+            active.node.volume = volume / 100;
+            const failed = () => {
+                if (active === player && request === active.playRequest) {
+                    mediaFailed(active);
+                }
+            };
+            try {
+                const started = active.node.play();
+                started?.catch(failed);
+                if (active === player) {
+                    watchProgress();
+                }
+            } catch (_) {
+                failed();
+            }
+        }
+
+        function updateVideoTime() {
+            const node = player?.node;
+            const duration = Number(node?.duration) || 0;
+            const position = Number(node?.currentTime) || 0;
+            seek.disabled = !Number.isFinite(duration) || duration <= 0;
+            seek.max = seek.disabled ? "0" : String(duration);
+            seek.value = String(position);
+            function clock(seconds) {
+                const amount = Math.floor(seconds);
+                return Math.floor(amount / 60) + ":" + String(amount % 60).padStart(2, "0");
+            }
+            videoTime.textContent = clock(position) + " / " + clock(seek.disabled ? 0 : duration);
+        }
+
+        function mediaFailed(active) {
+            if (active !== player) {
+                return;
+            }
+            stopPlayback();
+            failure = true;
+            if (manual) {
+                manual.phase = "error";
+                manualPosition = Number(active.node.currentTime) || 0;
+                note("Видео недоступно. Нажмите «Повторить».");
+                refreshControls();
+                schedule();
+            } else if (dialog || reading || pinned || inactive() || entries.length === 1) {
+                clearPlayer();
+                asset.replaceChildren(create(documentObject, "span", "kfeed__missing", "Видео недоступно"));
+                schedule();
+            } else {
+                showPost(index + 1);
+            }
+        }
+
+        function videoEnded(active) {
+            if (active !== player) {
+                return;
+            }
+            clearTimer("stall");
+            if (dialog || inactive()) {
+                return;
+            }
+            if (!manual) {
+                if (!reading && !pinned) {
+                    showPost(index + 1);
+                }
+                return;
+            }
+            manual.phase = "ended";
+            if (!safeBoundary()) {
+                refreshControls();
+                schedule();
+            }
+        }
+
+        function showAsset() {
+            clearPlayer();
+            failure = false;
+            asset.replaceChildren();
+            const entry = current();
+            if (entry?.video) {
+                const node = create(documentObject, "video", "kfeed__picture");
+                const active = {node, dispose: [], progress: -1, playRequest: 0};
+                player = active;
+                function bind(type, handler) {
+                    active.dispose.push(listen(node, type, () => {
+                        if (player === active) {
+                            handler();
+                        }
+                    }));
+                }
+                bind("error", () => mediaFailed(active));
+                bind("ended", () => videoEnded(active));
+                bind("timeupdate", () => {
+                    updateVideoTime();
+                    if (!node.paused && !node.ended) {
+                        watchProgress();
+                    }
+                });
+                bind("loadedmetadata", () => {
+                    if (manual && manualPosition && Number.isFinite(node.duration)) {
+                        node.currentTime = Math.min(manualPosition, node.duration);
+                    }
+                    updateVideoTime();
+                });
+                node.preload = "auto";
+                node.muted = true;
+                node.setAttribute("playsinline", "");
+                node.setAttribute("aria-label", entry.title);
+                node.setAttribute("src", entry.video);
+                asset.appendChild(node);
+                syncPlayback();
+            } else if (entry?.missingVideo) {
+                asset.appendChild(create(documentObject, "span", "kfeed__missing", "Видео недоступно"));
+            } else if (entry?.gallery.length) {
+                const image = entry.gallery[frame] ? create(documentObject, "img", "kfeed__picture") : null;
+                if (image) {
+                    image.setAttribute("alt", entry.title);
+                    image.setAttribute("referrerpolicy", "no-referrer");
+                    image.setAttribute("src", entry.gallery[frame]);
+                    image.addEventListener("error", () => {
+                        if (image.parentNode === asset) {
+                            asset.replaceChildren(create(documentObject, "span", "kfeed__missing", "Изображение недоступно"));
+                        }
+                    }, {once: true});
+                    asset.appendChild(image);
+                } else {
+                    asset.appendChild(create(documentObject, "span", "kfeed__missing", "Изображение недоступно"));
+                }
+            }
+            setHidden(stage, !entry || !entry.video && !entry.missingVideo && !entry.gallery.length);
+        }
+
+        function showFrame(value) {
+            const count = current()?.gallery.length || 0;
+            if (!count) {
+                return;
+            }
+            frame = (value + count) % count;
+            showAsset();
+            refreshControls();
+            schedule();
+        }
+
+        function renderPost() {
+            const entry = current();
+            card.setAttribute("data-post-id", entry?.id || "");
+            title.textContent = entry?.title || "Публикаций пока нет";
+            author.textContent = entry?.author || "";
+            setHidden(author, !entry);
+            tags.replaceChildren(...(entry?.tags || []).map((name) => create(documentObject, "li", "", name)));
+            setHidden(tags, !entry?.tags.length);
+            displayDescription();
+            showAsset();
+            refreshControls();
+            schedule();
+        }
+
+        function showPost(value, initiated = false) {
+            if (!entries.length || dialog || (initiated && manual?.phase === "playing")) {
+                return;
+            }
+            pinned = false;
+            reading = initiated;
+            manual = null;
+            manualPosition = 0;
+            leaveFullscreen();
+            index = (value + entries.length) % entries.length;
+            frame = 0;
+            expandedText = false;
+            description.scrollTop = 0;
+            note("");
+            renderPost();
+            safeBoundary();
+        }
+
+        function setVolume(value) {
+            volume = Math.max(0, Math.min(100, value));
+            if (volume) {
+                lastVolume = volume;
+            }
+            if (player && manual && !inactive() && !dialog) {
+                player.node.volume = volume / 100;
+                player.node.muted = volume === 0;
+            }
+            refreshControls();
+            schedule();
+        }
+
+        function manualPlay() {
+            if (!current()?.video || dialog) {
+                return;
+            }
+            const previousPhase = manual?.phase;
+            if (previousPhase === "playing") {
+                manual.phase = "paused";
+                stopPlayback();
+            } else {
+                manual = {phase: "playing"};
+                note("");
+                if (!player || failure) {
+                    showAsset();
+                } else {
+                    if (previousPhase === "ended" || player.node.ended) {
+                        player.node.currentTime = 0;
+                    } else if (!previousPhase && manualPosition && Number.isFinite(player.node.duration)) {
+                        player.node.currentTime = Math.min(manualPosition, player.node.duration);
+                    }
+                    startPlayback();
+                }
+            }
+            refreshControls();
+            schedule();
+        }
+
+        function leaveFullscreen() {
+            stage.removeAttribute("data-fullscreen");
+            nativeFullscreen = false;
+            if (documentObject.fullscreenElement === stage && typeof documentObject.exitFullscreen === "function") {
+                documentObject.exitFullscreen().catch(() => {});
+            }
+        }
+
+        function toggleFullscreen() {
+            if (stage.getAttribute("data-fullscreen") === "true") {
+                leaveFullscreen();
+            } else {
+                stage.setAttribute("data-fullscreen", "true");
+                if (typeof stage.requestFullscreen === "function") {
+                    stage.requestFullscreen().then(() => {
+                        if (stage.getAttribute("data-fullscreen") === "true") {
+                            nativeFullscreen = true;
+                        } else {
+                            leaveFullscreen();
+                        }
+                    }).catch(() => {});
+                }
+            }
+            schedule();
+        }
+
+        function closeVideo() {
+            if (!manual) {
+                return false;
+            }
+            manualPosition = Number(player?.node.currentTime) || 0;
+            manual = null;
+            reading = true;
+            stopPlayback();
+            leaveFullscreen();
+            note("");
+            refreshControls();
+            schedule();
+            safeBoundary();
+            return true;
+        }
+
+
+        async function react() {
+            const entry = current();
+            if (!entry || pendingLikes.get(entry.id)?.busy) {
+                return;
+            }
+            activity();
+            if (typeof options.visitor?.react !== "function") {
+                note("Реакция недоступна без связи с сервером.");
+                return;
+            }
+            let request;
+            let activeSession;
+            try {
+                activeSession = session ||= nextId();
+                const liked = !likes.get(entry.id);
+                request = pendingLikes.get(entry.id);
+                if (!request || request.liked !== liked) {
+                    const payload = {post_id: entry.id, session: activeSession, liked, request_id: nextId()};
+                    request = {payload, liked, busy: false};
+                    pendingLikes.set(entry.id, request);
+                }
+                request.busy = true;
+                refreshControls();
+                const result = await options.visitor.react(request.payload);
+                if (destroyed || activeSession !== session) {
+                    return;
+                }
+                if (result?.liked !== liked) {
+                    throw new Error("Reaction not confirmed");
+                }
+                likes.set(entry.id, liked);
+                pendingLikes.delete(entry.id);
+                note("");
+            } catch (_) {
+                if (!destroyed && (!activeSession || activeSession === session)) {
+                    note("Реакция не подтверждена. Проверьте связь и попробуйте ещё раз.");
+                }
+            } finally {
+                if (request) {
+                    request.busy = false;
+                }
+                if (!destroyed) {
+                    refreshControls();
+                }
+            }
+        }
+
+        function warnForm() {
+            if (!dialog) {
+                return;
+            }
+            formWarning.textContent = "";
+            later("formWarn", FEED_TIMING.formWarning, () => {
+                formWarning.textContent = "Через 15 секунд форма очистится.";
+            });
+            later("formExpire", FEED_TIMING.formExpiry, () => closeForm(true));
+        }
+
+        function openForm() {
+            if (dialog) {
+                return;
+            }
+            dialog = {request: null, busy: false};
+            setHidden(discard, true);
+            stopPlayback();
+            leaveFullscreen();
+            setHidden(modal, false);
+            content.inert = true;
+            formInput.value = "";
+            formStatus.textContent = "";
+            formSend.disabled = false;
+            formInput.focus();
+            warnForm();
+            schedule();
+        }
+
+        function closeForm(force) {
+            if (!dialog) {
+                return false;
+            }
+            if (!force && formInput.value.trim()) {
+                setHidden(discard, false);
+                discardKeep.focus();
+                return true;
+            }
+            dialog = null;
+            clearTimer("formWarn");
+            clearTimer("formExpire");
+            formInput.value = "";
+            formStatus.textContent = "";
+            formWarning.textContent = "";
+            content.inert = false;
+            setHidden(modal, true);
+            feedbackButton.focus();
+            if (!safeBoundary()) {
+                syncPlayback();
+                schedule();
+            }
+            return true;
+        }
+
+        async function sendFeedback() {
+            const box = dialog;
+            const value = formInput.value.trim();
+            if (!box || box.busy || !value || value.length > 1000) {
+                return;
+            }
+            warnForm();
+            if (typeof options.visitor?.feedback !== "function") {
+                formStatus.textContent = "Сервер недоступен. Сообщение не отправлено.";
+                return;
+            }
+            try {
+                const activeSession = session ||= nextId();
+                if (!box.request || box.request.text !== value) {
+                    box.request = {session: activeSession, text: value, request_id: nextId()};
+                }
+                box.busy = true;
+                formSend.disabled = true;
+                const result = await options.visitor.feedback(box.request);
+                if (dialog !== box || destroyed) {
+                    return;
+                }
+                if (result?.accepted !== true && result?.success !== true) {
+                    throw new Error("Feedback not confirmed");
+                }
+                if (formInput.value.trim() === value) {
+                    formInput.value = "";
+                }
+                formStatus.textContent = "Сообщение отправлено.";
+                box.request = null;
+            } catch (_) {
+                if (!destroyed && dialog === box) {
+                    formStatus.textContent = "Сообщение не отправлено. Попробуйте ещё раз.";
+                }
+            } finally {
+                if (!destroyed && dialog === box) {
+                    box.busy = false;
+                    formSend.disabled = false;
+                }
+            }
+        }
+
+        function handleBack() {
+            return closeForm(false) || closeVideo();
+        }
+
+        function apply(next, state) {
+            options = isRecord(next) ? next : {};
+            mode = normalizeMode(options.mode, options.page?.target);
+            entries = feedEntries(options, mode);
+            const selected = entries.findIndex((entry) => entry.id === state?.postId);
+            index = Math.max(0, selected);
+            pinned = mode === "kiosk" && selected >= 0 && state.pinned === true;
+            frame = selected >= 0 ? boundedInteger(state.frame, 0,
+                Math.max(0, (current()?.gallery.length || 0) - 1), 0) : 0;
+            manual = null;
+            manualPosition = 0;
+            reading = false;
+            expandedText = false;
+            description.scrollTop = 0;
+            root.setAttribute("data-mode", mode);
+            setHidden(footer, mode === "tv");
+            leaveFullscreen();
+            closeSession();
+            renderPost();
+        }
+
+        function update(next) {
+            if (destroyed || next?.feed_version !== 1) {
+                return false;
+            }
+            if (!canReplace()) {
+                queued = next;
+                return false;
+            }
+            apply(next, snapshot());
+            return true;
+        }
+
+        function destroy() {
+            if (destroyed) {
+                return;
+            }
+            destroyed = true;
+            queued = null;
+            dialog = null;
+            leaveFullscreen();
+            clearPlayer();
+            for (const name of timers.keys()) {
+                clearTimer(name);
+            }
+            listeners.forEach((remove) => remove());
+            if (root.parentNode === container) {
+                container.replaceChildren();
+            }
+        }
+
+        const moreButton = button("Читать текст", () => {
+            expandedText = !expandedText;
+            displayDescription();
+            activity();
+        });
+        const pinButton = button("Зафиксировать", () => {
+            pinned = !pinned;
+            activity();
+        });
+        const continueButton = button("Продолжить показ", resumeCycle);
+        const previousButton = button("Предыдущий пост", () => showPost(index - 1, true));
+        const nextButton = button("Следующий пост", () => showPost(index + 1, true));
+        const likeButton = button("♡", react, "Сердечко");
+        const feedbackButton = button("Обратная связь", openForm);
+        const watchButton = button("Смотреть видео", manualPlay);
+        const playButton = button("Пуск", manualPlay);
+        const muteButton = button("Без звука", () => setVolume(volume ? 0 : lastVolume));
+        const volumeDown = button("−", () => setVolume(volume - 10), "Уменьшить громкость");
+        const volumeUp = button("+", () => setVolume(volume + 10), "Увеличить громкость");
+        const volumeText = create(documentObject, "output", "kfeed__volume");
+        const videoTime = create(documentObject, "output", "kfeed__time");
+        const seek = create(documentObject, "input", "kfeed__seek");
+        seek.type = "range";
+        seek.min = "0";
+        seek.step = "0.1";
+        seek.setAttribute("aria-label", "Позиция видео");
+        on(seek, "input", () => {
+            if (player && manual && !seek.disabled) {
+                player.node.currentTime = Number(seek.value);
+                manualPosition = Number(seek.value);
+                updateVideoTime();
+                schedule();
+            }
+        });
+        const galleryCount = create(documentObject, "output", "kfeed__gallery-count");
+        const stepImage = (distance) => {
+            activity();
+            showFrame(frame + distance);
+        };
+        append(galleryControls, button("←", () => stepImage(-1), "Предыдущее изображение"),
+            galleryCount, button("→", () => stepImage(1), "Следующее изображение"));
+        append(controls, playButton, seek, videoTime, muteButton, volumeDown, volumeText, volumeUp,
+            button("Полный экран", toggleFullscreen), button("Закрыть видео", closeVideo));
+        append(stage, asset, galleryControls, controls);
+        const copy = create(documentObject, "div", "kfeed__copy");
+        append(copy, author, title, description, moreButton, tags);
+        append(card, stage, copy);
+        append(footer, previousButton, nextButton, pinButton, continueButton, watchButton, likeButton, feedbackButton);
+        append(content, card, footer, status);
+
+        const formInput = create(documentObject, "textarea", "kfeed__form-input");
+        formInput.maxLength = 1000;
+        formInput.setAttribute("aria-label", "Сообщение");
+        const formStatus = create(documentObject, "p", "", "");
+        formStatus.setAttribute("role", "status");
+        const formWarning = create(documentObject, "p", "", "");
+        formWarning.setAttribute("role", "status");
+        const formActions = create(documentObject, "div", "kfeed__form-actions");
+        const formSend = button("Отправить", sendFeedback);
+        const formClose = button("Закрыть", () => closeForm(false));
+        append(formActions, formSend, formClose);
+        const discard = create(documentObject, "div", "kfeed__discard");
+        const discardKeep = button("Вернуться к сообщению", () => {
+            setHidden(discard, true);
+            formInput.focus();
+        });
+        const discardDrop = button("Удалить сообщение", () => closeForm(true));
+        append(discard, create(documentObject, "p", "", "Удалить набранное сообщение?"),
+            discardKeep, discardDrop);
+        const formPanel = create(documentObject, "div", "kfeed__form");
+        append(formPanel, create(documentObject, "h2", "", "Обратная связь"),
+            formInput, formWarning, formStatus, formActions, discard);
+        append(modal, formPanel);
+        setHidden(modal, true);
+        append(root, content, modal);
+        container.replaceChildren(root);
+
+        on(modal, "input", warnForm);
+        on(modal, "pointerdown", warnForm);
+        on(modal, "keydown", warnForm);
+        on(description, "scroll", () => {
+            if (expandedText) {
+                activity();
+            }
+        }, {passive: true});
+        on(content, "pointerdown", (event) => {
+            if (event.button !== 0 || mode === "tv" || dialog || manual) {
+                return;
+            }
+            activity();
+            if (event.target?.closest?.("button, input, textarea, .kfeed__description[data-expanded='true']")) {
+                return;
+            }
+            pointer = {id: event.pointerId, x: event.clientX, y: event.clientY};
+        });
+        on(content, "pointercancel", () => { pointer = null; });
+        on(content, "pointerup", (event) => {
+            const start = pointer;
+            pointer = null;
+            if (!start || start.id !== event.pointerId || dialog || manual) {
+                return;
+            }
+            const x = event.clientX - start.x, y = event.clientY - start.y;
+            activity();
+            if (Math.abs(y) >= 48 && Math.abs(y) > Math.abs(x) * 1.15) {
+                showPost(index + (y < 0 ? 1 : -1), true);
+            } else if (Math.abs(x) >= 48 && Math.abs(x) > Math.abs(y) * 1.15) {
+                stepImage(x < 0 ? 1 : -1);
+            }
+        });
+        on(documentObject, "fullscreenchange", () => {
+            if (nativeFullscreen && documentObject.fullscreenElement !== stage) {
+                closeVideo();
+            }
+        });
+        on(documentObject, "keydown", (event) => {
+            if (event.key === "Escape" && handleBack()) {
+                event.preventDefault();
+            }
+        });
+        function changeAvailability() {
+            if (inactive() && manual?.phase === "playing") {
+                manual.phase = "paused";
+                refreshControls();
+            }
+            syncPlayback();
+            schedule();
+        }
+        on(documentObject, "visibilitychange", changeAvailability);
+        on(windowObject, "pagehide", destroy);
+        apply(initial, initial.feed_state);
+        return {destroy, update, snapshot, canReplace, handleBack,
+            suspend: () => { suspended = true; changeAvailability(); },
+            resume: () => { suspended = false; changeAvailability(); },
+            next: () => showPost(index + 1, true), previous: () => showPost(index - 1, true)};
+    }
+
     function mount(container, options) {
         if (!container || typeof container.replaceChildren !== "function") {
             throw new TypeError("KioskPageDisplay requires a container element");
@@ -218,6 +1167,9 @@
         }
         const windowObject = documentObject.defaultView || (typeof window !== "undefined" ? window : null);
         const bootstrap = isRecord(options) ? options : {};
+        if (bootstrap.feed_version === 1) {
+            return mountFeed(container, bootstrap, documentObject);
+        }
         const page = isRecord(bootstrap.page) ? bootstrap.page : null;
         const mode = normalizeMode(bootstrap.mode, page && page.target);
         const target = asText(page && page.target, "display").slice(0, 200);
