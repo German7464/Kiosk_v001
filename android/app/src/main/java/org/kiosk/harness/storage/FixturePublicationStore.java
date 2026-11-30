@@ -337,19 +337,6 @@ public final class FixturePublicationStore {
         for(String path:source.files())files.put(path,LocalView.readBounded(source.open(path),limit));
         return files;
     }
-    private static Set<String> pageImages(Map<String,Object> content)throws Exception{
-        Set<String> images=new TreeSet<>();
-        for(Object item:org.kiosk.harness.delivery.DeliveryJson.array(content.get("events"))){
-            Map<String,Object> event=org.kiosk.harness.delivery.DeliveryJson.object(item);
-            for(String field:List.of("image_kiosk","image_tv","image_thumb")){
-                Object value=event.get(field);if(value==null)continue;
-                if(!(value instanceof String)||!((String)value).startsWith("/static/uploads/"))
-                    throw PrivateFiles.refusal("page_release_image_reference");
-                images.add(((String)value).substring(1));
-            }
-        }
-        return images;
-    }
     private static String pageJson(Map<String,Object> value)throws Exception{
         String text=new String(PublisherAuthority.canonical(value),StandardCharsets.UTF_8);
         return text.replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026")
@@ -371,10 +358,10 @@ public final class FixturePublicationStore {
         if(template.indexOf("__PAGE_DATA__")<0||template.indexOf("__PAGE_DATA__")!=template.lastIndexOf("__PAGE_DATA__"))
             throw PrivateFiles.refusal("page_release_bootstrap");
         view.put("index.html",template.replace("__PAGE_DATA__",pageJson(admission.content())).getBytes(StandardCharsets.UTF_8));
-        for(String image:pageImages(admission.content())){
-            byte[] bytes=files.packageFiles().get(image);
-            if(bytes==null)throw PrivateFiles.refusal("page_release_image_inventory");
-            view.put(image,bytes);
+        // The caller already rechecked the exact signed package inventory and
+        // the correspondence between its referenced media and frozen content.
+        for(var entry:files.packageFiles().entrySet()){
+            if(entry.getKey().startsWith("static/uploads/"))view.put(entry.getKey(),entry.getValue());
         }
         Map<String,DevelopmentWitness.Pin> pins=new TreeMap<>();
         org.json.JSONArray rows=new org.json.JSONArray();
@@ -386,15 +373,21 @@ public final class FixturePublicationStore {
         org.json.JSONObject descriptor=new org.json.JSONObject().put("schema_version",2).put("kind","pages")
             .put("renderer","pages-v1").put("revision",admission.revision()).put("package_sha256",admission.packageId())
             .put("mode",mode).put("files",rows);
+        if(admission.content().containsKey("feed_version"))descriptor.put("feed_version",1);
         byte[] descriptorBytes=descriptor.toString().getBytes(StandardCharsets.UTF_8);
         pins.put("view.json",pin(descriptorBytes));
         return new PageView(view,descriptorBytes,Map.copyOf(pins),mode);
     }
     private void verifyPagePackage(String id,AdmissionRecord admitted)throws Exception{
         var page=admitted.page;Path path=revision(id);
+        // Retain already-admitted Pages with the exact previous renderer pair.
+        // New admissions still require the current build-pinned renderer.
+        boolean shipped=PageReleaseProtocol.SHIPPED_JS_SHA256.equals(page.js())
+            &&PageReleaseProtocol.SHIPPED_CSS_SHA256.equals(page.css());
+        boolean retainedStage6="3528358ae2bb2f8a85d2c5f58fed6ba8b1c98ea37d842931460657e6f063e20d".equals(page.js())
+            &&"d3fd8af903cacb3e5e5d33df69663002bfb3a9157f432997e448c8d8266a54cf".equals(page.css());
         if(!"android-pages-v1".equals(page.destination())
-            ||!PageReleaseProtocol.SHIPPED_JS_SHA256.equals(page.js())
-            ||!PageReleaseProtocol.SHIPPED_CSS_SHA256.equals(page.css())
+            ||!(shipped||retainedStage6)
             ||!PageReleaseProtocol.rendererBuildId(page.js(),page.css()).equals(page.renderer()))
             throw PrivateFiles.refusal("page_release_renderer_mismatch");
         byte[] metadataBytes=LocalView.readBounded(PrivateFiles.open(path.resolve("metadata.json")),LocalView.DESCRIPTOR_LIMIT);

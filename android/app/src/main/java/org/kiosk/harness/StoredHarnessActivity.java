@@ -36,6 +36,10 @@ public final class StoredHarnessActivity extends Activity {
     volatile String selectedMode="tv",visibleMode=null;
     FixturePublicationStore store;
     PreparedWebView active,candidate;
+    private PreparedWebView frozenFeed;
+    private String feedState = "null";
+    private boolean displayOnly, paused, awaitingFeedBoundary;
+    private LinearLayout root;
     private FrameLayout frame;private TextView status,message;private Button installA,installB,kiosk,tv;
     private List<FixturePublicationStore.Selection> choices=List.of();
     private int choiceIndex;
@@ -72,7 +76,7 @@ public final class StoredHarnessActivity extends Activity {
             delivery.setProgressListener(this::nativeStatus);
             admissionVerifiers=()->delivery.confirmed()?delivery:null;
         }catch(Exception refused){Log.w("StoredHarness","delivery_state_unavailable");}
-        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         status=new TextView(this);root.addView(status);
         if(delivery!=null){
             deliveryStatus=new TextView(this);root.addView(deliveryStatus);
@@ -496,7 +500,49 @@ public final class StoredHarnessActivity extends Activity {
         }
     }
     boolean installPage(DeliveryClient.PageDownload page){
-        if(busy||closed||closing)return false;long current=begin();choices=List.of();
+        if(busy||closed||closing)return false;
+        long current=begin();
+        choices=List.of();
+        if(active!=null&&active.isFeed()){
+            // The operator owns the old screen until its form or manual player
+            // yields. Do not start the store's activation transaction yet.
+            if(watchdog!=null)ui.removeCallbacks(watchdog);
+            awaitingFeedBoundary=true;
+            awaitFeedBoundary(page,current);
+            return true;
+        }
+        return startPageJob(page,current);
+    }
+
+    private void awaitFeedBoundary(DeliveryClient.PageDownload page,long current){
+        if(!alive(current))return;
+        PreparedWebView prior=active;
+        if(paused){
+            ui.postDelayed(()->awaitFeedBoundary(page,current),500);
+        }else if(prior!=null&&prior.isFeed()){
+            prior.requestHandoff(snapshot->{
+                if(!alive(current)||active!=prior){
+                    prior.cancelHandoff();
+                    return;
+                }
+                if(snapshot==null){
+                    ui.postDelayed(()->awaitFeedBoundary(page,current),500);
+                    return;
+                }
+                frozenFeed=prior;
+                feedState=snapshot;
+                awaitingFeedBoundary=false;
+                arm(current);
+                if(!startPageJob(page,current))finishDelivery(false);
+            });
+        }else{
+            awaitingFeedBoundary=false;
+            arm(current);
+            if(!startPageJob(page,current))finishDelivery(false);
+        }
+    }
+
+    private boolean startPageJob(DeliveryClient.PageDownload page,long current){
         try{worker.execute(new PageJob(page,current));return true;}
         catch(RejectedExecutionException rejected){failed("admission_worker_unavailable",false);return false;}
     }
@@ -533,7 +579,10 @@ public final class StoredHarnessActivity extends Activity {
                     if(!alive(current)||candidate!=owned[0])return;
                     PreparedWebView old=active;active=candidate;candidate=null;visible=selection.id();visibleMode=selection.view().mode;hadReady=true;
                     if(old!=null)old.dispose();
-        state="ready_receipt_pending";message.setVisibility(View.GONE);
+                    frozenFeed=null;
+                    feedState="null";
+                    setDisplayOnly(active.isFeed()&&"tv".equals(visibleMode));
+                    state="ready_receipt_pending";message.setVisibility(View.GONE);
                     if(watchdog!=null)ui.removeCallbacks(watchdog);
                     update();
                     worker.execute(()->{
@@ -552,18 +601,26 @@ public final class StoredHarnessActivity extends Activity {
                     }else if(candidate==owned[0]){candidate=null;StoredHarnessActivity.this.failed("candidate_renderer_failed",true);}
                 }
             },factory);
-            candidate=owned[0];frame.addView(candidate.browser,0,new FrameLayout.LayoutParams(-1,-1));candidate.start();
+            candidate=owned[0];frame.addView(candidate.browser,0,new FrameLayout.LayoutParams(-1,-1));
+            if(paused)candidate.pause();
+            candidate.start(feedState);
         }catch(Exception e){if(owned[0]!=null)owned[0].dispose();candidate=null;failed("engine_unavailable",true);}
     }
     private void failed(String code,boolean allowConfirmed){
         if(closed||closing)return;
+        if(awaitingFeedBoundary){
+            awaitingFeedBoundary=false;
+            finishDelivery(false);
+        }
         if(candidate!=null){candidate.dispose();candidate=null;}
+        if(frozenFeed!=null){frozenFeed.cancelHandoff();frozenFeed=null;}
+        feedState="null";
         if(allowConfirmed&&active==null&&!hadReady&&choiceIndex<choices.size()){
             long next=++token;arm(next);prepare(choices.get(choiceIndex++),next);return;
         }
         if(watchdog!=null)ui.removeCallbacks(watchdog);
         state=active==null?"failed":"ready_previous_retained";
-        if(active==null){visible=null;visibleMode=null;message.setText("No usable saved offline publication. Use a fixed fixture button or close and explicitly relaunch.");message.setVisibility(View.VISIBLE);}
+        if(active==null){setDisplayOnly(false);visible=null;visibleMode=null;message.setText("No usable saved offline publication. Use a fixed fixture button or close and explicitly relaunch.");message.setVisibility(View.VISIBLE);}
         Log.w("StoredHarness",code);done();
     }
     private void controls(boolean enabled){installA.setEnabled(enabled);installB.setEnabled(enabled);kiosk.setEnabled(enabled);tv.setEnabled(enabled);}
@@ -586,9 +643,29 @@ public final class StoredHarnessActivity extends Activity {
             }catch(Exception e){Log.w("StoredHarness","diagnostic_write_failed");}
         });
     }
-    @Override protected void onPause(){if(active!=null)active.pause();super.onPause();}
+    private void setDisplayOnly(boolean value){
+        displayOnly=value;
+        for(int i=0;i<root.getChildCount();i++){
+            View child=root.getChildAt(i);
+            if(child!=frame)child.setVisibility(value?View.GONE:View.VISIBLE);
+        }
+        if(value)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+    @Override public void onBackPressed(){
+        if(active==null||!active.isFeed()){
+            super.onBackPressed();
+            return;
+        }
+        active.handleBack(handled->{
+            if(handled||closing||closed)return;
+            if(displayOnly){setDisplayOnly(false);return;}
+            super.onBackPressed();
+        });
+    }
+    @Override protected void onPause(){paused=true;if(active!=null)active.pause();if(candidate!=null)candidate.pause();super.onPause();}
     @Override protected void onStop(){if(discovery!=null)discovery.close();super.onStop();}
-    @Override protected void onResume(){super.onResume();if(active!=null)active.resume();scheduleSoftware(0);}
+    @Override protected void onResume(){super.onResume();paused=false;if(active!=null)active.resume();if(candidate!=null)candidate.resume();scheduleSoftware(0);}
     @Override public void finish(){
         closing=true;++token;closePairing();ui.removeCallbacksAndMessages(null);shutdownWorker();
         if(candidate!=null){candidate.dispose();candidate=null;}

@@ -20,8 +20,12 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.RenderProcessGoneDetail;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import org.json.JSONObject;
 import org.kiosk.harness.core.LocalView;
 import org.kiosk.harness.core.OriginPolicy;
 
@@ -36,6 +40,7 @@ final class PreparedWebView {
     static final long PREPARATION_MS = 15000;
     static final String DOM_PROBE = "(() => { const n = document.getElementById('counter'); return !!n && /^\\d{1,5} \\/ \\d{1,5}$/.test(n.textContent); })()";
     private static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+    private static final String FEED_CSP = CSP + "; media-src 'self'";
     final WebView browser;
     final AtomicInteger served = new AtomicInteger(), denied = new AtomicInteger(), blockedNavigation = new AtomicInteger();
     final AtomicInteger rendererGone = new AtomicInteger();
@@ -44,7 +49,8 @@ final class PreparedWebView {
     private final LocalView view;
     private final Completion completion;
     private final long generation;
-    private boolean disposed, finished, probing;
+    private boolean disposed, finished, probing, paused, frozen;
+    private String feedState = "null";
     private final Runnable timeout = this::fail;
 
     PreparedWebView(Activity activity, LocalView view, long generation, Completion completion) {
@@ -89,7 +95,7 @@ final class PreparedWebView {
         settings.setGeolocationEnabled(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportMultipleWindows(false);
-        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setMediaPlaybackRequiresUserGesture(!view.feed);
         CookieManager.getInstance().setAcceptCookie(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
         browser.setDownloadListener((url, agent, disposition, mime, length) -> denied.incrementAndGet());
@@ -121,7 +127,14 @@ final class PreparedWebView {
                 return block;
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView browser, WebResourceRequest request) {
-                return response(request.getUrl().toString(), request.getMethod(), request.isForMainFrame());
+                String range = null;
+                for (var entry : request.getRequestHeaders().entrySet()) {
+                    if ("Range".equalsIgnoreCase(entry.getKey())) {
+                        range = entry.getValue();
+                        break;
+                    }
+                }
+                return response(request.getUrl().toString(), request.getMethod(), request.isForMainFrame(), range);
             }
             @Override public void onPageStarted(WebView browser, String url, Bitmap favicon) {
                 if (!disposed && !policy.navigate(url, "GET", true)) fail();
@@ -129,7 +142,10 @@ final class PreparedWebView {
             @Override public void onPageFinished(WebView browser, String url) {
                 if (disposed || finished || probing || !policy.navigate(url, "GET", true)) return;
                 probing = true;
-                browser.evaluateJavascript(DOM_PROBE, result -> {
+                String probe = view.feed
+                    ? "typeof window.startKioskFeed === 'function' && window.startKioskFeed(" + feedState + "," + paused + ")"
+                    : DOM_PROBE;
+                browser.evaluateJavascript(probe, result -> {
                     if (disposed || finished) return;
                     if (!"true".equals(result) || !policy.navigate(browser.getUrl(), "GET", true)) { fail(); return; }
                     // Attached view plus generation-bound callback: onPageFinished alone is not readiness.
@@ -158,24 +174,138 @@ final class PreparedWebView {
             }
         });
     }
-    void start() { requireUiThread(); if (!disposed) browser.loadUrl(OriginPolicy.INDEX); }
-    void pause() { requireUiThread(); if (!disposed) browser.onPause(); }
-    void resume() { requireUiThread(); if (!disposed) browser.onResume(); }
+    boolean isFeed() { return view.feed; }
+    void start() { start("null"); }
+    void start(String state) {
+        requireUiThread();
+        if (disposed) return;
+        feedState = safeSnapshot(state);
+        browser.loadUrl(OriginPolicy.INDEX);
+    }
+
+    void pause() {
+        requireUiThread();
+        if (disposed) return;
+        paused = true;
+        if (view.feed && finished) browser.evaluateJavascript("window.kioskPage?.suspend()", null);
+        browser.onPause();
+    }
+
+    void resume() {
+        requireUiThread();
+        if (disposed) return;
+        paused = false;
+        browser.onResume();
+        if (view.feed && finished && !frozen) browser.evaluateJavascript("window.kioskPage?.resume()", null);
+    }
+
+    void requestHandoff(Consumer<String> completion) {
+        requireUiThread();
+        if (disposed || !view.feed || !finished || frozen) {
+            completion.accept("null");
+            return;
+        }
+        browser.evaluateJavascript("(() => {"
+            + "const page = window.kioskPage; if (!page || !page.canReplace()) return null;"
+            + "const state = page.snapshot(); page.suspend();"
+            + "document.getElementById('page-display').inert = true; return {state}; })()", result -> {
+                if (disposed || result == null) {
+                    completion.accept("null");
+                    return;
+                }
+                if ("null".equals(result)) {
+                    completion.accept(null);
+                    return;
+                }
+                frozen = true;
+                String state = "null";
+                try {
+                    JSONObject wrapped = new JSONObject(result);
+                    state = safeSnapshot(String.valueOf(wrapped.opt("state")));
+                } catch (Exception ignored) {}
+                completion.accept(state);
+            });
+    }
+
+    void cancelHandoff() {
+        requireUiThread();
+        if (disposed || !frozen) return;
+        frozen = false;
+        browser.evaluateJavascript("document.getElementById('page-display').inert = false;"
+            + (paused ? "" : "window.kioskPage?.resume()"), null);
+    }
+
+    void handleBack(Consumer<Boolean> completion) {
+        requireUiThread();
+        if (disposed || !view.feed || !finished || frozen) {
+            completion.accept(false);
+            return;
+        }
+        browser.evaluateJavascript("window.kioskPage?.handleBack() === true",
+            result -> completion.accept(!disposed && "true".equals(result)));
+    }
+
+    private static String safeSnapshot(String value) {
+        if (value == null || value.length() > 256) return "null";
+        try {
+            JSONObject state = new JSONObject(value);
+            String post = state.getString("postId");
+            int frame = state.getInt("frame");
+            if (!post.matches("[1-9][0-9]{0,9}") || frame < 0 || frame > 2
+                || !(state.get("pinned") instanceof Boolean)) return "null";
+            return new JSONObject().put("postId", post).put("frame", frame)
+                .put("pinned", state.getBoolean("pinned")).toString();
+        } catch (Exception ignored) {
+            return "null";
+        }
+    }
+
     WebResourceResponse response(String url, String method, boolean mainFrame) {
+        return response(url, method, mainFrame, null);
+    }
+
+    private WebResourceResponse response(String url, String method, boolean mainFrame, String range) {
         String path = policy.resource(url, method);
         if (path != null && (!mainFrame || path.equals("index.html"))) {
             try {
+                if (view.feed && LocalView.isVideo(path)) {
+                    WebResourceResponse video = video(path, range);
+                    served.incrementAndGet();
+                    return video;
+                }
                 byte[] bytes = view.read(path);
                 served.incrementAndGet();
                 return new WebResourceResponse(LocalView.mime(path), "UTF-8", 200, "OK",
-                    Map.of("Cache-Control", "no-store", "X-Content-Type-Options", "nosniff", "Content-Security-Policy", CSP),
+                    Map.of("Cache-Control", "no-store", "X-Content-Type-Options", "nosniff",
+                        "Content-Security-Policy", view.feed ? FEED_CSP : CSP),
                     new ByteArrayInputStream(bytes));
-            } catch (Exception e) { ui.post(this::fail); }
+            } catch (Exception e) {
+                if (!LocalView.isVideo(path)) ui.post(this::fail);
+            }
         }
         denied.incrementAndGet();
         return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
             Map.of("Cache-Control", "no-store", "Content-Security-Policy", "default-src 'none'"),
             new ByteArrayInputStream(new byte[0]));
+    }
+
+    private WebResourceResponse video(String path, String range) throws IOException {
+        LocalView.VideoResponse video = view.video(path, range);
+        try {
+            Map<String, String> headers = new HashMap<>(Map.of("Cache-Control", "no-store",
+                "X-Content-Type-Options", "nosniff", "Accept-Ranges", "bytes",
+                "Content-Length", Long.toString(video.length())));
+            if (video.contentRange() != null) headers.put("Content-Range", video.contentRange());
+            String reason = switch (video.status()) {
+                case 206 -> "Partial Content";
+                case 416 -> "Range Not Satisfiable";
+                default -> "OK";
+            };
+            return new WebResourceResponse("video/mp4", null, video.status(), reason, headers, video.stream());
+        } catch (RuntimeException error) {
+            video.stream().close();
+            throw error;
+        }
     }
     private void fail() {
         if (disposed) return;

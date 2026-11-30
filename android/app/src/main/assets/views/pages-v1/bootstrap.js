@@ -6,22 +6,43 @@
     try {
         const data = JSON.parse(source.textContent);
         const media = Object.create(null);
+        function addMedia(reference) {
+            if (typeof reference === "string" && reference.startsWith("/static/uploads/")) {
+                media[reference] = reference.slice(1);
+            }
+        }
         for (const event of Array.isArray(data.events) ? data.events : []) {
+            if (!event) continue;
             for (const field of ["image_kiosk", "image_tv", "image_thumb"]) {
-                const reference = event && event[field];
-                if (typeof reference === "string" && reference.startsWith("/static/uploads/")) {
-                    media[reference] = reference.slice(1);
-                }
+                addMedia(event[field]);
+            }
+            if (data.feed_version === 1) {
+                if (Array.isArray(event.gallery)) event.gallery.forEach(addMedia);
+                addMedia(event.video);
             }
         }
         const target = data.page && typeof data.page.target === "string" ? data.page.target : "";
-        window.KioskPageDisplay.mount(surface, {
-            page: data.page,
-            events: data.events,
-            tags: data.tags,
-            mode: target.startsWith("tv-") ? "tv" : "kiosk",
-            media: media
-        });
+        function mount(state, paused) {
+            window.kioskPage = window.KioskPageDisplay.mount(surface, {
+                page: data.page,
+                events: data.events,
+                tags: data.tags,
+                mode: target.startsWith("tv-") ? "tv" : "kiosk",
+                media,
+                feed_version: data.feed_version,
+                feed_state: state
+            });
+            if (paused) window.kioskPage.suspend();
+            return Boolean(window.kioskPage);
+        }
+        if (data.feed_version === 1) {
+            window.startKioskFeed = (state, paused) => {
+                delete window.startKioskFeed;
+                return mount(state, paused);
+            };
+        } else {
+            mount(null, false);
+        }
     } catch (error) {
         if (surface) surface.textContent = "Content unavailable";
     }
