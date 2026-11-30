@@ -14,6 +14,7 @@
 #              app, a wrong device/package/signer, and a downgrade; verifies the installed
 #              identity afterwards and FAILS (nonzero, without uninstalling) if preserved
 #              state is not byte-identical.
+#   verify-apk - offline verification of the APK signer and selected bootstrap, without a device.
 #   journey  - consolidated local-fixture physical/instrumentation workflow: fixture
 #              validation, build, data-preserving A->B sandbox replacement, affected sandbox
 #              instrumentation, WebView process/data isolation, authoritative offline
@@ -36,7 +37,7 @@
 # committed. A missing signer is never regenerated. check/build never install or launch.
 
 param(
-    [ValidateSet('gradle', 'check', 'build', 'deploy', 'journey', 'selftest')]
+    [ValidateSet('gradle', 'check', 'build', 'deploy', 'journey', 'selftest', 'verify-apk')]
     [string]$Mode = 'gradle',
 
     # Machine/toolchain paths (external; keep out of Git).
@@ -57,6 +58,8 @@ param(
     [string]$Apk = '',
     [string]$ResultsDir = '',
     [string]$Config = '',
+    [string]$ExpectedBootstrap = '',
+    [string]$ExpectedSignerSha256 = '',
 
     # journey: authoritative offline content identity (defaults to the pinned "valid" bundle).
     [string]$ExpectedVisibleIdentity = ''
@@ -71,6 +74,15 @@ $RetainedPackage = 'org.kiosk.harness.debug'
 $SandboxPackage = 'org.kiosk.harness.sandbox'
 $DefaultResultsDir = Join-Path $RepoRoot 'logs/android-workflow-consolidation-20261112'
 $BuildToolsVersion = '36.0.0'
+$RunTimer = [Diagnostics.Stopwatch]::StartNew()
+$RunId = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff') + '-' + [guid]::NewGuid().ToString('n').Substring(0, 8)
+$GradleRuns = [Collections.Generic.List[object]]::new()
+$SharedSourceFiles = @('kiosk/static/js/page_display.js', 'kiosk/static/css/page_display.css') +
+    @('index.html', 'review.css', 'review.js', 'messages.json', 'projection-v1.schema.json', 'review-assets.json' |
+        ForEach-Object { "kiosk/maintenance/review_ui/$_" })
+$RequiredAndroidFiles = @('android/gradlew.bat', 'android/build.gradle', 'android/settings.gradle',
+    'android/gradle/wrapper/gradle-wrapper.jar', 'android/gradle/wrapper/gradle-wrapper.properties',
+    'android/app/build.gradle', 'android/app/src/main/AndroidManifest.xml')
 
 # Pinned content identities (mirror android/tools/check-fixtures.py IDENTITIES).
 $ValidContentIdentity = '3658670566f16d0cb77e0f58facc10bcb2ec518100764421d3510ef1a604edfa'
@@ -85,64 +97,26 @@ $ExpectedCheckClasses = @(
 
 
 # ---------------------------------------------------------------------------
-# External config merge (machine paths only; nothing secret is written here).
-# ---------------------------------------------------------------------------
-if ($Config) {
-    if (!(Test-Path -LiteralPath $Config -PathType Leaf)) { throw "Config file not found: $Config" }
-    $cfg = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
-    if (!$BuildJdk) { $BuildJdk = $cfg.buildJdk }
-    if (!$AndroidSdk) { $AndroidSdk = $cfg.androidSdk }
-    if (!$ReadOnlyDependencyCache) { $ReadOnlyDependencyCache = $cfg.readOnlyDependencyCache }
-    if (!$DebugKeystore) { $DebugKeystore = $cfg.debugKeystore }
-    if (!$JavaToolOptions) { $JavaToolOptions = $cfg.javaToolOptions }
-    if (!$GradleUserHome) { $GradleUserHome = $cfg.gradleUserHome }
-    if (!$Device) { $Device = $cfg.device }
-    if (!$Package) { $Package = $cfg.package }
-    if (!$ResultsDir) { $ResultsDir = $cfg.resultsDir }
-    if (!$ExpectedVisibleIdentity) { $ExpectedVisibleIdentity = $cfg.expectedVisibleIdentity }
-}
-
-if (!$DebugKeystore) { $DebugKeystore = Join-Path $HarnessRoot '.gradle/debug.keystore' }
-if (!$ResultsDir) { $ResultsDir = $DefaultResultsDir }
-if (!$ExpectedVisibleIdentity) { $ExpectedVisibleIdentity = $ValidContentIdentity }
-
-# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-function Invoke-Native([string]$Program, [string[]]$Arguments) {
-    & $Program @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "$Program failed: $LASTEXITCODE" }
-}
-
 function Get-StringSha256([string]$s) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($s)
-    $hash = $sha.ComputeHash($bytes)
-    return ($hash | ForEach-Object { $_.ToString('x2') }) -join ''
-}
-
-function Write-FailureRecord([string]$message, [int]$code) {
-    try {
-        $runDir = Join-Path $ResultsDir 'runs'
-        New-Item -ItemType Directory -Force -Path $runDir | Out-Null
-        $ts = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss-fff')
-        $rec = [ordered]@{
-            status = 'failed'
-            mode = $Mode
-            branch = (& git -C $RepoRoot branch --show-current 2>$null).Trim()
-            head = (& git -C $RepoRoot rev-parse HEAD 2>$null).Trim()
-            generated_at_utc = (Get-Date).ToUniversalTime().ToString('o')
-            exit_code = $code
-            error = $message
-        }
-        $rec | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $runDir "failed-$Mode-$ts.json") -Encoding utf8
-        Set-Content -LiteralPath (Join-Path $ResultsDir 'last-run.json') -Value ($rec | ConvertTo-Json -Depth 8) -Encoding utf8
-    } catch { }
+    try { return [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
 }
 
 function Fail([string]$message, [int]$code = 2) {
     Write-Host "ERROR: $message" -ForegroundColor Red
-    Write-FailureRecord $message $code
+    if (!$script:report) { $script:report = [ordered]@{} }
+    $script:report['status'] = 'failed'
+    $script:report['outcome'] = if ($code -eq 1) { 'FAIL' } else { 'BLOCKED' }
+    $script:report['exit_code'] = $code
+    $script:report['error'] = $message
+    if ($Mode -eq 'check' -and !$script:report['check_jvm']) {
+        $script:report['check_jvm'] = [ordered]@{ status = 'NOT RUN'; expectedClasses = $ExpectedCheckClasses }
+    }
+    Write-Results $script:report
     exit $code
 }
 
@@ -157,6 +131,7 @@ function Get-ApkIdentity([string]$apkPath) {
     if (!(Test-Path -LiteralPath $apkPath -PathType Leaf)) { throw "APK not found: $apkPath" }
     $aapt2 = Resolve-Tool "build-tools/$BuildToolsVersion/aapt2.exe" 'aapt2'
     $apksigner = Resolve-Tool "build-tools/$BuildToolsVersion/apksigner.bat" 'apksigner'
+    $ErrorActionPreference = 'Continue'
 
     # aapt2 exit status is authoritative, not merely the parseability of its output.
     $badgingOut = & $aapt2 dump badging $apkPath 2>&1
@@ -169,8 +144,9 @@ function Get-ApkIdentity([string]$apkPath) {
     $certsOut = & $apksigner verify --print-certs $apkPath 2>&1
     if ($LASTEXITCODE -ne 0) { throw "apksigner verify failed (exit $LASTEXITCODE) for $apkPath" }
     $certs = $certsOut -join "`n"
-    $signer = [regex]::Match($certs, 'SHA-256 digest:\s*([0-9a-fA-F]+)').Groups[1].Value.ToLowerInvariant()
-    if (!$signer) { throw "apksigner output did not include a signer digest for $apkPath" }
+    $signers = [regex]::Matches($certs, '(?m)^Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]{64})[ \t]*$')
+    if ($signers.Count -ne 1) { throw "apksigner did not identify exactly one signer for $apkPath" }
+    $signer = $signers[0].Groups[1].Value.ToLowerInvariant()
 
     $bytes = (Get-Item -LiteralPath $apkPath).Length
     $sha256 = (Get-FileHash -LiteralPath $apkPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -187,64 +163,68 @@ function Get-ApkIdentity([string]$apkPath) {
 }
 
 function Get-SourceFingerprint {
-    # SHA-256 of raw working-tree file bytes for every tracked android/ file plus every
-    # untracked non-ignored android/ file. These are content hashes, NOT Git blob object IDs
-    # (which are SHA-1), so the fingerprint reflects the actual working tree regardless of
-    # core.autocrlf or object-format. HEAD + dirty flag are folded in to distinguish a clean
-    # checkout from a dirty one with an unchanged HEAD.
-    $head = (& git -C $RepoRoot rev-parse HEAD 2>$null).Trim()
-    $status = & git -C $RepoRoot status --porcelain -- android 2>$null
-    $dirty = [bool]$status
-    $tracked = & git -C $RepoRoot ls-files -- android 2>$null
-    $others = & git -C $RepoRoot ls-files --others --exclude-standard -- android 2>$null
-    $lines = New-Object System.Collections.Generic.List[string]
-    foreach ($f in $tracked) {
+    # Raw checkout bytes include the default Gradle renderer and trusted review input sets.
+    $head = (& git -C $RepoRoot rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the Git source revision.' }
+    $dirty = [bool](& git -C $RepoRoot -c core.safecrlf=false status --porcelain -- android @SharedSourceFiles)
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot read Android source status.' }
+    $tracked = @(& git -C $RepoRoot ls-files -- android)
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot list Android source paths.' }
+    $others = @(& git -C $RepoRoot ls-files --others --exclude-standard -- android)
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot list untracked Android input paths.' }
+    $files = [ordered]@{}
+    foreach ($f in @($tracked + $others + $RequiredAndroidFiles + $SharedSourceFiles | Sort-Object -Unique)) {
         $full = Join-Path $RepoRoot $f
         if (Test-Path -LiteralPath $full -PathType Leaf) {
-            $h = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
-            $lines.Add("T`t$f`t$h")
+            $files[$f] = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
+        } elseif ($f -in $RequiredAndroidFiles -or $f -in $SharedSourceFiles) {
+            throw "Expected Android build input missing: $f"
+        } else {
+            $files[$f] = 'missing'
         }
     }
-    foreach ($f in $others) {
-        $full = Join-Path $RepoRoot $f
-        if (Test-Path -LiteralPath $full -PathType Leaf) {
-            $h = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
-            $lines.Add("U`t$f`t$h")
-        }
-    }
-    $sorted = $lines | Sort-Object
-    $all = (("head=$head", "dirty=$dirty") + $sorted) -join "`n"
+    $lines = @($files.GetEnumerator() | ForEach-Object { "$($_.Key)`t$($_.Value)" })
+    $shared = [ordered]@{}
+    foreach ($name in $SharedSourceFiles) { $shared[$name] = $files[$name] }
     return [ordered]@{
         head = $head
         dirty = $dirty
         trackedFiles = @($tracked).Count
         untrackedNonIgnoredFiles = @($others).Count
         algorithm = 'sha256'
-        algorithmNote = 'SHA-256 of raw working-tree file bytes (CRLF preserved); NOT Git blob object IDs.'
-        sha256 = Get-StringSha256 $all
+        sha256 = Get-StringSha256 ((@("head=$head") + $lines) -join "`n")
+        sharedInputs = $shared
+        scope = 'Checkout files, including default shared assets. Gradle may report an external review override separately.'
+        reusable = $false
     }
 }
 
-function Get-JvmTestResult([string[]]$expectedClasses) {
+function Get-JvmTestResult([string[]]$expectedClasses, $gradleRun) {
     $dir = Join-Path $HarnessRoot 'app/build/test-results/testDebugUnitTest'
     $tests = 0; $failures = 0; $errors = 0; $skipped = 0
     $suites = @{}
-    if (Test-Path -LiteralPath $dir) {
+    $testTask = @($gradleRun.taskResults | Where-Object { $_ -match '^> Task :app:testDebugUnitTest(?: (?:UP-TO-DATE|FROM-CACHE))?$' })
+    if ($testTask.Count -eq 1 -and (Test-Path -LiteralPath $dir)) {
         foreach ($file in Get-ChildItem -LiteralPath $dir -Filter 'TEST-*.xml') {
             try {
                 [xml]$x = Get-Content -LiteralPath $file.FullName -Raw
                 $name = $x.testsuite.name
+                if ($name -notin $expectedClasses) { continue }
+                if ($testTask[0] -notmatch 'UP-TO-DATE$' -and $file.LastWriteTimeUtc -lt $gradleRun.startedUtc) { continue }
                 $n = [int]$x.testsuite.tests
                 $tests += $n
                 $failures += [int]$x.testsuite.failures
                 $errors += [int]$x.testsuite.errors
                 $skipped += [int]$x.testsuite.skipped
+                $snapshot = Join-Path $RunDirectory $file.Name
+                Copy-Item -LiteralPath $file.FullName -Destination $snapshot
                 $suites[$name] = [ordered]@{
                     tests = $n
                     failures = [int]$x.testsuite.failures
                     errors = [int]$x.testsuite.errors
                     skipped = [int]$x.testsuite.skipped
-                    file = $file.Name
+                    file = $snapshot
+                    sha256 = (Get-FileHash -LiteralPath $snapshot -Algorithm SHA256).Hash.ToLowerInvariant()
                 }
             } catch { }
         }
@@ -252,6 +232,9 @@ function Get-JvmTestResult([string[]]$expectedClasses) {
     $missing = @()
     foreach ($c in $expectedClasses) { if (!$suites.ContainsKey($c)) { $missing += $c } }
     return [ordered]@{
+        status = 'FAIL'
+        task = $testTask
+        scope = 'three selected JVM classes'
         totals = [ordered]@{ tests = $tests; failures = $failures; errors = $errors; skipped = $skipped }
         suites = $suites
         missingExpected = $missing
@@ -305,7 +288,28 @@ function Invoke-Gradle([string[]]$gradleTasks, [string[]]$extra) {
     if ($TestBuildType) { $arguments += "-PkioskTestBuildType=$TestBuildType" }
     $arguments += $gradleTasks
     $arguments += $extra
-    Invoke-Native (Join-Path $HarnessRoot 'gradlew.bat') $arguments
+    New-Item -ItemType Directory -Force -Path $RunDirectory | Out-Null
+    $log = Join-Path $RunDirectory "gradle-$($GradleRuns.Count + 1).log"
+    $visible = @()
+    $hideNext = $false
+    foreach ($argument in $gradleTasks + $extra) {
+        $visible += if ($hideNext -or $argument -match '^(?:-[PD]|--(?:project|system)-prop)=?.+=') { '[property redacted]' } else { $argument }
+        $hideNext = $argument -in @('-P', '-D', '--project-prop', '--system-prop')
+    }
+    Write-Host ('Gradle ' + ($visible -join ' '))
+    $record = [ordered]@{ args = $visible; log = $log; startedUtc = [DateTime]::UtcNow; exitCode = $null }
+    $GradleRuns.Add($record)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    # Windows PowerShell 5.1 treats redirected native stderr as a PowerShell error.
+    # Keep the actual tool's exit code authoritative while preserving its diagnostics.
+    $ErrorActionPreference = 'Continue'
+    & (Join-Path $HarnessRoot 'gradlew.bat') @arguments 2>&1 | Tee-Object -FilePath $log | Write-Host
+    $record['exitCode'] = $LASTEXITCODE
+    $record['seconds'] = $timer.Elapsed.TotalSeconds
+    $record['taskResults'] = @(Select-String -LiteralPath $log -Pattern '^> Task ' | ForEach-Object { $_.Line })
+    $record['reviewAssets'] = @(Select-String -LiteralPath $log -Pattern '^maintenance review assets source=(.+) manifest_sha256=([a-f0-9]{64})$' |
+        ForEach-Object { [ordered]@{ source = $_.Matches[0].Groups[1].Value; manifestSha256 = $_.Matches[0].Groups[2].Value } })
+    if ($record.exitCode -ne 0) { throw "Gradle failed (exit $($record.exitCode)); see $log" }
 }
 
 function Get-AppState([string]$pkg) {
@@ -487,6 +491,7 @@ function Test-WebViewIsolation([string]$pkg, [hashtable]$manifestCheck) {
 function Get-KeytoolSha256([string[]]$arguments) {
     $kt = Join-Path $BuildJdk 'bin/keytool.exe'
     if (!(Test-Path -LiteralPath $kt -PathType Leaf)) { return '' }
+    $ErrorActionPreference = 'Continue'
     $out = & $kt @arguments 2>&1
     if ($LASTEXITCODE -ne 0) { return '' }
     $m = [regex]::Match(($out -join "`n"), 'SHA256:\s*((?:[0-9A-Fa-f]{2}:?)+)')
@@ -497,6 +502,7 @@ function Get-KeytoolSha256([string[]]$arguments) {
 function Get-KeytoolFirstIssuer([string[]]$arguments) {
     $kt = Join-Path $BuildJdk 'bin/keytool.exe'
     if (!(Test-Path -LiteralPath $kt -PathType Leaf)) { return '' }
+    $ErrorActionPreference = 'Continue'
     $out = & $kt @arguments 2>&1
     if ($LASTEXITCODE -ne 0) { return '' }
     foreach ($line in $out) {
@@ -602,16 +608,96 @@ function Test-BootstrapWindow($bootstrap, [long]$nowSeconds) {
     return [ordered]@{ ok = $true; reason = ''; remainingSeconds = $expires - $nowSeconds }
 }
 
-function Write-Results([hashtable]$result) {
+function Get-BootstrapAssetName([string[]]$resources) {
+    # StoredHarnessActivity opens the compiled string resource, which can be overlaid.
+    $table = $resources -join "`n"
+    $match = [regex]::Matches($table, '(?m)^    resource \S+ (?:[^: ]+:)?string/delivery_bootstrap_asset[ \t]*\n((?:(?!^ {0,5}\S).+\n?)*)')
+    if ($match.Count -ne 1 -or $match[0].Groups[1].Value -notmatch '^ +\(\) "([a-zA-Z0-9._-]+\.json)"[ \t]*\n?$') {
+        throw 'APK bootstrap resource must resolve to one default literal JSON asset.'
+    }
+    return $Matches[1]
+}
+
+function Test-PackagedBootstrap([string]$apkPath, [string]$packageName, [long]$nowSeconds) {
+    $expectedPath = $ExpectedBootstrap
+    if (!$expectedPath -and $packageName -eq $SandboxPackage) {
+        $expectedPath = Join-Path $HarnessRoot 'app/src/sandbox/assets/delivery-bootstrap-sandbox.json'
+    }
+    if (!$expectedPath -or !(Test-Path -LiteralPath $expectedPath -PathType Leaf)) {
+        throw 'Expected public bootstrap file is required for this package (-ExpectedBootstrap).'
+    }
+    $expectedLength = (Get-Item -LiteralPath $expectedPath).Length
+    if ($expectedLength -lt 1 -or $expectedLength -gt 16384) {
+        throw 'Expected public bootstrap file is empty or exceeds 16 KiB.'
+    }
+    $aapt2 = Resolve-Tool "build-tools/$BuildToolsVersion/aapt2.exe" 'aapt2'
+    $resources = & $aapt2 dump resources $apkPath
+    if ($LASTEXITCODE -ne 0) { throw 'aapt2 could not read the APK resource table.' }
+    $asset = Get-BootstrapAssetName $resources
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $apkPath).Path)
+    try {
+        $entries = @($zip.Entries | Where-Object { $_.FullName -ceq "assets/$asset" })
+        if ($entries.Count -ne 1 -or $entries[0].Length -lt 1 -or $entries[0].Length -gt 16384) {
+            throw "Missing, duplicate, or oversized selected APK bootstrap asset: $asset"
+        }
+        $reader = [IO.BinaryReader]::new($entries[0].Open())
+        try { $bytes = $reader.ReadBytes(16385) } finally { $reader.Dispose() }
+        if ($bytes.Length -ne $entries[0].Length) { throw 'APK bootstrap asset length mismatch.' }
+    } finally { $zip.Dispose() }
+    try {
+        $actual = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+        $expected = Get-Content -LiteralPath $expectedPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $actualCa = Get-PemCertificateSha256 ([string]$actual.tls_ca_pem) 'packaged bootstrap'
+        $expectedCa = Get-PemCertificateSha256 ([string]$expected.tls_ca_pem) 'expected bootstrap'
+    } catch { throw 'APK or expected bootstrap JSON/public CA could not be parsed.' }
+    if (!$actual.group_id -or $actual.group_id -cne $expected.group_id) { throw "APK bootstrap group mismatch ($asset)." }
+    if ($actual.origin -cnotmatch '^https://' -or $actual.origin -cne $expected.origin) { throw "APK bootstrap origin mismatch ($asset)." }
+    if ($actualCa -ne $expectedCa) { throw "APK bootstrap public CA mismatch ($asset)." }
+    $window = Test-BootstrapWindow $actual $nowSeconds
+    if (!$window.ok) { throw "APK bootstrap window invalid ($asset): $($window.reason)" }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $digest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+    if ($digest -ne (Get-FileHash -LiteralPath $expectedPath -Algorithm SHA256).Hash) {
+        throw "APK bootstrap bytes differ from the expected asset ($asset)."
+    }
+    return [ordered]@{ status = 'PASS'; asset = $asset; sha256 = $digest; caSha256 = $actualCa
+        group = $actual.group_id; origin = $actual.origin; issuedAt = $actual.issued_at
+        expiresAt = $actual.expires_at; checkedAt = $nowSeconds }
+}
+
+function Assert-DeploymentBootstrap($identity) {
+    $clock = Get-DeviceClock
+    if (!$clock.ok) { Fail "Bootstrap unavailable: $($clock.error)" 3 }
+    try {
+        $bootstrap = Test-PackagedBootstrap $identity.path $identity.package $clock.deviceEpoch
+        if ((Get-FileHash -LiteralPath $identity.path -Algorithm SHA256).Hash -ne $identity.sha256) {
+            throw 'APK changed after its signer was checked.'
+        }
+        return $bootstrap
+    }
+    catch { Fail "Deployment refused (no mutation): $($_.Exception.Message)" 3 }
+}
+
+function Write-Results([System.Collections.IDictionary]$result) {
     $result['generated_at_utc'] = (Get-Date).ToUniversalTime().ToString('o')
-    $result['branch'] = (& git -C $RepoRoot branch --show-current 2>$null).Trim()
-    $result['head'] = (& git -C $RepoRoot rev-parse HEAD 2>$null).Trim()
+    $result['branch'] = [string](& git -C $RepoRoot branch --show-current 2>$null)
+    $result['head'] = [string](& git -C $RepoRoot rev-parse HEAD 2>$null)
     $result['mode'] = $Mode
-    $ts = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss-fff')
+    $result['run_id'] = $RunId
+    $result['seconds'] = $RunTimer.Elapsed.TotalSeconds
+    $result['gradle'] = $GradleRuns.ToArray()
+    if (!$result['toolchain'] -and $BuildJdk -and $AndroidSdk) {
+        $result['toolchain'] = [ordered]@{ jdk = $BuildJdk; sdk = $AndroidSdk; buildTools = $BuildToolsVersion; testBuildType = $TestBuildType }
+    }
+    if (!$result['outcome']) { $result['outcome'] = if ($result['status'] -eq 'passed') { 'PASS' } else { 'FAIL' } }
+    if ($null -eq $result['exit_code']) { $result['exit_code'] = if ($result['outcome'] -eq 'PASS') { 0 } else { 1 } }
     $runDir = Join-Path $ResultsDir 'runs'
     New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+    $runFile = Join-Path $runDir "$Mode-$RunId.json"
+    $result['report'] = $runFile
     $json = $result | ConvertTo-Json -Depth 14
-    $runFile = Join-Path $runDir "$Mode-$ts.json"
     Set-Content -LiteralPath $runFile -Value $json -Encoding utf8
     Set-Content -LiteralPath (Join-Path $ResultsDir 'last-run.json') -Value $json -Encoding utf8
     Write-Host ''
@@ -621,53 +707,139 @@ function Write-Results([hashtable]$result) {
 # ---------------------------------------------------------------------------
 # Mode dispatch (wrapped so run-time throws become structured nonzero failures).
 # ---------------------------------------------------------------------------
+$cliResultsDir = $ResultsDir
+if (!$ResultsDir) { $ResultsDir = $DefaultResultsDir }
 try {
 
+if ($Config) {
+    if (!(Test-Path -LiteralPath $Config -PathType Leaf)) { Fail "Config file not found: $Config" 2 }
+    try {
+        $configText = Get-Content -LiteralPath $Config -Raw
+        if ($configText -notmatch '^\s*\{') { throw 'Expected a configuration object' }
+        $cfg = $configText | ConvertFrom-Json
+    } catch {
+        Fail 'Cannot read the Android workflow config as a JSON object.' 2
+    }
+    if (!$BuildJdk) { $BuildJdk = $cfg.buildJdk }
+    if (!$AndroidSdk) { $AndroidSdk = $cfg.androidSdk }
+    if (!$ReadOnlyDependencyCache) { $ReadOnlyDependencyCache = $cfg.readOnlyDependencyCache }
+    if (!$DebugKeystore) { $DebugKeystore = $cfg.debugKeystore }
+    if (!$JavaToolOptions) { $JavaToolOptions = $cfg.javaToolOptions }
+    if (!$GradleUserHome) { $GradleUserHome = $cfg.gradleUserHome }
+    if (!$Device) { $Device = $cfg.device }
+    if (!$Package) { $Package = $cfg.package }
+    if (!$cliResultsDir -and $cfg.resultsDir) { $ResultsDir = $cfg.resultsDir }
+    if (!$ExpectedVisibleIdentity) { $ExpectedVisibleIdentity = $cfg.expectedVisibleIdentity }
+    if (!$ExpectedBootstrap) { $ExpectedBootstrap = $cfg.expectedBootstrap }
+}
+if (!$DebugKeystore) { $DebugKeystore = Join-Path $HarnessRoot '.gradle/debug.keystore' }
+if (!$ExpectedVisibleIdentity) { $ExpectedVisibleIdentity = $ValidContentIdentity }
+$RunDirectory = Join-Path (Join-Path $ResultsDir 'runs') "$Mode-$RunId"
+
+if ($Mode -eq 'verify-apk') {
+    $script:report = [ordered]@{ scope = 'APK signer and compiled bootstrap resource; no device' }
+    if (!$AndroidSdk -or !$Apk -or $ExpectedSignerSha256 -notmatch '^[0-9a-f]{64}$') {
+        Fail 'verify-apk requires -AndroidSdk, -Apk and the independently known -ExpectedSignerSha256.' 2
+    }
+    if ($BuildJdk) { $env:JAVA_HOME = $BuildJdk }
+    if (!$Package) { $Package = $SandboxPackage }
+    $apkIdentity = Get-ApkIdentity $Apk
+    $script:report['apk'] = $apkIdentity
+    if ($apkIdentity.package -ne $Package) { Fail "APK package '$($apkIdentity.package)' differs from '$Package'." 3 }
+    if ($apkIdentity.signerSha256 -ne $ExpectedSignerSha256) { Fail 'APK signer differs from the expected signer.' 3 }
+    try { $script:report['bootstrap'] = Test-PackagedBootstrap $Apk $Package ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) }
+    catch { Fail $_.Exception.Message 3 }
+    if ((Get-FileHash -LiteralPath $Apk -Algorithm SHA256).Hash -ne $apkIdentity.sha256) {
+        Fail 'APK changed after its signer was checked.' 3
+    }
+    $script:report['status'] = 'passed'
+    Write-Results $script:report
+    exit 0
+}
+
 if ($Mode -eq 'gradle') {
+    $explicitTasks = [bool]$Tasks
+    $script:report = [ordered]@{
+        scope = if ($explicitTasks) { 'explicit Gradle tasks; targeted source/build only' } else { 'default Gradle tasks; source/build only' }
+    }
     Assert-Prerequisites
     if (!$Tasks -or $Tasks.Count -eq 0) {
         $Tasks = @(':app:testDebugUnitTest', ':app:assembleDebug', ':app:assembleDebugAndroidTest')
     }
+    if (@($Tasks -notmatch '^(?::app:(?:test(?:Debug|Sandbox|Campaign|Stage6release)UnitTest|assemble(?:Debug|Sandbox|Campaign|Stage6release)(?:AndroidTest)?)|--tests|--offline|[a-zA-Z0-9_*]+(?:\.[a-zA-Z0-9_*]+)+)$').Count -eq 0) {
+        $script:report['source'] = Get-SourceFingerprint
+    } else {
+        $script:report['source'] = [ordered]@{ reusable = $false; reason = 'Pass-through options can select different Gradle inputs.' }
+    }
     Invoke-Gradle $Tasks @('--offline')
+    if ($script:report.source.sha256 -and (Get-SourceFingerprint).sha256 -ne $script:report.source.sha256) {
+        Fail 'Android checkout inputs changed during Gradle; evidence refused.' 1
+    }
+    $selectedApks = [ordered]@{}
+    if ($script:report.source.sha256) {
+        foreach ($task in $Tasks) {
+            if ($task -notmatch '^:app:assemble(Debug|Sandbox|Campaign|Stage6release)(AndroidTest)?$') { continue }
+            $variant = $Matches[1].ToLowerInvariant()
+            $testApk = [bool]$Matches[2]
+            $packageTask = $task.Replace('assemble', 'package')
+            if (!($GradleRuns[0].taskResults -match ('^> Task ' + [regex]::Escape($packageTask) + '(?: (?:UP-TO-DATE|FROM-CACHE))?$'))) { continue }
+            $relative = if ($testApk) { "androidTest/$variant/app-$variant-androidTest.apk" } else { "$variant/app-$variant.apk" }
+            $selectedApks[$task] = Get-ApkIdentity (Join-Path $HarnessRoot "app/build/outputs/apk/$relative")
+        }
+    }
+    $script:report['apks'] = $selectedApks
+    $script:report['status'] = 'passed'
+    Write-Results $script:report
     exit 0
 }
 
 if ($Mode -eq 'check') {
+    $result = [ordered]@{ scope = 'static diff, local fixtures, sandbox CA, three selected JVM classes; no APK or device' }
+    $script:report = $result
     Assert-Prerequisites
-    $result = [ordered]@{}
     $result['source'] = Get-SourceFingerprint
     $result['toolchain'] = [ordered]@{ jdk = $BuildJdk; sdk = $AndroidSdk; buildTools = $BuildToolsVersion }
 
-    $diffCheck = & git -C $RepoRoot diff --check -- android 2>$null
+    $diffCheck = & git -C $RepoRoot -c core.safecrlf=false diff --check HEAD -- android @SharedSourceFiles
     $diffExit = $LASTEXITCODE
     $result['static_diff_check'] = [ordered]@{ passed = ($diffExit -eq 0 -and !$diffCheck); exitCode = $diffExit; notes = ($diffCheck -join "`n") }
+    if (!$result.static_diff_check.passed) { Fail "Android diff check failed: $($result.static_diff_check.notes)" 1 }
 
     $python = (Get-Command python -ErrorAction SilentlyContinue).Source
-    if (!$python) { $python = 'python' }
-    & $python (Join-Path $HarnessRoot 'tools/check-fixtures.py') 2>&1 | Write-Host
-    $result['static_fixtures'] = [ordered]@{ passed = ($LASTEXITCODE -eq 0) }
-
-    Invoke-Gradle @(':app:testDebugUnitTest') @('--tests', 'org.kiosk.harness.admin.AdminNavigationPolicyTest',
-        '--tests', 'org.kiosk.harness.pairing.PairingPayloadTest',
-        '--tests', 'org.kiosk.harness.delivery.DeliveryClientRecoveryTest', '--offline')
-    $jvm = Get-JvmTestResult $ExpectedCheckClasses
-    $jvmGate = Test-JvmGate $jvm $ExpectedCheckClasses.Count
-    $result['check_jvm'] = $jvm
-    $result['check_jvm_gate'] = $jvmGate
+    if (!$python) { Fail 'Python is required to verify Android fixture bytes.' 2 }
+    New-Item -ItemType Directory -Force -Path $RunDirectory | Out-Null
+    $fixtureLog = Join-Path $RunDirectory 'fixtures.log'
+    $fixtureExit = & {
+        $ErrorActionPreference = 'Continue'
+        & $python (Join-Path $HarnessRoot 'tools/check-fixtures.py') 2>&1 | Tee-Object -FilePath $fixtureLog | Write-Host
+        $LASTEXITCODE
+    }
+    $result['static_fixtures'] = [ordered]@{ passed = ($fixtureExit -eq 0); exitCode = $fixtureExit; log = $fixtureLog }
+    if (!$result.static_fixtures.passed) { Fail "Android fixture check failed; see $fixtureLog" 1 }
 
     $anchorCheck = Assert-SandboxBootstrapAnchor
     $result['sandbox_bootstrap_anchor'] = $anchorCheck
-    if ($anchorCheck.ok) { Write-Host "sandbox bootstrap CA matches WebView anchor $($anchorCheck.caFp)" }
-    else { Write-Host "sandbox bootstrap/anchor invalid: $($anchorCheck.reason)" -ForegroundColor Red }
+    if (!$anchorCheck.ok) { Fail "Sandbox bootstrap/WebView anchor invalid: $($anchorCheck.reason)" 1 }
+    Write-Host "sandbox bootstrap CA matches WebView anchor $($anchorCheck.caFp)"
 
+    $filters = @($ExpectedCheckClasses | ForEach-Object { '--tests'; $_ })
+    $result['check_jvm'] = [ordered]@{ status = 'FAIL'; expectedClasses = $ExpectedCheckClasses }
+    Invoke-Gradle @(':app:testDebugUnitTest') ($filters + '--offline')
+    $jvm = Get-JvmTestResult $ExpectedCheckClasses $GradleRuns[0]
+    $jvmGate = Test-JvmGate $jvm $ExpectedCheckClasses.Count
+    if ($jvmGate.ok) { $jvm['status'] = 'PASS' }
+    $result['check_jvm'] = $jvm
+    $result['check_jvm_gate'] = $jvmGate
+    if (!$jvmGate.ok) { Fail "Android JVM check failed: $($jvmGate.reason)" 1 }
+    if ((Get-SourceFingerprint).sha256 -ne $result.source.sha256) { Fail 'Android checkout inputs changed during check; evidence refused.' 1 }
+    $result['status'] = 'passed'
     Write-Results $result
-    $ok = $result['static_diff_check'].passed -and $result['static_fixtures'].passed -and $jvmGate.ok -and $anchorCheck.ok
-    if (!$ok) { Write-Host 'check FAILED' -ForegroundColor Red; exit 1 }
     Write-Host 'check PASSED' -ForegroundColor Green
     exit 0
 }
 if ($Mode -eq 'build') {
     Assert-Prerequisites
+    $script:report = [ordered]@{ scope = 'debug, sandbox and sandbox instrumentation APKs; no device'; source = Get-SourceFingerprint }
     if (!$TestBuildType) { $TestBuildType = 'sandbox' }
     Invoke-Gradle @(':app:assembleDebug', ':app:assembleSandbox', ':app:assembleSandboxAndroidTest') @('--offline')
 
@@ -678,8 +850,8 @@ if ($Mode -eq 'build') {
         sandboxTest = Get-ApkIdentity (Join-Path $out 'androidTest/sandbox/app-sandbox-androidTest.apk')
     }
 
-    $result = [ordered]@{}
-    $result['source'] = Get-SourceFingerprint
+    $result = $script:report
+    if ((Get-SourceFingerprint).sha256 -ne $result.source.sha256) { Fail 'Android checkout inputs changed during build; evidence refused.' 1 }
     $result['toolchain'] = [ordered]@{ jdk = $BuildJdk; sdk = $AndroidSdk; buildTools = $BuildToolsVersion; testBuildType = $(if ($TestBuildType) { $TestBuildType } else { 'sandbox' }) }
     $result['apks'] = $apks
     $result['apk_bytes_total'] = ($apks.Values | Measure-Object -Property bytes -Sum).Sum
@@ -694,6 +866,7 @@ if ($Mode -eq 'build') {
 }
 
 if ($Mode -eq 'deploy') {
+    $script:report = [ordered]@{ scope = 'explicit target APK identity, replacement and state preservation' }
     Assert-Prerequisites -NeedDevice
     if (!$Package) { $Package = $SandboxPackage }
     if ($Package -eq $RetainedPackage) {
@@ -702,6 +875,7 @@ if ($Mode -eq 'deploy') {
     if (!$Apk) { $Apk = Join-Path $HarnessRoot 'app/build/outputs/apk/sandbox/app-sandbox.apk' }
 
     $id = Get-ApkIdentity $Apk
+    $script:report['apk'] = $id
     if ($id.package -ne $Package) { Fail "APK package '$($id.package)' does not match requested target '$Package'." 3 }
 
     $originalSigner = Get-InstalledSigner $RetainedPackage
@@ -718,6 +892,7 @@ if ($Mode -eq 'deploy') {
     }
 
     $adb = Resolve-Tool 'platform-tools/adb.exe' 'adb'
+    $bootstrap = Assert-DeploymentBootstrap $id
     $install = & $adb -s $Device install -r $Apk 2>&1
     Write-Host ($install -join "`n")
     if ($LASTEXITCODE -ne 0) { Fail "adb install -r failed (exit $LASTEXITCODE); no uninstall performed." 1 }
@@ -736,8 +911,8 @@ if ($Mode -eq 'deploy') {
 
     $result = [ordered]@{
         status = 'passed'
-        source = Get-SourceFingerprint
         deployed = [ordered]@{ package = $Package; apk = $id; signerMatchedOriginal = $true; installed = $afterInstalled }
+        bootstrap = $bootstrap
         before = $before
         after = $after
         statePreserved = $preserved
@@ -748,6 +923,7 @@ if ($Mode -eq 'deploy') {
 }
 
 if ($Mode -eq 'journey') {
+    $script:report = [ordered]@{ scope = 'physical sandbox fixture journey' }
     Assert-Prerequisites -NeedDevice
     if (!$Package) { $Package = $SandboxPackage }
     if ($Package -eq $RetainedPackage) { Fail "Journey target must be the disposable sandbox, not '$RetainedPackage'." 3 }
@@ -774,21 +950,31 @@ if ($Mode -eq 'journey') {
     if (!$retainedBeforeState.readable) { Fail "Cannot read retained '$RetainedPackage' state: $($retainedBeforeState.error)" 3 }
     if (!$retainedBeforeState.deliveryStatePresent) { Fail "Retained '$RetainedPackage' delivery state missing/unreadable; expected state not present." 3 }
     $retainedBeforeLast = Get-LastUpdateTime $RetainedPackage
+    $installedBefore = Get-InstalledIdentity $Package
+    $configuredSigner = Get-KeytoolSha256 @('-list', '-v', '-keystore', $DebugKeystore, '-storepass', 'android', '-alias', 'AndroidDebugKey')
+    if ($configuredSigner -notmatch '^[0-9a-f]{64}$') { Fail 'Cannot identify the configured debug signer before the journey build.' 3 }
+    $signerCandidate = [ordered]@{ signerSha256 = $configuredSigner; versionCode = $installedBefore.versionCode }
+    $signerPre = Test-DeployPreconditions $signerCandidate $installedBefore $retainedBefore.signerSha256
+    if (!$signerPre.ok) { Fail "Journey build refused: $($signerPre.reason)" 3 }
 
     # 2) Build fresh sandbox APK + test APK.
+    $sourceBefore = Get-SourceFingerprint
     if (!$TestBuildType) { $TestBuildType = 'sandbox' }
     Invoke-Gradle @(':app:assembleSandbox', ':app:assembleSandboxAndroidTest') @('--offline')
     $mainApk = Join-Path $HarnessRoot 'app/build/outputs/apk/sandbox/app-sandbox.apk'
     $testApk = Join-Path $HarnessRoot 'app/build/outputs/apk/androidTest/sandbox/app-sandbox-androidTest.apk'
     $mainId = Get-ApkIdentity $mainApk
     $testId = Get-ApkIdentity $testApk
+    if ((Get-SourceFingerprint).sha256 -ne $sourceBefore.sha256) { Fail 'Android checkout inputs changed during build; evidence refused.' 1 }
 
     # 3) Data-preserving A -> B replacement.
     $originalSigner = $retainedBefore.signerSha256
-    if ($mainId.signerSha256 -ne $originalSigner) { Fail "Sandbox signer mismatch vs original; journey aborted." 3 }
     if ($mainId.package -ne $Package) { Fail "Sandbox APK package mismatch: $($mainId.package)." 3 }
+    $pre = Test-DeployPreconditions $mainId $installedBefore $originalSigner
+    if (!$pre.ok) { Fail "Journey install refused: $($pre.reason)" 3 }
     $before = Get-AppState $Package
     if (!$before.readable) { Fail "Cannot read '$Package' state before replacement: $($before.error)" 3 }
+    $bootstrap = Assert-DeploymentBootstrap $mainId
     & $adb -s $Device install -r $mainApk 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "journey: sandbox install failed." 1 }
     $after = Get-AppState $Package
@@ -827,7 +1013,8 @@ if ($Mode -eq 'journey') {
                           ($retainedAfterLast -eq $retainedBeforeLast)
 
     $result = [ordered]@{
-        source = Get-SourceFingerprint
+        source = $sourceBefore
+        packagedBootstrap = $bootstrap
         fixtures = $fixtures
         sandboxBootstrapAnchor = $anchorCheck
         sandboxBootstrapWindow = $windowCheck

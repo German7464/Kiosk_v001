@@ -6,13 +6,21 @@
 <title>Kiosk maintenance</title>
 <link rel="stylesheet" href="/static/maintenance.css">
 </head>
-<body data-csrf="{{ csrf }}">
+{% set app_marker = 'publication-v1' if request.path == '/' and request.full_path == '/?kiosk_app=publication-v1' else '' %}
+<body data-csrf="{{ csrf }}" data-kiosk-app="{{ app_marker }}">
 <header>
   <h1>Kiosk maintenance</h1>
   <p id="placement" class="muted"></p>
 </header>
 
 <section id="message" class="hidden" role="status"></section>
+{% if pages_error %}
+<section id="pages-error" class="restricted" role="alert">
+  <p>The shared Pages editor is unavailable for this account or device.</p>
+  <p><code>{{ pages_error }}</code></p>
+  <p><a href="/?kiosk_app=publication-v1">Return to the publication profile</a></p>
+</section>
+{% endif %}
 
 <section id="login-panel">
   <h2 id="login-title">Sign in</h2>
@@ -59,6 +67,39 @@
   </nav>
   <p id="trust" class="muted"></p>
   <p id="rights" class="muted"></p>
+
+  <article id="software-updates" class="hidden" aria-labelledby="software-updates-title">
+    <h2 id="software-updates-title">Updates</h2>
+    <form id="software-release-form">
+      <label>Signed release <input name="release" type="file" accept=".zip" required></label>
+      <button type="submit">Verify and import</button>
+    </form>
+    <p id="software-release-state" role="status"></p>
+    <ul id="software-release-targets"></ul>
+    <button id="software-refresh" type="button">Refresh updates</button>
+    <form id="software-plan-form" class="hidden">
+      <label>Install
+        <select name="mode">
+          <option value="now">Now</option>
+          <option value="schedule">Schedule</option>
+          <option value="defer">Defer</option>
+        </select>
+      </label>
+      <label>Window starts <input name="start" type="datetime-local"></label>
+      <label>Window ends <input name="end" type="datetime-local"></label>
+      <label>Profiles
+        <select name="profiles" multiple></select>
+      </label>
+      <label>Pilot <select name="pilot"></select></label>
+      <label>Exclude devices <select name="exclude" multiple></select></label>
+      <label>Devices per wave <input name="wave" type="number" value="2" min="1" max="10" required></label>
+      <button type="submit">Review rollout</button>
+    </form>
+    <p id="software-plan-state" role="status"></p>
+    <ul id="software-plan-targets"></ul>
+    <button id="software-confirm" class="hidden" type="button">Confirm reviewed rollout</button>
+    <button id="software-cancel" class="hidden" type="button">Stop rollout</button>
+  </article>
 
   <div class="grid">
     <article id="connections-article">
@@ -112,13 +153,50 @@
       <div id="review-view"></div>
     </article>
 
+    <article id="pages-article">
+      <h2>Pages</h2>
+      <p class="muted">Staff and administrators use the same Pages editor, target preview and
+        session. The server decides which objects each account may change; this browser never
+        signs or publishes.</p>
+      <p id="pages-status" class="muted" role="status"></p>
+      <div class="release-actions">
+        <a id="pages-open" class="button-link" href="/pages" role="button"
+           aria-disabled="true" tabindex="-1">Open shared Pages editor</a>
+      </div>
+      <div id="pages-device-box" class="hidden">
+        <p class="muted">Device-only enrollment: prepare a one-use link, then click it yourself.
+          The in-app host verifies this device and opens the same Pages editor in this WebView.</p>
+        <button id="pages-device-ticket" type="button" disabled>Prepare Pages editor on this device</button>
+        <div id="pages-device-view"></div>
+      </div>
+      <p class="muted">The existing Pages library is reused. Working drafts do not change what is
+        displayed until a verified release is approved on this device.</p>
+    </article>
+
     <article id="page-article">
-      <h2>Stage 6 page publication</h2>
-      <p class="muted">Creates a short-lived handoff for the trusted native publisher. The
-        reviewer key stays in platform custody; this browser never signs a page plan. Only the
-        data-only page JSON and referenced uploads are reviewed and signed.</p>
-      <button id="page-native-ticket">Prepare native page approval</button>
-      <div id="native-ticket-view"></div>
+      <h2>Page release</h2>
+      <p class="muted">Hosted preview is optional. The built-in native reviewer independently verifies the exact
+        frozen plan and package and signs only after an explicit local confirmation. Staff and administrators use the same review;
+        the server enables it only for an active trusted session with current-group
+        <code>content.publish</code>. This browser never signs.</p>
+      <p id="page-release-status" class="muted" role="status"></p>
+      <div class="release-actions">
+        <button id="page-review" type="button" disabled>Review exact page release</button>
+      </div>
+      <div id="page-review-view"></div>
+      <div id="page-native-box" class="hidden">
+        <h3>Native review</h3>
+        <p class="muted">Prepare the exact handoff, then click its link yourself. Nothing is signed
+          here and the page never opens the native reviewer automatically.</p>
+        <button id="page-native-ticket" type="button" disabled>Prepare native review</button>
+        <div id="native-ticket-view"></div>
+      </div>
+      <section id="page-distribution" class="hidden" aria-labelledby="page-distribution-title">
+        <h3 id="page-distribution-title">My latest page release delivery</h3>
+        <button id="page-distribution-refresh" type="button">Refresh delivery status</button>
+        <p id="page-distribution-status" role="status"></p>
+        <ul id="page-distribution-targets"></ul>
+      </section>
     </article>
 
     <article id="maintenance-article">
@@ -137,10 +215,25 @@
       <button id="refresh-state">Refresh</button>
     </article>
 
-    <article id="admin-article" class="hidden">
+    <article id="admin-article">
       <h2>People and scoped permissions</h2>
       <p class="muted">A delegated administrator can only grant, block, moderate or enroll inside the
         exact bundles and groups it already holds.</p>
+      <div id="admin-disabled" class="restricted hidden">
+        <h3>Administrative actions</h3>
+        <p class="muted">Disabled: this account does not hold <code>account.grant</code> in this group.</p>
+        <div class="disabled-actions">
+          <button type="button" disabled>Create account</button>
+          <button type="button" disabled>Block or unblock account</button>
+          <button type="button" disabled>Assign grant</button>
+          <button type="button" disabled>Show grants</button>
+          <button type="button" disabled>Create team</button>
+          <button type="button" disabled>Add or remove team member</button>
+          <button type="button" disabled>Approve this terminal</button>
+          <button type="button" disabled>Request signing-device enrollment</button>
+        </div>
+      </div>
+      <div id="admin-controls" class="hidden">
       <ul id="users"></ul>
       <form id="user-form">
         <label>New account <input name="user" required></label>
@@ -210,6 +303,7 @@
         <button type="submit">Request enrollment</button>
       </form>
       <div id="enroll-review"></div>
+      </div>
     </article>
   </div>
 </section>

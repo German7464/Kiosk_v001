@@ -460,8 +460,8 @@ public final class PageReleaseProtocol {
                 copy.put("w",1L);copy.put("h",1L);reflowed.add(copy);
             }
             Map<String,Object> replacement=new LinkedHashMap<>();
-            replacement.put("schema",1L);replacement.put("target",target);replacement.put("columns",1L);
-            replacement.put("rows",(long)placements.size());replacement.put("placements",reflowed);
+            replacement.put("schema",1L);replacement.put("target",target);replacement.put("columns",new NumberToken("1"));
+            replacement.put("rows",new NumberToken(Long.toString(placements.size())));replacement.put("placements",reflowed);
             chosen=replacement;
         }
         return chosen;

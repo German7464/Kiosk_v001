@@ -337,6 +337,37 @@ class PackageTransport:
         yield FakeResponse(payload, entry)
 
 
+class RootPathTransport:
+    """Serves exact package-root paths without ETag/Accept-Ranges, like Maintenance."""
+
+    def __init__(self, files, inventory):
+        self.files = files
+        self.inventory = inventory
+        self.paths = []
+
+    @contextlib.contextmanager
+    def response(self, path, headers=None, *, authenticated=True):
+        self.paths.append(path)
+        relative = path.split('/api/page/native/package/', 1)[1].split('/', 1)[1]
+        entry = next(item for item in self.inventory if item['path'] == relative)
+        yield RootPathResponse(self.files['package'][relative], entry)
+
+
+class RootPathResponse:
+    def __init__(self, payload, entry):
+        self.payload = io.BytesIO(payload)
+        self.status = 200
+        self.entry = entry
+
+    def getheader(self, name, default=None):
+        headers = {'Content-Type': 'application/octet-stream',
+                   'Content-Length': str(self.entry['size'])}
+        return headers.get(name, default)
+
+    def read(self, size=-1):
+        return self.payload.read(size)
+
+
 class CaptureTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -359,6 +390,20 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual((package / 'manifest.json').read_bytes(),
                          self.files['package']['manifest.json'])
         self.assertIn('page-release.json', ''.join(os.listdir(package / 'data')))
+
+    def test_native_package_paths_are_package_root(self):
+        (self.root / 'capture').mkdir()
+        transport = RootPathTransport(self.files, self.inventory)
+        package = Capture(self.root / 'capture').fetch_pages(
+            self.assignment, transport,
+            path_prefix='/api/page/native/package/screen-windows',
+            authenticated=True, package_relative=True)
+        self.assertEqual((package / 'manifest.json').read_bytes(),
+                         self.files['package']['manifest.json'])
+        self.assertTrue(transport.paths)
+        self.assertTrue(all(path.startswith('/api/page/native/package/screen-windows/')
+                            and '/package/' not in path[len('/api/page/native/package/'):]
+                            for path in transport.paths))
 
     def test_byte_substitution_is_refused(self):
         (self.root / 'capture').mkdir()
@@ -672,7 +717,7 @@ class MaintenanceTransport:
         assert authenticated is True
         assert self.token is not None and self.token not in path
         self.responses += 1
-        prefix = PAGE_PACKAGE_PATH + 'screen-windows/package/'
+        prefix = PAGE_PACKAGE_PATH + 'screen-windows/'
         assert path.startswith(prefix), path
         name = path[len(prefix):]
         payload = (self.package / name).read_bytes()

@@ -61,6 +61,33 @@ public class DiscoveryTest {
     @Test public void floodStopsAt256AndReleases()throws Exception{
         FakeSocket socket=new FakeSocket(true);var result=new DiscoverySearch().run(()->socket);assertEquals(256,result.inputs());assertEquals(256,socket.receives);assertEquals(1,result.sent());assertTrue(result.millis()<3000);assertTrue(socket.released);assertTrue(result.hints().isEmpty());
     }
+    @Test public void reconnectFiltersOriginNonceSourceAndCapsDistinctAddresses() throws Exception {
+        String original = "https://192.168.1.165:9443";
+        FakeSocket socket = new FakeSocket(false) {
+            @Override public void receive(DatagramPacket packet) throws java.io.IOException {
+                int number = receives++;
+                int suffix = number <= 4 ? 10 + number : 9 + number;
+                packet.setAddress(InetAddress.getByName("192.168.2." + suffix));
+                packet.setPort(number == 1 ? 53 : DiscoveryProtocol.PORT);
+                String activeNonce;
+                try {
+                    activeNonce = (String) DeliveryJson.object(DeliveryJson.parse(lastQuery, 512)).get("nonce");
+                } catch (Exception invalid) {
+                    throw new java.io.IOException(invalid);
+                }
+                String origin = number == 0 ? "https://not-enrolled:9443" : original;
+                String text = new String(reply(origin, "hint"), StandardCharsets.UTF_8);
+                packet.setData(text.replace(DiscoveryTest.this.nonce, number == 2 ? "0".repeat(32) : activeNonce)
+                        .getBytes(StandardCharsets.UTF_8));
+            }
+        };
+        var candidates = new DiscoverySearch().routes(() -> socket, original,
+                peer -> !peer.getHostAddress().equals("192.168.2.13"));
+        assertEquals(List.of(InetAddress.getByName("192.168.2.14"),
+                InetAddress.getByName("192.168.2.15"), InetAddress.getByName("192.168.2.16")), candidates);
+        assertEquals(8, socket.receives);
+        assertTrue(socket.released);
+    }
     @Test public void cancellationClosesBlockedSocketAndNoRestart()throws Exception{
         DiscoverySearch search=new DiscoverySearch();FakeSocket socket=new FakeSocket(false);ExecutorService worker=Executors.newSingleThreadExecutor();CountDownLatch opened=new CountDownLatch(1);
         try{var f=worker.submit(()->search.run(()->{opened.countDown();return socket;}));assertTrue(opened.await(1,TimeUnit.SECONDS));search.close();var result=f.get(1,TimeUnit.SECONDS);assertTrue(result.cancelled());assertTrue(socket.released);try{search.run(()->socket);fail();}catch(IllegalStateException expected){}}

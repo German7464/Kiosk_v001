@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from . import admin as admin_ui
+from . import inapp_publisher as publisher_ui
 from .connect import Connection, confirmed_time, public_input
 from .qr_pairing import pairing_url, qr_image
 
@@ -45,6 +46,7 @@ class Window:
         self.facts = {}
         self.hints = []
         self.admin_session = None
+        self.maintenance_session = None
         self.updating = False
         root.title('Kiosk — подключение Windows')
         root.geometry(f'900x{min(850, root.winfo_screenheight() - 100)}')
@@ -112,6 +114,8 @@ class Window:
         self.recover_button.pack(side='left', padx=6)
         self.admin_button = ttk.Button(row, text='Администрирование', command=self.admin)
         self.admin_button.pack(side='left')
+        self.maintenance_button = ttk.Button(row, text='Публикация страниц', command=self.maintenance)
+        self.maintenance_button.pack(side='left', padx=(8, 0))
         ttk.Label(box, text='Код сопряжения (действует не более 10 минут)').pack(anchor='w')
         ttk.Label(box, textvariable=self.code, font=('Consolas', 22, 'bold')).pack(anchor='w')
         ttk.Label(box, text='QR для сопряжения со смартфона (тот же код, генерируется локально)').pack(anchor='w')
@@ -232,6 +236,20 @@ class Window:
             self.status.set(admin_ui.MESSAGES.get(str(error), admin_ui.MESSAGES['admin_unavailable']))
             return
         self.status.set('Открыто встроенное администрирование с отдельным профилем. Пароль вводится только в серверной форме.')
+
+    def maintenance(self):
+        # The Maintenance origin/CA and publisher grant come only from local
+        # independently provisioned files, never from the saved Content anchor,
+        # a web response or a page ticket.
+        if self.maintenance_session is None:
+            self.maintenance_session = publisher_ui.MaintenanceSession(
+                self.connection.shell, self.connection.root)
+        try:
+            self.maintenance_session.open()
+        except publisher_ui.MaintenanceError as error:
+            self.status.set(publisher_ui.MESSAGES.get(str(error), publisher_ui.MESSAGES['maintenance_unavailable']))
+            return
+        self.status.set('Открыто обслуживание страниц с отдельным профилем. Проверка и публикация выполняются только локально.')
 
     def show_qr(self, origin, code):
         # Locally renders the coordinator pairing contract for the trusted saved origin.
@@ -373,6 +391,10 @@ class Window:
             code = self.admin_session.poll()
             if code is not None:
                 self.status.set(admin_ui.exit_message(code, self.admin_session.last_status()))
+        if self.maintenance_session is not None:
+            code = self.maintenance_session.poll()
+            if code is not None:
+                self.status.set(publisher_ui.exit_message(code, self.maintenance_session.last_status()))
         for widget in self.editables:
             widget.configure(state='disabled' if busy else 'normal')
         self.mode_box.configure(state='disabled' if busy else 'readonly')
@@ -389,6 +411,9 @@ class Window:
 
 
 def main():
+    if '--inapp-publisher' in sys.argv[1:]:
+        from .inapp_publisher import main as publisher_main
+        return publisher_main(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'KioskConnect')
     parser.add_argument('--shell', type=Path)
@@ -396,7 +421,12 @@ def main():
     parser.add_argument('--events', type=Path, help='Fixed public UI states only; never native private state')
     parser.add_argument('--upgrade', type=Path, help='Stage a signed update, exit, then reopen the client manually after activation')
     parser.add_argument('--upgrade-status', action='store_true', help='Report the handed-off update outcome to a file')
+    parser.add_argument('--prepare-software-update', action='store_true', help='Download and verify the current approved LAN software update')
+    parser.add_argument('--apply-software-update', action='store_true', help='Apply an approved LAN software update and exit for activation')
     args = parser.parse_args()
+    if sum(bool(action) for action in (args.upgrade, args.upgrade_status,
+                                      args.prepare_software_update, args.apply_software_update)) > 1:
+        parser.error('Choose one update action.')
 
     def write_command_report(report):
         try:
@@ -429,6 +459,20 @@ def main():
         return 1 if report.get('state') in ('failed', 'recovery-required', 'rolled_back') else 0
     executable = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve()
     shell = args.shell or executable.parents[2] / 'shell' / 'KioskOfflineDisplay.exe'
+    if args.prepare_software_update or args.apply_software_update:
+        from .delivery_client import Client
+        from .software_update import prepare
+
+        try:
+            if not getattr(sys, 'frozen', False) and args.apply_software_update:
+                raise ValueError('Use the installed KioskConnect executable for activation.')
+            with Client(args.root, shell).ownership() as client:
+                report = prepare(client, install=args.apply_software_update)
+        except Exception as error:
+            report = {'state': 'refused', 'error': str(error)}
+        write_command_report(report)
+        print(json.dumps(report))
+        return 1 if report.get('error') else 0
 
     def audit(value):
         if args.audit:

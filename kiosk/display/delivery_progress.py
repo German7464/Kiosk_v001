@@ -7,6 +7,7 @@ from kiosk.delivery.protocol import decode, encode, fields, digest
 from kiosk.publication.store import _atomic_write
 from .delivery_transport import TransportError
 from .cache import renderer_identity
+from .page_view import page_renderer_identity
 from kiosk.delivery.protocol import PROFILE
 from urllib.parse import urlencode
 
@@ -67,24 +68,31 @@ class Reporter:
                     self.condition.wait(timeout=remaining)
                     continue
                 item = self.pending
-            transport, body = item
+            transport, pending = item
+            body = dict(pending)
             try:
                 if 'generation' not in body:
                     target = transport.json('/api/v2/client/progress')
-                    fields(target, 'version device_id group_id generation package_id')
+                    is_page = isinstance(target, dict) and target.get('kind') == 'page'
+                    keys = 'version device_id group_id generation package_id'
+                    fields(target, keys + ' kind' if is_page else keys)
                     digest(target['package_id'])
-                    if (target['version'] != 1 or type(target['generation']) is not int or target['generation'] <= 0 or
+                    if (type(target['version']) is not int or target['version'] != 1
+                            or type(target['generation']) is not int or target['generation'] <= 0 or
                             target['device_id'] != body['device_id'] or target['group_id'] != body['group_id']):
                         raise ValueError('progress_target_refused')
-                    body.update(target)
+                    body.update({key: target[key] for key in keys.split()})
                     # The failed renderer request and target discovery can race
                     # a publication. Recheck compatibility AFTER the target hint;
                     # a now-compatible assignment must never be marked incompatible.
-                    query = urlencode({'renderer': renderer_identity(), 'resource_profile': PROFILE})
+                    parameters = {'renderer': renderer_identity(), 'resource_profile': PROFILE}
+                    if is_page:
+                        parameters.update(display_protocol='display-profile-v2',
+                                          pages_renderer=page_renderer_identity())
                     try:
-                        transport.json('/api/v2/client/assignment?' + query)
+                        transport.json('/api/v2/client/assignment?' + urlencode(parameters))
                     except TransportError as exc:
-                        if exc.status != 409:
+                        if exc.status != 409 or str(exc) != 'requires_update':
                             raise
                     else:
                         raise TransportError('no_longer_incompatible', 409)

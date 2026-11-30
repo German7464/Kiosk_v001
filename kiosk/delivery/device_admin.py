@@ -79,7 +79,9 @@ def register_device_admin(app):
         revision = request.form.get('revision', '0')
         if not revision.isascii() or not revision.isdecimal() or len(revision) > 9:
             raise DeliveryError('invalid_profile_revision')
-        state.save_profile(request.form.get('profile_id'), request.form.get('name'), request.form.get('mode'), int(revision))
+        state.save_profile(request.form.get('profile_id'), request.form.get('name'),
+                           request.form.get('mode'), int(revision),
+                           orientation=request.form.get('orientation'))
         return redirect(url_for('admin.devices_home'), code=303)
 
     @app.post('/admin/devices/<device_id>/profile', endpoint='admin.devices_profile')

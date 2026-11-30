@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'none'; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<title>Final page release review</title>
+<link rel="stylesheet" href="/review.css">
+<script src="/review.js" defer></script>
+</head>
+<body>
+<header class="page-header">
+  <h1 id="page-title">Final page release review</h1>
+  <p id="page-subtitle" class="muted">Independently verified facts from this device.</p>
+</header>
+<main id="page-main">
+  <section id="loading" role="status" aria-live="polite">
+    <p id="loading-text">Loading the verified release facts…</p>
+  </section>
+  <section id="unavailable" hidden role="alert">
+    <h2 id="unavailable-title">Review unavailable</h2>
+    <p id="unavailable-text"></p>
+    <p class="actions"><a id="return-unavailable-button" class="button-link" href="/return"
+       role="button">Return to Maintenance</a></p>
+  </section>
+  <section id="review" hidden aria-labelledby="review-title" tabindex="-1">
+    <h2 id="review-title">Review the exact release</h2>
+    <p id="review-summary" class="muted"></p>
+    <section aria-labelledby="plan-title">
+      <h3 id="plan-title">Plan</h3>
+      <dl id="plan-facts" class="facts"></dl>
+    </section>
+    <section aria-labelledby="targets-title">
+      <h3 id="targets-title">Targets</h3>
+      <div id="targets" class="targets"></div>
+    </section>
+    <section aria-labelledby="content-title">
+      <h3 id="content-title">Content</h3>
+      <div id="included" class="objects"></div>
+      <div id="excluded" class="objects"></div>
+      <details id="inventory-box" hidden>
+        <summary id="inventory-summary">Package inventory</summary>
+        <ul id="inventory"></ul>
+      </details>
+    </section>
+    <section id="confirm-box" aria-labelledby="confirm-title">
+      <h3 id="confirm-title">Confirm once</h3>
+      <p id="confirm-note" class="muted"></p>
+      <label class="consent">
+        <input id="consent" type="checkbox">
+        <span id="consent-label">I reviewed these exact facts and confirm this one-time release.</span>
+      </label>
+      <p class="actions">
+        <a id="confirm-button" class="button-link" role="button" aria-disabled="true"
+           tabindex="-1">Publish exactly this plan</a>
+        <a id="cancel-button" class="button-link secondary" href="/cancel" role="button">Cancel review</a>
+      </p>
+    </section>
+    <section id="pending" hidden aria-labelledby="pending-title" tabindex="-1">
+      <h3 id="pending-title">Approval in progress</h3>
+      <p id="pending-text" class="muted" role="status" aria-live="polite"></p>
+      <p class="actions">
+        <a id="retry-button" class="button-link" href="/retry" role="button" hidden>Retry the same approval</a>
+        <a id="cancel-pending-button" class="button-link secondary" href="/return"
+           role="button">Return to Maintenance</a>
+      </p>
+    </section>
+  </section>
+  <section id="result" hidden aria-labelledby="result-title" tabindex="-1">
+    <h2 id="result-title"></h2>
+    <p id="result-text"></p>
+    <p class="actions"><a id="return-button" class="button-link" href="/return"
+       role="button">Return to Maintenance</a></p>
+  </section>
+</main>
+</body>
+</html>

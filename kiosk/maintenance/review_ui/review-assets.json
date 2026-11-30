@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "origin": "https://review.kiosk.invalid",
+  "runtime": [
+    "index.html",
+    "review.css",
+    "review.js",
+    "messages.json"
+  ],
+  "schema": "projection-v1.schema.json",
+  "files": {
+    "index.html": {
+      "size": 3503,
+      "sha256": "ac7d3e35d67eebcafbd457b61e295c34b9d8f087225dbf2a9e73e7e23af0a343"
+    },
+    "review.css": {
+      "size": 3393,
+      "sha256": "f8108d249649523cfb135f08a4c956ad1512cfdeeda610d65c56812abd2d2c2a"
+    },
+    "review.js": {
+      "size": 22986,
+      "sha256": "ad50d4353577c378540ee46a4f0c6264a0bc5adbfc4404901d814ce78d421d9d"
+    },
+    "messages.json": {
+      "size": 9434,
+      "sha256": "df5382fc2745d3c97c05feb96ffefbe0bda5c8a38ba900d2601d950936e72d49"
+    },
+    "projection-v1.schema.json": {
+      "size": 8679,
+      "sha256": "f82985136be424f1107438caad47e55a642ba71303a7e4407a8716a527a6e2da"
+    }
+  }
+}

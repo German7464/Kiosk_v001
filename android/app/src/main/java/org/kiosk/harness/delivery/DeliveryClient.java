@@ -24,6 +24,7 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
     private JSONObject state;
     private volatile Bootstrap anchor;
     private DeliveryIO.Wire transport;
+    private long nextLanSearch;
     private Assignment live;
     private org.kiosk.harness.publishing.PublisherAuthority.Admission publisherCandidate;
     private volatile ContentProgress progress;
@@ -155,6 +156,49 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
     private static String hex(byte[] b){StringBuilder s=new StringBuilder();for(byte v:b)s.append(String.format(Locale.ROOT,"%02x",v&255));return s.toString();}
     private byte[] body(JSONObject value){return value.toString().getBytes(StandardCharsets.UTF_8);}
     private String secret()throws Exception{return state.getString("secret");}
+
+    /** The device bearer stays inside the native enrolled transport. */
+    public SoftwareAccess softwareAccess(String group, String origin, String ca, String pin) throws Exception {
+        return new SoftwareAccess(group, NativeTransport.software(origin, ca, NativeTransport.PeerPin.leaf(pin)));
+    }
+
+    public final class SoftwareAccess {
+        private final String group;
+        private final NativeTransport endpoint;
+
+        private SoftwareAccess(String group, NativeTransport endpoint) {
+            this.group = group;
+            this.endpoint = endpoint;
+        }
+
+        public long now() throws Exception {
+            synchronized (DeliveryClient.this) {
+                if(anchor==null || !anchor.group().equals(group) || !enrolled()
+                        || !credentialRecovery().isEmpty())throw new IOException("software_device_not_enrolled");
+                return certainNow();
+            }
+        }
+
+        private String bearer() throws Exception {
+            synchronized (DeliveryClient.this) {
+                now();
+                return secret();
+            }
+        }
+
+        public NativeTransport.Response post(String path, byte[] request) throws Exception {
+            need(path.equals("/api/updates/device/offer")
+                    || path.matches("/api/updates/device/report/[a-f0-9]{64}"));
+            return endpoint.call(path, bearer(), request, 128 * 1024, null);
+        }
+
+        public org.kiosk.harness.binding.ResumableCapture.Reply apk(
+                String operation, long size, String digest, long offset) throws Exception {
+            need(operation.matches("[a-f0-9]{64}"));
+            return endpoint.rangeArtifact("/api/updates/device/files/"+operation+"/kiosk.apk",
+                    bearer(), size, digest, offset, null);
+        }
+    }
     /** The single identity this device currently trusts: v1 leaf pin, or the v2 intermediate issuer pin. */
     private NativeTransport.PeerPin currentPin(){
         if(state.optInt("trust_version",1)>=2)return NativeTransport.PeerPin.issuer(state.optString("trust_issuer",""));
@@ -365,8 +409,77 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         need(state.optInt("trust_version",1)<2);
         return trust(envelope,bound,state.getString("peer"),now,prior,priorDigest);
     }
-    private NativeTransport.PeerPin onlineTrust()throws Exception {
-        long now=certainNow();var response=call("/api/v2/group/trust",null,true,null);need(response.status()==200);
+    private static final String TRUST_ROUTE = "/api/v2/group/trust";
+
+    private NativeTransport.PeerPin onlineTrust() throws Exception {
+        long now = certainNow();
+        NativeTransport.Response response;
+        try {
+            response = transport.call(TRUST_ROUTE, secret(), null, 2 * 1024 * 1024, null);
+        } catch (IOException unavailable) {
+            return reconnectTrust(unavailable);
+        }
+        if (response.status() == 401 || response.status() == 403) recordRefusal(response);
+        NativeTransport.PeerPin pin = acceptOnlineTrust(response, now);
+        if (transport instanceof NativeTransport nativeWire && nativeWire.usesSavedPin()) {
+            transport = nativeWire.withRoutePin(pin);
+        }
+        return pin;
+    }
+
+    private NativeTransport.PeerPin reconnectTrust(IOException unavailable) throws Exception {
+        NativeTransport.PeerPin savedPin = currentPin();
+        if (context == null || !enrolled() || savedPin == null || "credential_revoked".equals(credentialRecovery())
+                || !(transport instanceof NativeTransport nativeWire)
+                || !LanReconnect.eligibleOrigin(anchor.origin())) throw unavailable;
+
+        long elapsed = clock.elapsed();
+        if (elapsed < nextLanSearch) throw unavailable;
+        nextLanSearch = elapsed + 30_000;
+
+        // The anchored host can become reachable again after a second address change.
+        if (nativeWire.hasRoute()) {
+            NativeTransport original = new NativeTransport(anchor, savedPin);
+            NativeTransport.Response reply = probeTrust(original, savedPin);
+            if (reply != null) return confirmRoute(original, reply);
+        }
+
+        LanReconnect lan;
+        List<java.net.Inet4Address> candidates;
+        try {
+            lan = new LanReconnect(context);
+            candidates = lan.routes(anchor);
+        } catch (Exception noLanRoute) {
+            throw unavailable;
+        }
+        for (var peer : candidates) {
+            NativeTransport candidate = lan.candidate(anchor, peer, savedPin);
+            NativeTransport.Response reply = probeTrust(candidate, savedPin);
+            if (reply != null) return confirmRoute(candidate, reply);
+        }
+        throw unavailable;
+    }
+
+    private NativeTransport.Response probeTrust(NativeTransport candidate, NativeTransport.PeerPin pin)
+            throws Exception {
+        try {
+            return candidate.call(TRUST_ROUTE, secret(), null, 2 * 1024 * 1024, pin);
+        } catch (IOException unavailable) {
+            return null;
+        }
+    }
+
+    private NativeTransport.PeerPin confirmRoute(NativeTransport candidate, NativeTransport.Response reply)
+            throws Exception {
+        if (reply.status() == 401 || reply.status() == 403) recordRefusal(reply);
+        NativeTransport.PeerPin pin = acceptOnlineTrust(reply, certainNow());
+        transport = candidate.withRoutePin(pin);
+        return pin;
+    }
+
+    private NativeTransport.PeerPin acceptOnlineTrust(NativeTransport.Response response, long now)
+            throws Exception {
+        need(response.status()==200);
         long prior=state.optLong("trust_generation",0);String priorDigest=state.optString("trust_digest","");
         if(envelopeVersion(response.body())==2){
             // One-way upgrade: the pinned intermediate issuer replaces the leaf pin, so a later
@@ -386,6 +499,20 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
             .put("peer",response.leafSha256()).put("trust_version",1).put("trust_expires",accepted.expires()).put("highest_time",now);save();
         return NativeTransport.PeerPin.leaf(response.leafSha256());
     }
+    private String reportCapabilities(NativeTransport.PeerPin peer)throws Exception {
+        String renderer=PageReleaseProtocol.rendererBuildId(PageReleaseProtocol.SHIPPED_JS_SHA256,
+            PageReleaseProtocol.SHIPPED_CSS_SHA256);
+        var caps=new JSONObject().put("version",1).put("platform","android").put("modes",new JSONArray(List.of("tv","kiosk")))
+            .put("content",new JSONArray(List.of("events"))).put("resource_profile",PROFILE)
+            .put("renderer",BUILD).put("pages_renderer",renderer);
+        var reported=call("/api/v2/client/capabilities",caps,true,peer);
+        if(reported.status()==400&&"invalid_fields".equals(json(reported.body(),4096).get("error"))){
+            caps.remove("pages_renderer");
+            reported=call("/api/v2/client/capabilities",caps,true,peer);
+        }
+        need(reported.status()==200||reported.status()==404||reported.status()==405);
+        return renderer;
+    }
     private Assignment fetchAssignment()throws Exception {
         NativeTransport.PeerPin peer=onlineTrust();
         long trustExpires=state.optLong("trust_expires",0);
@@ -393,10 +520,7 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         // above has already stored it, so a long-disconnected device recovers
         // automatically once the offline administrator re-signs the group trust.
         if(trustExpires>0&&certainNow()>=trustExpires)throw new IOException("authority_expired");
-        var caps=new JSONObject().put("version",1).put("platform","android").put("modes",new JSONArray(List.of("tv","kiosk")))
-            .put("content",new JSONArray(List.of("events"))).put("resource_profile",PROFILE).put("renderer",BUILD);
-        var reported=call("/api/v2/client/capabilities",caps,true,peer);
-        need(reported.status()==200||reported.status()==404||reported.status()==405);
+        reportCapabilities(peer);
         var response=call("/api/v2/client/assignment?renderer="+BUILD+"&resource_profile="+PROFILE+"&display_protocol=display-profile-v1",null,true,peer);
         if(response.status()!=200){reportIncompatible(response);
             if(response.status()==409)throw new IOException("display_assignment_refused");need(false);}
@@ -407,45 +531,100 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
     }
     public record Download(CapturedCandidate capture,PreparedAdmission.Request request){}
     public record PageDownload(PageReleaseProtocol.PageAdmission admission,PageReleaseProtocol.Files files){}
-    /** V4 page path. Legacy capability POST and v1 assignment/renderer stay unchanged. */
-    public synchronized PageDownload downloadPageRelease()throws Exception {
+    /** V4 page probe/download. Returns null when this device has no signed page assignment. */
+    public synchronized PageDownload downloadPage(String locallyComplete)throws Exception {
         renewCredentialIfDue();
         NativeTransport.PeerPin peer=onlineTrust();
         long trustExpires=state.optLong("trust_expires",0);
         if(trustExpires>0&&certainNow()>=trustExpires)throw new IOException("authority_expired");
-        String renderer=PageReleaseProtocol.rendererBuildId(PageReleaseProtocol.SHIPPED_JS_SHA256,
-            PageReleaseProtocol.SHIPPED_CSS_SHA256);
+        // A newly enrolled display must join the Pages target set before its first assignment.
+        String renderer=reportCapabilities(peer);
         var response=call("/api/v2/client/assignment?renderer="+BUILD+"&resource_profile="+PROFILE
             +"&display_protocol=display-profile-v2&pages_renderer="+renderer,null,true,peer);
         if(response.status()!=200){reportIncompatible(response);
             if(response.status()==409)throw new IOException("display_assignment_refused");need(false);}
         Map<String,Object> assignment=DeliveryJson.object(DeliveryJson.parse(response.body(),2*1024*1024));
-        need(num(assignment,"version")==PageReleaseProtocol.ASSIGNMENT_VERSION);
+        if(num(assignment,"version")!=PageReleaseProtocol.ASSIGNMENT_VERSION)return null;
         JSONObject publisher=state.optJSONObject("publisher_anchor");
         if(publisher==null)refuse("publisher_setup_required");
         Map<String,Object> proof=obj(assignment,"publisher");
         Set<String> heads=new HashSet<>();JSONArray saved=publisher.getJSONArray("heads");
         for(int i=0;i<saved.length();i++)heads.add(saved.getString(i));
         Map<String,Object> metadata=obj(assignment,"metadata"),publication=obj(metadata,"publication");
-        long total=0;Map<String,byte[]> packageFiles=new LinkedHashMap<>();
-        String base="/api/v2/publications/"+str(publication,"package_id")+"/package/";
-        for(Object item:DeliveryJson.array(DeliveryJson.object(publication.get("package")).get("files"))){
-            Map<String,Object> entry=DeliveryJson.object(item);String path=str(entry,"path");long size=num(entry,"size");
-            total=Math.addExact(total,size);need(size>=0&&size<=PageReleaseProtocol.MAX_FILE&&total<=PageReleaseProtocol.MAX_TOTAL);
-            String escaped=new java.net.URI(null,null,"/"+path,null).getRawPath().substring(1);
-            try(InputStream stream=transport.artifact(base+escaped,secret(),size,peer)){
-                byte[] bytes=LocalView.readBounded(stream,size);need(bytes.length==size);packageFiles.put(path,bytes);
-            }catch(Exception failure){throw new IOException("artifact_refused");}
+        String packageId=str(publication,"package_id");
+        var root=org.kiosk.harness.publishing.PublisherAuthority.publicKey(publisher.getString("root_spki"));
+        long floor=publisher.optLong("policy_floor",0);
+        PageReleaseProtocol.PageAdmission probe=PageReleaseProtocol.pageAssignment(proof,assignment,root,
+            anchor.origin(),clock.now(),floor,heads);
+        need(str(assignment,"group_id").equals(anchor.group())
+            &&str(assignment,"device_id").equals(state.getString("device"))
+            &&str(assignment,"profile").equals(PROFILE)
+            &&str(assignment,"destination").equals("android-pages-v1")
+            &&probe.packageId().equals(packageId));
+        JSONObject associations=state.optJSONObject("accepted");
+        JSONObject previous=associations==null?null:associations.optJSONObject(packageId);
+        if(previous!=null&&"page-release-v2".equals(previous.optString("budgets"))
+                &&anchor.group().equals(previous.optString("group"))
+                &&state.getString("device").equals(previous.optString("device"))){
+            long generation=num(assignment,"generation"),prior=previous.getLong("generation");
+            String plan=str(probe.plan(),"id"),priorPlan=previous.optString("plan_id");
+            Map<String,Object> display=obj(assignment,"display");
+            boolean sameVariant=probe.metadataSha256().equals(previous.optString("metadata"))
+                &&probe.contentSha256().equals(previous.optString("facts"))
+                &&str(display,"mode").equals(previous.optString("display_mode"))
+                &&str(display,"profile_id").equals(previous.optString("display_profile"))
+                &&num(display,"revision")==previous.optLong("display_revision");
+            if(generation<prior||generation==prior&&(!sameVariant||!priorPlan.isEmpty()&&!plan.equals(priorPlan)))
+                refuse("display_profile_conflict");
+            if(packageId.equals(locallyComplete)&&sameVariant){
+                // The running view already verified these bytes. A newer release still needs its own receipt.
+                PageReleaseProtocol.checkLocalRenderer(probe.metadata(),PageReleaseProtocol.SHIPPED_JS_SHA256,
+                    PageReleaseProtocol.SHIPPED_CSS_SHA256);
+                if(generation!=prior||!plan.equals(priorPlan))recordPageAssociation(assignment,probe);
+                return new PageDownload(null,null);
+            }
         }
-        PageReleaseProtocol.Files files=new PageReleaseProtocol.Files(packageFiles,Map.of(),Map.of());
-        PageReleaseProtocol.PageAdmission admission=PageReleaseProtocol.admit(proof,assignment,
-            org.kiosk.harness.publishing.PublisherAuthority.publicKey(publisher.getString("root_spki")),
-            anchor.origin(),clock.now(),files,anchor.group(),state.getString("device"),PROFILE,"android-pages-v1",
-            PageReleaseProtocol.SHIPPED_JS_SHA256,PageReleaseProtocol.SHIPPED_CSS_SHA256,
-            publisher.optLong("policy_floor",0),heads);
-        recordPageAssociation(assignment,admission);
-        return new PageDownload(admission,files);
+        List<Object> inventory=DeliveryJson.array(obj(publication,"package").get("files"));
+        long total=0;
+        for(Object item:inventory){
+            long size=num(DeliveryJson.object(item),"size");
+            total=Math.addExact(total,size);
+            need(size>=0&&size<=PageReleaseProtocol.MAX_FILE&&total<=PageReleaseProtocol.MAX_TOTAL);
+        }
+        // The assignment proof, target and inventory shape have passed before telemetry can bind them.
+        progressRequest=null;
+        progressTotal=total;
+        startProgress(new ContentProgress.Binding(state.getString("device"),anchor.group(),
+            num(assignment,"generation"),packageId),total);
+        long completed=0;
+        try{
+            report("waiting",0,"none");
+            report("downloading",0,"none");
+            Map<String,byte[]> packageFiles=new LinkedHashMap<>();
+            String base="/api/v2/publications/"+packageId+"/package/";
+            for(Object item:inventory){
+                Map<String,Object> entry=DeliveryJson.object(item);String path=str(entry,"path");long size=num(entry,"size");
+                String escaped=new java.net.URI(null,null,"/"+path,null).getRawPath().substring(1);
+                try(InputStream stream=transport.artifact(base+escaped,secret(),size,peer)){
+                    byte[] bytes=LocalView.readBounded(stream,size);need(bytes.length==size);packageFiles.put(path,bytes);
+                }catch(Exception failure){throw new IOException("artifact_refused");}
+                completed+=size;
+                report("downloading",completed,"none");
+            }
+            report("downloaded",completed,"none");
+            PageReleaseProtocol.Files files=new PageReleaseProtocol.Files(packageFiles,Map.of(),Map.of());
+            PageReleaseProtocol.PageAdmission admission=PageReleaseProtocol.admit(proof,assignment,root,
+                anchor.origin(),clock.now(),files,anchor.group(),state.getString("device"),PROFILE,"android-pages-v1",
+                PageReleaseProtocol.SHIPPED_JS_SHA256,PageReleaseProtocol.SHIPPED_CSS_SHA256,floor,heads);
+            recordPageAssociation(assignment,admission);
+            report("verified",completed,"none");
+            return new PageDownload(admission,files);
+        }catch(Exception failure){
+            report("error",completed,failure instanceof PageReleaseProtocol.Refused?"integrity":progressError(failure));
+            throw failure;
+        }
     }
+    public synchronized PageDownload downloadPageRelease()throws Exception{return downloadPage(null);}
     /** Exact accepted v4 variant for activation receipts and mode selection. */
     private void recordPageAssociation(Map<String,Object> assignment,PageReleaseProtocol.PageAdmission admission)throws Exception{
         String packageId=admission.packageId();JSONObject associations=state.optJSONObject("accepted");
@@ -456,6 +635,7 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         need(mode.equals(admission.projection().substring(0,admission.projection().indexOf('-'))));
         associations.put(packageId,new JSONObject().put("facts",admission.contentSha256())
             .put("budgets","page-release-v2").put("generation",num(assignment,"generation"))
+            .put("plan_id",str(admission.plan(),"id"))
             .put("metadata",str(assignment,"metadata_sha256")).put("display_mode",mode)
             .put("display_profile",str(display,"profile_id")).put("display_revision",num(display,"revision"))
             .put("group",anchor.group()).put("device",state.getString("device")));
@@ -474,11 +654,23 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
             if(!"requires_update".equals(error.optString("error")))return;
             var hint=call("/api/v2/client/progress",null,true,currentPin());
             if(hint.status()==404||hint.status()==405){progressUnavailable=true;return;}if(hint.status()!=200)return;
-            JSONObject b=new JSONObject(new String(hint.body(),StandardCharsets.UTF_8));
-            need(b.length()==5&&b.getInt("version")==1&&state.getString("device").equals(b.getString("device_id"))&&anchor.group().equals(b.getString("group_id")));
-            startProgress(new ContentProgress.Binding(b.getString("device_id"),b.getString("group_id"),b.getLong("generation"),b.getString("package_id")),0);
+            startProgress(progressBinding(hint.body(),state.getString("device"),anchor.group()),0);
             report("incompatible",0,"requires_update");
         }catch(Exception advisoryOnly){}
+    }
+
+    static ContentProgress.Binding progressBinding(byte[] payload,String device,String group)throws Exception{
+        Map<String,Object> hint=json(payload,2048);
+        if(hint.containsKey("kind")){
+            DeliveryJson.keys(hint,"version","device_id","group_id","generation","package_id","kind");
+            need("page".equals(str(hint,"kind")));
+        }else{
+            DeliveryJson.keys(hint,"version","device_id","group_id","generation","package_id");
+        }
+        version(hint);
+        long generation=num(hint,"generation");
+        need(device.equals(str(hint,"device_id"))&&group.equals(str(hint,"group_id"))&&generation>0);
+        return new ContentProgress.Binding(device,group,generation,hash(str(hint,"package_id")));
     }
     private void startProgress(ContentProgress.Binding binding,long total){
         progressToken=null;

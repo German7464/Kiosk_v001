@@ -200,7 +200,7 @@ class Capture:
             self.progress(state, self.completed + partial)
 
     def fetch_pages(self, assignment, transport, *, full_resync=False, progress=None,
-                    path_prefix=None, authenticated=None):
+                    path_prefix=None, authenticated=None, package_relative=False):
         """Download and verify one exact data-only pages package; kiosk/tv stay empty."""
         metadata = assignment['metadata']
         publication = validate_pages_metadata(metadata)
@@ -235,16 +235,18 @@ class Capture:
                     continue
             self._download(target, relative, entry, publication['package_id'], transport,
                            journal, journal_path, path_prefix=path_prefix,
-                           authenticated=authenticated)
+                           authenticated=authenticated,
+                           remote=entry['path'] if package_relative else None,
+                           validator_headers=not package_relative)
             self.completed += entry['size']
             self._progress('downloading')
         self._progress('downloaded')
         verify_pages_captured(work / 'package', metadata)
-        self._progress('verified')
         return work / 'package'
 
     def _download(self, target, relative, entry, package, transport, journal, journal_path,
-                  *, path_prefix=None, authenticated=None):
+                  *, path_prefix=None, authenticated=None, remote=None,
+                  validator_headers=True):
         for attempt in range(2):
             actual = target.stat().st_size if target.exists() else 0
             saved = journal['offsets'].get(relative, 0)
@@ -259,7 +261,7 @@ class Capture:
                 offset = 0  # A complete hash mismatch cannot be repaired by a suffix.
             headers = {'Range': f'bytes={offset}-', 'If-Range': '"' + entry['sha256'] + '"'} if offset else {}
             base = path_prefix if path_prefix is not None else '/api/v2/publications/' + package
-            path = base.rstrip('/') + '/' + quote(relative, safe='/')
+            path = base.rstrip('/') + '/' + quote(remote if remote is not None else relative, safe='/')
             request_authenticated = (path_prefix is None) if authenticated is None else bool(authenticated)
             with transport.response(path, headers=headers,
                                     authenticated=request_authenticated) as response:
@@ -275,9 +277,11 @@ class Capture:
                 if status not in (200, 206):
                     retry = response.getheader('Retry-After', '5')
                     raise TransportError('artifact_http_refused', status, int(retry) if retry.isdecimal() else 5)
-                if (response.getheader('ETag') != '"' + entry['sha256'] + '"' or
-                        response.getheader('Accept-Ranges') != 'bytes' or
-                        response.getheader('Content-Type', '').split(';')[0] != 'application/octet-stream'):
+                if (validator_headers and
+                        (response.getheader('ETag') != '"' + entry['sha256'] + '"' or
+                         response.getheader('Accept-Ranges') != 'bytes')):
+                    raise PackageError('artifact_validator_refused')
+                if response.getheader('Content-Type', '').split(';')[0] != 'application/octet-stream':
                     raise PackageError('artifact_validator_refused')
                 if status == 206:
                     if not offset or response.getheader('Content-Range') != f'bytes {offset}-{entry["size"] - 1}/{entry["size"]}':

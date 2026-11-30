@@ -11,11 +11,15 @@ import hashlib
 import hmac
 import secrets
 import time
+from collections import OrderedDict
 from functools import wraps
 from pathlib import Path
+from threading import Lock
 from urllib.parse import quote
 
-from flask import Flask, Response, current_app, g, jsonify, render_template, request, session
+from flask import (Flask, Response, abort, current_app, g, jsonify, render_template, request,
+                   send_from_directory, session, url_for)
+from jinja2 import ChoiceLoader, FileSystemLoader
 
 from kiosk.core.request_security import AuthenticationLimiter
 from kiosk.delivery.protocol import DeliveryError, decode, encode, fields, sha, text
@@ -26,9 +30,21 @@ from .store import MaintenanceError, MaintenanceStore
 from kiosk.publication import authority as publisher_authority
 
 MAX_JSON = 1024 * 1024
+PAGE_ASSET_FILES = {
+    'css/base.css': 'css/base.css',
+    'css/page_grid.css': 'css/page_grid.css',
+    'css/page_library.css': 'css/page_library.css',
+    'css/page_display.css': 'css/page_display.css',
+    'js/admin_flash.js': 'js/admin_flash.js',
+    'js/page_grid.js': 'js/page_grid.js',
+    'js/page_library.js': 'js/page_library.js',
+    'js/page_display.js': 'js/page_display.js',
+    'js/page_target_preview.js': 'js/page_target_preview.js',
+}
 EXEMPT_CSRF = {'service.page', 'service.health', 'service.relocate_redeem', 'service.tls_renew',
                'service.page_native_open', 'service.page_native_package',
-               'service.page_native_approve'}
+               'service.page_native_approve', 'service.page_editor_open',
+               'service.software_offer', 'service.software_report'}
 NATIVE_TICKET_SECONDS = 5 * 60
 MAX_NATIVE_TICKETS = 64
 MAX_NATIVE_TICKETS_USER = 8
@@ -49,6 +65,28 @@ CREATE TABLE IF NOT EXISTS page_native_tickets (
     receipt BLOB,
     acceptance_key TEXT,
     distribution BLOB,
+    updated INTEGER NOT NULL
+);
+'''
+EDITOR_TICKET_SECONDS = 5 * 60
+MAX_EDITOR_TICKETS = 64
+MAX_EDITOR_TICKETS_USER = 8
+EDITOR_PURPOSE = 'pages-editor'
+EDITOR_TICKET_SCHEMA = '''
+CREATE TABLE IF NOT EXISTS page_editor_tickets (
+    token_sha256 TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL UNIQUE,
+    user_id TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    expires INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    reason TEXT,
+    device_id TEXT,
+    chain BLOB,
+    chain_sha256 TEXT,
+    opened INTEGER,
     updated INTEGER NOT NULL
 );
 '''
@@ -202,6 +240,121 @@ def _native_parents(value):
     return result
 
 
+def _revoke_editor_ticket(db, ticket, now, state='revoked', reason='editor_ticket_refused'):
+    db.execute('UPDATE page_editor_tickets SET state=?,reason=?,updated=? '
+               'WHERE token_sha256=?', (state, reason, now, ticket['token_sha256']))
+    # Revocation must survive the refusal that follows it: callers raise inside
+    # the same write transaction, whose context manager would roll the update
+    # back. Commit the toxic state before the caller raises.
+    db.commit()
+    current_app.extensions['maintenance_content_sessions'].pop(ticket['session_id'], None)
+
+
+def _editor_ticket(db, token, now):
+    row = db.execute('SELECT * FROM page_editor_tickets WHERE token_sha256=?',
+                     (_native_token_sha(token),)).fetchone()
+    if row is None:
+        raise MaintenanceError('editor_ticket_required', 401)
+    if row['purpose'] != EDITOR_PURPOSE:
+        raise MaintenanceError('editor_ticket_refused', 403)
+    if row['state'] == 'opened':
+        raise MaintenanceError('editor_ticket_consumed', 409)
+    if row['state'] in ('expired', 'revoked'):
+        raise MaintenanceError('editor_ticket_unavailable', 410)
+    if row['state'] != 'issued':
+        raise MaintenanceError('editor_ticket_unavailable', 410)
+    if row['expires'] <= now:
+        _revoke_editor_ticket(db, row, now, 'expired', 'editor_ticket_expired')
+        raise MaintenanceError('editor_ticket_expired', 410)
+    return row
+
+
+def _editor_session(db, ticket, now):
+    row = db.execute('SELECT * FROM sessions WHERE id=?',
+                     (ticket['session_id'],)).fetchone()
+    if (row is None or row['user_id'] != ticket['user_id']
+            or ticket['group_id'] != _authority().group_id
+            or row['state'] != 'active'
+            or sessions._invalid(db, row, now) is not None
+            or not sessions._ancestors_valid(db, row, now)):
+        raise MaintenanceError('editor_session_required', 401)
+    if not row['trusted']:
+        raise MaintenanceError('editor_trusted_session_required', 403)
+    if permissions.CONTENT_EDIT not in permissions.permissions_for(
+            db, ticket['user_id'], _authority().group_id):
+        raise MaintenanceError('editor_permission_required', 403)
+    issuer = current_app.extensions.get('maintenance_tls_authority')
+    if issuer is not None:
+        issuer.require_current()
+    from .authority_delivery import pending
+    if pending(_store()):
+        raise MaintenanceError('editor_session_required', 503)
+    return row
+
+
+def _editor_chain(db, row, now):
+    ticket = db.execute("SELECT * FROM page_editor_tickets WHERE session_id=? "
+                        "AND state='opened' ORDER BY opened DESC LIMIT 1",
+                        (row['id'],)).fetchone()
+    if ticket is None:
+        return None
+    try:
+        live = _editor_session(db, ticket, now)
+        if ticket['expires'] <= now:
+            raise MaintenanceError('editor_ticket_expired', 410)
+        try:
+            chain = _json_list(ticket['chain'])
+            _, current, grant, signer = _publisher_chain(db, chain, live['user_id'])
+        except MaintenanceError:
+            raise MaintenanceError('editor_chain_refused', 403) from None
+        device_id = publisher_authority.key_id(signer)
+        if ticket['device_id'] != device_id:
+            raise MaintenanceError('editor_ticket_bound', 409)
+        if (grant['user_id'] != live['user_id']
+                or grant['group_id'] != _authority().group_id
+                or grant['origin'] != _authority().origin):
+            raise MaintenanceError('editor_scope_refused', 403)
+        scope = grant.get('scope')
+        if scope is not None and ('edit' not in scope['permissions']
+                                  or _authority().group_id not in scope['groups']):
+            raise MaintenanceError('editor_scope_refused', 403)
+        return chain
+    except MaintenanceError as error:
+        _revoke_editor_ticket(db, ticket, now, 'revoked',
+                              error.code if error.code.startswith('editor_')
+                              else 'editor_chain_refused')
+        raise
+
+
+def _editor_status(db, row, now):
+    ticket = db.execute('SELECT * FROM page_editor_tickets WHERE session_id=? '
+                        'ORDER BY created DESC LIMIT 1', (row['id'],)).fetchone()
+    if ticket is None:
+        return 'missing', None
+    if ticket['state'] == 'opened':
+        try:
+            if _editor_chain(db, row, now) is not None:
+                return 'opened', None
+        except MaintenanceError as error:
+            return 'revoked', error.code
+        return 'revoked', 'editor_ticket_refused'
+    if ticket['state'] == 'issued':
+        if ticket['expires'] <= now:
+            _revoke_editor_ticket(db, ticket, now, 'expired', 'editor_ticket_expired')
+            return 'expired', 'editor_ticket_expired'
+        try:
+            _editor_session(db, ticket, now)
+        except MaintenanceError as error:
+            _revoke_editor_ticket(db, ticket, now, 'revoked', error.code)
+            return 'revoked', error.code
+        return 'issued', None
+    if ticket['state'] == 'expired':
+        return 'expired', ticket['reason'] or 'editor_ticket_expired'
+    if ticket['state'] == 'revoked':
+        return 'revoked', ticket['reason'] or 'editor_ticket_refused'
+    return 'revoked', 'editor_ticket_refused'
+
+
 def _publisher_chain(db, chain, user_id):
     """Verify a native chain and leaf possession against the independent root."""
     row = db.execute('SELECT * FROM publisher_policy').fetchone()
@@ -249,6 +402,27 @@ def create_maintenance_app(settings):
                 template_folder=str(Path(__file__).resolve().parent / 'templates'),
                 static_folder=str(Path(__file__).resolve().parent / 'static'))
     app.config.update(settings)
+    app.config.setdefault('PAGES_EDITOR_ADAPTER', True)
+    app.jinja_loader = ChoiceLoader([
+        app.jinja_loader,
+        FileSystemLoader(str(Path(__file__).resolve().parents[1] / 'templates')),
+    ])
+    app.jinja_env.globals.update(csrf_token=csrf_token, t=lambda value: value,
+                                 active_language='en')
+    static_root = Path(__file__).resolve().parents[1] / 'static'
+
+    def _asset_view(relative):
+        def view():
+            name = PAGE_ASSET_FILES.get(relative)
+            if name is None:
+                abort(404)
+            return send_from_directory(str(static_root), name)
+        return view
+
+    for asset in PAGE_ASSET_FILES:
+        app.add_url_rule('/static/' + asset,
+                         endpoint='service.page_asset_' + asset.replace('/', '_').replace('.', '_'),
+                         view_func=_asset_view(asset), methods=['GET'])
     if not app.config.get('SECRET_KEY'):
         raise RuntimeError('Maintenance service requires an explicit SECRET_KEY.')
     app.config['SESSION_COOKIE_NAME'] = 'maintenance_session'
@@ -262,6 +436,7 @@ def create_maintenance_app(settings):
     # created once through the same protected connection and contains no secret.
     with store.connection() as db:
         db.execute(NATIVE_TICKET_SCHEMA)
+        db.execute(EDITOR_TICKET_SCHEMA)
         columns = {row['name'] for row in db.execute(
             'PRAGMA table_info(page_native_tickets)')}
         for name, declaration in (('receipt', 'BLOB'), ('acceptance_key', 'TEXT')):
@@ -280,6 +455,18 @@ def create_maintenance_app(settings):
     app.extensions['maintenance_limiter'] = AuthenticationLimiter(account_limit=120,
                                                                   source_limit=600, window=60)
     app.extensions['maintenance_content_sessions'] = {}
+    native_content_sessions = OrderedDict()
+    native_content_lock = Lock()
+
+    def discard_editor(session_id):
+        with store.connection() as db:
+            db.execute('DELETE FROM page_editor_tickets WHERE session_id=?', (session_id,))
+        app.extensions['maintenance_content_sessions'].pop(session_id, None)
+        with native_content_lock:
+            for key in tuple(native_content_sessions):
+                if key[0] == session_id:
+                    del native_content_sessions[key]
+
     if app.config.get('LAN_TLS_ROOT_SPKI'):
         from .tls import TLSAuthority
         app.extensions['maintenance_tls_authority'] = TLSAuthority(
@@ -301,7 +488,7 @@ def create_maintenance_app(settings):
 
     @app.before_request
     def protect():
-        if request.endpoint == 'static':
+        if request.endpoint == 'static' or (request.endpoint or '').startswith('service.page_asset_'):
             return None
         if not request.is_secure:
             return jsonify(version=1, error='https_required'), 403
@@ -314,7 +501,9 @@ def create_maintenance_app(settings):
             response.status_code = 429
             response.headers['Retry-After'] = str(wait)
             return response
-        terminal_id()
+        if request.endpoint not in {'service.software_offer', 'service.software_report',
+                                    'service.software_file'}:
+            terminal_id()
         if request.method not in ('GET', 'HEAD', 'OPTIONS') and request.endpoint not in EXEMPT_CSRF:
             expected = session.get('csrf_token')
             supplied = request.headers.get('X-CSRF-Token')
@@ -333,9 +522,9 @@ def create_maintenance_app(settings):
         response.headers['Cache-Control'] = 'no-store'
         response.headers['Referrer-Policy'] = 'no-referrer'
         response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Content-Security-Policy'] = (
+        response.headers.setdefault('Content-Security-Policy', (
             "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-            "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+            "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"))
         if getattr(g, 'new_terminal', False):
             response.set_cookie('maintenance_terminal', g.terminal, secure=True,
                                 httponly=True, samesite='Strict', max_age=365 * 86400)
@@ -344,6 +533,9 @@ def create_maintenance_app(settings):
     @app.errorhandler(413)
     def too_large(error):
         return jsonify(version=1, error='request_limit'), 413
+
+    from .update_routes import register_update_routes
+    register_update_routes(app, lambda: _authority().group_id, require, _guard, body, _content)
 
     # -- page ---------------------------------------------------------------
     @app.get('/', endpoint='service.page')
@@ -365,7 +557,8 @@ def create_maintenance_app(settings):
         placement = store.placement()
         result = dict(version=1, csrf=csrf_token(), authenticated=False,
                       placement=placement, maintenance=cycle.status(store),
-                      recovery=cycle.recovery(store), terminal=terminal_id())
+                      recovery=cycle.recovery(store), terminal=terminal_id(),
+                      page_publish=False, pages_editor=False, software_update=False)
         try:
             row = session_row(touch=False)
         except MaintenanceError:
@@ -378,12 +571,25 @@ def create_maintenance_app(settings):
                     user = {name: user[name] for name in ('id', 'display_name', 'role', 'blocked',
                                                           'created', 'updated')}
                 held = sorted(permissions.permissions_for(db, row['user_id']))
+                scoped = permissions.permissions_for(db, row['user_id'],
+                                                     _authority().group_id)
                 result.update(authenticated=True, state=row['state'], trusted=bool(row['trusted']),
                               temporary=bool(row['temporary']), user=user, permissions=held,
                               groups=sorted(permissions.groups_for(db, row['user_id'])),
                               admin_scope=permissions.admin_scope(db, row['user_id']),
                               admin=permissions.ACCOUNT_GRANT in held,
                               publisher=permissions.CONTENT_PUBLISH in held,
+                              page_publish=(row['state'] == 'active' and bool(row['trusted'])
+                                            and permissions.CONTENT_PUBLISH in scoped),
+                              software_update=(row['state'] == 'active' and bool(row['trusted'])
+                                               and permissions.SOFTWARE_UPDATE in scoped
+                                               and bool(app.config.get('SOFTWARE_UPDATE_ROOT'))),
+                              # Editing stays server-decided and role-agnostic. The
+                              # typed Pages adapter is enabled only when its fixed
+                              # service operations are present in this build.
+                              pages_editor=(row['state'] == 'active' and bool(row['trusted'])
+                                            and permissions.CONTENT_EDIT in scoped
+                                            and bool(app.config.get('PAGES_EDITOR_ADAPTER', False))),
                               editor=permissions.CONTENT_EDIT in held,
                               sessions=sessions.list_sessions(store, db, row['user_id']),
                               connections=sessions.pending_connections(store, db, row['user_id']))
@@ -416,6 +622,7 @@ def create_maintenance_app(settings):
         row = session_row()
         with store.connection() as db:
             sessions.lock(store, db, g.session_secret)
+        discard_editor(row['id'])
         return jsonify(version=1, state='locked', user=row['user_id'])
 
     @app.post('/api/suspend', endpoint='service.suspend')
@@ -430,6 +637,7 @@ def create_maintenance_app(settings):
         row = session_row()
         with store.connection() as db:
             sessions.suspend(store, db, g.session_secret)
+        discard_editor(row['id'])
         session.clear()
         response = jsonify(version=1, state='suspended', user=row['user_id'],
                            csrf=csrf_token())
@@ -476,8 +684,14 @@ def create_maintenance_app(settings):
     @app.post('/api/logout', endpoint='service.logout')
     @_guard
     def logout():
+        try:
+            row = session_row(touch=False)
+        except MaintenanceError:
+            row = None
         with store.connection() as db:
             sessions.end(store, db, session.get('maintenance_secret', ''), 'signed_out')
+        if row is not None:
+            discard_editor(row['id'])
         session.clear()
         response = jsonify(version=1, state='signed_out', csrf=csrf_token())
         response.delete_cookie(app.config['SESSION_COOKIE_NAME'], secure=True,
@@ -499,8 +713,7 @@ def create_maintenance_app(settings):
         row = require(trusted=False)
         with store.connection() as db:
             sessions.terminate(store, db, row['user_id'], value['id'])
-        cache = app.extensions['maintenance_content_sessions']
-        cache.pop(value['id'], None)
+        discard_editor(value['id'])
         return jsonify(version=1, state='terminated')
 
     @app.post('/api/sessions/terminate-terminal', endpoint='service.terminate_terminal')
@@ -833,6 +1046,8 @@ def create_maintenance_app(settings):
         with store.connection() as db:
             permissions.revoke(db, row['user_id'], value['subject_type'], value['subject'],
                                value['bundle'], value['groups'], _now())
+            store.audit(db, 'grant_revoked', row['user_id'],
+                        value['subject_type'] + ':' + value['subject'] + ':' + value['bundle'])
         return jsonify(version=1, state='revoked')
 
     @app.get('/api/permissions', endpoint='service.permissions')
@@ -849,16 +1064,83 @@ def create_maintenance_app(settings):
                            groups=sorted(permissions.groups_for(db, value_user)))
 
     # -- review and one explicit Publish ------------------------------------
-    def _content_secret(row):
-        cache = app.extensions['maintenance_content_sessions']
-        secret = cache.get(row['id'])
-        if secret:
-            return secret
+    def _content_chain(row, *, editor=False):
         with store.connection() as db:
-            granted = _authority().grant(db, row['user_id'])
-        secret = _content().session(row['user_id'], granted['chain'])
-        cache[row['id']] = secret
+            try:
+                granted = _authority().grant(db, row['user_id'])
+                # Retained publication-only authority cannot open the Pages editor.
+                # The same user may have a separately verified native editor grant.
+                scope = granted['grant'].get('scope')
+                if editor and scope is not None and 'edit' not in scope['permissions']:
+                    raise MaintenanceError('editor_scope_refused', 403)
+            except MaintenanceError as legacy_error:
+                chain = _editor_chain(db, row, _now())
+                if chain is not None:
+                    return chain
+                refusal = _editor_refusal(db, row)
+                if refusal is not None:
+                    raise MaintenanceError(refusal, 403)
+                raise legacy_error
+        return granted['chain']
+
+    def _editor_refusal(db, row):
+        """Keep the stable editor reason after the one-use ticket is revoked."""
+        ticket = db.execute('SELECT state,reason FROM page_editor_tickets '
+                            'WHERE session_id=? ORDER BY created DESC LIMIT 1',
+                            (row['id'],)).fetchone()
+        if ticket is None:
+            return None
+        reason = ticket['reason']
+        if (ticket['state'] in ('revoked', 'expired')
+                and isinstance(reason, str) and reason.startswith('editor_')):
+            return reason
+        return None
+
+    def _content_secret(row, refresh=False, *, editor=False):
+        cache = app.extensions['maintenance_content_sessions']
+        if refresh:
+            cache.pop(row['id'], None)
+        chain = _content_chain(row, editor=editor)
+        chain_sha = sha(encode(chain))
+        cached = cache.get(row['id'])
+        if isinstance(cached, tuple) and len(cached) == 2 and cached[0] == chain_sha:
+            return cached[1]
+        secret = _content().session(row['user_id'], chain)
+        cache[row['id']] = (chain_sha, secret)
         return secret
+
+    def _content_page(row, call):
+        """One refresh on a lost Content session; every other refusal is kept."""
+        secret = _content_secret(row, editor=True)
+        try:
+            return call(secret)
+        except ContentRefused as error:
+            if error.status == 401 and error.code in ('session_expired', 'session_required'):
+                return call(_content_secret(row, refresh=True, editor=True))
+            raise
+
+    def _native_content(ticket, chain, call):
+        """Reuse the private Content session for the checked browser and native chain."""
+        key = (ticket['session_id'], sha(encode(chain)))
+
+        def acquire(stale=None):
+            with native_content_lock:
+                secret = native_content_sessions.get(key)
+                if secret is None or secret == stale:
+                    secret = _content().session(ticket['user_id'], chain)
+                    native_content_sessions[key] = secret
+                native_content_sessions.move_to_end(key)
+                if len(native_content_sessions) > MAX_NATIVE_TICKETS:
+                    native_content_sessions.popitem(last=False)
+                return secret
+
+        secret = acquire()
+        try:
+            return call(secret)
+        except ContentRefused as error:
+            if error.status == 401 and error.code in ('session_expired', 'session_required'):
+                return call(acquire(stale=secret))
+            raise
 
     def _page_files(secret, document):
         """Fetch every exact catalog byte for independent v2 review."""
@@ -883,7 +1165,7 @@ def create_maintenance_app(settings):
     def page_review():
         value = body()
         fields(value, 'parents')
-        row = require(permission=permissions.CONTENT_PUBLISH)
+        row = require(permission=permissions.CONTENT_PUBLISH, group=_authority().group_id)
         secret = _content_secret(row)
         targets = _content().page_targets(secret)
         with store.connection(write=False) as db:
@@ -910,7 +1192,7 @@ def create_maintenance_app(settings):
     @app.get('/api/page/review/<identity>', endpoint='service.page_review_get')
     @_guard
     def get_page_review(identity):
-        row = require(permission=permissions.CONTENT_PUBLISH)
+        row = require(permission=permissions.CONTENT_PUBLISH, group=_authority().group_id)
         text(identity)
         with store.connection(write=False) as db:
             item = db.execute('SELECT * FROM reviews WHERE id=?', (identity,)).fetchone()
@@ -928,12 +1210,217 @@ def create_maintenance_app(settings):
         return jsonify(version=1, id=identity, state=item['state'], review=view,
                        expires=item['expires'])
 
+    # -- shared Pages editor adapter ----------------------------------------
+    # The browser talks only to these fixed Maintenance routes. The Content
+    # service secret stays server-side; each route maps to one typed operation.
+    @app.get('/pages', endpoint='service.pages')
+    @_guard
+    def pages():
+        try:
+            row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+            identity = _content_page(row, lambda secret: _content().page_identity(secret))
+        except (MaintenanceError, ContentRefused) as error:
+            return render_template('maintenance.html', csrf=csrf_token(),
+                                   pages_error=getattr(error, 'code', 'pages_unavailable'))
+        return render_template('page_library.html', identity=identity,
+                               maintenance_return_url='/?kiosk_app=publication-v1',
+                               target_preview_url=url_for('service.pages_preview'))
+
+    @app.get('/editor/pages/objects', endpoint='service.pages_objects')
+    @_guard
+    def pages_objects():
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        objects = _content_page(row, lambda secret: _content().page_objects(secret))
+        return jsonify(version=1, objects=objects)
+
+    @app.post('/editor/pages/objects/<identity>', endpoint='service.pages_save_object')
+    @_guard
+    def pages_save_object(identity):
+        value = body()
+        fields(value, 'expected_version payload dependencies')
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        text(identity)
+        version = _content_page(row, lambda secret: _content().save_page(
+            secret, identity, value['expected_version'], value['payload'],
+            value['dependencies']))
+        return jsonify(version=version), 201
+
+    @app.post('/editor/pages/objects/<identity>/ready', endpoint='service.pages_ready_object')
+    @_guard
+    def pages_ready_object(identity):
+        value = body()
+        fields(value, 'version')
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        text(identity)
+        _content_page(row, lambda secret: _content().ready_page(
+            secret, identity, value['version']))
+        return jsonify(version=1, state='ready')
+
+    @app.get('/editor/objects', endpoint='service.pages_objects_events')
+    @_guard
+    def pages_objects_events():
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        result = _content_page(row, lambda secret: _content().drafts(secret))
+        return jsonify(version=1, objects=result.get('objects', []),
+                       settings=result.get('settings'))
+
+    @app.get('/editor/pages/plan', endpoint='service.pages_plan')
+    @_guard
+    def pages_plan():
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        return jsonify(_content_page(row, lambda secret: _content().page_plan(secret)))
+
+    @app.get('/editor/pages/modules/events', endpoint='service.pages_module_events')
+    @_guard
+    def pages_module_events():
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        return jsonify(_content_page(row, lambda secret: _content().page_module_status(secret)))
+
+    @app.post('/editor/pages/modules/events', endpoint='service.pages_module_events_update')
+    @_guard
+    def pages_module_events_update():
+        value = body()
+        fields(value, 'expected_version enabled')
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        identity = _content_page(row, lambda secret: _content().page_identity(secret))
+        if identity.get('role') != 'administrator':
+            raise MaintenanceError('administrator_required', 403)
+        module = _content_page(row, lambda secret: _content().set_page_module(
+            secret, value['expected_version'], value['enabled']))
+        return jsonify(module)
+
+    @app.get('/editor/pages/target-preview', endpoint='service.pages_preview')
+    @_guard
+    def pages_preview():
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        device = request.args.get('device', '')
+        target = request.args.get('target', '')
+        revision = request.args.get('revision_sha256', '')
+        preview = _content_page(row, lambda secret: _content().page_preview(
+            secret, device, target, revision))
+        preview = dict(preview, mode=target.split('-', 1)[0])
+        response = current_app.make_response(render_template(
+            'page_target_preview.html', preview=preview,
+            asset_origin=app.config['MAINTENANCE_ORIGIN'],
+            media_origin=app.config['CONTENT_ORIGIN']))
+        content_origin = app.config['CONTENT_ORIGIN']
+        response.headers['Content-Security-Policy'] = (
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src "
+            + content_origin + "; connect-src 'none'; frame-ancestors 'none'; base-uri "
+            + content_origin + "; form-action 'none'")
+        return response
+
+    @app.post('/api/page/editor/ticket', endpoint='service.page_editor_ticket')
+    @_guard
+    def page_editor_ticket():
+        value = body()
+        fields(value, '')
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        now = _now()
+        expires = min(now + EDITOR_TICKET_SECONDS, int(row['expires']),
+                      int(row['idle_deadline']))
+        if expires <= now:
+            raise MaintenanceError('session_required', 401)
+        token = secrets.token_hex(32)
+        with store.connection() as db:
+            db.execute('DELETE FROM page_editor_tickets WHERE expires<=?', (now,))
+            db.execute('DELETE FROM page_editor_tickets WHERE session_id=?', (row['id'],))
+            active = db.execute('SELECT COUNT(*) FROM page_editor_tickets '
+                                'WHERE expires>?', (now,)).fetchone()[0]
+            mine = db.execute('SELECT COUNT(*) FROM page_editor_tickets '
+                              'WHERE expires>? AND user_id=?',
+                              (now, row['user_id'])).fetchone()[0]
+            if active >= MAX_EDITOR_TICKETS or mine >= MAX_EDITOR_TICKETS_USER:
+                raise MaintenanceError('editor_ticket_capacity', 429)
+            db.execute('INSERT INTO page_editor_tickets '
+                       '(token_sha256,session_id,user_id,group_id,purpose,created,'
+                       'expires,state,reason,device_id,chain,chain_sha256,opened,updated) '
+                       'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                       (_native_token_sha(token), row['id'], row['user_id'],
+                        _authority().group_id, EDITOR_PURPOSE, now, expires,
+                        'issued', None, None, None, None, None, now))
+        app.extensions['maintenance_content_sessions'].pop(row['id'], None)
+        content_origin, maintenance_origin = _authority().origin, app.config['MAINTENANCE_ORIGIN']
+        handoff = ('kiosk://roaming/editor#version=1&token=' + token
+                   + '&expires=' + str(expires)
+                   + '&content_origin=' + quote(content_origin, safe='')
+                   + '&maintenance_origin=' + quote(maintenance_origin, safe=''))
+        response = jsonify(version=1, token=token, expires=expires,
+                           content_origin=content_origin,
+                           maintenance_origin=maintenance_origin,
+                           handoff=handoff)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    @app.post('/api/page/editor/open', endpoint='service.page_editor_open')
+    @_guard
+    def page_editor_open():
+        value = body()
+        fields(value, 'approval chain')
+        token = _native_token()
+        now = _now()
+        with store.connection() as db:
+            ticket = _editor_ticket(db, token, now)
+            session = _editor_session(db, ticket, now)
+            try:
+                _, current, grant, signer = _publisher_chain(
+                    db, value['chain'], ticket['user_id'])
+            except MaintenanceError:
+                _revoke_editor_ticket(db, ticket, now, 'revoked', 'editor_chain_refused')
+                raise MaintenanceError('editor_chain_refused', 403) from None
+            expected = dict(purpose=EDITOR_PURPOSE,
+                            token_sha256=_native_token_sha(token),
+                            maintenance_origin=app.config['MAINTENANCE_ORIGIN'],
+                            content_origin=_authority().origin)
+            try:
+                opened = publisher_authority.verified(
+                    value['approval'], signer, 'page-editor-open')
+            except (TypeError, KeyError, ValueError):
+                _revoke_editor_ticket(db, ticket, now, 'revoked', 'editor_open_refused')
+                raise MaintenanceError('editor_open_refused', 403) from None
+            if opened != expected:
+                _revoke_editor_ticket(db, ticket, now, 'revoked', 'editor_open_refused')
+                raise MaintenanceError('editor_open_refused', 403)
+            device_id = publisher_authority.key_id(signer)
+            scope = grant.get('scope')
+            if (grant['user_id'] != ticket['user_id']
+                    or grant['group_id'] != _authority().group_id
+                    or grant['origin'] != _authority().origin
+                    or (scope is not None and ('edit' not in scope['permissions']
+                                               or _authority().group_id not in scope['groups']))):
+                _revoke_editor_ticket(db, ticket, now, 'revoked', 'editor_scope_refused')
+                raise MaintenanceError('editor_scope_refused', 403)
+            admission_expires = min(int(session['expires']), int(session['idle_deadline']),
+                                    int(grant['expires']), int(current['expires']))
+            if admission_expires <= now:
+                _revoke_editor_ticket(db, ticket, now, 'expired', 'editor_authority_expired')
+                raise MaintenanceError('editor_authority_expired', 403)
+            db.execute('UPDATE page_editor_tickets SET state=?,reason=NULL,device_id=?,'
+                       'chain=?,chain_sha256=?,expires=?,opened=?,updated=? '
+                       'WHERE token_sha256=?',
+                       ('opened', device_id, encode(value['chain']),
+                        sha(encode(value['chain'])), admission_expires, now, now,
+                        ticket['token_sha256']))
+        app.extensions['maintenance_content_sessions'].pop(ticket['session_id'], None)
+        return jsonify(version=1, state='opened')
+
+    @app.get('/api/page/editor/status', endpoint='service.page_editor_status')
+    @_guard
+    def page_editor_status():
+        try:
+            row = session_row(touch=False)
+        except MaintenanceError:
+            return jsonify(version=1, state='revoked', reason='editor_session_required')
+        with store.connection() as db:
+            state, reason = _editor_status(db, row, _now())
+        return jsonify(version=1, state=state, reason=reason)
+
     @app.post('/api/page/native-ticket', endpoint='service.page_native_ticket')
     @_guard
     def page_native_ticket():
         value = body()
         fields(value, 'parents')
-        row = require(permission=permissions.CONTENT_PUBLISH)
+        row = require(permission=permissions.CONTENT_PUBLISH, group=_authority().group_id)
         parents = _native_parents(value['parents'])
         now = _now()
         token = secrets.token_hex(32)
@@ -942,7 +1429,13 @@ def create_maintenance_app(settings):
         if expires <= now:
             raise MaintenanceError('session_required', 401)
         with store.connection() as db:
-            db.execute('DELETE FROM page_native_tickets WHERE expires < ?', (now,))
+            # Keep the latest approved distribution per owner for read-only status.
+            # Expired rows never regain bearer authority and do not count as active tickets.
+            db.execute("""DELETE FROM page_native_tickets AS old WHERE expires < ?
+                AND (state!='approved' OR EXISTS (
+                    SELECT 1 FROM page_native_tickets AS newer
+                    WHERE newer.user_id=old.user_id AND newer.state='approved'
+                      AND (newer.updated,newer.rowid) > (old.updated,old.rowid)))""", (now,))
             active = db.execute('SELECT COUNT(*) FROM page_native_tickets '
                                 'WHERE expires>?', (now,)).fetchone()[0]
             mine = db.execute('SELECT COUNT(*) FROM page_native_tickets '
@@ -961,10 +1454,12 @@ def create_maintenance_app(settings):
                    + '&expires=' + str(expires)
                    + '&content_origin=' + quote(content_origin, safe='')
                    + '&maintenance_origin=' + quote(maintenance_origin, safe=''))
-        return jsonify(version=1, token=token, expires=expires,
-                       content_origin=content_origin,
-                       maintenance_origin=maintenance_origin,
-                       handoff=handoff)
+        response = jsonify(version=1, token=token, expires=expires,
+                           content_origin=content_origin,
+                           maintenance_origin=maintenance_origin,
+                           handoff=handoff)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @app.post('/api/page/native/open', endpoint='service.page_native_open')
     @_guard
@@ -993,12 +1488,12 @@ def create_maintenance_app(settings):
                 if (ticket['device_id'] != device_id
                         or bytes(ticket['chain']) != encode(value['chain'])):
                     raise MaintenanceError('native_ticket_bound', 409)
-                secret = _content().session(ticket['user_id'], value['chain'])
-                document = _content().page_candidate(secret, ticket['plan_id'])
+                document = _native_content(ticket, value['chain'],
+                    lambda secret: _content().page_candidate(secret, ticket['plan_id']))
             else:
-                secret = _content().session(ticket['user_id'], value['chain'])
-                prepared = _content().page_prepare(
-                    secret, _json_list(ticket['parents']))
+                prepared = _native_content(ticket, value['chain'],
+                    lambda secret: _content().page_prepare(
+                        secret, _json_list(ticket['parents'])))
                 document = prepared['document']
                 plan = document.get('plan') or {}
                 if (document.get('version') != 2
@@ -1028,21 +1523,30 @@ def create_maintenance_app(settings):
             if ticket['state'] not in ('opened', 'approved') or not ticket['plan_id']:
                 raise MaintenanceError('native_ticket_open_required', 409)
             chain, plan_id = _json_list(ticket['chain']), ticket['plan_id']
-        secret = _content().session(ticket['user_id'], chain)
-        document = _content().page_candidate(secret, plan_id)
-        target = next((item for item in document['targets']
-                       if item['device_id'] == device_id), None)
-        if target is None:
-            raise MaintenanceError('file_not_found', 404)
-        entry = next((item for item in target['metadata']['publication']['package']['files']
-                      if item['path'] == name), None)
-        if entry is None:
-            raise MaintenanceError('file_not_found', 404)
-        payload = _content().page_artifact(secret, plan_id, device_id, name)
-        if len(payload) != entry['size'] or sha(payload) != entry['sha256']:
-            raise MaintenanceError('publication_integrity', 503)
-        return Response(payload, mimetype='application/octet-stream',
-                        headers={'Content-Length': str(len(payload))})
+            # Bytes are only served while the same-user device chain still
+            # verifies under the current policy, not merely because the ticket
+            # hash was presented.
+            _, _, _, signer = _publisher_chain(db, chain, ticket['user_id'])
+            if ticket['device_id'] != publisher_authority.key_id(signer):
+                raise MaintenanceError('native_ticket_bound', 409)
+
+        def download(secret):
+            document = _content().page_candidate(secret, plan_id)
+            target = next((item for item in document['targets']
+                           if item['device_id'] == device_id), None)
+            if target is None:
+                raise MaintenanceError('file_not_found', 404)
+            entry = next((item for item in target['metadata']['publication']['package']['files']
+                          if item['path'] == name), None)
+            if entry is None:
+                raise MaintenanceError('file_not_found', 404)
+            payload = _content().page_artifact(secret, plan_id, device_id, name)
+            if len(payload) != entry['size'] or sha(payload) != entry['sha256']:
+                raise MaintenanceError('publication_integrity', 503)
+            return Response(payload, mimetype='application/octet-stream',
+                            headers={'Content-Length': str(len(payload))})
+
+        return _native_content(ticket, chain, download)
 
     @app.post('/api/page/native/approve', endpoint='service.page_native_approve')
     @_guard
@@ -1091,8 +1595,8 @@ def create_maintenance_app(settings):
             # Phase 2: remote candidate, independent byte re-derivation and the
             # exact signed plan check. The Maintenance receipt is persisted in
             # the next short transaction before any Content approval is sent.
-            secret = _content().session(ticket['user_id'], value['chain'])
-            document = _content().page_candidate(secret, ticket['plan_id'])
+            document = _native_content(ticket, value['chain'],
+                lambda secret: _content().page_candidate(secret, ticket['plan_id']))
             try:
                 plan, _ = publisher_authority.page_approval(
                     value['approval'], value['chain'], policy_envelope,
@@ -1102,21 +1606,23 @@ def create_maintenance_app(settings):
                 raise MaintenanceError('native_approval_refused', 403) from None
             if plan != document.get('plan'):
                 raise MaintenanceError('native_plan_changed', 409)
-            targets = _content().page_targets(secret)
+            targets = _native_content(ticket, value['chain'], _content().page_targets)
             if ([item['device_id'] for item in targets]
                     != [item['device_id'] for item in plan['targets']]):
                 raise MaintenanceError('native_targets_changed', 409)
-            files = _page_files(secret, document)
+            files = _native_content(ticket, value['chain'],
+                lambda secret: _page_files(secret, document))
             review_module.validate_page(
                 document, targets=targets, user_id=ticket['user_id'],
                 group_id=_authority().group_id, origin=_authority().origin,
                 now=now, files=files)
-            signed = _authority().sign_page_receipt(
-                plan, value['approval'], plan['policy_version'],
-                secrets.token_hex(32), now)
             with store.connection() as db:
-                current = _native_ticket(db, token, now)
-                _native_session(db, current, now)
+                committing_at = _now()
+                current = _native_ticket(db, token, committing_at)
+                _native_session(db, current, committing_at)
+                _, _, _, signer = _publisher_chain(db, value['chain'], ticket['user_id'])
+                if current['device_id'] != publisher_authority.key_id(signer):
+                    raise MaintenanceError('native_ticket_bound', 409)
                 if current['approval_sha256'] is not None:
                     if current['approval_sha256'] != approval_sha:
                         raise MaintenanceError('native_approval_changed', 409)
@@ -1125,22 +1631,40 @@ def create_maintenance_app(settings):
                     receipt = decode(bytes(current['receipt']))
                     acceptance_key = current['acceptance_key']
                 else:
+                    signed = _authority().sign_page_receipt(
+                        plan, value['approval'], plan['policy_version'],
+                        secrets.token_hex(32), committing_at)
                     receipt = signed['receipt']
                     acceptance_key = signed['acceptance_key']
                     db.execute(
                         'UPDATE page_native_tickets SET state=?,approval_sha256=?,'
                         'receipt=?,acceptance_key=?,updated=? WHERE token_sha256=?',
                         ('committing', approval_sha, encode(receipt), acceptance_key,
-                         now, current['token_sha256']))
+                         committing_at, current['token_sha256']))
         # Phase 3: forward the exact durable response and never hold a
         # Maintenance transaction across the Content commit. A lost response is
         # safe: the retry reuses this same receipt and Content returns its
         # original generation.
-        secret = _content().session(ticket['user_id'], value['chain'])
-        try:
-            result = _content().page_approve(
+        # Re-check the live session, current-group permission and same-user
+        # device chain immediately before the Content commit. A logout,
+        # blocking, revocation or scope loss between review and confirmation
+        # must not publish even when a signed approval was already prepared.
+        def forward(secret):
+            with store.connection(write=False) as db:
+                forwarding_at = _now()
+                current = _native_ticket(db, token, forwarding_at)
+                _native_session(db, current, forwarding_at)
+                if bytes(current['chain']) != chain_raw:
+                    raise MaintenanceError('native_ticket_bound', 409)
+                _, _, _, signer = _publisher_chain(db, value['chain'], ticket['user_id'])
+                if current['device_id'] != publisher_authority.key_id(signer):
+                    raise MaintenanceError('native_ticket_bound', 409)
+            return _content().page_approve(
                 secret, ticket['plan_id'], value['approval'], value['chain'],
                 receipt, acceptance_key)
+
+        try:
+            result = _native_content(ticket, value['chain'], forward)
         except ContentRefused as error:
             if error.status in (409, 410):
                 raise MaintenanceError('native_plan_changed', 409) from None
@@ -1156,6 +1680,27 @@ def create_maintenance_app(settings):
                 'distribution=?,updated=? WHERE token_sha256=?',
                 ('approved', encode(distribution), now, current['token_sha256']))
         return jsonify(version=1, state='approved', distribution=distribution)
+
+    @app.get('/api/page/distribution', endpoint='service.page_distribution')
+    @_guard
+    def page_distribution():
+        row = require(permission=permissions.CONTENT_PUBLISH, group=_authority().group_id)
+        with store.connection(write=False) as db:
+            released = db.execute("""SELECT * FROM page_native_tickets
+                WHERE user_id=? AND state='approved' AND plan_id IS NOT NULL
+                ORDER BY updated DESC,rowid DESC LIMIT 1""", (row['user_id'],)).fetchone()
+            if released is None:
+                return jsonify(version=1, activation=None), 200, {'Cache-Control': 'no-store'}
+            chain = _json_list(released['chain'])
+            _, _, _, signer = _publisher_chain(db, chain, row['user_id'])
+            if released['device_id'] != publisher_authority.key_id(signer):
+                raise MaintenanceError('native_ticket_bound', 409)
+        # The current trusted session controls access; the old ticket supplies
+        # only the verified public chain and the exact committed plan identity.
+        subject = dict(released, session_id=row['id'])
+        status = _native_content(subject, chain, lambda secret: _content().page_status(
+            secret, released['plan_id']))
+        return jsonify(version=1, activation=status['activation']), 200, {'Cache-Control': 'no-store'}
 
     @app.post('/api/page/publish', endpoint='service.page_publish')
     @_guard
@@ -1188,10 +1733,10 @@ def create_maintenance_app(settings):
     def draft_save():
         value = body()
         fields(value, 'identity expected_version payload dependencies')
-        row = require(permission=permissions.CONTENT_EDIT)
-        secret = _content_secret(row)
-        result = _content().save_draft(secret, value['identity'], value['expected_version'],
-                                       value['payload'], value['dependencies'])
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        result = _content_page(row, lambda secret: _content().save_draft(
+            secret, value['identity'], value['expected_version'], value['payload'],
+            value['dependencies']))
         return jsonify(version=1, version_number=result['version_number'])
 
     @app.post('/api/draft/ready', endpoint='service.draft_ready')
@@ -1199,9 +1744,9 @@ def create_maintenance_app(settings):
     def draft_ready():
         value = body()
         fields(value, 'identity version')
-        row = require(permission=permissions.CONTENT_EDIT)
-        secret = _content_secret(row)
-        _content().ready_draft(secret, value['identity'], value['version'])
+        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        _content_page(row, lambda secret: _content().ready_draft(
+            secret, value['identity'], value['version']))
         return jsonify(version=1, state='ready')
 
     @app.post('/api/settings', endpoint='service.settings_save')
@@ -1359,6 +1904,8 @@ def create_maintenance_app(settings):
         result = apply_public(app, value['user'], bundle, root_pin=value['root_pin'],
                               confirm=value['confirm'], actor=actor['user_id'])
         app.extensions['maintenance_content_sessions'].clear()
+        with native_content_lock:
+            native_content_sessions.clear()
         from .authority_delivery import flush
         try:
             delivered = flush(store, _content())

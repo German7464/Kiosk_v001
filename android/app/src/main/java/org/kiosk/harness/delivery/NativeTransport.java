@@ -28,24 +28,104 @@ public final class NativeTransport implements DeliveryIO.Wire {
     }
     private final DeliveryProtocol.Bootstrap bootstrap;
     private final SSLSocketFactory sockets;
+    private final Inet4Address route;
+    private final PeerPin routePin;
+    private final URL identity;
+    private final String origin;
     interface Connections {HttpsURLConnection open(URL url)throws Exception;}
     private final Connections connections;
     public NativeTransport(DeliveryProtocol.Bootstrap b)throws Exception {
-        this(b,url->(HttpsURLConnection)url.openConnection(Proxy.NO_PROXY));
+        this(b, (PeerPin) null);
     }
-    NativeTransport(DeliveryProtocol.Bootstrap b,Connections connections)throws Exception {
-        this.connections=connections;
+    NativeTransport(DeliveryProtocol.Bootstrap b, PeerPin pin) throws Exception {
+        this(b, url -> (HttpsURLConnection) url.openConnection(Proxy.NO_PROXY), null, pin);
+    }
+    NativeTransport(DeliveryProtocol.Bootstrap b, Connections connections) throws Exception {
+        this(b, connections, null, null);
+    }
+    NativeTransport(DeliveryProtocol.Bootstrap b, Connections connections,
+                    Inet4Address route, PeerPin routePin) throws Exception {
+        this(b, b.origin(), b.ca(), connections, route, routePin, null);
+    }
+
+    /** Independent software endpoint, with the leaf pin enforced before HTTP credentials. */
+    static NativeTransport software(String origin, String ca, PeerPin pin) throws Exception {
+        URI endpoint = new URI(origin);
+        DeliveryProtocol.need("https".equals(endpoint.getScheme()) && endpoint.getHost()!=null
+                && endpoint.getPort()>0 && endpoint.getPort()<=65535 && endpoint.getRawUserInfo()==null
+                && endpoint.getRawPath().isEmpty() && endpoint.getRawQuery()==null
+                && endpoint.getRawFragment()==null && pin!=null);
+        return new NativeTransport(null, origin, ca,
+                url -> (HttpsURLConnection) url.openConnection(Proxy.NO_PROXY), null, null, pin);
+    }
+
+    private NativeTransport(DeliveryProtocol.Bootstrap b, String origin, String ca,
+                            Connections connections, Inet4Address route,
+                            PeerPin routePin, PeerPin handshakePin) throws Exception {
+        this.connections = connections;
+        this.route = route;
+        this.routePin = routePin;
+        this.origin = origin;
+        identity = new URL(origin);
         bootstrap=b;KeyStore ks=KeyStore.getInstance(KeyStore.getDefaultType());ks.load(null);
-        var certs=CertificateFactory.getInstance("X.509").generateCertificates(new ByteArrayInputStream(b.ca().getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+        var certs=CertificateFactory.getInstance("X.509").generateCertificates(new ByteArrayInputStream(ca.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
         DeliveryProtocol.need(certs.size()==1);ks.setCertificateEntry("bootstrap",certs.iterator().next());
         TrustManagerFactory tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());tm.init(ks);
-        SSLContext ssl=SSLContext.getInstance("TLS");ssl.init(null,tm.getTrustManagers(),null);sockets=ssl.getSocketFactory();
+        TrustManager[] managers = tm.getTrustManagers();
+        DeliveryProtocol.need(route == null || routePin != null);
+        if (routePin != null) {
+            DeliveryProtocol.need(LanReconnect.literalIPv4(identity.getHost()) && managers.length == 1
+                    && managers[0] instanceof X509TrustManager);
+            managers = new TrustManager[]{new RoutedTls((X509TrustManager) managers[0], identity.getHost(), routePin)};
+        }
+        if (handshakePin != null) {
+            DeliveryProtocol.need(managers.length==1 && managers[0] instanceof X509TrustManager);
+            X509TrustManager authority=(X509TrustManager) managers[0];
+            managers=new TrustManager[]{new X509TrustManager() {
+                @Override public void checkServerTrusted(X509Certificate[] chain,String type) throws CertificateException {
+                    authority.checkServerTrusted(chain,type);
+                    try {
+                        String[] peers=peerIdentities(chain);
+                        handshakePin.require(peers[0],peers[1]);
+                    } catch(Exception refusal) {
+                        throw new CertificateException("software_tls_pin_refused",refusal);
+                    }
+                }
+                @Override public void checkClientTrusted(X509Certificate[] chain,String type) throws CertificateException {
+                    authority.checkClientTrusted(chain,type);
+                }
+                @Override public X509Certificate[] getAcceptedIssuers(){return authority.getAcceptedIssuers();}
+            }};
+        }
+        SSLContext ssl=SSLContext.getInstance("TLS");ssl.init(null,managers,null);sockets=ssl.getSocketFactory();
+    }
+
+    boolean hasRoute() { return route != null; }
+    boolean usesSavedPin() { return routePin != null; }
+
+    NativeTransport withRoutePin(PeerPin pin) throws Exception {
+        return pin.equals(routePin) ? this : new NativeTransport(bootstrap, connections, route, pin);
+    }
+
+    private boolean verifyRoutedHostname(String ignored, SSLSession session) {
+        try {
+            return RoutedTls.matchesIp((X509Certificate) session.getPeerCertificates()[0], identity.getHost());
+        } catch (CertificateException | SSLPeerUnverifiedException | RuntimeException invalid) {
+            return false;
+        }
     }
     private HttpsURLConnection connection(String path,String secret,byte[] body)throws Exception {
         DeliveryProtocol.need(path.startsWith("/")&&!path.startsWith("//")&&!path.contains("#")&&!path.contains("\\")&&!path.contains("\r")&&!path.contains("\n"));
-        HttpsURLConnection c=connections.open(new URL(bootstrap.origin()+path));
+        URL url = route == null ? new URL(origin+path)
+                : new URL("https", route.getHostAddress(), identity.getPort(), path);
+        HttpsURLConnection c=connections.open(url);
         try {
         c.setSSLSocketFactory(sockets);c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setUseCaches(false);
+        if (route != null) {
+            c.setHostnameVerifier(this::verifyRoutedHostname);
+            c.setRequestProperty("Host", identity.getPort() == 443 ? identity.getHost() : identity.getAuthority());
+            c.setConnectTimeout(2000);
+        }
         c.setRequestProperty("Accept-Encoding","identity");
         if(secret!=null){DeliveryProtocol.need(secret.matches("[a-f0-9]{64}"));c.setRequestProperty("Authorization","Bearer "+secret);}
         if(body!=null){DeliveryProtocol.need(body.length<=2*1024*1024);c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");c.setFixedLengthStreamingMode(body.length);try(OutputStream out=c.getOutputStream()){out.write(body);}}
@@ -53,7 +133,9 @@ public final class NativeTransport implements DeliveryIO.Wire {
         }catch(Exception failure){c.disconnect();throw failure;}
     }
     private static String[] peers(HttpsURLConnection c)throws Exception{
-        java.security.cert.Certificate[] chain=c.getServerCertificates();
+        return peerIdentities(c.getServerCertificates());
+    }
+    static String[] peerIdentities(java.security.cert.Certificate[] chain) throws Exception {
         DeliveryProtocol.need(chain!=null&&chain.length>=1&&chain.length<=3);
         // The pinned issuer must be the certificate that actually signed the serving leaf, not just
         // "whatever came second" in the chain.

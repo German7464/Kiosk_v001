@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.PublicKey;
 import java.util.*;
 import org.kiosk.harness.core.LocalView;
+import org.kiosk.harness.delivery.PageReleaseProtocol;
 import static org.kiosk.harness.delivery.DeliveryJson.*;
 import static org.kiosk.harness.delivery.DeliveryProtocol.*;
 
@@ -198,16 +199,17 @@ public final class PublisherReview {
     public static Map<String,Object> pageReviewSummary(Map<String,Object> document,
             Map<String,org.kiosk.harness.delivery.PageReleaseProtocol.Files> files,long now,Set<String> heads,
             String rendererJs,String rendererCss)throws Exception{
-        return pageReviewFacts(document,reviewPage(document,files,now,heads,rendererJs,rendererCss));
+        return pageReviewFacts(document,reviewPage(document,files,now,heads,rendererJs,rendererCss),files);
     }
 
     /** Same immutable summary without requiring every target package in memory. */
     public static Map<String,Object> pageReviewSummary(Map<String,Object> document,long now,Set<String> heads,
             String rendererJs,String rendererCss)throws Exception{
-        return pageReviewFacts(document,reviewPageDocument(document,now,heads,rendererJs,rendererCss));
+        return pageReviewFacts(document,reviewPageDocument(document,now,heads,rendererJs,rendererCss),null);
     }
 
-    private static Map<String,Object> pageReviewFacts(Map<String,Object> document,Map<String,Object> plan)throws Exception{
+    private static Map<String,Object> pageReviewFacts(Map<String,Object> document,Map<String,Object> plan,
+            Map<String,PageReleaseProtocol.Files> files)throws Exception{
         Map<String,Object> revisionPlan=obj(obj(document,"revision"),"plan");
         List<Object> included=new ArrayList<>(),excluded=new ArrayList<>();
         for(Object item:array(revisionPlan.get("included"))){Map<String,Object> entry=object(item);
@@ -234,7 +236,18 @@ public final class PublisherReview {
             row.put("renderer",str(signed,"renderer"));row.put("package_id",str(publication,"package_id"));
             row.put("raw_manifest_sha256",str(publication,"raw_manifest_sha256"));
             row.put("renderer_js_sha256",str(renderer,"js_sha256"));
-            row.put("renderer_css_sha256",str(renderer,"css_sha256"));targets.add(row);}
+            row.put("renderer_css_sha256",str(renderer,"css_sha256"));
+            if(files!=null){
+                Map<String,Object> content=PageReleaseProtocol.entrypoint(metadata,
+                    files.get(str(target,"device_id")),str(target,"projection"));
+                Map<String,Object> page=obj(content,"page");
+                row.put("start_page",page.get("start_page"));
+                row.put("page_count",(long)array(page.get("pages")).size());
+                row.put("block_count",(long)obj(page,"blocks").size());
+                row.put("dataset_count",(long)obj(page,"datasets").size());
+                row.put("event_count",(long)array(content.get("events")).size());
+            }
+            targets.add(row);}
         Map<String,Object> summary=new LinkedHashMap<>();summary.put("plan_id",str(plan,"id"));
         summary.put("revision_sha256",str(plan,"revision_sha256"));summary.put("policy_version",num(plan,"policy_version"));
         summary.put("group_id",str(plan,"group_id"));summary.put("user_id",str(plan,"user_id"));

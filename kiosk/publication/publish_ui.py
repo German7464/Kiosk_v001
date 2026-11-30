@@ -214,7 +214,7 @@ class PublisherBridge:
                      'device_id': item['device_id'],
                      'generation': document['plan']['id']},
                     maintenance, path_prefix=PAGE_PACKAGE_PATH + quote(item['device_id'], safe=''),
-                    authenticated=True)
+                    authenticated=True, package_relative=True)
             reviewed = self.publisher.review_page(document, packages, self.clock())
             return Candidate(document['plan']['id'], document, reviewed, folder, 'pages',
                              packages, ticket['token'], self.maintenance_origin)

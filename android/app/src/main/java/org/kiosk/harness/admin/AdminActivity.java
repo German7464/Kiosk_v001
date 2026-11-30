@@ -2,7 +2,10 @@ package org.kiosk.harness.admin;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
 import android.os.Handler;
@@ -32,10 +35,25 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.kiosk.harness.delivery.DeliveryClient;
+import org.kiosk.harness.publishing.KeystorePublisherKey;
+import org.kiosk.harness.publishing.MaintenancePageReview;
+import org.kiosk.harness.publishing.MaintenanceNavigationPolicy;
+import org.kiosk.harness.publishing.PageHandoffPolicy;
+import org.kiosk.harness.publishing.PublisherKey;
+import org.kiosk.harness.publishing.PublisherState;
+import org.kiosk.harness.publishing.ReviewAssets;
+import org.kiosk.harness.publishing.ReviewNavigation;
+import org.kiosk.harness.publishing.ReviewProjection;
+import static org.kiosk.harness.delivery.DeliveryJson.*;
+import static org.kiosk.harness.delivery.DeliveryProtocol.*;
 
 /**
  * Server-rendered administration inside an isolated WebView. The HTML/CSS/JS,
@@ -47,9 +65,13 @@ import org.kiosk.harness.delivery.DeliveryClient;
  * any other WebView API, so its cookies/storage cannot mix with the packaged
  * offline display WebView in the main process.
  */
-public final class AdminActivity extends Activity {
+public class AdminActivity extends Activity {
     private static final String ENTRY = "/admin/devices/pair";
     private static final String HOME = "/admin";
+    private static final String MAINTENANCE_ENTRY = "/?kiosk_app=publication-v1";
+    private static final String REVIEW_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; "
+        + "img-src 'none'; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; "
+        + "object-src 'none'; base-uri 'none'; form-action 'self'";
     private static final String LOGOUT_JS =
         "(function(){var f=document.querySelector('form[action$=\"/admin/logout\"]');"
             + "if(!f)return false;f.submit();return true;})()";
@@ -58,6 +80,7 @@ public final class AdminActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private WebView browser;
     private AdminNavigationPolicy policy;
+    private MaintenanceNavigationPolicy maintenancePolicy;
     private String origin = "";
     private DeliveryClient delivery;
     private CaSetup caSetup;
@@ -68,14 +91,31 @@ public final class AdminActivity extends Activity {
     private boolean closing, logoutPending, errorShown, initialAuthCheck = true;
     private int logoutSubmits, blocked;
     private long generation;
+    private String contentOrigin = "";
+    private boolean pageReady;
+    private long pageEpoch, readyEpoch;
+    private FrameLayout contentArea;
+    private WebView reviewView;
+    private MaintenancePageReview pageReview;
+    private ReviewAssets.Bundle reviewAssets;
+    private byte[] projectionBytes;
+    private boolean reviewActive, reviewBusy;
+    private boolean reviewEntryStarted, reviewEntryCommitted;
+    private final String reviewLocale = "en";
+
+    protected boolean maintenanceMode() { return false; }
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         // Required before any other android.webkit call in this process.
         try {
-            WebView.setDataDirectorySuffix("admin");
+            WebView.setDataDirectorySuffix(maintenanceMode() ? "maintenance" : "admin");
         } catch (IllegalStateException alreadyInitialized) {
             // The private process already selected its directory.
+        }
+        if (maintenanceMode()) {
+            startMaintenance();
+            return;
         }
         try {
             delivery = new DeliveryClient(this);
@@ -99,6 +139,55 @@ public final class AdminActivity extends Activity {
         preflight();
     }
 
+    private void startMaintenance() {
+        try {
+            delivery = new DeliveryClient(this);
+            contentOrigin = delivery.trustedOrigin();
+        } catch (Exception unavailable) {
+            contentOrigin = "";
+        }
+        String maintenance = "";
+        String ca = "";
+        try {
+            PublisherState state = new PublisherState(getFilesDir());
+            maintenance = state.maintenanceOrigin();
+            ca = state.maintenanceCa();
+        } catch (Exception unavailable) {
+            maintenance = "";
+            ca = "";
+        }
+        if (contentOrigin.isEmpty()) {
+            blockedScreen("No trusted Content server is confirmed for this device.\n\n"
+                + "Connect and confirm the server in the main app, then open Page release again.");
+            return;
+        }
+        if (maintenance.isEmpty() || ca.isEmpty()) {
+            blockedScreen("Page release is not ready.\n\n"
+                + "Open the trusted publisher and set the exact Maintenance origin and public CA first.");
+            return;
+        }
+        try {
+            policy = new AdminNavigationPolicy(maintenance);
+        } catch (IllegalArgumentException unsafe) {
+            blockedScreen("The saved Maintenance origin is not a safe exact HTTPS origin.");
+            return;
+        }
+        try {
+            maintenancePolicy = new MaintenanceNavigationPolicy(maintenance, contentOrigin);
+        } catch (IllegalArgumentException unsafe) {
+            blockedScreen("The saved Maintenance origin is not a safe exact HTTPS origin.");
+            return;
+        }
+        origin = maintenance;
+        try {
+            reviewAssets = ReviewAssets.load(getAssets());
+        } catch (Exception unavailable) {
+            reviewAssets = null;
+        }
+        buildUi();
+        load(MAINTENANCE_ENTRY);
+    }
+
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -106,20 +195,31 @@ public final class AdminActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText("Administration");
+        title.setText(maintenanceMode() ? "Maintenance" : "Administration");
         title.setTextSize(18);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button pairing = new Button(this);
-        pairing.setText("Pairing");
-        pairing.setOnClickListener(view -> load(ENTRY));
-        bar.addView(pairing);
-        Button certificate = new Button(this);
-        certificate.setText("CA setup");
-        certificate.setOnClickListener(view -> caSetup.begin(delivery.confirmedPublicCa(), origin));
-        bar.addView(certificate);
-        signOut = new Button(this);
-        signOut.setText("Sign out");
-        bar.addView(signOut);
+        if (maintenanceMode()) {
+            Button reload = new Button(this);
+            reload.setText("Reload");
+            reload.setOnClickListener(view -> load(MAINTENANCE_ENTRY));
+            bar.addView(reload);
+        } else {
+            Button pageRelease = new Button(this);
+            pageRelease.setText("Page release");
+            pageRelease.setOnClickListener(view -> startActivity(new Intent(this, Maintenance.class)));
+            bar.addView(pageRelease);
+            Button pairing = new Button(this);
+            pairing.setText("Pairing");
+            pairing.setOnClickListener(view -> load(ENTRY));
+            bar.addView(pairing);
+            Button certificate = new Button(this);
+            certificate.setText("CA setup");
+            certificate.setOnClickListener(view -> caSetup.begin(delivery.confirmedPublicCa(), origin));
+            bar.addView(certificate);
+            signOut = new Button(this);
+            signOut.setText("Sign out");
+            bar.addView(signOut);
+        }
         Button close = new Button(this);
         close.setText("Close");
         bar.addView(close);
@@ -127,14 +227,17 @@ public final class AdminActivity extends Activity {
 
         address = new TextView(this);
         address.setTextSize(11);
-        address.setText(origin + HOME);
+        address.setText(origin + (maintenanceMode() ? MAINTENANCE_ENTRY : HOME));
         root.addView(address);
 
         notice = new TextView(this);
-        notice.setText("Checking the trusted server and certificate...");
+        notice.setText(maintenanceMode()
+                ? "Checking the trusted Maintenance server and certificate..."
+                : "Checking the trusted server and certificate...");
         root.addView(notice);
 
         FrameLayout content = new FrameLayout(this);
+        contentArea = content;
         browser = new WebView(this);
         configure(browser);
         content.addView(browser, new FrameLayout.LayoutParams(-1, -1));
@@ -150,7 +253,7 @@ public final class AdminActivity extends Activity {
         retry.setText("Retry");
         panel.addView(retry);
         Button exit = new Button(this);
-        exit.setText("Exit administration");
+        exit.setText(maintenanceMode() ? "Exit Maintenance" : "Exit administration");
         panel.addView(exit);
         errorPanel = panel;
         errorPanel.setVisibility(View.GONE);
@@ -164,7 +267,7 @@ public final class AdminActivity extends Activity {
         });
         setContentView(root);
 
-        signOut.setOnClickListener(view -> confirmLogout());
+        if (signOut != null) signOut.setOnClickListener(view -> confirmLogout());
         close.setOnClickListener(view -> finish());
         retry.setOnClickListener(view -> {
             hideError();
@@ -200,6 +303,11 @@ public final class AdminActivity extends Activity {
 
     private void preflight() {
         if (closing) return;
+        if (maintenanceMode()) {
+            hideError();
+            load(MAINTENANCE_ENTRY);
+            return;
+        }
         final long current = ++generation;
         notice.setText("Checking the trusted server and certificate...");
         worker.execute(() -> {
@@ -223,7 +331,9 @@ public final class AdminActivity extends Activity {
     }
 
     private void load(String path) {
-        if (closing || browser == null) return;
+        if (closing || browser == null || reviewActive) return;
+        pageReady = false;
+        pageEpoch++;
         browser.loadUrl(origin + path);
     }
 
@@ -280,6 +390,13 @@ public final class AdminActivity extends Activity {
 
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView parent, WebResourceRequest request) {
+                if (maintenanceMode() && request.isForMainFrame()
+                        && "kiosk".equals(request.getUrl().getScheme())) {
+                    if ("/editor".equals(request.getUrl().getPath())) {
+                        return openPageEditor(request);
+                    }
+                    return openPageRelease(request);
+                }
                 return blockForeign(request.getUrl().toString(), request.isForMainFrame());
             }
             @Override public boolean shouldOverrideUrlLoading(WebView parent, String url) {
@@ -287,20 +404,36 @@ public final class AdminActivity extends Activity {
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView parent, WebResourceRequest request) {
                 String url = request.getUrl().toString();
-                if (closing || policy.resource(url)) return null;
+                boolean allowed = maintenanceMode()
+                    ? maintenancePolicy != null && maintenancePolicy.resource(url)
+                    : policy != null && policy.resource(url);
+                if (closing || allowed) return null;
                 blocked++;
                 return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
                     Map.of("Cache-Control", "no-store"), new ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageStarted(WebView parent, String url, android.graphics.Bitmap favicon) {
                 if (closing) return;
-                if (!policy.navigation(url)) {
+                pageReady = false;
+                pageEpoch++;
+                boolean allowed = maintenanceMode()
+                    ? maintenancePolicy != null && maintenancePolicy.navigation(url)
+                    : policy != null && policy.navigation(url);
+                if (!allowed) {
                     parent.stopLoading();
                     flash("Navigation outside the trusted server was blocked.");
                 }
             }
             @Override public void onPageFinished(WebView parent, String url) {
                 if (closing) return;
+                pageReady = true;
+                readyEpoch = pageEpoch;
+                if (maintenanceMode()) {
+                    address.setText(url);
+                    notice.setText("Connected to the trusted Maintenance server.");
+                    if (!errorShown) hideError();
+                    return;
+                }
                 if (logoutPending) {
                     if (policy.isLogin(url)) completeLogout();
                     else submitLogout();
@@ -324,7 +457,7 @@ public final class AdminActivity extends Activity {
             @Override public void onReceivedSslError(WebView parent, SslErrorHandler handler, SslError error) {
                 // The only safe response: never override WebView certificate validation.
                 handler.cancel();
-                if (!closing) showError("TLS certificate rejected. Administration stays disabled; no trust override is permitted.");
+                if (!closing) showError("TLS certificate rejected. This trusted view stays disabled; no trust override is permitted.");
             }
             @Override public void onReceivedHttpAuthRequest(WebView parent, HttpAuthHandler handler, String host, String realm) {
                 handler.cancel();
@@ -342,10 +475,390 @@ public final class AdminActivity extends Activity {
 
     private boolean blockForeign(String url, boolean mainFrame) {
         if (closing) return true;
-        if (policy.navigation(url)) return false;
+        boolean allowed = maintenanceMode()
+            ? maintenancePolicy != null && maintenancePolicy.navigation(url)
+            : policy != null && policy.navigation(url);
+        if (allowed) return false;
         blocked++;
-        if (mainFrame) flash("Navigation outside the trusted server was blocked.");
+        if (mainFrame) flash(maintenanceMode()
+                ? "Navigation outside the trusted Maintenance server was blocked."
+                : "Navigation outside the trusted server was blocked.");
         return true;
+    }
+
+    private boolean openPageRelease(WebResourceRequest request) {
+        if (closing || !pageReady || readyEpoch != pageEpoch) {
+            blocked++;
+            flash("Page release link ignored during navigation.");
+            return true;
+        }
+        try {
+            String current = browser == null ? "" : browser.getUrl();
+            PageHandoffPolicy.Accepted accepted = PageHandoffPolicy.accept(current,
+                    request.isForMainFrame(), request.hasGesture(), request.getUrl().toString(),
+                    contentOrigin, origin, System.currentTimeMillis() / 1000L);
+            notice.setText("Opening the exact bundled page review...");
+            worker.execute(() -> startLocalReview(accepted.uri()));
+        } catch (Exception refusal) {
+            blocked++;
+            String code = refusal instanceof java.io.IOException ? refusal.getMessage() : null;
+            if (code == null || !code.matches("native_page_[a-z_]{1,40}")) {
+                code = "native_page_handoff";
+            }
+            notice.setText("Page release link refused (" + code + ").");
+        }
+        return true;
+    }
+
+    private void startLocalReview(String handoff) {
+        try {
+            ensureReviewer();
+            byte[] projection = pageReview.open(handoff, reviewLocale,
+                    System.currentTimeMillis() / 1000L);
+            runOnUiThread(() -> showReview(projection));
+        } catch (Exception failure) {
+            runOnUiThread(() -> notice.setText("Page release unavailable: " + stableCode(failure)
+                    + ". Nothing was signed; prior display content remains."));
+        }
+    }
+
+    private boolean openPageEditor(WebResourceRequest request) {
+        if (closing || !pageReady || readyEpoch != pageEpoch) {
+            blocked++;
+            flash("Page editor link ignored during navigation.");
+            return true;
+        }
+        try {
+            String current = browser == null ? "" : browser.getUrl();
+            PageHandoffPolicy.Accepted accepted = PageHandoffPolicy.acceptEditor(current,
+                    request.isForMainFrame(), request.hasGesture(), request.getUrl().toString(),
+                    contentOrigin, origin, System.currentTimeMillis() / 1000L);
+            notice.setText("Opening the trusted page editor...");
+            worker.execute(() -> startEditorOpen(accepted.uri()));
+        } catch (Exception refusal) {
+            blocked++;
+            notice.setText("Page editor link refused by the local page, origin or gesture check.");
+        }
+        return true;
+    }
+
+    private void startEditorOpen(String handoff) {
+        try {
+            ensureReviewer();
+            pageReview.openEditor(handoff, System.currentTimeMillis() / 1000L);
+            runOnUiThread(() -> {
+                if (closing) return;
+                notice.setText("Page editor admission opened. Loading the shared Pages view.");
+                load("/pages");
+            });
+        } catch (Exception failure) {
+            runOnUiThread(() -> notice.setText("Page editor unavailable: " + stableCode(failure)
+                    + ". Nothing was signed; the existing editor fallback remains."));
+        }
+    }
+
+    /** Load the installed authority once; the candidate and signing stay in this process. */
+    private void ensureReviewer() throws Exception {
+        if (pageReview != null) return;
+        File file = new File(getFilesDir(), "publisher-authority.json");
+        if (!file.isFile()) throw new IOException("publisher_authority_missing");
+        PublisherState state = new PublisherState(getFilesDir());
+        String maintenance = state.maintenanceOrigin();
+        String ca = state.maintenanceCa();
+        if (maintenance.isEmpty() || ca.isEmpty()) throw new IOException("maintenance_trust_missing");
+        PublisherKey key = KeystorePublisherKey.open();
+        Map<String, Object> bundle = json(Files.readAllBytes(file.toPath()), 65536);
+        pageReview = MaintenancePageReview.fromInstalled(state, key, bundle,
+                contentOrigin, maintenance, ca, file);
+    }
+
+    private void showReview(byte[] projection) {
+        if (closing) return;
+        if (reviewAssets == null || projection == null) {
+            notice.setText("The bundled review assets are unavailable. Nothing can be confirmed.");
+            return;
+        }
+        projectionBytes = projection;
+        if (reviewView == null) reviewView = buildReviewView();
+        if (reviewView.getParent() == null && contentArea != null) {
+            contentArea.addView(reviewView, new FrameLayout.LayoutParams(-1, -1));
+        }
+        reviewActive = true;
+        reviewEntryStarted = false;
+        reviewEntryCommitted = false;
+        if (browser != null) browser.setVisibility(View.GONE);
+        if (errorPanel != null) errorPanel.setVisibility(View.GONE);
+        reviewView.setVisibility(View.VISIBLE);
+        address.setText(ReviewNavigation.INDEX);
+        notice.setText("Exact local review. Nothing is signed until you confirm here.");
+        reviewView.loadUrl(ReviewNavigation.INDEX);
+    }
+
+    private WebView buildReviewView() {
+        WebView view = new WebView(this);
+        WebView.setWebContentsDebuggingEnabled(false);
+        for (String name : new String[]{"android", "searchBoxJavaBridge_", "accessibility",
+                "accessibilityTraversal"}) {
+            view.removeJavascriptInterface(name);
+        }
+        WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(false);
+        settings.setDatabaseEnabled(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        // The exact-origin interceptor serves every byte; the .invalid origin never resolves.
+        settings.setBlockNetworkLoads(false);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setGeolocationEnabled(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setSaveFormData(false);
+        view.setBackgroundColor(Color.WHITE);
+        view.setDownloadListener((url, userAgent, disposition, mime, length) ->
+            notice.setText("Downloads are blocked in the local review."));
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override public void onPermissionRequest(PermissionRequest request) { request.deny(); }
+            @Override public boolean onCreateWindow(WebView parent, boolean dialog, boolean gesture,
+                    android.os.Message message) { return false; }
+            @Override public boolean onShowFileChooser(WebView parent,
+                    android.webkit.ValueCallback<android.net.Uri[]> callback,
+                    FileChooserParams params) {
+                callback.onReceiveValue(null);
+                return true;
+            }
+        });
+        view.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView parent,
+                    WebResourceRequest request) {
+                return parent != reviewView || reviewNavigation(request);
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView parent, String url) {
+                return true; // legacy ambiguous callback is never an authority
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView parent,
+                    WebResourceRequest request) {
+                return reviewResource(request);
+            }
+            @Override public void onPageStarted(WebView parent, String url, Bitmap icon) {
+                if (parent != reviewView || !reviewActive) return;
+                if (!reviewEntryStarted && ReviewNavigation.sameDocument(url)) {
+                    reviewEntryStarted = true;
+                    return;
+                }
+                discardUnexpectedReviewPage(parent);
+            }
+            @Override public void onPageCommitVisible(WebView parent, String url) {
+                if (parent == reviewView && reviewActive && reviewEntryStarted) {
+                    reviewEntryCommitted = ReviewNavigation.sameDocument(url);
+                }
+            }
+            @Override public void onReceivedSslError(WebView parent, SslErrorHandler handler,
+                    SslError error) {
+                handler.cancel();
+                notice.setText("Local review TLS refused; nothing was signed.");
+            }
+            @Override public void onReceivedHttpAuthRequest(WebView parent, HttpAuthHandler handler,
+                    String host, String realm) { handler.cancel(); }
+            @Override public void onReceivedClientCertRequest(WebView parent,
+                    ClientCertRequest request) { request.cancel(); }
+            @Override public boolean onRenderProcessGone(WebView parent,
+                    RenderProcessGoneDetail detail) {
+                notice.setText("The local review process stopped. Nothing extra was signed.");
+                return true;
+            }
+        });
+        return view;
+    }
+
+    private boolean reviewNavigation(WebResourceRequest request) {
+        if (closing || !reviewActive || reviewView == null) return true;
+        if (!"GET".equals(request.getMethod()) || request.isRedirect()) {
+            if (request.isForMainFrame()) discardUnexpectedReviewPage(reviewView);
+            return true;
+        }
+        String state = reviewBusy ? "submitting" : (pageReview == null ? "idle" : pageReview.phase());
+        String document = reviewEntryCommitted ? reviewView.getUrl() : null;
+        ReviewNavigation.Action action = ReviewNavigation.classify(document,
+                request.isForMainFrame(), request.hasGesture(), request.getUrl().toString(), state);
+        switch (action) {
+            case RESOURCE:
+                if (request.isForMainFrame()) discardUnexpectedReviewPage(reviewView);
+                return true;
+            case CONFIRM:
+                confirmReview();
+                return true;
+            case CANCEL:
+                cancelReview();
+                return true;
+            case RETRY:
+                retryReview();
+                return true;
+            case RETURN:
+                returnToMaintenance(true);
+                return true;
+            default:
+                blocked++;
+                notice.setText("Blocked a navigation outside the bundled local review.");
+                return true;
+        }
+    }
+
+    private void discardUnexpectedReviewPage(WebView view) {
+        reviewEntryCommitted = false;
+        view.stopLoading();
+        view.post(() -> {
+            if (view == reviewView && reviewActive) returnToMaintenance(true);
+        });
+    }
+
+    private WebResourceResponse reviewResource(WebResourceRequest request) {
+        if (reviewAssets == null || !"GET".equals(request.getMethod())
+                || !ReviewNavigation.resource(request.getUrl().toString())
+                || request.getUrl().getPath() == null) {
+            return reviewForbidden();
+        }
+        try {
+            switch (request.getUrl().getPath()) {
+                case "/index.html":
+                    return reviewResponse("text/html", reviewAssets.require("index.html"), true);
+                case "/review.css":
+                    return reviewResponse("text/css", reviewAssets.require("review.css"), false);
+                case "/review.js":
+                    return reviewResponse("application/javascript",
+                            reviewAssets.require("review.js"), false);
+                case "/messages.json":
+                    return reviewResponse("application/json",
+                            reviewAssets.require("messages.json"), false);
+                case "/projection.json":
+                    return projectionBytes == null ? reviewForbidden()
+                            : reviewResponse("application/json", projectionBytes, false);
+                default:
+                    return reviewForbidden();
+            }
+        } catch (Exception unavailable) {
+            return reviewForbidden();
+        }
+    }
+
+    private WebResourceResponse reviewResponse(String mime, byte[] body, boolean html) {
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Cache-Control", "no-store");
+        headers.put("X-Content-Type-Options", "nosniff");
+        if (html) headers.put("Content-Security-Policy", REVIEW_CSP);
+        return new WebResourceResponse(mime, "utf-8", 200, "OK", headers,
+                new ByteArrayInputStream(body));
+    }
+
+    private WebResourceResponse reviewForbidden() {
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Cache-Control", "no-store");
+        headers.put("X-Content-Type-Options", "nosniff");
+        return new WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", headers,
+                new ByteArrayInputStream(new byte[0]));
+    }
+
+    private void confirmReview() {
+        if (!reviewActive || reviewBusy || pageReview == null) return;
+        reviewBusy = true;
+        showSubmitting();
+        worker.execute(() -> {
+            byte[] result;
+            try {
+                result = pageReview.confirm(reviewLocale, System.currentTimeMillis() / 1000L);
+            } catch (Exception failure) {
+                result = failedProjection("approval_refused");
+            }
+            final byte[] value = result;
+            runOnUiThread(() -> {
+                projectionBytes = value;
+                reviewBusy = false;
+            });
+        });
+    }
+
+    private void cancelReview() {
+        if (!reviewActive || reviewBusy || pageReview == null) return;
+        reviewBusy = true;
+        worker.execute(() -> {
+            byte[] result;
+            try {
+                result = pageReview.cancel(reviewLocale);
+            } catch (Exception failure) {
+                result = failedProjection("cancelled");
+            }
+            final byte[] value = result;
+            runOnUiThread(() -> {
+                projectionBytes = value;
+                reviewBusy = false;
+            });
+        });
+    }
+
+    private void retryReview() {
+        if (!reviewActive || reviewBusy || pageReview == null) return;
+        reviewBusy = true;
+        showSubmitting();
+        worker.execute(() -> {
+            byte[] result;
+            try {
+                result = pageReview.retry(reviewLocale, System.currentTimeMillis() / 1000L);
+            } catch (Exception failure) {
+                result = failedProjection("unavailable");
+            }
+            final byte[] value = result;
+            runOnUiThread(() -> {
+                projectionBytes = value;
+                reviewBusy = false;
+            });
+        });
+    }
+
+    private void showSubmitting() {
+        try {
+            byte[] value = pageReview.submitting(reviewLocale);
+            if (value != null) projectionBytes = value;
+        } catch (Exception ignored) {
+            // Keep the last verified projection if the local encoder is unavailable.
+        }
+    }
+
+    private byte[] failedProjection(String reason) {
+        try {
+            return ReviewProjection.failure(reviewLocale, reason);
+        } catch (Exception ignored) {
+            return projectionBytes;
+        }
+    }
+
+    /** Dispose the local view and strip its history; the Maintenance WebView and cookies stay. */
+    private void returnToMaintenance(boolean discard) {
+        reviewBusy = false;
+        if (discard && pageReview != null) pageReview.discard();
+        reviewActive = false;
+        projectionBytes = null;
+        if (reviewView != null) {
+            ViewParent parent = reviewView.getParent();
+            if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(reviewView);
+            reviewView.stopLoading();
+            reviewView.loadUrl("about:blank");
+            reviewView.clearHistory();
+            reviewView.clearCache(true);
+            reviewView.destroy();
+            reviewView = null;
+        }
+        if (browser != null) browser.setVisibility(View.VISIBLE);
+        notice.setText("Returned to Maintenance. The server session is preserved.");
+        load(MAINTENANCE_ENTRY);
+    }
+
+    private static String stableCode(Exception failure) {
+        String message = failure == null ? null : failure.getMessage();
+        return message != null && message.matches("[a-z0-9_]{1,64}") ? message : "unavailable";
     }
 
     private void flash(String text) {
@@ -364,6 +877,7 @@ public final class AdminActivity extends Activity {
 
     private void beginLogout() {
         if (logoutPending || closing) return;
+        if (reviewActive) returnToMaintenance(true);
         logoutPending = true;
         logoutSubmits = 0;
         signOut.setEnabled(false);
@@ -456,6 +970,10 @@ public final class AdminActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (logoutPending || closing) return;
+        if (reviewActive) {
+            returnToMaintenance(true);
+            return;
+        }
         if (browser != null && browser.canGoBack()) {
             browser.goBack();
             return;
@@ -466,6 +984,13 @@ public final class AdminActivity extends Activity {
     @Override protected void onDestroy() {
         closing = true;
         worker.shutdownNow();
+        if (reviewView != null) {
+            ViewParent parent = reviewView.getParent();
+            if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(reviewView);
+            reviewView.stopLoading();
+            reviewView.destroy();
+            reviewView = null;
+        }
         if (browser != null) {
             ViewParent parent = browser.getParent();
             if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(browser);
@@ -474,5 +999,10 @@ public final class AdminActivity extends Activity {
             browser = null;
         }
         super.onDestroy();
+    }
+
+    /** Dedicated Maintenance WebView in its own process, data directory and cookie jar. */
+    public static final class Maintenance extends AdminActivity {
+        @Override protected boolean maintenanceMode() { return true; }
     }
 }

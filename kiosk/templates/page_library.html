@@ -16,6 +16,9 @@
             <p class="admin-copy">Shared pages, layouts, blocks and datasets. Working drafts do not change displayed content.</p>
         </div>
         <p class="page-library-identity">Signed in as <strong>{{ identity.user_id }}</strong> ({{ identity.role }})</p>
+        {% if maintenance_return_url %}
+        <p class="page-library-identity"><a href="{{ maintenance_return_url }}">Return to Maintenance profile</a></p>
+        {% endif %}
     </header>
 
     <p id="page-library-status" class="page-library-status" role="status" aria-live="polite"></p>
@@ -346,7 +349,8 @@
             <p id="plan-status" class="page-library-status" role="status" aria-live="polite"></p>
         </div>
         <p class="page-library-hint">Included and excluded ready objects, as reported by the server. This preview cannot sign or publish.</p>
-        <form id="target-preview-form" method="get" action="{{ url_for('roaming_editor.page_target_preview') }}"
+        {% set preview_action = target_preview_url if target_preview_url is defined else url_for('roaming_editor.page_target_preview') %}
+        <form id="target-preview-form" method="get" action="{{ preview_action }}"
               class="page-library-inline-fields">
             <input type="hidden" name="revision_sha256">
             <label>Device ID <input name="device" required maxlength="128"></label>

@@ -34,6 +34,7 @@ public class DeliveryClientRecoveryTest {
         final Path input=Path.of(System.getProperty("tvPaginationRoot")).resolve("empty"),owned=Files.createTempDirectory("delivery-capture-");
         JSONObject display;final JSONObject preparation,pub;String peer,pid;JSONObject binding;String issuer="";boolean v2,approved=true,revoked,loseAuthorize,loseToken,loseReceipt;
         int authorizeCalls,artifactCalls,captures,renewCalls,renewMode;long generation=1;long credentialExpires;String credentialId="credential-1";String fault="";final List<String> receipts=new ArrayList<>();long trustExpires;
+        final List<JSONObject> capabilityReports=new ArrayList<>();
         Lab()throws Exception{this(false);}
         Lab(boolean v2)throws Exception{
             this.v2=v2;
@@ -84,7 +85,14 @@ public class DeliveryClientRecoveryTest {
             assertEquals(store.saved.getString("secret"),secret);
             if(pin!=null)pin.require(peer,issuer);
             if(revoked)return response(401,new JSONObject());
-            if(path.equals("/api/v2/client/capabilities")){JSONObject capabilities=new JSONObject(new String(body,StandardCharsets.UTF_8));assertEquals(1,capabilities.getInt("version"));assertEquals("android",capabilities.getString("platform"));return response(display==null?404:200,new JSONObject());}
+            if(path.equals("/api/v2/client/capabilities")){
+                JSONObject capabilities=new JSONObject(new String(body,StandardCharsets.UTF_8));
+                assertEquals(1,capabilities.getInt("version"));assertEquals("android",capabilities.getString("platform"));
+                capabilityReports.add(capabilities);
+                if(fault.equals("legacy-capabilities")&&capabilities.has("pages_renderer"))
+                    return response(400,new JSONObject().put("error","invalid_fields"));
+                return response(display==null?404:200,new JSONObject());
+            }
             if(path.equals("/api/v2/client/status"))return response(200,credential());
             if(path.equals("/api/v2/device/renew")){
                 renewCalls++;assertNotNull("renew must be sent as a POST body, never a GET",body);
@@ -97,6 +105,12 @@ public class DeliveryClientRecoveryTest {
             }
             if(path.equals("/api/v2/group/trust"))return fault.equals("trust-v1")?new NativeTransport.Response(200,resource("/delivery-v1/trust.json"),peer,issuer):new NativeTransport.Response(200,trust,peer,issuer);
             if(path.startsWith("/api/v2/client/assignment?")){
+                if(fault.equals("first-page-assignment")){
+                    assertTrue(path.contains("display_protocol=display-profile-v2"));
+                    assertEquals(1,capabilityReports.size());
+                    assertTrue(path.endsWith("&pages_renderer="+capabilityReports.get(0).getString("pages_renderer")));
+                    return response(404,new JSONObject().put("error","no_assignment"));
+                }
                 if(fault.equals("malformed"))return new NativeTransport.Response(200,bytes("{\"version\":1,\"version\":1}"),peer,issuer);
                 JSONObject publication=new JSONObject(pub.toString());if(fault.equals("unsupported"))publication.put("resource_profile","unsupported");
                 String hash=LocalView.digest(bytes(DeliveryProtocol.canonical(DeliveryJson.parse(bytes(publication.toString()),2*1024*1024))));
@@ -126,6 +140,22 @@ public class DeliveryClientRecoveryTest {
     @Test public void startupAndUnchangedAssignmentDoNotRedownloadOrEmitReady()throws Exception{
         try(var lab=new Lab()){var c=lab.enrolled();lab.accept(c);assertFalse(lab.store.saved.has("outbox"));int reads=lab.artifactCalls;
             assertNull(lab.client().download(lab.pid));assertEquals(reads,lab.artifactCalls);assertEquals(1,lab.authorizeCalls);assertEquals(1,lab.captures);}
+    }
+    @Test public void newPagesDeviceReportsRendererBeforeFirstAssignment()throws Exception{
+        try(var lab=new Lab()){
+            var client=lab.enrolled();lab.fault="first-page-assignment";
+            refused(()->client.downloadPage(null));
+            assertEquals(1,lab.capabilityReports.size());assertEquals(0,lab.artifactCalls);
+        }
+    }
+    @Test public void legacyCapabilityRequestStillUsesEventsSchema()throws Exception{
+        try(var lab=new Lab()){
+            var client=lab.enrolled();lab.fault="legacy-capabilities";
+            assertNull(client.downloadPage(null));
+            assertEquals(2,lab.capabilityReports.size());
+            assertTrue(lab.capabilityReports.get(0).has("pages_renderer"));
+            assertFalse(lab.capabilityReports.get(1).has("pages_renderer"));
+        }
     }
     @Test public void enrollmentLostResponsesPendingDenialExpiryAndRecovery()throws Exception{
         try(var lab=new Lab()){

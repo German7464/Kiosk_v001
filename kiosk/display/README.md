@@ -59,8 +59,9 @@ offers manual address; it never proves that no server exists. Select a plain-tex
 row and press Select address: only the unconfigured manual origin is filled.
 No URL/browser/bootstrap request, enrollment, credential, trust or content action
 is triggered. Independently confirmed public bootstrap and existing protected
-pairing remain mandatory. Saved connections disable search/selection and retain
-their authority/content. Search shares the existing single worker and native
+pairing remain mandatory. Saved connections disable manual search/selection and retain
+their authority/content. The native delivery loop can use [enrolled display recovery](../../contracts/device-discovery-v1/README.md#recovery-for-an-enrolled-display)
+to recover its connection after the server moves to a different LAN IP. Search shares the existing single worker and native
 ownership lease, closes its ephemeral socket on cancellation, and stores no hints.
 The portable Connect build includes `kiosk/discovery.py`; the accepted shell is reused.
 Focused discovery checks: `python -m unittest tests.test_discovery`. LAN acceptance

@@ -116,6 +116,11 @@ def apply_layout_acls(root, *, content_identity='LocalService',
         tree(f'app/{side}', sddl(full=(sid,)))
         for part in ('config', 'data', 'logs', 'caddy', 'tls'):
             tree(f'{side}/{part}', sddl(full=(sid,)))
+    # Maintenance needs the Content version for rollout review. The version
+    # marker is administrator-owned and carries no server configuration.
+    marker = root / 'app' / 'content' / 'package.json'
+    if marker.is_file():
+        grant_version_read(marker, content_identity, maintenance_identity)
     # The root public directory holds only public material (CA, bootstrap).
     # Shared trust anchors/policies are administrator-owned. Either service
     # writing here could replace the other side's CA or publisher root on restart.
@@ -128,6 +133,11 @@ def apply_layout_acls(root, *, content_identity='LocalService',
 
 def grant_identity_read(path, identity, *, recursive=True):
     return set_security(path, sddl(read=(identity_sid(identity),)), recursive=recursive)
+
+
+def grant_version_read(path, content_identity, maintenance_identity):
+    identities = (identity_sid(content_identity), identity_sid(maintenance_identity))
+    return set_security(path, sddl(read=identities), recursive=False)
 
 
 def hidden(arguments, *, timeout=60, check=True):

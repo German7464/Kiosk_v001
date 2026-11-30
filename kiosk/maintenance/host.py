@@ -596,6 +596,8 @@ def _main(argv=None):
     parser.add_argument('command', choices=(
         'create-lab', 'import-install', 'export-side', 'acl', 'install-service',
         'service-start', 'service-stop', 'service-status', 'service-delete',
+        'trust-update-release', 'revoke-update-release', 'update-release-status',
+        'apply-update-release', 'recover-update-release',
         'stage-remote', 'trust-status', 'install-tls-issuer', 'export-lan-request', 'recover-lan', 'run'))
     parser.add_argument('--root')
     parser.add_argument('--mode', choices=('combined', 'separated'), default='combined')
@@ -619,6 +621,9 @@ def _main(argv=None):
     parser.add_argument('--ca')
     parser.add_argument('--install')
     parser.add_argument('--bundle')
+    parser.add_argument('--update-key', type=Path)
+    parser.add_argument('--update-fingerprint')
+    parser.add_argument('--update-operation')
     parser.add_argument('--passphrase-file')
     parser.add_argument('--out')
     parser.add_argument('--source-origin')
@@ -706,6 +711,63 @@ def _main(argv=None):
         provision(store, config['MAINTENANCE_SECRETS_DIR'], payload['issuer_key'], public)
         _emit(args, dict(version=1, installed=True, issuer_spki_sha256=key_id(key)))
         return 0
+    if args.command in ('apply-update-release', 'recover-update-release'):
+        from kiosk.core.update_release import ReleaseError
+        from kiosk.launcher.installation import require_administrator
+        from kiosk.launcher.storage import safe_local_path
+        from .update_host import HostUpdate
+        from .update_host_operation import apply_host
+
+        if not args.root:
+            parser.error('--root is required')
+        require_administrator()
+        try:
+            if args.command == 'recover-update-release':
+                result = HostUpdate(safe_local_path(args.root)).recover() or {'phase': 'idle'}
+            else:
+                if not all((args.config, args.group, args.update_operation)):
+                    parser.error('--config, --group and --update-operation are required')
+                result = apply_host(_read(safe_local_path(args.config)), args.root,
+                                    args.group, args.update_operation)
+            _emit(args, result)
+            return 0 if result.get('phase') in ('healthy', 'recovered', 'refused', 'idle') else 1
+        except (ReleaseError, OSError, RuntimeError) as error:
+            _emit(args, {'error': getattr(error, 'code', str(error))})
+            return 1
+
+    if args.command in ('trust-update-release', 'revoke-update-release', 'update-release-status'):
+        from kiosk.core.update_release import ReleaseError
+        from kiosk.launcher.installation import require_administrator
+        from kiosk.launcher.storage import safe_local_path
+        from .update_store import UpdateStore
+
+        if not args.config:
+            parser.error('--config is required')
+        require_administrator()
+        config = _read(args.config)
+        if not config.get('SOFTWARE_UPDATE_ROOT'):
+            raise DeploymentError('software_update_not_configured')
+        repository = UpdateStore(safe_local_path(config['SOFTWARE_UPDATE_ROOT']))
+        try:
+            if args.command == 'update-release-status':
+                identity, catalog = repository.current()
+                _emit(args, {'release_id': identity, 'catalog': catalog})
+            else:
+                if not args.update_fingerprint:
+                    parser.error('--update-fingerprint is required')
+                key = None
+                if args.command == 'trust-update-release':
+                    if args.update_key is None:
+                        parser.error('--update-key is required')
+                    with safe_local_path(args.update_key).open('rb') as stream:
+                        key = stream.read(4097)
+                repository.change_trust(key, args.update_fingerprint)
+                _emit(args, {'result': args.command, 'fingerprint': args.update_fingerprint})
+        except ReleaseError as error:
+            _emit(args, {'error': str(error)})
+            return 1
+        return 0
+
     if args.command == 'trust-status':
         if not args.config:
             parser.error('--config is required')

@@ -100,6 +100,14 @@ final class CandidateClient {
         return approveResponse(post(NativePageProtocol.APPROVE_PATH,body));
     }
 
+    /** Native-only editor admission: bearer ticket + fixed page-editor-open envelope. */
+    void nativeEditorOpen(Map<String,Object> body)throws Exception{
+        requireToken();
+        Map<String,Object> result=post(NativePageProtocol.EDITOR_OPEN_PATH,body,65536);
+        need(num(result,"version")==1);
+        need("opened".equals(str(result,"state")));
+    }
+
     /** Contract: approved v2 ack carries an explicit distribution object. */
     static Map<String,Object> approveResponse(Map<String,Object> result)throws Exception{
         need(num(result,"version")==1&&"approved".equals(str(result,"state")));
@@ -166,13 +174,15 @@ final class CandidateClient {
     }
 
     private HttpURLConnection open(String path)throws Exception{
+        boolean nativeRoute=path.startsWith("/api/page/native/")
+            ||NativePageProtocol.EDITOR_OPEN_PATH.equals(path);
         need(path.startsWith("/editor/native/candidates/")||path.startsWith("/editor/native/")
-            ||path.startsWith("/api/page/native/"));
-        if(path.startsWith("/api/page/native/"))requireToken();
+            ||nativeRoute);
+        if(nativeRoute)requireToken();
         else need(token==null);
         URL url=new URL(origin+path);
         HttpURLConnection connection=(HttpURLConnection)url.openConnection();
-        if(path.startsWith("/api/page/native/")){
+        if(nativeRoute){
             need(maintenanceSockets!=null);
             ((HttpsURLConnection)connection).setSSLSocketFactory(maintenanceSockets);
         }

@@ -454,6 +454,27 @@ class Stage6ServerReleaseTests(unittest.TestCase):
             secrets_map['screen-windows'])
         self.assertEqual(view_group.status_code, 404)
 
+        progress = {'version': 1, 'device_id': 'screen-windows', 'group_id': GROUP,
+                    'generation': 1, 'package_id': windows_pkg, 'attempt': 1,
+                    'sequence': 1, 'state': 'downloading',
+                    'completed_bytes': 3, 'total_bytes': 10, 'error': 'none'}
+        for sequence, transfer, completed in ((1, 'downloading', 3), (2, 'downloaded', 10),
+                                               (3, 'verified', 10)):
+            report = dict(progress, sequence=sequence, state=transfer, completed_bytes=completed)
+            self.assertEqual(self._device('POST', '/api/v2/client/progress',
+                                          secrets_map['screen-windows'], report).status_code, 200)
+            activation = self.state.page_activation(document['plan']['id'])
+            self.assertEqual((activation['targets'], activation['activated']), (2, 0))
+            self.assertEqual(activation['target_status'][1]['transfer']['state'], transfer)
+            self.assertFalse(activation['target_status'][1]['activated'])
+        incompatible = dict(progress, device_id='screen-android', package_id=android_pkg,
+                            state='incompatible', error='requires_update')
+        self.assertEqual(self._device('POST', '/api/v2/client/progress',
+                                      secrets_map['screen-android'], incompatible).status_code, 200)
+        activation = self.state.page_activation(document['plan']['id'])
+        self.assertEqual(activation['target_status'][0]['transfer']['state'], 'incompatible')
+        self.assertEqual(activation['activated'], 0)
+
         receipt_body = {'version': 1, 'receipt_id': 'windows-1', 'group_id': GROUP,
                         'device_id': 'screen-windows', 'generation': 1,
                         'package_id': windows_pkg, 'mode': 'tv', 'session': 'session-1',
@@ -470,7 +491,18 @@ class Stage6ServerReleaseTests(unittest.TestCase):
         self.assertEqual(self._device('POST', '/api/v2/client/receipts',
                                       secrets_map['screen-android'], android_receipt).status_code,
                          200)
-        self.assertEqual(self.state.page_activation(document['plan']['id'])['activated'], 2)
+        with self.state.connection() as db:
+            # This device enrolled after the release, so it is not part of the cohort.
+            db.execute('INSERT INTO devices VALUES (?,?,?,?,?,0)',
+                       ('late-device', PROFILE, 'late-credential', 'a' * 64, self.now + 86400))
+            db.execute('UPDATE device_contacts SET last_contact=? WHERE device_id=?',
+                       (self.now - 1200, 'screen-android'))
+        activation = self.state.page_activation(document['plan']['id'])
+        self.assertEqual((activation['targets'], activation['activated']), (2, 2))
+        self.assertEqual([target['device_id'] for target in activation['target_status']],
+                         ['screen-android', 'screen-windows'])
+        self.assertTrue(activation['target_status'][0]['offline'])
+        self.assertTrue(activation['target_status'][0]['activated'])
         cross_receipt = dict(receipt_body, receipt_id='cross-1', package_id=android_pkg)
         refused_receipt = self._device('POST', '/api/v2/client/receipts',
                                        secrets_map['screen-windows'], cross_receipt)

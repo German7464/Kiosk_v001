@@ -10,6 +10,9 @@ from kiosk.publication.store import _atomic_write
 from .native_crypto import b64, rsa_parameters, verify_signature, protect, boot_clock, sequence
 
 
+MAX_WALL_CLOCK_LAG_SECONDS = 5 * 60
+
+
 def positive(value, *, zero=False):
     if type(value) is not int or not (0 if zero else 1) <= value < 2**63:
         raise PackageError('invalid_counter')
@@ -79,9 +82,12 @@ class PrivateState:
         if not clock or clock['boot'] != boot:
             raise PackageError('time_confirmation_required')
         elapsed = (tick - clock['tick']) // 1000
-        if elapsed < 0 or now < clock['utc'] + elapsed - 2 or now < self.data.get('highest_time', 0):
+        projected_utc = clock['utc'] + elapsed
+        effective_utc = max(now, projected_utc)
+        if (elapsed < 0 or now < projected_utc - MAX_WALL_CLOCK_LAG_SECONDS
+                or effective_utc < self.data.get('highest_time', 0)):
             raise PackageError('uncertain_time')
-        return max(now, clock['utc'] + elapsed)
+        return effective_utc
 
     def confirm_time(self, confirmed_utc):
         now = int(time.time())

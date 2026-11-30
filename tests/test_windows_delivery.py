@@ -83,13 +83,40 @@ class NativeAuthorityTests(unittest.TestCase):
         with self.assertRaisesRegex(PackageError, 'confirmation_required'):
             self.state.now()
         self.state.confirm_time(self.now)
-        with patch('kiosk.display.delivery_authority.time.time', return_value=self.now - 100):
+        with patch('kiosk.display.delivery_authority.time.time', return_value=self.now - 301):
             with self.assertRaisesRegex(PackageError, 'uncertain_time'):
                 self.state.now()
         with patch('kiosk.display.delivery_authority.time.time', return_value=self.now + 8 * 86400):
             with self.assertRaisesRegex(PackageError, 'time_refused'):
                 self.state.verify_trust(self.public['trust'], self.pin)
         self.assertEqual(original['boot'], self.state.data['clock']['boot'])
+
+    def test_five_minute_wall_clock_lag_preserves_the_trusted_time_floor(self):
+        clock = self.state.data['clock']
+        self.state.data['highest_time'] = self.now + 90
+        with patch('kiosk.display.delivery_authority.boot_clock',
+                   return_value=(clock['boot'], clock['tick'] + 120_000)), patch(
+                       'kiosk.display.delivery_authority.time.time', return_value=self.now - 180) as wall:
+            self.assertEqual(self.state.now(), self.now + 120)
+            wall.return_value -= 1
+            with self.assertRaisesRegex(PackageError, 'uncertain_time'):
+                self.state.now()
+
+            wall.return_value = self.now
+            self.state.data['highest_time'] = self.now + 121
+            with self.assertRaisesRegex(PackageError, 'uncertain_time'):
+                self.state.now()
+
+    def test_lagging_wall_clock_cannot_extend_signed_trust(self):
+        import base64
+        trust = self.public['trust']
+        expiry = json.loads(base64.b64decode(trust['payload_base64']))['expires_at']
+        clock = self.state.data['clock']
+        with patch('kiosk.display.delivery_authority.boot_clock',
+                   return_value=(clock['boot'], clock['tick'] + (expiry - self.now) * 1000)), patch(
+                       'kiosk.display.delivery_authority.time.time', return_value=expiry - 120):
+            with self.assertRaisesRegex(PackageError, 'time_refused'):
+                self.state.verify_trust(trust, self.pin)
 
     def test_bootstrap_bounds_key_digest_expiry_and_origin(self):
         self.assertEqual(bootstrap(self.anchor, self.now), self.anchor)
@@ -341,6 +368,32 @@ class NativeCaptureTests(unittest.TestCase):
 
 
 class NativeClientTests(unittest.TestCase):
+    def test_lan_reconnect_keeps_failed_authority_off_the_active_route(self):
+        client = Client.__new__(Client)
+        client.route_address = None
+        client.next_lan_search = 0
+        client.native = Mock()
+        saved_origin = 'https://192.168.1.124:24443'
+        client.native.data = {'bootstrap': {'origin': saved_origin},
+                              'trust': {'tls_pin': 'a' * 64}, 'secret': 'b' * 64}
+        original = Mock(host='192.168.1.124', pin='a' * 64, secret='b' * 64)
+        original.json.side_effect = TransportError('network_unavailable')
+        rejected = Mock()
+        rejected.json.side_effect = ({}, {'invalid': True})
+        accepted = Mock()
+        accepted.json.side_effect = ({}, {'valid': True})
+        client.connect = Mock(side_effect=(original, rejected, accepted))
+        client.native.verify_trust.side_effect = (PackageError('trust_binding_or_time_refused'), None)
+        with patch('kiosk.display.delivery_client.search_lan',
+                   return_value=['192.168.1.200', '192.168.1.208']) as search:
+            transport, _, address, verified = client._authority_connection()
+        self.assertIs(transport, accepted)
+        self.assertEqual(address, '192.168.1.208')
+        self.assertTrue(verified)
+        self.assertIsNone(client.route_address)
+        self.assertEqual(client.native.data['bootstrap']['origin'], saved_origin)
+        self.assertEqual(search.call_args.kwargs['trusted_origin'], saved_origin)
+
     def test_enrollment_secret_precedes_request_and_lost_responses_recover_same_credential(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -442,6 +495,7 @@ class NativeClientTests(unittest.TestCase):
 
     def test_outbox_lost_ack_retries_exact_body_and_id(self):
         client = Client.__new__(Client)
+        client.route_address = None
         body = {'receipt_id': 'stable-real-session-id'}
         client.native = Mock()
         client.native.data = {'outbox': [body]}

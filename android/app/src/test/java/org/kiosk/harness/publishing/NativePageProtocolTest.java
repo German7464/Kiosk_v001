@@ -79,6 +79,23 @@ public class NativePageProtocolTest {
         assertThrows(IOException.class, () -> NativePageProtocol.openValue(TOKEN, CONTENT, MAINTENANCE + "?x=1"));
     }
 
+    @Test public void editorProofUsesOnlyFixedPurposeAndTicketHash() throws Exception {
+        Map<String,Object> value = NativePageProtocol.editorOpenValue(TOKEN, CONTENT, MAINTENANCE);
+        String tokenHash = LocalView.digest(TOKEN.getBytes(StandardCharsets.US_ASCII));
+        assertEquals("pages-editor", value.get("purpose"));
+        assertEquals(tokenHash, value.get("token_sha256"));
+        assertEquals(CONTENT, value.get("content_origin"));
+        assertEquals(MAINTENANCE, value.get("maintenance_origin"));
+        assertEquals("{\"content_origin\":\"https://content.example:443\","
+                + "\"maintenance_origin\":\"https://maintenance.example:443\","
+                + "\"purpose\":\"pages-editor\",\"token_sha256\":\"" + tokenHash + "\"}",
+                new String(PublisherAuthority.canonical(value), StandardCharsets.US_ASCII));
+        assertThrows(IOException.class,
+                () -> NativePageProtocol.editorOpenValue("A".repeat(64), CONTENT, MAINTENANCE));
+        assertThrows(IOException.class,
+                () -> NativePageProtocol.editorOpenValue(TOKEN, "http://content.example:443", MAINTENANCE));
+    }
+
     @Test public void handoffIsExactlyPageVersionOneUnexpiredAndKnownKeys() throws Exception {
         NativePageProtocol.Handoff valid = NativePageProtocol.handoff(handoff("1", "2000"), 1000);
         assertEquals(TOKEN, valid.token());

@@ -146,7 +146,7 @@ class Responder:
             self.socket.close()
 
 
-def search(stop, *, audit=None):
+def search(stop, *, audit=None, trusted_origin=None):
     """One ephemeral socket, <=3 broadcasts/3 seconds, <=256 inputs/32 hints."""
     request_nonce = secrets.token_hex(16)
     raw = query(request_nonce)
@@ -177,7 +177,14 @@ def search(stop, *, audit=None):
                 hint = parse(reply, 'reply', request_nonce)
             except ValueError:
                 continue
-            if len(results) < 32 and hint['origin'] not in results:
+            if trusted_origin is not None:
+                # Routing hints keep the source address, never the destination
+                # from a discovery payload. Each candidate still needs TLS and trust.
+                if sender and sender[1] == PORT and hint['origin'] == trusted_origin:
+                    results.setdefault(sender[0], sender[0])
+                    if len(results) == 3:
+                        break
+            elif len(results) < 32 and hint['origin'] not in results:
                 results[hint['origin']] = dict(origin=hint['origin'], label=hint['label'])
         return [] if stop.is_set() else list(results.values())
 

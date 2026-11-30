@@ -1,6 +1,7 @@
 """One-origin native HTTPS, explicit public CA and per-connection SPKI binding."""
 import http.client
 import re
+import socket
 import ssl
 from contextlib import contextmanager
 
@@ -56,12 +57,13 @@ def refusal_reason(response):
 
 
 class Transport:
-    def __init__(self, bootstrap, *, secret=None, audit=None, paths=('/api/v2/',)):
+    def __init__(self, bootstrap, *, secret=None, audit=None, paths=('/api/v2/',), route=None):
         self.host, self.port = origin(bootstrap['origin'])
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.context.load_verify_locations(cadata=bootstrap['tls_ca_pem'])
         self.secret, self.audit, self.paths = secret, audit, tuple(paths)
+        self.route = route
         # ``pin`` is the SPKI the client enforces; ``pin_kind`` selects leaf (legacy)
         # or issuer (intermediate) pinning. ``observed_pin``/``observed_issuer_pin``
         # are the SPKIs observed on the last handshake.
@@ -70,13 +72,12 @@ class Transport:
     def _peer_spkis(self, connection):
         """Return (leaf_spki_sha256, issuer_spki_sha256) for the served chain.
 
-        The issuer is the first CA after the leaf (the intermediate that signed it).
-        The chain is only read from a handshake that already validated to the
-        bootstrap CA, so a MITM cannot substitute it.
+        Use the verified path so additional certificates supplied by the peer
+        cannot influence issuer pinning.
         """
         sock = connection.sock
-        if isinstance(sock, ssl.SSLSocket) and hasattr(sock, 'get_unverified_chain'):
-            chain = sock.get_unverified_chain()
+        if isinstance(sock, ssl.SSLSocket) and hasattr(sock, 'get_verified_chain'):
+            chain = sock.get_verified_chain()
         else:  # Python < 3.13 or a test double: only the leaf is available.
             chain = [sock.getpeercert(binary_form=True)]
         leaf = sha(certificate_spki(chain[0]))
@@ -96,7 +97,15 @@ class Transport:
         payload = None if body is None else encode(body)
         if payload is not None:
             request_headers['Content-Type'] = 'application/json'
-        connection = http.client.HTTPSConnection(self.host, self.port, context=self.context, timeout=15)
+        connection = http.client.HTTPSConnection(self.host, self.port, context=self.context,
+                                                 timeout=3 if self.route else 15)
+        if self.route:
+            if not self.pin:
+                raise PackageError('trusted_route_requires_pin')
+            # Override TCP only. HTTPSConnection retains the signed hostname
+            # for certificate validation and the HTTP Host header.
+            connection._create_connection = lambda _, timeout, source_address: socket.create_connection(
+                (self.route, self.port), timeout, source_address)
         response = None
         try:
             connection.connect()
@@ -106,6 +115,8 @@ class Transport:
                 expected = observed_leaf if self.pin_kind == 'leaf' else observed_issuer
                 if expected is None or expected != self.pin:
                     raise PackageError('tls_publisher_pin_refused')
+            if self.route:
+                connection.sock.settimeout(15)
             connection.request('GET' if body is None else 'POST', path, body=payload, headers=request_headers)
             response = connection.getresponse()
             if self.audit:

@@ -105,7 +105,7 @@ class DiscoveryTests(unittest.TestCase):
         sock = Mock(); sock.recvfrom.side_effect = OSError(10040,'oversize')
         self.assertEqual(d.receive(sock),(b'',None))
 
-    def search_fixture(self, replies=None, *, cancelled=False):
+    def search_fixture(self, replies=None, *, cancelled=False, trusted_origin=None):
         stop = threading.Event()
         clock = [0.0]
         sent = []
@@ -121,13 +121,24 @@ class DiscoveryTests(unittest.TestCase):
             def recvfrom(self,size):
                 clock[0] += .01 if replies else .05
                 if cancelled: stop.set()
-                if replies: return replies.pop(0), ('192.168.1.117',47751)
+                if replies:
+                    value = replies.pop(0)
+                    return value if isinstance(value, tuple) else (value, ('192.168.1.117',47751))
                 raise socket.timeout()
         sock = Sock()
         with patch.object(d.socket,'socket',return_value=sock), patch.object(d.time,'monotonic',side_effect=lambda:clock[0]), patch.object(d.secrets,'token_hex',return_value=N):
-            result = d.search(stop)
+            result = d.search(stop, trusted_origin=trusted_origin)
         self.assertTrue(sock.closed)
         return result,sent,clock[0]
+
+    def test_reconnect_only_collects_bounded_sources_for_saved_origin(self):
+        same = encode(dict(d.public_hint(ADDRESS, 'Kiosk'), nonce=N))
+        other = encode(dict(d.public_hint('https://192.168.1.19:9444', 'Kiosk'), nonce=N))
+        replies = [(other, ('192.168.1.19', 47751)), (same, ('192.168.1.20', 12345))]
+        replies.extend((same, (ip, 47751)) for ip in
+                       ('192.168.1.21', '192.168.1.21', '192.168.1.22', '192.168.1.23', '192.168.1.24'))
+        result, _, _ = self.search_fixture(replies, trusted_origin=ADDRESS)
+        self.assertEqual(result, ['192.168.1.21', '192.168.1.22', '192.168.1.23'])
 
     def test_search_traffic_result_dedup_caps_stale_and_spoofed_hints(self):
         def reply(i, n=N):return encode(dict(d.public_hint(f'https://host{i}:9443','untrusted'),nonce=n))

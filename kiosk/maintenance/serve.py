@@ -11,6 +11,8 @@ termination, body limits and header sanitising are the production components.
 from __future__ import annotations
 
 import hashlib
+import http.client
+import ipaddress
 import json
 import logging
 import os
@@ -20,6 +22,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 CADDY_VERSION = 'v2.11.7'
 CADDY_SHA256 = '5f93a9bd555f3aac9d33af2756ba14b3519d8cca4ffd55256bdaeab444c9db2a'
@@ -55,7 +58,6 @@ def _origin_host(host):
     a hostname is refused because the leaf and the edge are pinned to that exact
     address and no name-resolution trust shortcut is introduced.
     """
-    import ipaddress
     if host == 'localhost':
         return host
     try:
@@ -67,27 +69,33 @@ def _origin_host(host):
     return str(address)
 
 
-def caddyfile(origin, certificate, key, backend_port, storage):
-    from urllib.parse import urlsplit
+def caddyfile(origin, certificate, key, backend_port, storage, *, lan_reconnect=False):
     parsed = urlsplit(origin)
     if parsed.scheme != 'https' or parsed.port is None:
         raise RuntimeError_('origin_refused')
     host = _origin_host(parsed.hostname)
     if parsed.path not in ('', '/') or parsed.query or parsed.fragment:
         raise RuntimeError_('origin_refused')
+    if lan_reconnect and (host == 'localhost' or not isinstance(ipaddress.ip_address(host), ipaddress.IPv4Address)
+                          or ipaddress.ip_address(host).is_loopback):
+        raise RuntimeError_('lan_reconnect_requires_lan_ipv4')
+    listener = '0.0.0.0' if lan_reconnect else host
+    # IP-literal HTTPS does not send SNI. Select the existing certificate even
+    # when the local socket address differs from the certificate's IP SAN.
+    sni = f'    default_sni {host}\n' if lan_reconnect else ''
     return f"""{{
     admin off
     persist_config off
     auto_https off
     skip_install_trust
-    storage file_system {storage}
+{sni}    storage file_system {storage}
     servers {{
         protocols h1 h2
     }}
 }}
 
 https://{host}:{parsed.port} {{
-    bind {host}
+    bind {listener}
     tls {certificate} {key} {{
         protocols tls1.2 tls1.3
     }}
@@ -123,6 +131,14 @@ class Runtime:
             raise RuntimeError_('tls_material_missing')
         self.origin = (self.value.get('MAINTENANCE_ORIGIN') if side == 'maintenance'
                        else self.value['ROAMING_WORKSPACE']['origin'])
+        self.discovery = None
+        discovery = self.value.get('LAN_DISCOVERY')
+        self.lan_reconnect = side == 'content' and isinstance(discovery, dict) and discovery.get('enabled') is True
+        if self.lan_reconnect:
+            from kiosk.discovery import public_hint
+            if set(discovery) != {'enabled', 'origin', 'label'} or discovery['origin'] != self.origin:
+                raise RuntimeError_('lan_reconnect_origin_mismatch')
+            public_hint(self.origin, discovery['label'])
         self.root = (self.config_path.parents[1]
                      if self.config_path.parent.name == 'config'
                      else self.config_path.parent)
@@ -151,6 +167,7 @@ class Runtime:
         from .apps import application
         verify_caddy(self.caddy_path)
         app = application(self.config_path, self.side)
+        self.app = app
         if self.value.get('TLS_RENEWAL'):
             from .tls_runtime import TLSRuntime
             self.tls_manager = TLSRuntime(self, app)
@@ -171,7 +188,8 @@ class Runtime:
         storage.mkdir(parents=True, exist_ok=True)
         config = self.root / 'caddy' / (self.side + '.caddyfile')
         config.write_text(caddyfile(self.origin, self.tls['cert'], self.tls['key'],
-                                    self.backend_port, str(storage)), encoding='utf-8')
+                                    self.backend_port, str(storage), lan_reconnect=self.lan_reconnect),
+                          encoding='utf-8')
         self.caddy = subprocess.Popen(
             [str(self.caddy_path), 'run', '--config', str(config), '--adapter', 'caddyfile'],
             cwd=str(self.root), stdout=self.caddy_log, stderr=subprocess.STDOUT,
@@ -195,7 +213,7 @@ class Runtime:
             self.tls = dict(tls)
             self._start_edge()
             if expected is not None:
-                verify_serving(self.origin, self.tls['ca'], expected)
+                verify_serving(self.origin, self.tls['ca'], expected, route=self.local_route)
 
     def edge_failed(self):
         with self.edge_lock:
@@ -213,6 +231,13 @@ class Runtime:
 
     def stop(self):
         self.stopped.set()
+        if self.discovery is not None:
+            try:
+                self.discovery.close()
+            except RuntimeError as error:
+                self.log(str(error))
+            finally:
+                self.discovery = None
         if self.tls_manager and self.tls_manager.thread:
             self.tls_manager.thread.join(timeout=15)
         with self.edge_lock:
@@ -240,6 +265,14 @@ class Runtime:
             if self.edge_failed():
                 raise RuntimeError_('caddy_exited')
             try:
+                if self.lan_reconnect:
+                    if self._local_https_status(path, context) < 500:
+                        if self.discovery is None:
+                            from kiosk.discovery import start_discovery
+                            self.discovery = start_discovery(self.app)
+                        return True
+                    time.sleep(0.5)
+                    continue
                 with urllib.request.urlopen(self.origin + path, context=context,
                                             timeout=5) as response:
                     if response.status < 500:
@@ -254,6 +287,22 @@ class Runtime:
             except Exception:
                 time.sleep(0.5)
         raise RuntimeError_('runtime_not_ready')
+
+    @property
+    def local_route(self):
+        return '127.0.0.1' if self.lan_reconnect else None
+
+    def _local_https_status(self, path, context):
+        address = urlsplit(self.origin)
+        connection = http.client.HTTPSConnection(address.hostname, address.port, context=context, timeout=5)
+        connection._create_connection = lambda _, timeout, source_address: socket.create_connection(
+            (self.local_route, address.port), timeout, source_address)
+        try:
+            connection.request('GET', path)
+            with connection.getresponse() as response:
+                return response.status
+        finally:
+            connection.close()
 
     def log(self, text):
         line = f'{time.strftime("%Y-%m-%dT%H:%M:%S")} {self.side} {text}'

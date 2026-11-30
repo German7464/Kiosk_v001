@@ -10,6 +10,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from kiosk.maintenance.serve import CADDY_SHA256, verify_caddy
+from kiosk.core.update import DATA_SCHEMA_VERSION
+from kiosk.features.events import DATA_VERSION, FEATURE_VERSION
+from kiosk.version import VERSION
 
 DATA = ('kiosk/maintenance/templates', 'kiosk/maintenance/static', 'kiosk/templates',
         'kiosk/static', 'kiosk/translations', 'kiosk/publication/renderer_assets')
@@ -35,9 +38,11 @@ def main():
     sources += sorted((ROOT / 'kiosk/features/events').glob('*.py'))
     sources += [ROOT / 'kiosk/features/admin/routes.py']
     sources += [ROOT / 'kiosk/publication/authority.py'] + sorted((ROOT / 'kiosk/trust').glob('*.py'))
-    sources += [ROOT / name for name in ('kiosk/display/cache.py', 'kiosk/display/delivery_capture.py',
+    sources += [ROOT / name for name in ('kiosk/discovery.py', 'kiosk/display/cache.py',
+                                        'kiosk/display/delivery_authority.py', 'kiosk/display/delivery_capture.py',
                                         'kiosk/delivery/state.py', 'kiosk/delivery/profiles.py',
                                         'kiosk/delivery/publication.py', 'kiosk/delivery/routes.py')]
+    sources += sorted((ROOT / 'kiosk/core').glob('update*.py')) + [ROOT / 'kiosk/version.py']
     before = {p.relative_to(ROOT).as_posix(): digest(p) for p in sources}
     entry = output / 'host_entry.py'
     entry.write_text('from kiosk.maintenance.host import main\nraise SystemExit(main())\n',
@@ -59,12 +64,16 @@ def main():
     (bundle / 'caddy').mkdir()
     shutil.copy2(args.caddy, bundle / 'caddy' / 'caddy.exe')
     verify_caddy(bundle / 'caddy' / 'caddy.exe')
+    package = dict(product='kiosk-maintenance-host', version=VERSION, core_api=1,
+                   data_schema=DATA_SCHEMA_VERSION,
+                   modules={'events': {'version': FEATURE_VERSION, 'data_version': DATA_VERSION}})
+    (bundle / 'package.json').write_text(json.dumps(package, indent=2), encoding='utf-8')
     after = {p.relative_to(ROOT).as_posix(): digest(p) for p in sources}
     if after != before:
         raise SystemExit('Source changed during build; reject mixed evidence.')
     files = {p.relative_to(bundle).as_posix(): digest(p)
              for p in sorted(bundle.rglob('*')) if p.is_file()}
-    identity = {'sources': before, 'files': files, 'python': sys.version,
+    identity = {'version': VERSION, 'sources': before, 'files': files, 'python': sys.version,
                 'caddy_sha256': CADDY_SHA256}
     (output / 'identities.json').write_text(json.dumps(identity, indent=2), encoding='utf-8')
     exe = 'KioskMaintenanceHost.exe'

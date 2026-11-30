@@ -2,6 +2,7 @@ package org.kiosk.harness.publishing;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.kiosk.harness.core.LocalView;
@@ -18,6 +19,7 @@ final class NativePageProtocol {
     static final String OPEN_PATH = "/api/page/native/open";
     static final String APPROVE_PATH = "/api/page/native/approve";
     static final String PACKAGE_PREFIX = "/api/page/native/package/";
+    static final String EDITOR_OPEN_PATH = "/api/page/editor/open";
     private static final int MAX_ORIGIN = 255;
     private static final Set<String> HANDOFF_KEYS = Set.of(
             "version", "token", "expires", "content_origin", "maintenance_origin");
@@ -52,6 +54,31 @@ final class NativePageProtocol {
         return new Handoff(token, contentOrigin, maintenanceOrigin, at);
     }
 
+    /** Exactly five unique strict fields; no empty pairs, literal plus or duplicate keys. */
+    static Map<String,String> fragment(String raw) throws IOException {
+        Map<String,String> result = new LinkedHashMap<>();
+        if (raw == null || raw.isEmpty()) refuse("native_page_handoff");
+        for (String pair : raw.split("&", -1)) {
+            if (pair.isEmpty()) refuse("native_page_handoff");
+            int split = pair.indexOf('=');
+            if (split <= 0) refuse("native_page_handoff");
+            String key = decode(pair.substring(0, split));
+            String value = decode(pair.substring(split + 1));
+            if (result.put(key, value) != null) refuse("native_page_handoff");
+        }
+        return result;
+    }
+
+    private static String decode(String value) throws IOException {
+        if (value.indexOf('+') >= 0) refuse("native_page_handoff");
+        try {
+            return URLDecoder.decode(value, StandardCharsets.UTF_8.name());
+        } catch (Exception malformed) {
+            refuse("native_page_handoff");
+            return "";
+        }
+    }
+
     static void origin(String value) throws IOException {
         if (value == null || value.isEmpty() || value.length() > MAX_ORIGIN
                 || !value.chars().allMatch(character -> character < 128)) {
@@ -80,6 +107,21 @@ final class NativePageProtocol {
         value.put("content_origin", contentOrigin);
         value.put("maintenance_origin", maintenanceOrigin);
         value.put("token_sha256", LocalView.digest(token.getBytes(StandardCharsets.US_ASCII)));
+        return value;
+    }
+
+    /** Exact fixed native proof value for page-editor-open; no user-controlled fields. */
+    static Map<String,Object> editorOpenValue(String token, String contentOrigin,
+            String maintenanceOrigin) throws IOException {
+        token(token);
+        origin(contentOrigin);
+        origin(maintenanceOrigin);
+        Map<String,Object> value = new LinkedHashMap<>();
+        value.put("purpose", "pages-editor");
+        value.put("token_sha256",
+                LocalView.digest(token.getBytes(StandardCharsets.US_ASCII)));
+        value.put("maintenance_origin", maintenanceOrigin);
+        value.put("content_origin", contentOrigin);
         return value;
     }
 

@@ -586,29 +586,60 @@ class DeliveryState(ProfileState):
                 'publisher': decode(bytes(proof['body']))}
 
     def page_activation(self, plan_id):
-        """Count only client activation receipts for the exact plan generation."""
+        """Report the frozen recipients; only exact ready receipts count as activation."""
+        from .progress import STALE_SECONDS, validate
         digest(plan_id)
         with self.connection(write=False) as db:
-            commit = db.execute('SELECT * FROM page_plan_commits WHERE plan_id=?',
+            commit = db.execute('SELECT generation FROM page_plan_commits WHERE plan_id=?',
                                 (plan_id,)).fetchone()
             if commit is None:
                 return None
-            targets = db.execute('SELECT * FROM page_plan_targets WHERE plan_id=?',
-                                (plan_id,)).fetchall()
-            receipts = db.execute('SELECT device_id,body FROM receipts').fetchall()
-        activated = set()
-        for row in receipts:
-            try:
-                value = decode(bytes(row['body']))
-            except (TypeError, ValueError):
-                continue
-            if (value.get('generation') == commit['generation']
-                    and any(value.get('package_id') == target['package_id']
-                            and row['device_id'] == target['device_id'] for target in targets)):
-                activated.add(row['device_id'])
-        return {'plan_id': plan_id, 'generation': commit['generation'],
+            generation = commit['generation']
+            targets = db.execute("""
+                SELECT t.device_id,t.package_id,c.last_contact,p.body AS progress
+                FROM page_plan_targets t
+                LEFT JOIN device_contacts c ON c.device_id=t.device_id
+                LEFT JOIN page_assignments a ON a.device_id=t.device_id AND a.plan_id=t.plan_id
+                LEFT JOIN device_progress p ON p.device_id=a.device_id
+                WHERE t.plan_id=? ORDER BY t.device_id""", (plan_id,)).fetchall()
+            packages = {row['device_id']: row['package_id'] for row in targets}
+            activated = set()
+            for row in db.execute("""SELECT r.device_id,r.body FROM receipts r
+                    JOIN page_plan_targets t ON t.device_id=r.device_id
+                    WHERE t.plan_id=?""", (plan_id,)):
+                try:
+                    value = decode(bytes(row['body']))
+                except (TypeError, ValueError):
+                    continue
+                if (isinstance(value, dict) and value.get('result') == 'ready'
+                        and value.get('generation') == generation
+                        and value.get('package_id') == packages[row['device_id']]):
+                    activated.add(row['device_id'])
+                    if len(activated) == len(targets):
+                        break
+            now = int(self.clock())
+        status = []
+        for target in targets:
+            transfer = None
+            if target['progress'] is not None:
+                try:
+                    progress = validate(decode(bytes(target['progress'])))
+                except (DeliveryError, TypeError, ValueError, KeyError):
+                    progress = None
+                if (progress is not None and progress['device_id'] == target['device_id']
+                        and progress['generation'] == generation
+                        and progress['package_id'] == target['package_id']):
+                    transfer = {key: progress[key] for key in
+                                ('state', 'completed_bytes', 'total_bytes', 'error')}
+            contact = target['last_contact']
+            status.append({'device_id': target['device_id'],
+                           'activated': target['device_id'] in activated,
+                           'last_contact': contact,
+                           'offline': contact is not None and now - contact >= STALE_SECONDS,
+                           'transfer': transfer})
+        return {'plan_id': plan_id, 'generation': generation,
                 'targets': len(targets), 'activated': len(activated),
-                'pending': max(0, len(targets) - len(activated))}
+                'pending': len(targets) - len(activated), 'target_status': status}
 
     def _meta_floor(self, db):
         row = db.execute('SELECT value FROM meta WHERE key=?', (TIME_FLOOR_KEY,)).fetchone()

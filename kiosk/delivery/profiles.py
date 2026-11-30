@@ -114,7 +114,11 @@ class ProfileState:
 
     def profiles_admin(self):
         with self.connection(write=False) as db:
-            profiles = [dict(r) for r in db.execute('SELECT * FROM display_profiles ORDER BY id')]
+            profiles = [dict(r) for r in db.execute("""
+                SELECT p.*, coalesce(o.orientation, 'landscape') AS orientation
+                FROM display_profiles p
+                LEFT JOIN display_orientations o ON o.profile_id=p.id
+                ORDER BY p.id""")]
             desired = self.profile_snapshot(db)
             caps = {r['device_id']: decode(bytes(r['body'])) for r in db.execute('SELECT * FROM device_capabilities')}
             current = db.execute('SELECT max(generation) FROM publication_config_sets').fetchone()[0]

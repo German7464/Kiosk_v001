@@ -1,5 +1,13 @@
 plugins { id 'com.android.application' }
 def stage6GeneratedAssets = layout.buildDirectory.dir('generated/stage6Assets')
+def stage6ReviewGenerated = layout.buildDirectory.dir('generated/maintenanceReviewAssets')
+def softwareUpdateGenerated = layout.buildDirectory.dir('generated/campaignSoftwareUpdateAssets')
+def softwareUpdateConfig = providers.gradleProperty('kioskSoftwareUpdateConfig').orNull
+def stage6ReviewOverride = providers.gradleProperty('kioskReviewAssets').orNull
+def stage6ReviewCanonical = stage6ReviewOverride
+        ? rootProject.file(stage6ReviewOverride)
+        : rootProject.file('../kiosk/maintenance/review_ui')
+def stage6ReviewManifestSha256 = providers.gradleProperty('kioskReviewManifestSha256').orNull
 def stage6Renderer = [
     js: rootProject.file('../kiosk/static/js/page_display.js'),
     css: rootProject.file('../kiosk/static/css/page_display.css'),
@@ -34,6 +42,8 @@ android {
         // Task-owned disposable campaign identity. Kept separate from the retained
         // sandbox data so an existing display group is never silently replaced.
         campaign { initWith debug; applicationIdSuffix = providers.gradleProperty('kioskCampaignSuffix').getOrElse('.campaign'); versionNameSuffix = '-campaign'; signingConfig = signingConfigs.debug }
+        // Disposable Stage 6 bundled-review APK identity; never replaces the retained app.
+        stage6release { debuggable true; signingConfig = signingConfigs.debug; applicationIdSuffix = '.stage6release'; versionNameSuffix = '-stage6release' }
     }
     testOptions { unitTests.all {
         systemProperty 'fixtureRoot', file('src/main/assets/views').absolutePath
@@ -51,6 +61,7 @@ android {
     testBuildType = providers.gradleProperty('kioskTestBuildType').getOrElse('debug')
     sourceSets {
         main.assets.srcDir stage6GeneratedAssets.get().asFile
+        main.assets.srcDir stage6ReviewGenerated.get().asFile
         test.java.srcDir 'src/sharedTest/java'
         androidTest.java.srcDir 'src/sharedTest/java'
         androidTest.assets.srcDir rootProject.file('testdata')
@@ -82,9 +93,129 @@ tasks.register('verifyStage6Renderer') {
         }
     }
 }
-tasks.named('preBuild').configure { dependsOn 'stage6RendererAssets', 'verifyStage6Renderer' }
+tasks.register('stage6ReviewAssets', Sync) {
+    into stage6ReviewGenerated.map { it.dir('maintenance-review') }
+    from(stage6ReviewCanonical) {
+        include 'index.html', 'review.css', 'review.js', 'messages.json',
+                'projection-v1.schema.json', 'review-assets.json'
+    }
+}
+tasks.register('verifyStage6ReviewAssets') {
+    dependsOn 'stage6ReviewAssets'
+    doLast {
+        def digest = { File file ->
+            def hash = java.security.MessageDigest.getInstance('SHA-256')
+            file.withInputStream { stream ->
+                byte[] block = new byte[16384]
+                int count
+                while ((count = stream.read(block)) != -1) hash.update(block, 0, count)
+            }
+            hash.digest().collect { String.format(Locale.ROOT, '%02x', it & 0xff) }.join()
+        }
+        def directory = stage6ReviewGenerated.get().dir('maintenance-review').asFile
+        def manifestFile = new File(directory, 'review-assets.json')
+        if (!manifestFile.isFile()) {
+            throw new GradleException("canonical maintenance review assets missing at ${stage6ReviewCanonical}; "
+                    + 'pass -PkioskReviewAssets=<verified snapshot directory>')
+        }
+        def manifest = new groovy.json.JsonSlurper().parse(manifestFile)
+        def runtime = ['index.html', 'review.css', 'review.js', 'messages.json']
+        def schema = 'projection-v1.schema.json'
+        def declaredSet = (runtime + [schema]) as Set
+        if ((manifest.keySet() as Set) != (['version', 'origin', 'runtime', 'schema', 'files'] as Set)
+                || manifest.version != 1
+                || manifest.origin != 'https://review.kiosk.invalid'
+                || manifest.runtime != runtime
+                || manifest.schema != schema
+                || !(manifest.files instanceof Map)
+                || (manifest.files.keySet() as Set) != declaredSet) {
+            throw new GradleException('review-assets.json must declare version/origin/runtime/schema/files '
+                    + 'with exactly the four runtime files plus projection-v1.schema.json')
+        }
+        def present = directory.listFiles().findAll { it.isFile() }*.name as Set
+        if (present != (declaredSet + ['review-assets.json'] as Set)) {
+            throw new GradleException('review asset set mismatch')
+        }
+        declaredSet.each { name ->
+            def entry = manifest.files[name]
+            if (!(entry instanceof Map) || (entry.keySet() as Set) != (['size', 'sha256'] as Set)
+                    || !(entry.size instanceof Number) || entry.size < 0 || entry.size > 256 * 1024
+                    || !(entry.sha256 instanceof String) || !(entry.sha256 ==~ /[0-9a-f]{64}/)) {
+                throw new GradleException("review asset manifest entry is not {size,sha256}: ${name}")
+            }
+            def file = new File(directory, name)
+            if (file.length() != entry.size.longValue()) {
+                throw new GradleException("review asset size mismatch: ${name}")
+            }
+            if (digest(file) != entry.sha256) {
+                throw new GradleException("review asset hash mismatch: ${name}")
+            }
+        }
+        def manifestDigest = digest(manifestFile)
+        if (stage6ReviewManifestSha256 != null && manifestDigest != stage6ReviewManifestSha256) {
+            throw new GradleException('review-assets.json manifest SHA-256 does not match the pinned verified snapshot')
+        }
+        logger.lifecycle("maintenance review assets source=${stage6ReviewCanonical} "
+                + "manifest_sha256=${manifestDigest}")
+    }
+}
+tasks.named('preBuild').configure {
+    dependsOn 'stage6RendererAssets', 'verifyStage6Renderer', 'stage6ReviewAssets',
+            'verifyStage6ReviewAssets'
+}
 tasks.configureEach {
-    if (name ==~ /merge.*Assets/) dependsOn 'stage6RendererAssets'
+    if (name ==~ /merge.*Assets/) dependsOn 'stage6RendererAssets', 'stage6ReviewAssets'
+}
+// A disposable update pair keeps its package ID and APK signer and advances
+// only its explicitly selected campaign version. Retained variants stay stable.
+androidComponents {
+    onVariants(selector().withBuildType('campaign')) { variant ->
+        def candidateCode = providers.gradleProperty('kioskCampaignVersionCode')
+        def candidateName = providers.gradleProperty('kioskCampaignVersionName')
+        variant.outputs.each { output ->
+            if (candidateCode.present) {
+                output.versionCode.set(candidateCode.map { value ->
+                    if (!(value ==~ /[1-9][0-9]{0,9}/) || value.toLong() > 2100000000L) {
+                        throw new GradleException('Invalid campaign version code')
+                    }
+                    return value.toInteger()
+                })
+            }
+            if (candidateName.present) output.versionName.set(candidateName)
+        }
+    }
+}
+tasks.register('campaignSoftwareUpdateAssets', Sync) {
+    into softwareUpdateGenerated
+    if (softwareUpdateConfig != null) {
+        def publicConfig = rootProject.file(softwareUpdateConfig)
+        if (!publicConfig.isFile()) {
+            throw new GradleException('The campaign software update public profile is unavailable.')
+        }
+        from(publicConfig) { rename { 'software-update.json' } }
+        doFirst {
+            if (!publicConfig.isFile() || publicConfig.length() > 32768) {
+                throw new GradleException('The campaign software update public profile is unavailable.')
+            }
+            def value = new groovy.json.JsonSlurper().parse(publicConfig)
+            if (!(value instanceof Map)
+                    || value.keySet() != (['schema', 'origin', 'group', 'ca',
+                                          'tls_spki_sha256', 'release_spki'] as Set)
+                    || value.schema != 1
+                    || !(value.ca instanceof String)
+                    || !(value.ca ==~ /-----BEGIN CERTIFICATE-----[\r\n][a-zA-Z0-9+\/=\r\n]+-----END CERTIFICATE-----[\r\n]*/)
+                    || !(value.tls_spki_sha256 instanceof String)
+                    || !(value.tls_spki_sha256 ==~ /[0-9a-f]{64}/)
+                    || !(value.release_spki instanceof String)
+                    || !(value.release_spki ==~ /[a-zA-Z0-9+\/=]{500,650}/)) {
+                throw new GradleException('The campaign software update profile must contain public trust only.')
+            }
+        }
+    }
+}
+android.sourceSets.campaign.assets.srcDir(softwareUpdateGenerated.get().asFile)
+tasks.configureEach {
+    if (name == 'mergeCampaignAssets') dependsOn 'campaignSoftwareUpdateAssets'
 }
 dependencies {
     testImplementation 'junit:junit:4.13.2'

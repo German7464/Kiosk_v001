@@ -152,10 +152,12 @@ class ServiceAuthTests(unittest.TestCase):
                 service_api.authenticate()
             self.assertEqual(caught.exception.code, 'service_time_refused')
         nonce4 = secrets.token_hex(32)
+        valid_signature = sign(nonce4, now, digest)
+        wrong_signature = valid_signature[:-1] + ('1' if valid_signature.endswith('0') else '0')
         with self.content.test_request_context(path, method='POST', data=body,
                                                base_url=ORIGIN, headers=headers(
                                                    nonce4, now, digest,
-                                                   sign(nonce4, now, digest)[:-2] + '00')):
+                                                   wrong_signature)):
             with self.assertRaises(WorkspaceError) as caught:
                 service_api.authenticate()
             self.assertEqual(caught.exception.code, 'service_signature_refused')

@@ -125,6 +125,46 @@ def require_active():
         raise WorkspaceError('service_fenced', 409)
 
 
+def _software_devices(state, device_id=None):
+    """Project enrolled identities and current profile assignment only."""
+    config = state.configuration()
+    if config['origin'] != store().origin or config['group_id'] != store().group_id:
+        raise WorkspaceError('update_group_refused', 403)
+    with state.connection(write=False) as db:
+        rows = db.execute("""
+            SELECT d.device_id, p.id AS profile, c.body AS capability
+            FROM devices d
+            LEFT JOIN device_profiles s ON s.device_id=d.device_id
+            LEFT JOIN display_profiles p ON p.id=coalesce(s.profile_id,'events-default')
+            LEFT JOIN device_capabilities c ON c.device_id=d.device_id
+            WHERE d.revoked=0 AND d.expires>?
+              AND (? IS NULL OR d.device_id=?)
+            ORDER BY d.device_id
+        """, (int(state.clock()), device_id, device_id)).fetchall()
+    return [dict(id=row['device_id'], group=config['group_id'], profile=row['profile'],
+                 platform=decode(bytes(row['capability']))['platform'] if row['capability'] else None)
+            for row in rows]
+
+
+@service.get('/software/devices')
+@guarded
+def software_devices():
+    return jsonify(version=1, devices=_software_devices(delivery()))
+
+
+@service.post('/software/device')
+@guarded
+def software_device():
+    value, _ = body()
+    fields(value, 'credential')
+    state = delivery()
+    enrolled = state.authenticate(value['credential'])
+    devices = _software_devices(state, enrolled['device_id'])
+    if not devices or not devices[0]['profile']:
+        raise WorkspaceError('update_device_refused', 403)
+    return jsonify(version=1, device=devices[0])
+
+
 @service.post('/tls-authority')
 @guarded
 @serialized_authority
@@ -407,6 +447,93 @@ def page_status(identity):
     secret = request.headers.get('X-Kiosk-Content-Session', '')
     store().page_candidate(secret, identity)
     return jsonify(version=1, activation=delivery().page_activation(identity))
+
+
+# -- Stage 6 Pages editor adapter ------------------------------------------
+# Fixed typed operations for the trusted Maintenance editor. They reuse the
+# existing workspace scope, version, dependency and module checks; none can
+# sign, approve or return a service secret to the browser.
+def preview_media(preview):
+    """Only the already-approved public media references from a preview."""
+    media = {}
+    for event in preview.get('events', []):
+        for name in ('image_tv', 'image_kiosk', 'image_thumb'):
+            path = event.get(name) if isinstance(event, dict) else None
+            if (isinstance(path, str) and path.startswith('/static/uploads/')
+                    and '..' not in path and '\\' not in path
+                    and '?' not in path and '#' not in path):
+                media[path] = path[1:]
+    return media
+
+
+@service.get('/page/whoami')
+@guarded
+def page_whoami():
+    secret = request.headers.get('X-Kiosk-Content-Session', '')
+    identity = store().authenticate(secret)
+    return jsonify(version=1, user_id=identity['user_id'], role=identity['role'])
+
+
+@service.get('/page/objects')
+@guarded
+def page_editor_objects():
+    secret = request.headers.get('X-Kiosk-Content-Session', '')
+    return jsonify(version=1, objects=store().page_objects(secret))
+
+
+@service.post('/page/object')
+@guarded
+def page_editor_save():
+    value, _ = body()
+    fields(value, 'secret identity expected_version payload dependencies')
+    version = store().save_page(value['secret'], value['identity'],
+                                value['expected_version'], value['payload'],
+                                value['dependencies'])
+    return jsonify(version=1, version_number=version)
+
+
+@service.post('/page/object/ready')
+@guarded
+def page_editor_ready():
+    value, _ = body()
+    fields(value, 'secret identity version')
+    store().ready_page(value['secret'], value['identity'], value['version'])
+    return jsonify(version=1, state='ready')
+
+
+@service.get('/page/plan')
+@guarded
+def page_editor_plan():
+    secret = request.headers.get('X-Kiosk-Content-Session', '')
+    return jsonify(version=1, plan=store().page_plan(secret))
+
+
+@service.post('/page/preview')
+@guarded
+def page_editor_preview():
+    secret = request.headers.get('X-Kiosk-Content-Session', '')
+    value, _ = body()
+    fields(value, 'device target revision_sha256')
+    preview = store().page_target_preview(secret, value['device'], value['target'],
+                                          value['revision_sha256'])
+    return jsonify(version=1, preview=dict(preview, media=preview_media(preview)))
+
+
+@service.get('/page/module/events')
+@guarded
+def page_editor_module():
+    secret = request.headers.get('X-Kiosk-Content-Session', '')
+    return jsonify(version=1, module=store().module_status(secret))
+
+
+@service.post('/page/module/events')
+@guarded
+def page_editor_module_update():
+    value, _ = body()
+    fields(value, 'secret expected_version enabled')
+    module = store().set_events_enabled(value['secret'], value['expected_version'],
+                                        value['enabled'])
+    return jsonify(version=1, module=module)
 
 
 @service.post('/approve')

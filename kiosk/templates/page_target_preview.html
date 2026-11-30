@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if media_origin %}<base href="{{ media_origin }}/">{% endif %}
   <title>Kiosk target preview</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/page_display.css') }}">
-  <script defer src="{{ url_for('static', filename='js/page_display.js') }}"></script>
-  <script defer src="{{ url_for('static', filename='js/page_target_preview.js') }}"></script>
+  <link rel="stylesheet" href="{{ asset_origin|default('') }}{{ url_for('static', filename='css/page_display.css') }}">
+  <script defer src="{{ asset_origin|default('') }}{{ url_for('static', filename='js/page_display.js') }}"></script>
+  <script defer src="{{ asset_origin|default('') }}{{ url_for('static', filename='js/page_target_preview.js') }}"></script>
 </head>
 <body>
   <header><p>Draft preview for {{ preview.page.target }}</p></header>

@@ -91,3 +91,36 @@ class DeviceProfilesTest(unittest.TestCase):
                 self.s._assign(db,PROFILE,old['publication']['package_id'],old['metadata_sha256'],'test')
                 raise RuntimeError('interrupted transaction')
         self.assertEqual(old,self.assignment('windows'))
+
+    def test_admin_orientation_round_trip_binds_next_page_projection(self):
+        save = '/admin/profiles/save'
+        portrait = {'profile_id': 'portrait-kiosk', 'name': 'Kiosk', 'mode': 'kiosk',
+                    'revision': '0', 'orientation': 'portrait'}
+        self.assertEqual(self.post(save, portrait).status_code, 303)
+        page = self.client.get('/admin/devices', base_url='https://localhost')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'<option value="portrait" selected>', page.data)
+        self.assertEqual(self.s.page_targets(), [])
+
+        assign = '/admin/devices/android/profile'
+        self.assertEqual(self.post(assign, {'profile_id': 'portrait-kiosk'}).status_code, 303)
+        target, = self.s.page_targets()
+        self.assertEqual((target['device_id'], target['destination']), ('android', 'android-pages-v1'))
+        self.assertEqual((target['projection'], target['profile_version']), ('kiosk-portrait', 1))
+
+        legacy_edit = {'profile_id': 'portrait-kiosk', 'name': 'Updated kiosk', 'mode': 'kiosk',
+                       'revision': '1'}
+        self.assertEqual(self.post(save, legacy_edit).status_code, 303)
+        target, = self.s.page_targets()
+        self.assertEqual((target['projection'], target['profile_version']), ('kiosk-portrait', 2))
+
+        bad_orientation = self.post(save, {**legacy_edit, 'revision': '2', 'orientation': 'sideways'})
+        self.assertEqual(bad_orientation.status_code, 409)
+        self.assertIn(b'unsupported_display_orientation', bad_orientation.data)
+        self.assertEqual(self.post(save, {**legacy_edit, 'orientation': 'landscape'}).status_code, 409)
+        self.assertEqual(self.s.page_targets(), [target])
+
+        landscape = {**legacy_edit, 'revision': '2', 'orientation': 'landscape'}
+        self.assertEqual(self.post(save, landscape).status_code, 303)
+        target, = self.s.page_targets()
+        self.assertEqual((target['projection'], target['profile_version']), ('kiosk-landscape', 3))

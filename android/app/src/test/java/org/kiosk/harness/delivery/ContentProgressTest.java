@@ -68,4 +68,22 @@ public class ContentProgressTest {
         assertEquals("connection",DeliveryClient.progressError(new java.io.IOException("private credential")));
         assertEquals("candidate_refused",DeliveryClient.progressError(new IllegalArgumentException("private detail")));
     }
+
+    @Test public void incompatibleHintBindsLegacyEventsAndPagesWithExactFields()throws Exception{
+        String device="device-public",group="group-public",packageId="a".repeat(64);
+        JSONObject legacy=new JSONObject().put("version",1).put("device_id",device).put("group_id",group)
+            .put("generation",7).put("package_id",packageId);
+        JSONObject pages=new JSONObject(legacy.toString()).put("kind","page");
+        var expected=new ContentProgress.Binding(device,group,7,packageId);
+        for(JSONObject hint:List.of(legacy,pages)){
+            assertEquals(expected,DeliveryClient.progressBinding(
+                hint.toString().getBytes(StandardCharsets.UTF_8),device,group));
+        }
+        for(var changed:Map.of("kind","other","unknown","value","version","1","generation",0,
+                "package_id","not-a-digest","device_id","other-device","group_id","other-group").entrySet()){
+            String hint=new JSONObject(pages.toString()).put(changed.getKey(),changed.getValue()).toString();
+            assertThrows(changed.getKey(),Exception.class,()->DeliveryClient.progressBinding(
+                hint.getBytes(StandardCharsets.UTF_8),device,group));
+        }
+    }
 }

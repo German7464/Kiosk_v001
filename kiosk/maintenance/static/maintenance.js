@@ -1,7 +1,8 @@
 let csrf = document.body.dataset.csrf;
 const state = {
   drafts: [], settings: null, review: null, user: null, permissions: [], selections: {},
-  connection: null, pollTimer: 0,
+  connection: null, pollTimer: 0, authenticated: false, pagePublish: false,
+  pagesEditor: false, pageReview: null, pageTicket: null, pagesTicket: null,
 };
 
 const el = (id) => document.getElementById(id);
@@ -39,23 +40,33 @@ function detail(parent, label, value) {
   return row;
 }
 
-async function api(path, payload, method) {
+async function api(path, payload, method, offset, onThrottled) {
   const options = {
     method: payload === undefined ? 'GET' : (method || 'POST'),
     credentials: 'same-origin',
     headers: { 'Accept': 'application/json' },
   };
   if (payload !== undefined) {
-    options.headers['Content-Type'] = 'application/json';
+    const binary = offset !== undefined;
+    options.headers['Content-Type'] = binary ? 'application/octet-stream' : 'application/json';
     options.headers['X-CSRF-Token'] = csrf;
-    options.body = JSON.stringify(payload);
+    if (binary) options.headers['X-Kiosk-Offset'] = String(offset);
+    options.body = binary ? payload : JSON.stringify(payload);
   }
-  const response = await fetch(path, options);
-  let value = {};
-  try { value = await response.json(); } catch (error) { value = { error: 'invalid_response' }; }
-  if (value && typeof value.csrf === 'string') csrf = value.csrf;
-  if (!response.ok) throw new Error(value.error || ('http_' + response.status));
-  return value;
+  for (let retries = 0; ; retries += 1) {
+    const response = await fetch(path, options);
+    let value = {};
+    try { value = await response.json(); } catch (error) { value = { error: 'invalid_response' }; }
+    if (value && typeof value.csrf === 'string') csrf = value.csrf;
+    if (response.ok) return value;
+    if (response.status !== 429 || !onThrottled || retries >= 3) {
+      throw new Error(value.error || ('http_' + response.status));
+    }
+    const seconds = Number(response.headers.get('Retry-After'));
+    if (!Number.isInteger(seconds) || seconds < 1 || seconds > 60) throw new Error('request_limit');
+    onThrottled(seconds);
+    await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+  }
 }
 
 function date(value) {
@@ -65,6 +76,146 @@ function date(value) {
 function has(permission) {
   return (state.permissions || []).includes(permission);
 }
+
+let softwarePlan = null;
+let softwareOperation = null;
+
+function showSoftwareOperation(operation) {
+  softwareOperation = operation;
+  const progress = operation?.progress || {};
+  const plan = operation?.plan;
+  if (!plan) return;
+  el('software-plan-state').textContent = 'Rollout: ' + operation.state;
+  lines(el('software-plan-targets'), plan.participants.map((target) => {
+    const status = progress[target.id];
+    return `${target.id} (${target.profile}): ${target.reason || status?.state || 'waiting'}`;
+  }));
+  setVisible('software-cancel', ['scheduled', 'running', 'halted', 'deferred'].includes(operation.state));
+}
+
+function softwareOptions(input, options) {
+  const selected = [...input.selectedOptions].map((option) => option.value);
+  input.replaceChildren(...options.map(([value, name]) => {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = name;
+    option.selected = selected.includes(value);
+    return option;
+  }));
+}
+
+async function showSoftwareRelease() {
+  const result = await api('/api/updates');
+  const status = el('software-release-state');
+  const catalog = result.catalog;
+  status.textContent = catalog
+    ? `Verified release ${catalog.sequence}, valid until ${date(catalog.expires)}`
+    : result.reason || 'No signed release imported.';
+  lines(el('software-release-targets'), catalog ? Object.entries(catalog.targets).map(
+    ([platform, target]) => `${platform} ${target.from_version} → ${target.version}`) : []);
+  showSoftwareOperation(result.operation);
+  const form = el('software-plan-form');
+  setVisible(form, false);
+  if (!catalog || !result.rollout) return;
+  const {devices} = await api('/api/updates/devices');
+  softwareOptions(form.elements.profiles, [...new Set(devices.filter(d => d.profile).map(d => d.profile))]
+    .map(profile => [profile, profile]));
+  const named = devices.map(device => [device.id, `${device.id} — ${device.profile || 'no profile'}`]);
+  softwareOptions(form.elements.pilot, [['', 'Choose the pilot device'],
+    ...named.filter(([id]) => devices.some(d => d.id === id && d.installed))]);
+  softwareOptions(form.elements.exclude, named);
+  setVisible(form, true);
+}
+
+function softwareFailure(error) {
+  el('software-plan-state').textContent = error.message;
+}
+
+el('software-refresh')?.addEventListener('click', () => showSoftwareRelease().catch(softwareFailure));
+el('software-plan-form')?.addEventListener('input', () => {
+  softwarePlan = null;
+  setVisible('software-confirm', false);
+});
+el('software-plan-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const controls = event.currentTarget.elements;
+  const selected = (list) => [...list.selectedOptions].map(option => option.value);
+  const epoch = (input) => Math.floor(new Date(input.value).getTime() / 1000);
+  const policy = {
+    mode: controls.mode.value, profiles: selected(controls.profiles),
+    pilot: controls.pilot.value || null, wave_size: Number(controls.wave.value),
+    exceptions: Object.fromEntries(selected(controls.exclude).map(id => [id, 'exclude'])),
+  };
+  if (policy.mode === 'schedule' && controls.start.value) policy.start = epoch(controls.start);
+  if (controls.end.value) policy.end = epoch(controls.end);
+  try {
+    const {plan} = await api('/api/updates/preview', policy);
+    softwarePlan = {plan, policy};
+    lines(el('software-plan-targets'), plan.participants.map(
+      target => `${target.id} (${target.profile}): ${target.reason || `phase ${target.phase}, ${target.expected.version}`}`));
+    el('software-plan-state').textContent = plan.blocker || `Review release ${plan.sequence} for this group.`;
+    setVisible('software-confirm', !plan.blocker);
+  } catch (error) {
+    softwareFailure(error);
+  }
+});
+el('software-confirm')?.addEventListener('click', async () => {
+  const selected = softwarePlan;
+  softwarePlan = null;
+  setVisible('software-confirm', false);
+  if (!selected) return;
+  try {
+    const result = await api('/api/updates/start', {
+      policy: selected.policy, reviewed_id: selected.plan.id, confirm: true,
+    });
+    showSoftwareOperation(result.operation);
+  } catch (error) {
+    softwareFailure(error);
+  }
+});
+el('software-cancel')?.addEventListener('click', async () => {
+  if (!softwareOperation || !window.confirm('Stop offering this release?')) return;
+  try {
+    const path = `/api/updates/operation/${encodeURIComponent(softwareOperation.operation_id)}/cancel`;
+    showSoftwareOperation((await api(path, {})).operation);
+  } catch (error) {
+    softwareFailure(error);
+  }
+});
+
+el('software-release-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const file = form.elements.release.files[0];
+  if (!file) return;
+  const status = el('software-release-state');
+  const button = form.querySelector('button');
+  button.disabled = true;
+  let endpoint = null;
+  try {
+    const upload = await api('/api/updates/import', {size: file.size});
+    endpoint = '/api/updates/import/' + encodeURIComponent(upload.id);
+    for (let offset = 0; offset < file.size;) {
+      const next = Math.min(file.size, offset + upload.chunk_bytes);
+      const result = await api(endpoint, file.slice(offset, next), 'PUT', offset, (seconds) => {
+        status.textContent = `Import paused. Retrying in ${seconds} s…`;
+      });
+      if (result.received !== next) throw new Error('Unexpected upload position.');
+      offset = next;
+      status.textContent = `Importing ${Math.floor(100 * offset / file.size)}%`;
+    }
+    status.textContent = 'Verifying signature and files…';
+    await api(endpoint, {});
+    endpoint = null;
+    form.reset();
+    await showSoftwareRelease();
+  } catch (error) {
+    if (endpoint) await api(endpoint, {}, 'DELETE').catch(() => {});
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 // -- rendering -------------------------------------------------------------
 
@@ -332,43 +483,386 @@ function renderReview(review) {
   box.appendChild(publish);
 }
 
+function updatePageControls() {
+  const review = el('page-review');
+  const native = el('page-native-ticket');
+  if (!review || !native) return;
+  const profile = document.body.dataset.kioskApp === 'publication-v1';
+  review.disabled = state.pagePublish !== true;
+  native.disabled = state.pagePublish !== true || !profile;
+  const status = el('page-release-status');
+  if (state.pagePublish !== true) {
+    status.textContent = 'Unavailable: page publication needs an active trusted session with content.publish in this group.';
+  } else if (!profile) {
+    status.textContent = 'Open the exact publication profile /?kiosk_app=publication-v1 to prepare the native handoff.';
+  } else {
+    status.textContent = 'Hosted preview is optional; the native reviewer independently verifies the final plan, targets and package before any signature.';
+  }
+  setVisible('page-native-box', state.pagePublish === true && profile);
+  setVisible('page-distribution', state.pagePublish === true);
+  if (state.pagePublish !== true) clearPageRelease();
+}
+
+function updatePagesControls() {
+  const open = el('pages-open');
+  const status = el('pages-status');
+  const device = el('pages-device-ticket');
+  if (!open || !status) return;
+  const profile = document.body.dataset.kioskApp === 'publication-v1';
+  if (state.pagesEditor === true) {
+    open.setAttribute('href', '/pages');
+    open.removeAttribute('aria-disabled');
+    open.removeAttribute('tabindex');
+    if (device) device.disabled = !profile;
+    setVisible('pages-device-box', profile);
+    status.textContent = profile
+      ? 'Use the direct link for an existing editor session, or prepare a one-use link for a device-only enrollment.'
+      : 'Open the exact publication profile /?kiosk_app=publication-v1 for device-only editor access.';
+    return;
+  }
+  open.removeAttribute('href');
+  open.setAttribute('aria-disabled', 'true');
+  open.setAttribute('tabindex', '-1');
+  if (device) device.disabled = true;
+  setVisible('pages-device-box', false);
+  clearPagesDevice();
+  status.textContent = state.authenticated
+    ? 'The shared Pages editor is not available in this build.'
+    : 'Sign in with an account that can edit pages to use the shared Pages editor.';
+}
+
+let pagesStatusTimer = 0;
+
+function exactEditorHandoff(value) {
+  const prefix = 'kiosk://roaming/editor#';
+  if (typeof value !== 'string' || !value.startsWith(prefix)) return false;
+  const fields = value.slice(prefix.length).split('&');
+  if (fields.length !== 5 || fields.some((field) => field.indexOf('=') < 1)) return false;
+  const keys = fields.map((field) => field.split('=', 1)[0]);
+  const expected = ['version', 'token', 'expires', 'content_origin', 'maintenance_origin'];
+  return keys.every((key, index) => key === expected[index]);
+}
+
+function renderEditorTicket(ticket) {
+  if (!ticket || !exactEditorHandoff(ticket.handoff)) throw new Error('pages_editor_link_refused');
+  state.pagesTicket = ticket;
+  const box = el('pages-device-view');
+  box.replaceChildren();
+  detail(box, 'Content origin', ticket.content_origin);
+  detail(box, 'Maintenance origin', ticket.maintenance_origin);
+  detail(box, 'Expires', date(ticket.expires));
+  const link = document.createElement('a');
+  link.id = 'pages-device-open';
+  link.className = 'button-link';
+  link.href = ticket.handoff;
+  link.rel = 'noopener noreferrer';
+  link.referrerPolicy = 'no-referrer';
+  link.textContent = 'Open Pages editor on this device';
+  link.addEventListener('click', () => { watchEditorAdmission(); });
+  box.appendChild(link);
+  const note = document.createElement('p');
+  note.className = 'muted';
+  note.textContent = 'Your click is required. The in-app host verifies this exact link and opens ' +
+    'the same Pages editor; this page never opens it automatically.';
+  box.appendChild(note);
+}
+
+function clearPagesDevice() {
+  clearTimeout(pagesStatusTimer);
+  pagesStatusTimer = 0;
+  state.pagesTicket = null;
+  const view = el('pages-device-view');
+  if (view) view.replaceChildren();
+}
+
+function watchEditorAdmission() {
+  clearTimeout(pagesStatusTimer);
+  let polls = 0;
+  const status = el('pages-status');
+  const poll = async () => {
+    polls += 1;
+    try {
+      const result = await api('/api/page/editor/status');
+      if (result.state === 'opened') {
+        clearPagesDevice();
+        if (status) status.textContent = 'Device editor access opened. Continue to the shared Pages editor.';
+        const open = el('pages-open');
+        if (open) {
+          open.setAttribute('href', '/pages');
+          open.removeAttribute('aria-disabled');
+          open.removeAttribute('tabindex');
+        }
+        return;
+      }
+      if (result.state === 'missing' || result.state === 'expired' || result.state === 'revoked') {
+        clearPagesDevice();
+        if (status) {
+          status.textContent = 'Device editor link ' + result.state +
+            (result.reason ? ' (' + result.reason + ')' : '') + '. Prepare a new link.';
+        }
+        const device = el('pages-device-ticket');
+        if (device) device.disabled = false;
+        return;
+      }
+    } catch (error) {
+      if (status) status.textContent = 'Device editor status unavailable: ' + error.message;
+    }
+    if (polls < 12) {
+      pagesStatusTimer = setTimeout(poll, 1000);
+    } else {
+      clearPagesDevice();
+      if (status) status.textContent = 'Device editor link was not confirmed. Prepare a new link.';
+      const device = el('pages-device-ticket');
+      if (device) device.disabled = false;
+    }
+  };
+  poll();
+}
+
+const pageTransferLabels = {
+  waiting: 'Pending', downloading: 'Receiving data', downloaded: 'Downloaded',
+  verified: 'Verified', error: 'Error', incompatible: 'Incompatible version',
+};
+let pageDistributionRequest = 0;
+
+function clearPageDistribution() {
+  ++pageDistributionRequest;
+  el('page-distribution-status').textContent = '';
+  el('page-distribution-targets').replaceChildren();
+}
+
+async function loadPageDistribution() {
+  if (!state.pagePublish) return;
+  const request = ++pageDistributionRequest;
+  try {
+    const result = await api('/api/page/distribution');
+    if (request !== pageDistributionRequest || !state.pagePublish) return;
+    const activation = result.activation;
+    const status = el('page-distribution-status');
+    const targets = el('page-distribution-targets');
+    targets.replaceChildren();
+    if (!activation) {
+      status.textContent = 'No approved page release to track.';
+      return;
+    }
+    status.textContent = `Generation ${activation.generation}: Updated ${activation.activated} of ${activation.targets} devices. ` +
+      'Activation is reported by the client application.';
+    for (const target of activation.target_status) {
+      const transfer = target.transfer;
+      const states = [target.activated ? 'Activated by client' :
+        (pageTransferLabels[transfer && transfer.state] || 'Pending')];
+      if (!target.activated && transfer && transfer.state === 'downloading') {
+        states[0] += ` (${transfer.completed_bytes} / ${transfer.total_bytes} bytes)`;
+      }
+      if (target.offline) states.push('Device offline');
+      line(targets, `${target.device_id} — ${states.join(' · ')}`);
+    }
+  } catch {
+    if (request !== pageDistributionRequest || !state.pagePublish) return;
+    el('page-distribution-targets').replaceChildren();
+    el('page-distribution-status').textContent = 'Delivery status unavailable.';
+  }
+}
+
+function clearPageRelease() {
+  clearPageDistribution();
+  state.pageReview = null;
+  state.pageTicket = null;
+  el('page-review-view').replaceChildren();
+  el('native-ticket-view').replaceChildren();
+  setVisible('page-native-box', false);
+}
+
+function renderPageObjects(parent, label, values) {
+  const objects = Array.isArray(values) ? values : [];
+  detail(parent, label, objects.length);
+  if (!objects.length) return;
+  const list = document.createElement('ul');
+  for (const item of objects) {
+    const suffix = item.reason ? ` — ${item.reason}` : '';
+    line(list, `${item.kind || 'object'} ${item.id || 'unknown'} — version ${item.version || 0}` +
+      ` — author ${item.author || 'unknown'}${suffix}`);
+  }
+  parent.appendChild(list);
+}
+
+function renderPageReview(review) {
+  if (!review || review.version !== 2) throw new Error('page_review_refused');
+  if (!Array.isArray(review.targets) || review.targets.length === 0) {
+    throw new Error('page_review_targets_missing');
+  }
+  state.pageReview = review;
+  state.pageTicket = null;
+  el('native-ticket-view').replaceChildren();
+  const box = el('page-review-view');
+  box.replaceChildren();
+  detail(box, 'Plan id', review.plan_id);
+  detail(box, 'Confirmation', review.confirmation);
+  detail(box, 'Author account', review.user_id);
+  detail(box, 'Signer device', review.device_id);
+  detail(box, 'Policy version', review.policy_version);
+  detail(box, 'Expires', date(review.expires));
+  detail(box, 'Revision SHA-256', review.revision_sha256);
+  detail(box, 'Dependencies SHA-256', review.dependencies_sha256);
+  if (review.renderer && typeof review.renderer === 'object') {
+    detail(box, 'Renderer build', review.renderer.build_id);
+    detail(box, 'Renderer JS SHA-256', review.renderer.js_sha256);
+    detail(box, 'Renderer CSS SHA-256', review.renderer.css_sha256);
+  }
+  detail(box, 'Parent plans', (review.parents || []).join(', ') || 'none');
+
+  const targets = document.createElement('div');
+  targets.className = 'release-targets';
+  detail(box, 'Targets', review.targets.length);
+  for (const target of review.targets) {
+    const card = document.createElement('section');
+    card.className = 'release-target';
+    const heading = document.createElement('h4');
+    heading.appendChild(text('Display ' + (target.device_id || 'unknown')));
+    card.appendChild(heading);
+    if (target.profile_id != null) {
+      detail(card, 'Profile', `${target.profile_id} v${target.profile_version || 0}`);
+    }
+    if (target.mode != null) detail(card, 'Mode', target.mode);
+    detail(card, 'Projection', target.projection);
+    detail(card, 'Destination', target.destination);
+    if (target.configuration_sha256 != null) {
+      detail(card, 'Configuration SHA-256', target.configuration_sha256);
+    }
+    detail(card, 'Page target', target.page_target);
+    detail(card, 'Start page', target.start_page || 'none');
+    detail(card, 'Pages', target.page_count);
+    detail(card, 'Blocks', target.block_count);
+    detail(card, 'Datasets', target.dataset_count);
+    detail(card, 'Events', target.event_count);
+    detail(card, 'Revision SHA-256', target.revision_sha256);
+    detail(card, 'Content SHA-256', target.content_sha256);
+    detail(card, 'Metadata SHA-256', target.metadata_sha256);
+    detail(card, 'Package', target.package_id);
+    detail(card, 'Manifest SHA-256', target.raw_manifest_sha256);
+    detail(card, 'Package files', target.file_count);
+    targets.appendChild(card);
+  }
+  box.appendChild(targets);
+
+  renderPageObjects(box, 'Included objects', review.included);
+  renderPageObjects(box, 'Excluded objects', review.excluded);
+  const files = Array.isArray(review.package_files) ? review.package_files : [];
+  detail(box, 'Settings version', review.settings_version);
+  if (files.length) {
+    const inventory = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.appendChild(text(`Package inventory (${files.length} files)`));
+    inventory.appendChild(summary);
+    const list = document.createElement('ul');
+    for (const file of files) {
+      line(list, `${file.device_id} — ${file.path} — ${file.size} bytes — ${file.sha256}`);
+    }
+    inventory.appendChild(list);
+    box.appendChild(inventory);
+  } else {
+    detail(box, 'Package inventory', 'empty or unavailable');
+  }
+  setVisible('page-native-box', true);
+  updatePageControls();
+}
+
+function exactPageHandoff(value) {
+  const prefix = 'kiosk://roaming/page#';
+  if (typeof value !== 'string' || !value.startsWith(prefix)) return false;
+  const fields = value.slice(prefix.length).split('&');
+  if (fields.length !== 5 || fields.some((field) => field.indexOf('=') < 1)) return false;
+  const keys = fields.map((field) => field.split('=', 1)[0]);
+  const expected = ['version', 'token', 'expires', 'content_origin', 'maintenance_origin'];
+  return keys.every((key, index) => key === expected[index]);
+}
+
 function renderNativeTicket(ticket) {
+  if (!ticket || !exactPageHandoff(ticket.handoff)) throw new Error('native_review_link_refused');
+  state.pageTicket = ticket;
   const box = el('native-ticket-view');
   box.replaceChildren();
   detail(box, 'Content origin', ticket.content_origin);
   detail(box, 'Maintenance origin', ticket.maintenance_origin);
   detail(box, 'Expires', date(ticket.expires));
-  detail(box, 'Handoff', 'The token stays in the link fragment and is never sent to this server.');
   const link = document.createElement('a');
+  link.id = 'page-native-open';
   link.href = ticket.handoff;
-  link.rel = 'noopener';
-  link.textContent = 'Open native page approval';
+  link.rel = 'noopener noreferrer';
+  link.referrerPolicy = 'no-referrer';
+  link.textContent = 'Open exact native review';
   box.appendChild(link);
+  const note = document.createElement('p');
+  note.className = 'muted';
+  note.textContent = 'Your click is required. The in-app host validates this exact path and opens ' +
+    'the native reviewer; this page never opens it automatically.';
+  box.appendChild(note);
 }
 
 // -- API-driven flows ------------------------------------------------------
 
 let refreshSequence = 0;
 
+function clearAdminData() {
+  for (const id of ['users', 'grants', 'teams', 'terminals', 'enroll-review']) {
+    el(id).replaceChildren();
+  }
+}
+
+function renderAdminAccess(admin) {
+  setVisible('admin-controls', admin);
+  setVisible('admin-disabled', !admin);
+  if (!admin) clearAdminData();
+}
+
 async function refresh() {
   const sequence = ++refreshSequence;
   const data = await api('/api/state');
   if (sequence !== refreshSequence) return;
+  if (state.user && data.user && state.user.id !== data.user.id) {
+    clearPageRelease();
+    clearPagesDevice();
+  }
   const placement = data.placement || {};
   el('placement').textContent = placement.mode ?
     `Placement: ${placement.mode}, ${placement.side} side, generation ${placement.generation}` +
     (placement.handoff ? ' (handoff completed)' : '') : 'Placement not configured';
   state.user = data.user || null;
   state.permissions = data.permissions || [];
+  state.authenticated = data.authenticated === true;
+  state.pagePublish = data.page_publish === true;
+  state.pagesEditor = data.pages_editor === true;
+  setVisible('software-updates', data.software_update === true);
+  if (!data.software_update) {
+    softwarePlan = null;
+    softwareOperation = null;
+    el('software-release-targets')?.replaceChildren();
+    if (el('software-release-state')) el('software-release-state').textContent = '';
+    el('software-plan-targets')?.replaceChildren();
+    setVisible('software-confirm', false);
+    setVisible('software-cancel', false);
+  }
   renderMaintenance(data);
   renderSuspended(data.suspended);
   if (!data.authenticated) {
+    state.authenticated = false;
+    state.pagePublish = false;
+    state.pagesEditor = false;
+    clearPageRelease();
+    clearPagesDevice();
+    updatePagesControls();
     setVisible('login-panel', true);
     setVisible('workspace', false);
     setVisible('lock-panel', false);
     return;
   }
   if (data.state === 'locked') {
+    state.authenticated = false;
+    state.pagePublish = false;
+    state.pagesEditor = false;
+    clearPageRelease();
+    clearPagesDevice();
+    updatePagesControls();
     setVisible('login-panel', false);
     setVisible('workspace', false);
     setVisible('lock-panel', true);
@@ -378,7 +872,12 @@ async function refresh() {
   setVisible('login-panel', false);
   setVisible('lock-panel', false);
   setVisible('workspace', true);
-  setVisible('admin-article', Boolean(data.admin));
+  renderAdminAccess(Boolean(data.admin));
+  if (data.software_update) {
+    showSoftwareRelease().catch((error) => {
+      el('software-release-state').textContent = error.message;
+    });
+  }
   el('who').textContent = `${data.user.id} (${data.user.role})`;
   el('trust').textContent = data.trusted ?
     'Trusted session: exact review, Publish and retained enrollment are available.' :
@@ -404,8 +903,13 @@ async function refresh() {
     }
     el('terminal-form').users.value = data.user.id;
     el('terminal-form').groups.value = (data.admin_scope || []).join(',');
+  } else {
+    clearAdminData();
   }
   updateReviewButton();
+  updatePageControls();
+  updatePagesControls();
+  if (state.pagePublish) void loadPageDistribution();
 }
 
 async function loadDrafts() {
@@ -664,16 +1168,68 @@ el('review').addEventListener('click', async () => {
   } catch (error) { message(error.message); }
 });
 
-el('page-native-ticket').addEventListener('click', async () => {
-  if (!has('content.publish')) {
-    message('Publishing pages requires the content.publish permission.');
+el('page-review').addEventListener('click', async () => {
+  if (state.pagePublish !== true) {
+    message('Page publication needs a trusted session with content.publish in this group.');
     return;
   }
+  clearPageRelease();
+  const button = el('page-review');
+  button.disabled = true;
+  try {
+    const result = await api('/api/page/review', { parents: [] });
+    renderPageReview(result.review);
+    message('Exact page release reviewed. Nothing is signed until native local confirmation.');
+  } catch (error) {
+    message(error.message);
+    updatePageControls();
+  }
+});
+
+el('page-distribution-refresh').addEventListener('click', loadPageDistribution);
+
+el('page-native-ticket').addEventListener('click', async () => {
+  if (state.pagePublish !== true
+      || document.body.dataset.kioskApp !== 'publication-v1') {
+    message('Prepare the exact native handoff from the publication profile.');
+    return;
+  }
+  const button = el('page-native-ticket');
+  button.disabled = true;
   try {
     const result = await api('/api/page/native-ticket', { parents: [] });
     renderNativeTicket(result);
-    message('Native handoff prepared. Open it in the trusted Windows or Android publisher.');
-  } catch (error) { message(error.message); }
+    message('Native review link ready. Click the link yourself to open the built-in reviewer.');
+  } catch (error) {
+    message(error.message);
+  } finally {
+    updatePageControls();
+  }
+});
+
+el('pages-device-ticket').addEventListener('click', async () => {
+  if (state.pagesEditor !== true
+      || document.body.dataset.kioskApp !== 'publication-v1') {
+    message('Prepare device editor access from the exact publication profile.');
+    return;
+  }
+  const button = el('pages-device-ticket');
+  button.disabled = true;
+  clearPagesDevice();
+  try {
+    const result = await api('/api/page/editor/ticket', {});
+    renderEditorTicket(result);
+    message('Pages editor link ready. Click the link yourself; the in-app host opens the same editor after verification.');
+  } catch (error) {
+    message(error.message);
+    clearPagesDevice();
+  } finally {
+    updatePagesControls();
+    if (state.pagesTicket) {
+      const status = el('pages-status');
+      if (status) status.textContent = 'One-use editor link ready. Click it yourself; it expires shortly.';
+    }
+  }
 });
 
 el('record-maintenance').addEventListener('click', async () => {

@@ -6,7 +6,11 @@ import java.net.*;
 
 /** Bind both platform Network and one explicit IPv4 source; never change process routing. */
 public final class AndroidLanDiscovery {
-    public record Lan(Network network,InetAddress address,String description) {
+    public record Lan(Network network,InetAddress address,IpPrefix prefix,String description) {
+        public boolean includesPeer(Inet4Address peer) {
+            return prefix.contains(peer) && !address.equals(peer) && !peer.isAnyLocalAddress()
+                    && !peer.isLoopbackAddress() && !peer.isLinkLocalAddress() && !peer.isMulticastAddress();
+        }
         public DatagramSocket open()throws Exception {
             DatagramSocket s=new DatagramSocket(null);
             try{network.bindSocket(s);s.bind(new InetSocketAddress(address,0));return s;}catch(Exception failure){s.close();throw failure;}
@@ -16,11 +20,12 @@ public final class AndroidLanDiscovery {
         ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);Network network=cm.getActiveNetwork();
         NetworkCapabilities caps=cm.getNetworkCapabilities(network);LinkProperties link=cm.getLinkProperties(network);
         if(caps==null||link==null||caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)||(!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&!caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)))throw new java.io.IOException("active_wifi_or_ethernet_required");
-        InetAddress source=null;
+        LinkAddress selected=null;
         for(LinkAddress a:link.getLinkAddresses())if(a.getAddress() instanceof Inet4Address&&!a.getAddress().isLoopbackAddress()&&!a.getAddress().isLinkLocalAddress()){
-            if(source!=null)throw new java.io.IOException("ambiguous_lan_ipv4");source=a.getAddress();
+            if(selected!=null)throw new java.io.IOException("ambiguous_lan_ipv4");selected=a;
         }
-        if(source==null)throw new java.io.IOException("lan_ipv4_required");
-        return new Lan(network,source,(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)?"Wi-Fi ":"Ethernet ")+link.getInterfaceName()+" / "+source.getHostAddress());
+        if(selected==null)throw new java.io.IOException("lan_ipv4_required");
+        InetAddress source = selected.getAddress();
+        return new Lan(network,source,new IpPrefix(source, selected.getPrefixLength()),(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)?"Wi-Fi ":"Ethernet ")+link.getInterfaceName()+" / "+source.getHostAddress());
     }
 }

@@ -1,10 +1,12 @@
 # Stage 6 page-release wire contract
 
 Status: implemented server-side publication path, exercised against synthetic fixtures. Content
-materialization, trusted Maintenance review/handoff, immutable per-device catalogs, v4 assignment
-gating and the atomic v2 commit exist in this tree. Windows/Android native parsers, local
-authorization, physical display and formal Stage 6 acceptance remain open. No real-hardware or
-native-ready claim follows; Stage 5 evidence remains 37 PASS and v1 admission is unchanged.
+materialization, trusted Maintenance review/handoff, server-side native-only editor admission, shared review
+assets, immutable per-device catalogs, v4 assignment gating and the atomic v2 commit exist in the
+integrated source set. QA holds the exclusive lab and the exact artifacts; Windows/Android native
+parsers, local authorization, physical display and formal Stage 6 acceptance remain open. No
+real-hardware or native-ready claim follows; Stage 5 evidence remains 37 PASS and v1 admission is
+unchanged.
 
 ## Scope and baseline
 
@@ -386,6 +388,40 @@ and Maintenance service must not hold or receive that private key. Android perfo
 independently with a native parser and platform key custody; shared Python behavior is not evidence
 of Android equivalence. Each platform consumes the same literal vectors below.
 
+### Editor-only admission (implemented)
+
+A native-only enrolled user reaches the same Pages editor without a legacy server-held Content
+secret. The pinned Maintenance profile `/?kiosk_app=publication-v1` issues a one-use
+`POST /api/page/editor/ticket` under the active trusted Maintenance session, exact origin, CSRF and
+current-group `content.edit`; the response carries the fixed `kiosk://roaming/editor#...` handoff.
+Native `POST /api/page/editor/open` is bearer-only: the ticket plus a `page-editor-open` proof over
+exactly `{purpose,token_sha256,maintenance_origin,content_origin}`. No Maintenance session cookie,
+CSRF header, browser chain or Content secret is accepted or used for authorization. The server
+resolves the issuing session from the ticket and rechecks active/trusted/current user, group, scope,
+policy and device; every subsequent `/pages` and `/editor/pages/*` access revalidates the chain.
+`GET /api/page/editor/status` uses the same Maintenance session and returns only a stable
+state/reason. A valid open continues in the same Kiosk WebView; the existing direct `/pages` entry
+remains when the legacy authority row is valid. No separate window, copied link, browser signer or
+arbitrary bridge is added.
+
+See the local wire and evidence:
+`%LOCALAPPDATA%/KioskFlash/stage6-inapp-20261125/web-evidence/editor-bootstrap-wire.md`.
+
+### Common local review assets (implemented)
+
+[`kiosk/maintenance/review_ui/review-assets.json`](../kiosk/maintenance/review_ui/review-assets.json)
+pins the single review origin `https://review.kiosk.invalid`, the four runtime files (`index.html`,
+`review.css`, `review.js`, `messages.json`) and `projection-v1.schema.json` by size and SHA-256. Each
+platform build takes those same source files and checks presence/hash; there is no second copy or
+build-specific edit of the signed display renderer. The hosted Maintenance profile shares
+`maintenance.html`, `maintenance.js`, `maintenance.css` and the existing Pages library for employees
+and administrators, so both roles use one editor, preview and session. The native review UI
+independently verifies and displays the exact immutable plan and targets; browser or WebView
+JavaScript never signs. The
+canonical disposable host and its source/file hashes are recorded in
+`%LOCALAPPDATA%/KioskFlash/stage6-inapp-20261125/web-evidence/maintenance-host-summary.md` and
+`.../maintenance-host-20261128/identities.json`.
+
 ## Transactional recheck before commit
 
 The server commit is `distribution.promote_page`: it ATTACHes the Content workspace database to the
@@ -547,9 +583,14 @@ publish retention.
 
 ## Remaining gates
 
-Server-side publication is implemented only in this tree and only against synthetic fixtures. Still
-required: Windows and Android independent parsers/signers/local authorization stores; native media
-decode/dimension limits and a memory-bounded per-target streaming path; real per-device activation
-on physical Windows/Android and Chrome; offline restart and incompatible-client runs; retained
-previous-publication rollback on real devices; and formal Stage 6 acceptance. No native ready,
-physical display or production trust claim follows from these synthetic server checks.
+Server-side publication and editor admission are implemented in the integrated source set and
+exercised against synthetic fixtures. Still required: Windows and Android independent
+parsers/signers/local authorization stores; native media decode/dimension limits and a
+memory-bounded per-target streaming path; real per-device activation on physical Windows/Android and
+Chrome; offline restart and incompatible-client runs; retained previous-publication rollback on real
+devices; and formal Stage 6 acceptance. No native ready, physical display or production trust claim
+follows from these synthetic server checks. After Stage 6 qualification, the owner-ordered migration
+packages are: (1) existing Connect/Windows server-choice setup, enrollment and reopen; (2) existing
+SCM/service management and independent recovery entry; (3) remaining shared panels/display entry
+points, role navigation and preserved QR/session flow. Stage 7 and Stages 8–10 remain unselected;
+these packages add no signer, authority or scope, and one runnable qualification runs at a time.

@@ -9,6 +9,14 @@
 </nav>
 {% endif %}
 {%- endmacro %}
+{% macro orientation_field(value='landscape') -%}
+<label>{{ tr('Orientation', 'Ориентация', 'Ausrichtung') }}
+    <select name="orientation">
+        <option value="landscape"{% if value == 'landscape' %} selected{% endif %}>{{ tr('Landscape', 'Альбомная', 'Querformat') }}</option>
+        <option value="portrait"{% if value == 'portrait' %} selected{% endif %}>{{ tr('Portrait', 'Книжная', 'Hochformat') }}</option>
+    </select>
+</label>
+{%- endmacro %}
 {% block title %}{{ tr('Devices and pairing', 'Устройства и сопряжение', 'Geräte und Kopplung') }}{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_delivery.css') }}">
@@ -53,8 +61,8 @@
         {% endif %}
     </article>
     {% else %}<p>{{ tr('No unexpired pairing requests.', 'Неистёкших запросов сопряжения нет.', 'Keine gültigen Kopplungsanfragen.') }}</p>{% endfor %}
-    <h2>{{ tr('Events display profiles', 'Профили отображения Events', 'Events-Anzeigeprofile') }}</h2>
-    <p>{{ tr('Changes apply only after publishing Events. No deletion; accepted content is retained.', 'Изменения применяются после публикации Events. Удаление недоступно; принятое содержимое сохраняется.', 'Änderungen erst nach Events-Veröffentlichung. Kein Löschen; akzeptierte Inhalte bleiben erhalten.') }}</p>
+    <h2>{{ tr('Display profiles', 'Профили отображения', 'Anzeigeprofile') }}</h2>
+    <p>{{ tr('Changes take effect with publication. Orientation applies to page releases. Accepted content is retained.', 'Изменения вступают в силу при публикации. Ориентация применяется к выпускам страниц. Принятое содержимое сохраняется.', 'Änderungen werden mit der Veröffentlichung wirksam. Die Ausrichtung gilt für Seitenveröffentlichungen. Akzeptierte Inhalte bleiben erhalten.') }}</p>
     {% for p in profiles.profiles %}
     <form class="admin-form" method="post" action="{{ url_for('admin.profiles_save') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="profile_id" value="{{ p.id }}"><input type="hidden" name="revision" value="{{ p.revision }}">
@@ -62,12 +70,14 @@
     {% if p.mode == 'local' %}{{ p.name }}{% else %}
     <label>{{ tr('Name', 'Название', 'Name') }} <input name="name" value="{{ p.name }}" maxlength="64" required></label>
     <select name="mode"><option value="tv" {% if p.mode == 'tv' %}selected{% endif %}>TV</option><option value="kiosk" {% if p.mode == 'kiosk' %}selected{% endif %}>Kiosk</option></select>
+    {{ orientation_field(p.orientation) }}
     <button>{{ tr('Save profile', 'Сохранить профиль', 'Profil speichern') }}</button>{% endif %}</form>{% endfor %}
     <form class="admin-form" method="post" action="{{ url_for('admin.profiles_save') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="revision" value="0">
     <label>ID <input name="profile_id" pattern="[A-Za-z0-9_.-]{1,64}" maxlength="64" required></label>
     <label>{{ tr('Name', 'Название', 'Name') }} <input name="name" maxlength="64" required></label>
     <select name="mode"><option value="tv">TV</option><option value="kiosk">Kiosk</option></select>
+    {{ orientation_field() }}
     <button>{{ tr('Create profile', 'Создать профиль', 'Profil anlegen') }}</button></form>
     <h2>{{ tr('Registered devices', 'Зарегистрированные устройства', 'Registrierte Geräte') }}</h2>
     <p>{{ tr('Access is separate from activation history. Silence does not confirm offline status. Ready does not prove physical screen power.', 'Доступ и история активации учитываются отдельно. Отсутствие сообщений не подтверждает офлайн. Ready не доказывает включение экрана.', 'Zugriff und Aktivierungshistorie sind getrennt. Keine Meldung bestätigt keinen Offlinezustand. Ready beweist keinen eingeschalteten Bildschirm.') }}</p>

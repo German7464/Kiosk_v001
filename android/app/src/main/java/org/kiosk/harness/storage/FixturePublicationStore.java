@@ -428,6 +428,11 @@ public final class FixturePublicationStore {
             ||!page.projection().equals(str(target,"projection")))
             throw PrivateFiles.refusal("page_release_assignment");
     }
+    /** Activity entry point: fixed shipped renderer assets only, never package supplied. */
+    public Selection installPageRelease(PageReleaseProtocol.PageAdmission admission,PageReleaseProtocol.Files files,
+            android.content.res.AssetManager assets,Checkpoint operation)throws IOException{
+        return installPageRelease(admission,files,new PageViewAssets(assets),operation);
+    }
     /** One leased page-release install. No pointer becomes active until every byte reopens cleanly. */
     public Selection installPageRelease(PageReleaseProtocol.PageAdmission admission,PageReleaseProtocol.Files files,
             LocalView.Source rendererAssets,Checkpoint operation)throws IOException{

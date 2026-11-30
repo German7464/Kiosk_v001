@@ -15,6 +15,8 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONObject;
 import org.kiosk.harness.core.LocalView;
+import org.kiosk.harness.delivery.DeliveryClient;
+import org.kiosk.harness.update.SoftwareUpdateClient;
 import org.kiosk.harness.storage.*;
 import org.kiosk.harness.binding.CapturedCandidate;
 
@@ -51,6 +53,11 @@ public final class StoredHarnessActivity extends Activity {
     private org.kiosk.harness.discovery.DiscoveryDialog discovery;
     private final ExecutorService network=Executors.newSingleThreadExecutor();
     private Runnable deliveryRetry;
+    private SoftwareUpdateClient software;
+    private final ExecutorService softwareWorker=Executors.newSingleThreadExecutor();
+    private final Runnable softwarePoll=this::checkSoftware;
+    private boolean softwareBusy;
+    private String softwareMessage="";
     private final org.kiosk.harness.delivery.DeliverySchedule deliverySchedule=new org.kiosk.harness.delivery.DeliverySchedule();
 
     void configure(FixturePublicationStore.Checkpoint faults,PreparedWebView.Factory factory){
@@ -80,6 +87,14 @@ public final class StoredHarnessActivity extends Activity {
             Button publisherRoot=new Button(this);publisherRoot.setText("Publisher root");nativeMore.addView(publisherRoot);
             publisherRoot.setOnClickListener(v->choosePublisherRoot());
             LinearLayout adminRow=new LinearLayout(this);root.addView(adminRow);
+            try {
+                software=SoftwareUpdateClient.load(this,delivery);
+                if(software!=null){
+                    Button softwareButton=new Button(this);
+                    softwareButton.setText("Software updates");adminRow.addView(softwareButton);
+                    softwareButton.setOnClickListener(v->showSoftware());
+                }
+            }catch(Exception refused){Log.w("StoredHarness","software_configuration_refused");}
             Button administration=new Button(this);administration.setText("Administration");adminRow.addView(administration);
             administration.setOnClickListener(v->startActivity(new android.content.Intent(this,org.kiosk.harness.admin.AdminActivity.class)));
             Button resync=new Button(this);resync.setText("Full resync");root.addView(resync);
@@ -104,6 +119,87 @@ public final class StoredHarnessActivity extends Activity {
         kiosk.setOnClickListener(v->chooseMode("kiosk"));tv.setOnClickListener(v->chooseMode("tv"));
         startup();
         if(delivery!=null){deliveryRetry=this::syncServer;scheduleDelivery(0);}
+        scheduleSoftware(0);
+    }
+
+    private String retainedSoftwareMarker(){
+        return active!=null && hadReady && "ready".equals(state) && visible!=null
+                && visibleMode!=null ? visible+":"+visibleMode : null;
+    }
+
+    private void scheduleSoftware(long delay){
+        if(software!=null && !closed && !closing){
+            ui.removeCallbacks(softwarePoll);
+            ui.postDelayed(softwarePoll,delay);
+        }
+    }
+
+    private void checkSoftware(){
+        if(software==null || closed || closing)return;
+        if(softwareBusy){scheduleSoftware(1000);return;}
+        softwareBusy=true;
+        String marker=retainedSoftwareMarker();
+        softwareWorker.execute(()->{
+            String failure="";
+            try{software.check(marker);}
+            catch(Exception unavailable){failure="Software update unavailable. The display is unchanged.";}
+            String result=failure;
+            ui.post(()->{if(!closed&&!closing){softwareBusy=false;softwareMessage=result;scheduleSoftware(15000);}});
+        });
+    }
+
+    private void showSoftware(){
+        if(software==null || closed || closing)return;
+        var view=software.view();
+        var dialog=new android.app.AlertDialog.Builder(this).setTitle("Software update")
+                .setMessage(softwareMessage.isEmpty()?view.text():softwareMessage)
+                .setNegativeButton("Close",null);
+        if(!softwareBusy && view.action()==SoftwareUpdateClient.Action.INSTALL && softwareMessage.isEmpty()){
+            dialog.setMessage("Install verified version "+view.version()+"? Android will ask for system approval.");
+            if(software.installationSourceAllowed()){
+                dialog.setPositiveButton("Install",(d,w)->requestSoftware(view.version(),false));
+            }else{
+                dialog.setPositiveButton("Open Android settings",(d,w)->software.showInstallationSourceSettings(this));
+            }
+        }else if(!softwareBusy && view.action()==SoftwareUpdateClient.Action.CONSENT){
+            dialog.setPositiveButton("Continue in Android",(d,w)->requestSoftware("",true));
+            dialog.setNeutralButton("Cancel update",(d,w)->ui.postDelayed(()->{
+                try{software.cancelSystemReview(this);scheduleSoftware(0);}
+                catch(Exception refused){nativeStatus("Software cancellation unavailable.");}
+            },250));
+        }else{
+            dialog.setPositiveButton("Check",(d,w)->scheduleSoftware(0));
+        }
+        dialog.show();
+    }
+
+    private void requestSoftware(String version,boolean platformReview){
+        if(softwareBusy || closed || closing)return;
+        String marker=retainedSoftwareMarker();
+        softwareBusy=true;
+        softwareWorker.execute(()->{
+            try{
+                var approval=platformReview?software.approveSystemReview():software.authorize(version,marker);
+                ui.postDelayed(()->{
+                    if(closed||closing)return;
+                    try{
+                        if(!platformReview && !Objects.equals(marker,retainedSoftwareMarker()))
+                            throw new IOException("retained_display_changed");
+                        software.launch(this,approval);
+                        softwareMessage="";
+                        nativeStatus(platformReview?"Confirm the update in Android.":"Use Software updates to open Android confirmation.");
+                    }catch(Exception refused){
+                        softwareMessage="Software update action refused. The display is unchanged.";
+                        nativeStatus(softwareMessage);
+                    }finally{softwareBusy=false;scheduleSoftware(500);}
+                },250);
+            }catch(Exception refused){
+                ui.post(()->{if(!closed&&!closing){
+                    softwareBusy=false;softwareMessage="Software update action refused. The display is unchanged.";
+                    nativeStatus(softwareMessage);scheduleSoftware(500);
+                }});
+            }
+        });
     }
     private void choosePublisherRoot(){
         if(delivery==null||!delivery.confirmed()){nativeStatus("Connect and confirm the server before setting the publisher root.");return;}
@@ -259,6 +355,19 @@ public final class StoredHarnessActivity extends Activity {
                     ui.post(()->{deliverySchedule.finish(waiting);scheduleDelivery(waiting?10000:60000);});return;}
             }
             try{delivery.flush();}catch(Exception pending){nativeStatus("Ready receipts retained for retry.");}
+            var page=delivery.downloadPage(locallyComplete);
+            if(page!=null){
+                if(page.admission()==null){
+                    String mode=delivery.assignedMode(locallyComplete,visibleMode==null?"tv":visibleMode);
+                    ui.post(()->{if(!mode.equals(visibleMode))chooseMode(mode);
+                        else if(hadReady&&active!=null)network.execute(()->{try{delivery.queueReady(locallyComplete,mode,session);delivery.flush();}catch(Exception pending){nativeStatus("Ready receipt retained for retry.");}});
+                        finishDelivery(true);});
+                    nativeStatus("Page release is current.");return;
+                }
+                final var pageResult=page;
+                ui.post(()->{if(closed||closing||!installPage(pageResult)){finishDelivery(false);}});
+                nativeStatus("Page release captured; native admission pending.");return;
+            }
             var downloaded=delivery.download(locallyComplete);
             if(downloaded==null){String mode=delivery.assignedMode(locallyComplete,visibleMode==null?"tv":visibleMode);
                 ui.post(()->{if(!mode.equals(visibleMode))chooseMode(mode);
@@ -386,7 +495,29 @@ public final class StoredHarnessActivity extends Activity {
             finally{boolean success=admitted;if(delivery!=null)ui.post(()->finishDelivery(success));}
         }
     }
-    private void shutdownWorker(){if(delivery!=null)delivery.closeProgress();if(discovery!=null)discovery.close();network.shutdownNow();if(deliveryRetry!=null)ui.removeCallbacks(deliveryRetry);for(Runnable pending:worker.shutdownNow()){
+    boolean installPage(DeliveryClient.PageDownload page){
+        if(busy||closed||closing)return false;long current=begin();choices=List.of();
+        try{worker.execute(new PageJob(page,current));return true;}
+        catch(RejectedExecutionException rejected){failed("admission_worker_unavailable",false);return false;}
+    }
+    private final class PageJob implements Runnable {
+        final DeliveryClient.PageDownload page;final long current;
+        PageJob(DeliveryClient.PageDownload page,long token){this.page=page;current=token;}
+        public void run(){
+            boolean admitted=false;
+            try{
+                var result=store.installPageRelease(page.admission(),page.files(),getAssets(),
+                    point->{if(!alive(current))throw new IOException("cancelled");});
+                admitted=true;
+                if(delivery!=null){String mode=delivery.assignedMode(result.id(),result.view().mode);
+                    if(!mode.equals(result.view().mode))result=store.selectMode(mode,point->{if(!alive(current))throw new IOException("cancelled");});}
+                final var prepared=result;
+                ui.post(()->{if(alive(current)){selectedMode=store.modeOrInvalid();prepare(prepared,current);}});
+            }catch(Exception failure){postFailure(current,"page_admission_refused");}
+            finally{boolean success=admitted;ui.post(()->finishDelivery(success));}
+        }
+    }
+    private void shutdownWorker(){if(delivery!=null)delivery.closeProgress();if(discovery!=null)discovery.close();network.shutdownNow();softwareWorker.shutdownNow();if(deliveryRetry!=null)ui.removeCallbacks(deliveryRetry);for(Runnable pending:worker.shutdownNow()){
         if(pending instanceof DevelopmentJob)((DevelopmentJob)pending).abandon();
         if(pending instanceof PreparedJob)((PreparedJob)pending).abandon();
     }}
@@ -436,7 +567,7 @@ public final class StoredHarnessActivity extends Activity {
         Log.w("StoredHarness",code);done();
     }
     private void controls(boolean enabled){installA.setEnabled(enabled);installB.setEnabled(enabled);kiosk.setEnabled(enabled);tv.setEnabled(enabled);}
-    private void done(){busy=false;controls(true);update();snapshot();}
+    private void done(){busy=false;controls(true);update();snapshot();if("ready".equals(state))scheduleSoftware(0);}
     private void update(){status.setText("DEVELOPMENT playback; admission unverified\nstate="+state+" selected="+selectedMode+"\nvisible="+(visible==null?"none":visible)+" mode="+visibleMode);}
     private void snapshot(){
         String actualVisible=visible,actualState=state,actualMode=visibleMode;
@@ -457,7 +588,7 @@ public final class StoredHarnessActivity extends Activity {
     }
     @Override protected void onPause(){if(active!=null)active.pause();super.onPause();}
     @Override protected void onStop(){if(discovery!=null)discovery.close();super.onStop();}
-    @Override protected void onResume(){super.onResume();if(active!=null)active.resume();}
+    @Override protected void onResume(){super.onResume();if(active!=null)active.resume();scheduleSoftware(0);}
     @Override public void finish(){
         closing=true;++token;closePairing();ui.removeCallbacksAndMessages(null);shutdownWorker();
         if(candidate!=null){candidate.dispose();candidate=null;}

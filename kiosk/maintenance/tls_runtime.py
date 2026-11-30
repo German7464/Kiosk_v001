@@ -33,14 +33,14 @@ def expiry(path):
     return int(x509.load_pem_x509_certificate(Path(path).read_bytes()).not_valid_after_utc.timestamp())
 
 
-def verify_serving(origin, ca, expected, timeout=10):
+def verify_serving(origin, ca, expected, timeout=10, *, route=None):
     target = urlsplit(origin)
     context = ssl.create_default_context(cafile=str(ca))
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     deadline = time.monotonic() + timeout
     while True:
         try:
-            with socket.create_connection((target.hostname, target.port), timeout=2) as raw:
+            with socket.create_connection((route or target.hostname, target.port), timeout=2) as raw:
                 with context.wrap_socket(raw, server_hostname=target.hostname) as tls:
                     cert = x509.load_der_x509_certificate(tls.getpeercert(binary_form=True))
                     if hashlib.sha256(spki_der(cert.public_key())).hexdigest() != expected:
@@ -127,7 +127,8 @@ class TLSRuntime:
                 self.write_status('renewal_pending', type(error).__name__)
 
     def commit(self, record):
-        verify_serving(self.runtime.origin, self.runtime.tls['ca'], record['spki'])
+        verify_serving(self.runtime.origin, self.runtime.tls['ca'], record['spki'],
+                       route=self.runtime.local_route)
         _atomic_write(self.pointer, encode(record))
         self.write_status('renewed')
 

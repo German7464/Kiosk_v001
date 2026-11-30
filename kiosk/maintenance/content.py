@@ -98,6 +98,13 @@ class ContentClient:
         return self._request('GET', '/service/v1/targets',
                              headers={'X-Kiosk-Content-Session': secret})['targets']
 
+    def software_devices(self):
+        return self._request('GET', '/service/v1/software/devices')['devices']
+
+    def software_device(self, credential):
+        return self._request('POST', '/service/v1/software/device',
+                             {'credential': credential})['device']
+
     def drafts(self, secret):
         return self._request('GET', '/service/v1/drafts',
                              headers={'X-Kiosk-Content-Session': secret})
@@ -171,3 +178,40 @@ class ContentClient:
     def page_status(self, secret, identity):
         return self._request('GET', f'/service/v1/page/status/{identity}',
                              headers={'X-Kiosk-Content-Session': secret})
+
+    # -- fixed Pages editor adapter ------------------------------------------
+    def page_identity(self, secret):
+        return self._request('GET', '/service/v1/page/whoami',
+                             headers={'X-Kiosk-Content-Session': secret})
+
+    def page_objects(self, secret):
+        return self._request('GET', '/service/v1/page/objects',
+                             headers={'X-Kiosk-Content-Session': secret})['objects']
+
+    def save_page(self, secret, identity, expected_version, payload, dependencies):
+        return self._request('POST', '/service/v1/page/object', dict(
+            secret=secret, identity=identity, expected_version=expected_version,
+            payload=payload, dependencies=dependencies))['version_number']
+
+    def ready_page(self, secret, identity, version):
+        return self._request('POST', '/service/v1/page/object/ready', dict(
+            secret=secret, identity=identity, version=version))
+
+    def page_plan(self, secret):
+        return self._request('GET', '/service/v1/page/plan',
+                             headers={'X-Kiosk-Content-Session': secret})['plan']
+
+    def page_preview(self, secret, device_id, target, revision_sha256):
+        return self._request('POST', '/service/v1/page/preview',
+                             dict(device=device_id, target=target,
+                                  revision_sha256=revision_sha256),
+                             headers={'X-Kiosk-Content-Session': secret})['preview']
+
+    def page_module_status(self, secret):
+        return self._request('GET', '/service/v1/page/module/events',
+                             headers={'X-Kiosk-Content-Session': secret})['module']
+
+    def set_page_module(self, secret, expected_version, enabled):
+        return self._request('POST', '/service/v1/page/module/events',
+                             dict(secret=secret, expected_version=expected_version,
+                                  enabled=enabled))['module']

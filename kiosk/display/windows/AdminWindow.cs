@@ -31,6 +31,9 @@ public sealed class AdminWindow : Form {
 
     readonly Uri origin;
     readonly string profile, browserDirectory, displayProfile, statusPath;
+    readonly bool maintenance;
+    readonly string maintenanceRoot, publisherWorker;
+    readonly MaintenanceSettings maintenanceSettings;
     readonly int diagnosticPort;
     readonly string diagnosticHostMap;
     readonly WebView2 browser = new WebView2 { Dock = DockStyle.Fill };
@@ -51,9 +54,26 @@ public sealed class AdminWindow : Form {
     string tlsProtocol = "", tlsCipher = "", tlsSubject = "", tlsIssuer = "", tlsValidTo = "";
     string failure = "", cleanup = "not_attempted";
     bool logoutPosted, logoutSeen, logoutCleared;
+    bool navigationPending, inAppReviewOpen, editorOpening;
+    ulong pendingMainNavigationId, committedNavigationId;
+    string committedTopUri = "";
+    int blockedHandoffs;
     long browserProcessId;
     readonly string startedAt = DateTime.UtcNow.ToString("o");
     readonly string cleanupMarker;
+    const string ReviewOrigin = "https://review.kiosk.invalid";
+    const string ReviewEntry = ReviewOrigin + "/index.html";
+    readonly string reviewDirectory;
+    WebView2 reviewBrowser;
+    CoreWebView2Environment reviewEnvironment;
+    CoreWebView2 reviewCore;
+    PublisherWorker reviewWorker;
+    ReviewProjection reviewProjection;
+    ReviewAssets reviewAssets;
+    bool reviewActive, reviewCommitted, reviewInitialPending;
+    string reviewState = "", reviewCandidate = "", reviewReason = "";
+    int reviewGeneration, reviewTargetCount;
+    ulong reviewNavigationId;
 
     public bool StartupFailed { get { return startupFailed; } }
 
@@ -111,10 +131,22 @@ public sealed class AdminWindow : Form {
 
     public AdminWindow(Uri verifiedOrigin, string profileRoot, string displayRoot, int diagnosticPortValue, string diagnosticHostMapValue) {
         origin = verifiedOrigin; profile = profileRoot; displayProfile = displayRoot;
+        maintenance = String.Equals(Path.GetFileName(profileRoot.TrimEnd(Path.DirectorySeparatorChar,
+            Path.AltDirectorySeparatorChar)), "maintenance-webview", StringComparison.OrdinalIgnoreCase);
+        if (maintenance) {
+            maintenanceRoot = Path.GetDirectoryName(profileRoot.TrimEnd(Path.DirectorySeparatorChar,
+                Path.AltDirectorySeparatorChar));
+            maintenanceSettings = MaintenanceSettings.Load(maintenanceRoot);
+            if (!SameOrigin(maintenanceSettings.Origin, origin.GetComponents(
+                    UriComponents.SchemeAndServer, UriFormat.UriEscaped)))
+                throw new InvalidDataException("maintenance_origin_refused");
+            publisherWorker = MaintenanceWorker.Find();
+        }
         diagnosticPort = diagnosticPortValue; diagnosticHostMap = diagnosticHostMapValue ?? "";
         statusPath = Path.Combine(profile, "admin-status.json");
         browserDirectory = Path.Combine(profile, "browser");
         cleanupMarker = Path.Combine(profile, "cleanup-required");
+        reviewDirectory = Path.Combine(profile, "review-browser");
         PrepareProfile(profile);
         // One window per administration profile; the OS releases the lease on exit.
         lease = new FileStream(Path.Combine(profile, "admin.lock"), FileMode.OpenOrCreate,
@@ -125,11 +157,12 @@ public sealed class AdminWindow : Form {
         if (File.Exists(cleanupMarker)) {
             try {
                 if (Directory.Exists(browserDirectory)) Directory.Delete(browserDirectory, true);
+                if (Directory.Exists(reviewDirectory)) Directory.Delete(reviewDirectory, true);
                 File.Delete(cleanupMarker);
                 cleanup = "profile_data_deleted_on_start";
             } catch { cleanup = "profile_data_cleanup_pending"; }
         }
-        Text = "Kiosk — администрирование";
+        Text = maintenance ? "Kiosk — обслуживание страниц" : "Kiosk — администрирование";
         Width = 1180; Height = 820;
         MinimumSize = new System.Drawing.Size(760, 520);
         StartPosition = FormStartPosition.CenterScreen;
@@ -143,7 +176,11 @@ public sealed class AdminWindow : Form {
         originLabel.Text = origin.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
         backButton.Click += (s, e) => { if (core != null && core.CanGoBack) core.GoBack(); };
         reloadButton.Click += (s, e) => { if (core != null) core.Reload(); };
-        homeButton.Click += (s, e) => { if (core != null) core.Navigate(origin.AbsoluteUri + "admin"); };
+        homeButton.Click += (s, e) => {
+            if (core == null) return;
+            core.Navigate(maintenance ? origin.AbsoluteUri + "?kiosk_app=publication-v1"
+                                      : origin.AbsoluteUri + "admin");
+        };
         retryButton.Click += (s, e) => { retries++; Retry(); };
         Shown += async (s, e) => { await Start(); };
         FormClosing += (s, e) => {
@@ -153,6 +190,8 @@ public sealed class AdminWindow : Form {
             try { File.WriteAllText(cleanupMarker, "pending"); } catch { }
         };
         FormClosed += (s, e) => {
+            try { if (reviewBrowser != null) reviewBrowser.Dispose(); } catch { }
+            try { if (reviewWorker != null) reviewWorker.Dispose(); } catch { }
             try { if (core != null) core.CookieManager.DeleteAllCookies(); } catch { }
             try { if (browser != null) browser.Dispose(); } catch { }
             try { if (lease != null) lease.Dispose(); } catch { }
@@ -287,15 +326,40 @@ public sealed class AdminWindow : Form {
 
             core.NavigationStarting += (s, e) => {
                 lastUriPath = PathOnly(e.Uri);
+                if (maintenance && IsKioskScheme(e.Uri)) {
+                    // The unknown scheme is always cancelled inside this process. A
+                    // strict, current-page, user-initiated link may only open the
+                    // native reviewer; it never signs from this navigation event.
+                    e.Cancel = true; blockedNavigation++;
+                    if (e.IsUserInitiated && !e.IsRedirected) {
+                        if (MaintenanceHandoff.IsEditor(e.Uri)) TryBeginMaintenanceEditor(e.Uri);
+                        else TryBeginMaintenanceReview(e.Uri);
+                    }
+                    else { blockedHandoffs++; state = "automatic_handoff_refused"; Status(); }
+                    return;
+                }
                 if (!Internal(e.Uri) && !SameOrigin(origin, e.Uri)) {
                     e.Cancel = true; blockedNavigation++;
                     state = "foreign_navigation_refused"; Status();
+                    return;
+                }
+                if (maintenance && !Internal(e.Uri)) {
+                    navigationPending = true; pendingMainNavigationId = e.NavigationId;
+                    committedNavigationId = 0; committedTopUri = "";
                 }
             };
             core.FrameNavigationStarting += (s, e) => {
                 if (!Internal(e.Uri) && !SameOrigin(origin, e.Uri)) { e.Cancel = true; blockedFrames++; Status(); }
             };
             core.NavigationCompleted += (s, e) => {
+                if (maintenance && e.NavigationId == pendingMainNavigationId) {
+                    navigationPending = false; pendingMainNavigationId = 0;
+                    if (e.IsSuccess && SameOrigin(origin, core.Source) && ExactMaintenancePage(core.Source)) {
+                        committedNavigationId = e.NavigationId; committedTopUri = core.Source;
+                    } else {
+                        committedNavigationId = 0; committedTopUri = "";
+                    }
+                }
                 if (e.IsSuccess) {
                     state = "ready"; lastWebError = ""; banner.Visible = false; certificateFailed = false;
                     backButton.Enabled = core.CanGoBack; reloadButton.Enabled = true; homeButton.Enabled = true;
@@ -308,6 +372,15 @@ public sealed class AdminWindow : Form {
                 }
                 Status();
                 if (logoutPosted && !clearing) { logoutPosted = false; ClearAfterLogout(); }
+            };
+            core.LaunchingExternalUriScheme += (s, e) => {
+                e.Cancel = true;
+                if (maintenance && IsKioskScheme(e.Uri) && e.IsUserInitiated &&
+                    SameOrigin(origin, e.InitiatingOrigin)) {
+                    if (MaintenanceHandoff.IsEditor(e.Uri)) TryBeginMaintenanceEditor(e.Uri);
+                    else TryBeginMaintenanceReview(e.Uri);
+                }
+                else { blockedHandoffs++; Status(); }
             };
             core.NewWindowRequested += (s, e) => { e.Handled = true; blockedNewWindows++; Status(); };
             core.DownloadStarting += (s, e) => { e.Cancel = true; blockedDownloads++; Status(); };
@@ -345,7 +418,8 @@ public sealed class AdminWindow : Form {
             };
             await ObserveSecurity();
             state = "navigating"; Status();
-            core.Navigate(origin.AbsoluteUri + "admin/devices/pair");
+            core.Navigate(maintenance ? origin.AbsoluteUri + "?kiosk_app=publication-v1"
+                                      : origin.AbsoluteUri + "admin/devices/pair");
             return true;
         } catch (InvalidDataException) { failure = "profile_or_runtime_refused"; return false; }
         catch { failure = "webview_startup_failed"; return false; }
@@ -402,6 +476,554 @@ public sealed class AdminWindow : Form {
         } catch { return ""; }
     }
 
+    static bool IsKioskScheme(string value) {
+        return !String.IsNullOrEmpty(value) && value.StartsWith("kiosk:", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Bare "/" may render, but it is not a signing entry. Only the exact marker
+    // establishes the current handoff context that may open the native reviewer.
+    bool ExactMaintenancePage(string value) {
+        return ExactMaintenanceEntry(origin, value);
+    }
+
+    static bool ExactMaintenanceEntry(Uri expected, string value) {
+        Uri uri;
+        if (!Uri.TryCreate(value, UriKind.Absolute, out uri) || !SameOrigin(expected, value)) return false;
+        if (uri.AbsolutePath != "/" || uri.Fragment.Length != 0) return false;
+        return uri.Query == "?kiosk_app=publication-v1";
+    }
+
+    void TryBeginMaintenanceReview(string value) {
+        if (!maintenance || inAppReviewOpen || editorOpening) return;
+        MaintenanceHandoff handoff;
+        if (!MaintenanceHandoff.TryParse(value, maintenanceSettings.Origin, out handoff)) {
+            blockedHandoffs++; state = "handoff_refused"; Status(); return;
+        }
+        // IsUserInitiated is the WebView2 signal available here. It is used only
+        // to reject automatic navigation; it never authorizes signing. If a page
+        // can synthesize the signal, the worst result is opening this reviewer,
+        // which still requires an independent, unchecked-by-default local click.
+        if (core == null || navigationPending || committedNavigationId == 0 || committedTopUri.Length == 0 ||
+            !ExactMaintenancePage(committedTopUri) || !ExactMaintenancePage(core.Source)) {
+            blockedHandoffs++; state = "stale_handoff_refused"; Status(); return;
+        }
+        if (String.IsNullOrEmpty(publisherWorker)) {
+            state = "publisher_worker_missing";
+            ShowBanner("Не найден встроенный локальный публикатор. Публикация не начата.", false);
+            Status(); return;
+        }
+        inAppReviewOpen = true;
+        BeginLocalReview(value);
+    }
+
+    void TryBeginMaintenanceEditor(string value) {
+        if (!maintenance || inAppReviewOpen || editorOpening) return;
+        MaintenanceHandoff handoff;
+        if (!MaintenanceHandoff.TryParseEditor(value, maintenanceSettings.Origin, out handoff)) {
+            blockedHandoffs++; state = "editor_handoff_refused"; Status(); return;
+        }
+        // The editor is admitted only from the exact marked Maintenance root.
+        // The server still revalidates the existing bearer ticket session; the
+        // WebView cookie jar is never used by the native worker.
+        if (core == null || navigationPending || committedNavigationId == 0 || committedTopUri.Length == 0 ||
+            !ExactMaintenancePage(committedTopUri) || !ExactMaintenancePage(core.Source)) {
+            blockedHandoffs++; state = "stale_editor_handoff_refused"; Status(); return;
+        }
+        if (String.IsNullOrEmpty(publisherWorker)) {
+            state = "publisher_worker_missing";
+            ShowBanner("Не найден встроенный локальный публикатор. Редактор не открыт.", false);
+            Status(); return;
+        }
+        editorOpening = true;
+        state = "editor_opening"; Status();
+        string executable = publisherWorker, root = maintenanceRoot;
+        Task.Run(() => {
+            PublisherWorker client = null;
+            try {
+                client = new PublisherWorker(executable, root);
+                if (!client.Ready) {
+                    string error = client.Error ?? "publisher_worker_refused";
+                    Post(() => EditorUnavailable(error));
+                    return;
+                }
+                var response = client.Request("open-editor",
+                    new KeyValuePair<string, object>("link", value));
+                Post(() => ApplyEditorResponse(response));
+            } catch {
+                Post(() => EditorUnavailable("publisher_worker_refused"));
+            } finally {
+                if (client != null) { try { client.Dispose(); } catch { } }
+            }
+        });
+    }
+
+    void ApplyEditorResponse(Dictionary<string, object> response) {
+        if (closing || !maintenance) return;
+        editorOpening = false;
+        object value;
+        bool ok = response != null && response.TryGetValue("ok", out value) && value is bool && (bool)value;
+        if (!ok || !response.TryGetValue("result", out value) ||
+            !String.Equals(value as string, "editor_opened", StringComparison.Ordinal)) {
+            EditorUnavailable(ErrorCode(response));
+            return;
+        }
+        if (core == null || navigationPending || committedNavigationId == 0 || committedTopUri.Length == 0 ||
+            !ExactMaintenancePage(committedTopUri) || !ExactMaintenancePage(core.Source)) {
+            blockedHandoffs++; state = "stale_editor_handoff_refused"; Status(); return;
+        }
+        state = "editor_pages"; Status();
+        core.Navigate(origin.AbsoluteUri + "pages");
+    }
+
+    void EditorUnavailable(string error) {
+        if (closing) return;
+        editorOpening = false;
+        state = error == "publisher_editor_link_expired" ? "editor_expired" : "editor_refused";
+        ShowBanner("Не удалось открыть встроенный редактор. Проверьте локальный доступ и повторите.", false);
+        Status();
+    }
+
+    // ---------------------------------------------------------------------
+    // Local final-review page. It renders in a second WebView2 control inside
+    // the main content area, from an app-owned https origin whose bytes are all
+    // served by this process. Remote Maintenance/JS never receives a signer,
+    // ticket, cookie or generic channel; the private worker pipe stays native.
+    // ---------------------------------------------------------------------
+
+    void BeginLocalReview(string link) {
+        state = "review_loading"; Status();
+        string executable = publisherWorker, root = maintenanceRoot;
+        Task.Run(() => {
+            PublisherWorker client = null;
+            try {
+                client = new PublisherWorker(executable, root);
+                if (!client.Ready) {
+                    string error = client.Error ?? "publisher_worker_refused";
+                    try { client.Dispose(); } catch { }
+                    Post(() => ReviewUnavailable(ReasonFor(error)));
+                    return;
+                }
+                var response = client.Request("review",
+                    new KeyValuePair<string, object>("link", link));
+                Post(() => ApplyReviewResponse(client, response));
+            } catch {
+                if (client != null) { try { client.Dispose(); } catch { } }
+                Post(() => ReviewUnavailable("unavailable"));
+            }
+        });
+    }
+
+    void ApplyReviewResponse(PublisherWorker client, Dictionary<string, object> response) {
+        if (closing || !reviewActive && !inAppReviewOpen) { try { client.Dispose(); } catch { } return; }
+        ReviewProjection projection = null;
+        object raw;
+        bool ok = response != null && response.TryGetValue("ok", out raw) && raw is bool && (bool)raw;
+        if (!ok || !response.TryGetValue("projection", out raw) ||
+            !ReviewProjection.TryParse(raw as Dictionary<string, object>, out projection)) {
+            string error = ErrorCode(response);
+            try { client.Dispose(); } catch { }
+            ReviewUnavailable(ReasonFor(error));
+            return;
+        }
+        if (projection.Expires <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()) {
+            try { client.Dispose(); } catch { }
+            ReviewUnavailable("expired");
+            return;
+        }
+        ReviewAssets assets;
+        if (!ReviewAssets.TryLoad(publisherWorker, out assets)) {
+            try { client.Dispose(); } catch { }
+            ReviewUnavailable("unavailable");
+            return;
+        }
+        reviewWorker = client;
+        reviewProjection = projection;
+        reviewAssets = assets;
+        reviewCandidate = projection.PlanId;
+        reviewGeneration = 0; reviewTargetCount = projection.TargetCount;
+        reviewState = "review"; reviewReason = "";
+        ShowLocalReview();
+    }
+
+    void ReviewUnavailable(string reason) {
+        ReviewAssets assets;
+        if (!ReviewAssets.TryLoad(publisherWorker, out assets)) {
+            inAppReviewOpen = false;
+            state = "review_unavailable";
+            ShowBanner("Встроенная проверка публикации недоступна. Публикация не начата.", false);
+            Status(); return;
+        }
+        reviewWorker = null; reviewProjection = null; reviewAssets = assets;
+        reviewCandidate = ""; reviewGeneration = 0; reviewTargetCount = 0;
+        reviewReason = reason;
+        reviewState = reason == "expired" ? "expired" : (reason == "cancelled" ? "cancelled" : "refused");
+        ShowLocalReview();
+    }
+
+    void ShowLocalReview() {
+        if (closing) { FinishLocalReview(); return; }
+        reviewActive = true; reviewCommitted = false;
+        reviewInitialPending = false;
+        if (reviewBrowser == null) {
+            reviewBrowser = new WebView2 { Dock = DockStyle.Fill, Visible = false };
+            Controls.Add(reviewBrowser);
+        }
+        WireReviewBrowser();
+    }
+
+    async void WireReviewBrowser() {
+        try {
+            if (reviewEnvironment == null) {
+                var options = new CoreWebView2EnvironmentOptions();
+                options.ExclusiveUserDataFolderAccess = true;
+                reviewEnvironment = await CoreWebView2Environment.CreateAsync(null, reviewDirectory, options);
+                if (!String.Equals(Path.GetFullPath(reviewEnvironment.UserDataFolder),
+                                   Path.GetFullPath(reviewDirectory), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("unexpected_review_directory");
+            }
+            if (!reviewActive || closing || reviewBrowser == null) { FinishLocalReview(); return; }
+            await reviewBrowser.EnsureCoreWebView2Async(reviewEnvironment);
+            if (!reviewActive || closing || reviewBrowser == null) { FinishLocalReview(); return; }
+            reviewCore = reviewBrowser.CoreWebView2;
+            ConfigureReviewCore();
+            reviewInitialPending = true;
+            reviewCommitted = false; reviewNavigationId = 0;
+            if (browser != null) browser.Visible = false;
+            reviewBrowser.Visible = true; reviewBrowser.BringToFront();
+            state = "review_ready"; Status();
+            reviewCore.Navigate(ReviewEntry);
+        } catch {
+            FinishLocalReview();
+        }
+    }
+
+    void ConfigureReviewCore() {
+        var settings = reviewCore.Settings;
+        settings.AreHostObjectsAllowed = false;
+        settings.IsWebMessageEnabled = false;
+        settings.AreDevToolsEnabled = false;
+        settings.AreDefaultScriptDialogsEnabled = false;
+        settings.AreDefaultContextMenusEnabled = false;
+        settings.AreBrowserAcceleratorKeysEnabled = false;
+        settings.IsPasswordAutosaveEnabled = false;
+        settings.IsGeneralAutofillEnabled = false;
+        settings.IsStatusBarEnabled = false;
+        settings.IsZoomControlEnabled = false;
+        settings.IsBuiltInErrorPageEnabled = false;
+
+        reviewCore.NavigationStarting += (s, e) => ReviewNavigationStarting(e);
+        reviewCore.FrameNavigationStarting += (s, e) => {
+            if (!Internal(e.Uri)) { e.Cancel = true; blockedFrames++; }
+        };
+        reviewCore.NavigationCompleted += (s, e) => {
+            if (!reviewActive) return;
+            if (e.IsSuccess && SameReviewEntry(reviewCore.Source)) {
+                reviewCommitted = true; reviewNavigationId = 0;
+                state = "review_ready";
+            } else if (e.NavigationId == reviewNavigationId) {
+                reviewCommitted = false;
+            }
+            Status();
+        };
+        reviewCore.LaunchingExternalUriScheme += (s, e) => { e.Cancel = true; blockedNewWindows++; };
+        reviewCore.NewWindowRequested += (s, e) => { e.Handled = true; blockedNewWindows++; };
+        reviewCore.DownloadStarting += (s, e) => { e.Cancel = true; blockedDownloads++; };
+        reviewCore.PermissionRequested += (s, e) => { e.State = CoreWebView2PermissionState.Deny; deniedPermissions++; };
+        reviewCore.ServerCertificateErrorDetected += (s, e) => {
+            e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+            tlsErrors++; certificateFailed = true;
+            Post(() => { if (reviewActive) FinishLocalReview(); });
+        };
+        reviewCore.ProcessFailed += (s, e) => Post(() => { if (reviewActive) FinishLocalReview(); });
+        reviewCore.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+        reviewCore.WebResourceRequested += (s, e) => ReviewResourceRequested(e);
+    }
+
+    void ReviewNavigationStarting(CoreWebView2NavigationStartingEventArgs e) {
+        if (!reviewActive) { e.Cancel = true; return; }
+        Uri uri;
+        if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out uri)) { e.Cancel = true; return; }
+        if (uri.Scheme == "about" && uri.AbsoluteUri == "about:blank") return;
+        if (!ReviewOriginMatches(uri) || !CleanReviewQuery(uri)) {
+            e.Cancel = true; blockedNavigation++; return;
+        }
+        string path = uri.AbsolutePath;
+        if (path == "/index.html") {
+            // The first review navigation is host-initiated. Some WebView2
+            // versions report it as user-initiated, so the one-shot pending
+            // flag (not IsUserInitiated) authorizes exactly this entry load.
+            if (!e.IsRedirected && reviewInitialPending) {
+                reviewInitialPending = false;
+                reviewCommitted = false; reviewNavigationId = e.NavigationId;
+                return;
+            }
+            // A real user reload/back to the entry page discards any active candidate.
+            if (e.IsUserInitiated && !e.IsRedirected && reviewCommitted) {
+                if (reviewState == "review") DiscardLocalCandidate();
+                reviewCommitted = false; reviewNavigationId = e.NavigationId;
+                return;
+            }
+            e.Cancel = true; blockedNavigation++; return;
+        }
+        if (ReviewControl(path)) {
+            // Cancel before any resource access; the action is a native decision.
+            e.Cancel = true;
+            if (!e.IsUserInitiated || e.IsRedirected) { blockedHandoffs++; return; }
+            if (!reviewCommitted || reviewCore == null || !SameReviewEntry(reviewCore.Source)) {
+                blockedHandoffs++; return;
+            }
+            HandleReviewAction(path);
+            return;
+        }
+        e.Cancel = true; blockedNavigation++;
+    }
+
+    void HandleReviewAction(string path) {
+        if (path == "/confirm") {
+            if (reviewState != "review" || reviewProjection == null || reviewCandidate.Length == 0) return;
+            if (reviewProjection.Expires <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()) {
+                reviewState = "expired"; reviewReason = "expired";
+                return;
+            }
+            reviewState = "submitting";
+            StartApproval("publish");
+            return;
+        }
+        if (path == "/cancel") {
+            if (reviewState != "review") return;
+            DiscardLocalCandidate();
+            reviewState = "cancelled"; reviewReason = "cancelled";
+            return;
+        }
+        if (path == "/retry") {
+            if (reviewState != "pending_retry" || reviewCandidate.Length == 0) return;
+            reviewState = "submitting";
+            StartApproval("retry");
+            return;
+        }
+        if (path == "/return" && reviewState != "submitting") Post(FinishLocalReview);
+    }
+
+    void DiscardLocalCandidate() {
+        reviewCandidate = "";
+        var worker = reviewWorker; reviewWorker = null;
+        if (worker != null) {
+            try { worker.Request("discard", new KeyValuePair<string, object>("candidate", "")); } catch { }
+            try { worker.Dispose(); } catch { }
+        }
+    }
+
+    void StartApproval(string operation) {
+        var worker = reviewWorker; string candidate = reviewCandidate;
+        int targets = reviewProjection == null ? 0 : reviewProjection.TargetCount;
+        if (worker == null || candidate.Length == 0) {
+            reviewState = "refused"; reviewReason = "unavailable"; return;
+        }
+        Task.Run(() => {
+            Dictionary<string, object> response;
+            try {
+                response = worker.Request(operation,
+                    new KeyValuePair<string, object>("candidate", candidate));
+            } catch { Post(() => ApplyApproval(worker, null, targets)); return; }
+            Post(() => ApplyApproval(worker, response, targets));
+        });
+    }
+
+    void ApplyApproval(PublisherWorker candidateWorker, Dictionary<string, object> response, int expectedTargets) {
+        if (closing || !reviewActive || candidateWorker != reviewWorker || reviewState != "submitting") return;
+        object value;
+        bool ok = response != null && response.TryGetValue("ok", out value) && value is bool && (bool)value;
+        if (ok) {
+            int generation, targetCount;
+            if (!response.TryGetValue("generation", out value) || !TryInt(value, out generation) || generation < 0 ||
+                !response.TryGetValue("target_count", out value) || !TryInt(value, out targetCount) ||
+                targetCount < 1 || (expectedTargets != 0 && targetCount != expectedTargets)) {
+                reviewState = "refused"; reviewReason = "unavailable";
+            } else {
+                reviewState = "approved"; reviewReason = "";
+                reviewGeneration = generation; reviewTargetCount = targetCount;
+            }
+        } else if (response != null && response.TryGetValue("retryable", out value) &&
+                   value is bool && (bool)value) {
+            // Keep exactly the signed approval and the same candidate; never re-sign.
+            reviewState = "pending_retry"; reviewReason = "";
+        } else {
+            reviewState = "refused"; reviewReason = ReasonFor(ErrorCode(response));
+            DiscardLocalCandidate();
+        }
+        if (reviewState == "approved" || reviewState == "refused") {
+            var worker = reviewWorker; reviewWorker = null;
+            if (worker != null) { try { worker.Dispose(); } catch { } }
+        }
+    }
+
+    void FinishLocalReview() {
+        bool hadReview = reviewActive || inAppReviewOpen;
+        reviewActive = false; inAppReviewOpen = false;
+        reviewCommitted = false; reviewInitialPending = false;
+        reviewProjection = null; reviewAssets = null; reviewCandidate = "";
+        reviewState = ""; reviewReason = ""; reviewGeneration = 0; reviewTargetCount = 0;
+        reviewNavigationId = 0;
+        var worker = reviewWorker; reviewWorker = null;
+        if (worker != null) { try { worker.Dispose(); } catch { } }
+        var coreLocal = reviewCore; reviewCore = null;
+        if (coreLocal != null) {
+            try { coreLocal.CookieManager.DeleteAllCookies(); } catch { }
+            try { coreLocal.CallDevToolsProtocolMethodAsync("Page.resetNavigationHistory", "{}"); } catch { }
+        }
+        var view = reviewBrowser; reviewBrowser = null;
+        if (view != null) { try { view.Dispose(); } catch { } }
+        if (browser != null) { browser.Visible = true; browser.BringToFront(); }
+        // Keep the isolated review profile until process cleanup: the WebView2
+        // environment is still alive and deleting its data folder in place would
+        // break the next review. Cookies and navigation history were cleared above;
+        // the profile directory is removed on close/next launch.
+        if (hadReview) { state = "review_closed"; Status(); }
+    }
+
+    void ReviewResourceRequested(CoreWebView2WebResourceRequestedEventArgs e) {
+        try {
+            string address = e.Request.Uri;
+            if (Internal(address)) return;
+            Uri uri;
+            if (!Uri.TryCreate(address, UriKind.Absolute, out uri) ||
+                !ReviewOriginMatches(uri) || !CleanReviewQuery(uri) ||
+                !String.Equals(e.Request.Method, "GET", StringComparison.OrdinalIgnoreCase)) {
+                DenyReview(e); return;
+            }
+            string path = uri.AbsolutePath;
+            byte[] payload; string type;
+            if (path == "/index.html") { payload = reviewAssets == null ? null : reviewAssets.Index; type = "text/html; charset=utf-8"; }
+            else if (path == "/review.css") { payload = reviewAssets == null ? null : reviewAssets.Css; type = "text/css; charset=utf-8"; }
+            else if (path == "/review.js") { payload = reviewAssets == null ? null : reviewAssets.Js; type = "text/javascript; charset=utf-8"; }
+            else if (path == "/messages.json") { payload = reviewAssets == null ? null : reviewAssets.Messages; type = "application/json; charset=utf-8"; }
+            else if (path == "/projection.json") { payload = ProjectionBytes(); type = "application/json; charset=utf-8"; }
+            else { DenyReview(e); return; }
+            if (payload == null) { DenyReview(e); return; }
+            e.Response = reviewEnvironment.CreateWebResourceResponse(new MemoryStream(payload), 200, "OK",
+                "Content-Type: " + type + "\r\n" +
+                "Cache-Control: no-store\r\n" +
+                "X-Content-Type-Options: nosniff\r\n" +
+                "Referrer-Policy: no-referrer\r\n" +
+                "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'none'; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'\r\n");
+        } catch { DenyReview(e); }
+    }
+
+    void DenyReview(CoreWebView2WebResourceRequestedEventArgs e) {
+        blockedRequests++;
+        try {
+            e.Response = reviewEnvironment.CreateWebResourceResponse(new MemoryStream(new byte[0]), 403, "Forbidden",
+                "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n");
+        } catch { }
+    }
+
+    byte[] ProjectionBytes() {
+        bool terminal = reviewState == "refused" || reviewState == "expired" || reviewState == "cancelled";
+        Dictionary<string, object> body;
+        if (reviewProjection == null || terminal) {
+            body = new Dictionary<string, object>();
+            body["version"] = 1; body["state"] = reviewState; body["locale"] = "en";
+            body["plan"] = null; body["targets"] = new object[0]; body["included"] = new object[0];
+            body["excluded"] = new object[0]; body["package_files"] = new object[0];
+            body["counts"] = new Dictionary<string, object> {
+                { "targets", 0 }, { "included", 0 }, { "excluded", 0 },
+                { "package_files", 0 }, { "settings_version", 0 } };
+        } else {
+            body = new Dictionary<string, object>(reviewProjection.Body);
+            body["state"] = reviewState;
+        }
+        body["result"] = ResultBody();
+        var serializer = new JavaScriptSerializer { MaxJsonLength = 3 * 1024 * 1024, RecursionLimit = 32 };
+        return Encoding.UTF8.GetBytes(serializer.Serialize(body));
+    }
+
+    Dictionary<string, object> ResultBody() {
+        if (reviewState == "approved")
+            return new Dictionary<string, object> {
+                { "state", "approved" }, { "generation", reviewGeneration },
+                { "target_count", reviewTargetCount } };
+        if (reviewState == "refused" || reviewState == "expired" || reviewState == "cancelled")
+            return new Dictionary<string, object> {
+                { "state", "refused" }, { "reason", reviewReason.Length == 0 ? "unavailable" : reviewReason } };
+        return null;
+    }
+
+    string ErrorCode(Dictionary<string, object> response) {
+        object value;
+        string error = response != null && response.TryGetValue("error", out value) ? value as string : null;
+        return error != null && System.Text.RegularExpressions.Regex.IsMatch(error, "\\A[a-z][a-z0-9_]{0,63}\\z")
+            ? error : "publisher_worker_refused";
+    }
+
+    static string ReasonFor(string error) {
+        switch (error) {
+            case "publisher_page_link_expired":
+            case "native_ticket_expired":
+                return "expired";
+            case "publisher_page_link_refused":
+            case "publisher_content_origin_refused":
+            case "publisher_maintenance_origin_refused":
+            case "publisher_review_summary_refused":
+            case "publisher_review_scope_refused":
+            case "publisher_review_target_set":
+                return "changed_plan";
+            case "native_ticket_bound":
+            case "native_session_required":
+            case "native_credential_required":
+            case "session_required":
+            case "publisher_native_ticket_refused":
+                return "changed_session";
+            case "permission_required":
+            case "publisher_approval_scope":
+            case "publisher_scope_refused":
+            case "publisher_review_renderer_mismatch":
+                return "changed_authority";
+            case "publisher_review_inventory_substitution":
+            case "publisher_review_snapshot_substitution":
+            case "publisher_review_content_substitution":
+            case "publisher_review_revision_substitution":
+                return "changed_package";
+            case "publisher_page_review_changed":
+                return "changed_plan";
+            case "publisher_approval_refused":
+            case "publisher_approval_not_acknowledged":
+                return "approval_refused";
+            default:
+                return "unavailable";
+        }
+    }
+
+    static bool ReviewOriginMatches(Uri uri) {
+        return uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 &&
+               uri.Fragment.Length == 0 && uri.Port == 443 &&
+               String.Equals(uri.Host, "review.kiosk.invalid", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool CleanReviewQuery(Uri uri) {
+        return uri.Query.Length == 0 && uri.OriginalString.IndexOf('?') < 0;
+    }
+
+    static bool SameReviewEntry(string value) {
+        Uri uri;
+        if (!Uri.TryCreate(value, UriKind.Absolute, out uri) || !ReviewOriginMatches(uri)) return false;
+        return uri.AbsolutePath == "/index.html" && CleanReviewQuery(uri);
+    }
+
+    static bool ReviewControl(string path) {
+        return path == "/confirm" || path == "/cancel" || path == "/return" || path == "/retry";
+    }
+
+    void Post(Action action) {
+        if (closing) return;
+        try { BeginInvoke((Action)(() => { if (!closing) { try { action(); } catch { } } })); } catch { }
+    }
+
+    static bool TryInt(object value, out int result) {
+        result = 0;
+        if (value is int) { result = (int)value; return true; }
+        return false;
+    }
+
     async void ClearAfterLogout() {
         clearing = true; state = "clearing_local_session"; Status();
         try {
@@ -417,8 +1039,10 @@ public sealed class AdminWindow : Form {
         clearing = false;
         state = "logged_out";
         if (!closing) {
-            ShowBanner("Вы вышли. Локальные cookie, хранилище и история администрирования очищены.", false);
-            core.Navigate(origin.AbsoluteUri + "admin/login");
+            ShowBanner(maintenance ? "Вы вышли. Локальные cookie, хранилище и история обслуживания очищены."
+                                   : "Вы вышли. Локальные cookie, хранилище и история администрирования очищены.", false);
+            core.Navigate(maintenance ? origin.AbsoluteUri + "?kiosk_app=publication-v1"
+                                      : origin.AbsoluteUri + "admin/login");
         }
         Status();
     }
@@ -434,6 +1058,7 @@ public sealed class AdminWindow : Form {
         while (wait.ElapsedMilliseconds < 4000) {
             try {
                 if (Directory.Exists(browserDirectory)) Directory.Delete(browserDirectory, true);
+                if (Directory.Exists(reviewDirectory)) Directory.Delete(reviewDirectory, true);
                 try { File.Delete(cleanupMarker); } catch { }
                 cleanup = "profile_data_deleted"; Status();
                 return true;
@@ -445,5 +1070,842 @@ public sealed class AdminWindow : Form {
         // the persisted marker deletes the whole profile before the next launch.
         cleanup = "profile_data_delete_pending_next_launch"; Status();
         return false;
+    }
+}
+
+sealed class MaintenanceSettings {
+    public readonly Uri Origin;
+    public readonly string PublisherRoot, MaintenanceCa;
+
+    MaintenanceSettings(Uri origin, string publisherRoot, string maintenanceCa) {
+        Origin = origin; PublisherRoot = publisherRoot; MaintenanceCa = maintenanceCa;
+    }
+
+    public static MaintenanceSettings Load(string rootValue) {
+        string root = Path.GetFullPath(rootValue).TrimEnd(Path.DirectorySeparatorChar,
+            Path.AltDirectorySeparatorChar);
+        string configuration = Path.Combine(root, "maintenance.json");
+        if (!File.Exists(configuration) || NoLinks(configuration) == false)
+            throw new InvalidDataException("maintenance_config_required");
+        if (new FileInfo(configuration).Length <= 0 || new FileInfo(configuration).Length > 16384)
+            throw new InvalidDataException("maintenance_config_refused");
+        Dictionary<string, object> value;
+        try {
+            var serializer = new JavaScriptSerializer { MaxJsonLength = 16384, RecursionLimit = 8 };
+            value = serializer.Deserialize<Dictionary<string, object>>(
+                File.ReadAllText(configuration, Encoding.UTF8));
+        } catch { throw new InvalidDataException("maintenance_config_refused"); }
+        if (value == null || value.Count != 4 || !value.ContainsKey("schema_version") ||
+            !value.ContainsKey("maintenance_origin") || !value.ContainsKey("maintenance_ca") ||
+            !value.ContainsKey("publisher_root") || !(value["schema_version"] is int) ||
+            (int)value["schema_version"] != 1)
+            throw new InvalidDataException("maintenance_config_refused");
+        string originValue = value["maintenance_origin"] as string;
+        Uri origin = AdminWindow.ParseOrigin(originValue);
+        if (origin == null) throw new InvalidDataException("maintenance_config_refused");
+        string ca = SafePath(root, value["maintenance_ca"] as string);
+        string publisher = SafePath(root, value["publisher_root"] as string);
+        if (!File.Exists(ca) || !NoLinks(ca)) throw new InvalidDataException("maintenance_ca_required");
+        if (new FileInfo(ca).Length <= 0 || new FileInfo(ca).Length > 65536)
+            throw new InvalidDataException("maintenance_config_refused");
+        if (Directory.Exists(publisher) && !NoLinks(publisher))
+            throw new InvalidDataException("maintenance_config_refused");
+        return new MaintenanceSettings(origin, publisher, ca);
+    }
+
+    static bool NoLinks(string path) {
+        return (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0;
+    }
+
+    static string SafePath(string root, string relative) {
+        if (String.IsNullOrEmpty(relative) || relative.Length > 128 || Path.IsPathRooted(relative) ||
+            relative.IndexOf(':') >= 0) throw new InvalidDataException("maintenance_config_refused");
+        foreach (string part in relative.Split(new char[] { '\\', '/' }, StringSplitOptions.None))
+            if (part.Length == 0 || part == "." || part == "..")
+                throw new InvalidDataException("maintenance_config_refused");
+        string full = Path.GetFullPath(Path.Combine(root, relative));
+        string prefix = root + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("maintenance_config_refused");
+        return full;
+    }
+}
+
+static class MaintenanceWorker {
+    public static string Find() {
+        string directory = AppDomain.CurrentDomain.BaseDirectory;
+        string[] candidates = new string[] {
+            Path.Combine(directory, "..", "dist", "KioskConnect", "KioskConnect.exe"),
+            Path.Combine(directory, "KioskConnect.exe"),
+            Path.Combine(directory, "..", "KioskConnect", "KioskConnect.exe"),
+        };
+        foreach (string candidate in candidates) {
+            try {
+                string full = Path.GetFullPath(candidate);
+                if (File.Exists(full) && (File.GetAttributes(full) & FileAttributes.ReparsePoint) == 0)
+                    return full;
+            } catch { }
+        }
+        return "";
+    }
+}
+
+sealed class MaintenanceHandoff {
+    public readonly string Value;
+    MaintenanceHandoff(string value) { Value = value; }
+
+    public static bool IsEditor(string value) {
+        return !String.IsNullOrEmpty(value) &&
+               value.StartsWith("kiosk://roaming/editor#", StringComparison.Ordinal);
+    }
+
+    public static bool TryParse(string value, Uri maintenanceOrigin, out MaintenanceHandoff parsed) {
+        return TryParse(value, "kiosk://roaming/page", maintenanceOrigin, out parsed);
+    }
+
+    public static bool TryParseEditor(string value, Uri maintenanceOrigin, out MaintenanceHandoff parsed) {
+        return TryParse(value, "kiosk://roaming/editor", maintenanceOrigin, out parsed);
+    }
+
+    static bool TryParse(string value, string route, Uri maintenanceOrigin, out MaintenanceHandoff parsed) {
+        parsed = null;
+        if (String.IsNullOrEmpty(value) || value.Length > 1024 ||
+            !value.StartsWith(route + "#", StringComparison.Ordinal))
+            return false;
+        int marker = value.IndexOf('#');
+        if (marker != route.Length || value.IndexOf('?') >= 0) return false;
+        string[] pieces = value.Substring(marker + 1).Split('&');
+        if (pieces.Length != 5) return false;
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string piece in pieces) {
+            int equals = piece.IndexOf('=');
+            if (equals <= 0 || equals != piece.LastIndexOf('=') || equals + 1 >= piece.Length) return false;
+            string key = piece.Substring(0, equals), decoded;
+            if (!TryDecode(piece.Substring(equals + 1), out decoded) || fields.ContainsKey(key)) return false;
+            fields[key] = decoded;
+        }
+        if (fields.Count != 5 || !fields.ContainsKey("version") || !fields.ContainsKey("token") ||
+            !fields.ContainsKey("expires") || !fields.ContainsKey("content_origin") ||
+            !fields.ContainsKey("maintenance_origin")) return false;
+        if (fields["version"] != "1" || !System.Text.RegularExpressions.Regex.IsMatch(fields["token"], "\\A[0-9a-f]{64}\\z") ||
+            !System.Text.RegularExpressions.Regex.IsMatch(fields["expires"], "\\A[0-9]{1,12}\\z"))
+            return false;
+        long expires;
+        if (!Int64.TryParse(fields["expires"], out expires) ||
+            expires <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return false;
+        Uri content = AdminWindow.ParseOrigin(fields["content_origin"]);
+        Uri maintenance = AdminWindow.ParseOrigin(fields["maintenance_origin"]);
+        string expectedMaintenance = maintenanceOrigin.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
+        if (content == null || maintenance == null ||
+            !AdminWindow.SameOrigin(maintenanceOrigin, fields["maintenance_origin"]) ||
+            maintenance.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped) != expectedMaintenance)
+            return false;
+        parsed = new MaintenanceHandoff(value);
+        return true;
+    }
+
+    static bool TryDecode(string value, out string decoded) {
+        decoded = null;
+        var bytes = new List<byte>();
+        for (int index = 0; index < value.Length; index++) {
+            char item = value[index];
+            if (item == '+') return false;
+            if (item == '%') {
+                if (index + 2 >= value.Length) return false;
+                int high = Hex(value[index + 1]), low = Hex(value[index + 2]);
+                if (high < 0 || low < 0) return false;
+                bytes.Add((byte)((high << 4) | low)); index += 2;
+            } else if (item <= 127 && item >= 32) bytes.Add((byte)item);
+            else return false;
+        }
+        try { decoded = new UTF8Encoding(false, true).GetString(bytes.ToArray()); return true; }
+        catch { return false; }
+    }
+
+    static int Hex(char value) {
+        if (value >= '0' && value <= '9') return value - '0';
+        if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+        if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+        return -1;
+    }
+}
+
+sealed class PublisherWorker : IDisposable {
+    readonly Process process;
+    readonly StreamWriter input;
+    readonly StreamReader output;
+    readonly JavaScriptSerializer serializer = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024, RecursionLimit = 32 };
+    public readonly bool Ready;
+    public readonly string Error;
+    public readonly Dictionary<string, object> Status;
+    bool disposed;
+
+    public PublisherWorker(string executable, string root) {
+        Process started = null;
+        StreamWriter writer = null;
+        StreamReader reader = null;
+        bool ready = false;
+        string error = null;
+        Dictionary<string, object> status = null;
+        try {
+            var start = new ProcessStartInfo {
+                FileName = executable,
+                Arguments = "--inapp-publisher --root \"" + root.TrimEnd(Path.DirectorySeparatorChar,
+                    Path.AltDirectorySeparatorChar).Replace("\"", "") + "\"",
+                WorkingDirectory = Path.GetDirectoryName(executable),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = false,
+            };
+            started = new Process { StartInfo = start };
+            if (!started.Start()) throw new InvalidOperationException();
+            writer = new StreamWriter(started.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
+            reader = new StreamReader(started.StandardOutput.BaseStream, new UTF8Encoding(false, true));
+            var greeting = ReadMessage(reader);
+            ready = greeting != null && Bool(greeting, "ok");
+            if (ready) {
+                object value;
+                status = greeting.TryGetValue("status", out value) ? value as Dictionary<string, object> : null;
+                if (status == null) ready = false;
+            }
+            if (!ready) error = greeting == null ? "publisher_worker_refused" : Label(greeting, "error");
+        } catch {
+            ready = false; error = "publisher_worker_missing";
+        }
+        process = started; input = writer; output = reader;
+        Ready = ready; Error = error; Status = status;
+        if (!ready) { disposed = true; Cleanup(started, writer, reader); }
+    }
+
+    public Dictionary<string, object> Request(string operation, params KeyValuePair<string, object>[] values) {
+        if (!Ready || disposed) return Failure(Error.Length == 0 ? "publisher_worker_refused" : Error);
+        try {
+            var request = new Dictionary<string, object> { { "op", operation } };
+            if (values != null) foreach (var value in values) request[value.Key] = value.Value;
+            input.WriteLine(serializer.Serialize(request));
+            var response = ReadMessage(output);
+            return response ?? Failure("publisher_worker_exited");
+        } catch { return Failure("publisher_worker_exited"); }
+    }
+
+    Dictionary<string, object> ReadMessage(StreamReader source) {
+        string line = source.ReadLine();
+        if (line == null || line.Length == 0 || line.Length > 2 * 1024 * 1024 + 65536) return null;
+        try { return serializer.Deserialize<Dictionary<string, object>>(line); }
+        catch { return null; }
+    }
+
+    static void Cleanup(Process process, StreamWriter input, StreamReader output) {
+        try { if (input != null) input.Dispose(); } catch { }
+        try { if (output != null) output.Dispose(); } catch { }
+        try { if (process != null && !process.HasExited) process.Kill(); } catch { }
+        try { if (process != null) process.Dispose(); } catch { }
+    }
+
+    static Dictionary<string, object> Failure(string error) {
+        return new Dictionary<string, object> { { "ok", false }, { "error", error } };
+    }
+
+    static bool Bool(Dictionary<string, object> value, string key) {
+        object item;
+        return value != null && value.TryGetValue(key, out item) && item is bool && (bool)item;
+    }
+
+    static string Label(Dictionary<string, object> value, string key) {
+        object item;
+        string text = value != null && value.TryGetValue(key, out item) ? item as string : null;
+        return text != null && System.Text.RegularExpressions.Regex.IsMatch(text, "\\A[a-z][a-z0-9_]{0,63}\\z")
+            ? text : "publisher_worker_refused";
+    }
+
+    public void Dispose() {
+        if (disposed) return;
+        disposed = true;
+        try { input.WriteLine("{\"op\":\"quit\"}"); input.Flush(); } catch { }
+        try { if (input != null) input.Dispose(); } catch { }
+        try { if (output != null) output.Dispose(); } catch { }
+        try { if (process != null && !process.WaitForExit(500)) process.Kill(); } catch { }
+        try { if (process != null) process.Dispose(); } catch { }
+    }
+}
+
+// Legacy native review dialog retained only for source stability. The routine
+// Maintenance path never constructs it: final review renders in the main
+// KioskConnect content area through the local review WebView above.
+sealed class LegacyUnusedReviewForm : Form {
+    readonly string executable, root, link;
+    readonly Label status = new Label { Dock = DockStyle.Top, Height = 58, Padding = new Padding(10, 8, 10, 4),
+                                       TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
+    readonly TextBox facts = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
+                                          ScrollBars = ScrollBars.Both, WordWrap = false,
+                                          Font = new System.Drawing.Font("Consolas", 9) };
+    readonly CheckBox consent = new CheckBox { Text = "Я независимо сверил точный план, авторов, решения и цели",
+                                               AutoSize = true, Enabled = false };
+    readonly Button publish = new Button { Text = "Опубликовать эту страницу", Width = 205, Enabled = false };
+    readonly Button retry = new Button { Text = "Повторить отправку", Width = 170, Enabled = false, Visible = false };
+    readonly Button close = new Button { Text = "Закрыть", Width = 100, DialogResult = DialogResult.Cancel };
+    PublisherWorker worker;
+    Dictionary<string, object> review;
+    string candidate = "";
+    bool busy, closingForm;
+
+    public bool Published { get; private set; }
+
+    public LegacyUnusedReviewForm(string executableValue, string rootValue, string linkValue) {
+        executable = executableValue; root = rootValue; link = linkValue;
+        Text = "Kiosk — проверка публикации страницы";
+        Width = 980; Height = 780; MinimumSize = new System.Drawing.Size(760, 560);
+        StartPosition = FormStartPosition.CenterParent;
+        ShowInTaskbar = false;
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = 108, Padding = new Padding(10) };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.LeftToRight,
+                                           WrapContents = false };
+        actions.Controls.Add(publish); actions.Controls.Add(retry); actions.Controls.Add(close);
+        footer.Controls.Add(actions); footer.Controls.Add(consent);
+        consent.Dock = DockStyle.Top;
+        Controls.Add(facts); Controls.Add(footer); Controls.Add(status);
+        consent.CheckedChanged += (s, e) => UpdatePublish();
+        publish.Click += (s, e) => BeginPublish("publish");
+        retry.Click += (s, e) => BeginPublish("retry");
+        CancelButton = close;
+        Shown += (s, e) => StartWorker();
+        FormClosing += (s, e) => { closingForm = true; var current = worker; worker = null; if (current != null) current.Dispose(); };
+    }
+
+    void StartWorker() {
+        SetBusy(true, "Запуск локальной проверки. Данные страницы не передаются в WebView.");
+        Task.Run(() => {
+            var client = new PublisherWorker(executable, root);
+            Post(() => {
+                if (closingForm) { client.Dispose(); return; }
+                worker = client;
+                if (!client.Ready) {
+                    SetBusy(false, StatusFor(client.Error));
+                    return;
+                }
+                StartReview();
+            });
+        });
+    }
+
+    void StartReview() {
+        var client = worker;
+        if (client == null) return;
+        SetBusy(true, "Проверка подписи, плана, целей и точных байтов пакетов выполняется локально.");
+        Task.Run(() => {
+            var response = client.Request("review", new KeyValuePair<string, object>("link", link));
+            Post(() => ApplyReview(response));
+        });
+    }
+
+    void ApplyReview(Dictionary<string, object> response) {
+        if (closingForm) return;
+        if (response == null || !Bool(response, "ok")) {
+            review = null; candidate = ""; SetBusy(false, StatusFor(Error(response)));
+            return;
+        }
+        try {
+            var value = Map(response, "summary");
+            facts.Text = FormatSummary(value);
+            candidate = Exact(value, "candidate");
+            review = value;
+            consent.Enabled = true; consent.Checked = false;
+            SetBusy(false, "Проверка завершена. Сверьте все данные и подтвердите публикацию вручную.");
+        } catch {
+            review = null; candidate = ""; SetBusy(false, "Локальная сводка плана отклонена. Публикация не подписана.");
+        }
+    }
+
+    void BeginPublish(string operation) {
+        if (busy || review == null || candidate.Length == 0 || !consent.Checked || worker == null) return;
+        var client = worker; string identity = candidate;
+        SetBusy(true, operation == "retry" ? "Повторная отправка уже подписанного точного плана."
+                                           : "Подписание точного проверенного плана и отправка на сервер.");
+        Task.Run(() => {
+            var response = client.Request(operation,
+                new KeyValuePair<string, object>("candidate", identity));
+            Post(() => ApplyPublish(response));
+        });
+    }
+
+    void ApplyPublish(Dictionary<string, object> response) {
+        if (closingForm) return;
+        if (response != null && Bool(response, "ok")) {
+            Published = true;
+            consent.Checked = false; consent.Enabled = false;
+            review = null; candidate = "";
+            var generation = "";
+            try {
+                var distribution = Map(response, "distribution");
+                object item;
+                if (distribution.TryGetValue("generation", out item) && item is int)
+                    generation = " Поколение " + Convert.ToString(item) + ".";
+            } catch { }
+            SetBusy(false, "Публикация принята сервером." + generation);
+            publish.Enabled = false; retry.Enabled = false; retry.Visible = false;
+            close.Text = "Закрыть";
+            return;
+        }
+        bool retryable = response != null && Bool(response, "retryable");
+        string message = StatusFor(Error(response));
+        if (retryable) {
+            SetBusy(false, message + " Подписанный план сохранён; можно повторить ту же отправку.");
+            retry.Visible = true; retry.Enabled = true; publish.Enabled = false;
+        } else {
+            review = null; candidate = ""; consent.Checked = false; consent.Enabled = false;
+            SetBusy(false, message);
+            publish.Enabled = false; retry.Enabled = false; retry.Visible = false;
+        }
+    }
+
+    void SetBusy(bool value, string message) {
+        busy = value;
+        status.Text = message;
+        consent.Enabled = !value && review != null;
+        if (value) { publish.Enabled = false; retry.Enabled = false; }
+        else UpdatePublish();
+    }
+
+    void UpdatePublish() {
+        publish.Enabled = !busy && review != null && consent.Checked && candidate.Length != 0;
+        if (review == null) retry.Enabled = false;
+    }
+
+    void Post(Action action) {
+        if (closingForm || IsDisposed) return;
+        try { BeginInvoke((Action)(() => { if (!closingForm && !IsDisposed) action(); })); } catch { }
+    }
+
+    static bool Bool(Dictionary<string, object> value, string key) {
+        object item;
+        return value != null && value.TryGetValue(key, out item) && item is bool && (bool)item;
+    }
+
+    static string Error(Dictionary<string, object> response) {
+        object item;
+        string value = response != null && response.TryGetValue("error", out item) ? item as string : null;
+        return value != null && System.Text.RegularExpressions.Regex.IsMatch(value, "\\A[a-z][a-z0-9_]{0,63}\\z")
+            ? value : "publisher_worker_refused";
+    }
+
+    static Dictionary<string, object> Map(Dictionary<string, object> value, string key) {
+        object item;
+        var result = value != null && value.TryGetValue(key, out item) ? item as Dictionary<string, object> : null;
+        if (result == null) throw new InvalidDataException();
+        return result;
+    }
+
+    static object[] Items(Dictionary<string, object> value, string key) {
+        object item;
+        var result = value != null && value.TryGetValue(key, out item) ? item as object[] : null;
+        if (result == null) throw new InvalidDataException();
+        return result;
+    }
+
+    static string FactText(Dictionary<string, object> value, string key, int maximum) {
+        object item;
+        string result = value != null && value.TryGetValue(key, out item) ? item as string : null;
+        if (result == null || result.Length == 0 || result.Length > maximum) throw new InvalidDataException();
+        foreach (char ch in result) if (ch < 32 || ch == 127) throw new InvalidDataException();
+        return result;
+    }
+
+    static int Integer(Dictionary<string, object> value, string key) {
+        object item;
+        if (value == null || !value.TryGetValue(key, out item) || !(item is int) || (int)item < 0)
+            throw new InvalidDataException();
+        return (int)item;
+    }
+
+    static string Exact(Dictionary<string, object> value, string key) {
+        string result = FactText(value, key, 64);
+        if (!System.Text.RegularExpressions.Regex.IsMatch(result, "\\A[0-9a-f]{64}\\z"))
+            throw new InvalidDataException();
+        return result;
+    }
+
+    static string FormatSummary(Dictionary<string, object> value) {
+        string plan = Exact(value, "plan"), candidate = Exact(value, "candidate");
+        string revision = Exact(value, "revision");
+        int policy = Integer(value, "policy_version");
+        int issued = Integer(value, "issued"), expires = Integer(value, "expires");
+        var lines = new List<string>();
+        lines.Add("ЛОКАЛЬНАЯ НЕЗАВИСИМАЯ ПРОВЕРКА — WEBVIEW НЕ МОЖЕТ ПОДПИСАТЬ");
+        lines.Add("План:             " + plan);
+        lines.Add("Кандидат:         " + candidate);
+        lines.Add("Ревизия:          " + revision);
+        lines.Add("Пользователь:     " + FactText(value, "user", 128));
+        lines.Add("Устройство:       " + FactText(value, "device", 128));
+        lines.Add("Группа:           " + FactText(value, "group", 128));
+        lines.Add("Content origin:   " + FactText(value, "content_origin", 255));
+        lines.Add("Maintenance:      " + FactText(value, "maintenance_origin", 255));
+        lines.Add("Политика:         " + Convert.ToString(policy));
+        lines.Add("Действует до:     " + DateTimeOffset.FromUnixTimeSeconds(expires).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ"));
+        lines.Add("Выпущен:          " + DateTimeOffset.FromUnixTimeSeconds(issued).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ"));
+        lines.Add("");
+        lines.Add("ОБЪЕКТЫ (включено):");
+        object[] included = Items(value, "included");
+        if (included.Length == 0) lines.Add("  — нет");
+        if (included.Length > 10000) throw new InvalidDataException();
+        foreach (object item in included) {
+            var entry = item as Dictionary<string, object>;
+            if (entry == null) throw new InvalidDataException();
+            lines.Add("  IN  " + FactText(entry, "id", 128) + "  v" + Convert.ToString(Integer(entry, "version")) +
+                      "  автор " + FactText(entry, "author", 128));
+        }
+        lines.Add("");
+        lines.Add("ОБЪЕКТЫ (исключено):");
+        object[] excluded = Items(value, "excluded");
+        if (excluded.Length == 0) lines.Add("  — нет");
+        if (excluded.Length > 10000) throw new InvalidDataException();
+        foreach (object item in excluded) {
+            var entry = item as Dictionary<string, object>;
+            if (entry == null) throw new InvalidDataException();
+            lines.Add("  OUT " + FactText(entry, "id", 128) + "  v" + Convert.ToString(Integer(entry, "version")) +
+                      "  автор " + FactText(entry, "author", 128) + "  причина " + FactText(entry, "reason", 64));
+        }
+        lines.Add("");
+        lines.Add("ЦЕЛИ И ТОЧНЫЕ ИДЕНТИЧНОСТИ:");
+        object[] targets = Items(value, "targets");
+        if (targets.Length <= 0 || targets.Length > 100) throw new InvalidDataException();
+        foreach (object item in targets) {
+            var target = item as Dictionary<string, object>;
+            if (target == null) throw new InvalidDataException();
+            lines.Add("  Устройство:      " + FactText(target, "device", 128));
+            lines.Add("  Профиль:         " + FactText(target, "profile", 128) + " rev " +
+                      Convert.ToString(Integer(target, "profile_version")) + " mode " + FactText(target, "mode", 32));
+            lines.Add("  Проекция:        " + FactText(target, "projection", 64));
+            lines.Add("  Назначение:      " + FactText(target, "destination", 64));
+            lines.Add("  Renderer:        " + Exact(target, "renderer"));
+            lines.Add("  Configuration:   " + Exact(target, "configuration_sha256"));
+            lines.Add("  Metadata:        " + Exact(target, "metadata_sha256"));
+            lines.Add("  Content:         " + Exact(target, "content_sha256"));
+            lines.Add("  Target revision: " + Exact(target, "revision_sha256"));
+            lines.Add("");
+        }
+        lines.Add("Подпись будет создана только после вашей отметки и явной кнопки публикации.");
+        return String.Join("\r\n", lines.ToArray());
+    }
+
+    static string StatusFor(string error) {
+        switch (error) {
+            case "maintenance_config_required": return "Нет независимо установленного maintenance.json. Публикация не начата.";
+            case "maintenance_config_refused": return "Локальная конфигурация обслуживания отклонена.";
+            case "maintenance_ca_required": return "Нет независимо установленного CA обслуживания.";
+            case "maintenance_grant_required": return "Нет publisher-grant для этого профиля Windows.";
+            case "maintenance_grant_refused": return "Локальный publisher-grant недоступен или отозван.";
+            case "publisher_worker_missing": return "Не найден встроенный KioskConnect для локальной проверки.";
+            case "publisher_worker_exited": return "Локальный проверяющий процесс завершился.";
+            case "publisher_page_link_expired": return "Ссылка публикации истекла. Запросите новую в обслуживании.";
+            case "publisher_page_link_refused": return "Ссылка публикации не прошла строгую локальную проверку.";
+            case "publisher_content_origin_refused": return "Content origin не совпадает с локальным publisher-grant.";
+            case "publisher_maintenance_origin_refused": return "Maintenance origin не совпадает с локальной конфигурацией.";
+            case "publisher_review_summary_refused": return "Точный план не прошёл независимую локальную проверку.";
+            case "publisher_review_scope_refused": return "План относится к другому пользователю, группе или устройству.";
+            case "publisher_review_target_set": return "Набор целей плана не совпадает с проверенными целями.";
+            case "publisher_pending_approval_unresolved": return "Есть сохранённое ожидающее подтверждение; сначала повторите его.";
+            case "publisher_native_ticket_refused": return "Билет обслуживания отклонён.";
+            case "native_ticket_bound": return "Билет уже связан с другим устройством.";
+            case "native_session_required":
+            case "native_credential_required":
+            case "session_required": return "Сессия обслуживания истекла или не является доверенной.";
+            case "permission_required": return "Нет текущего права публикации в группе.";
+            case "native_ticket_expired": return "Срок билета обслуживания истёк.";
+            case "network_unavailable": return "Сеть недоступна. Публикация не подтверждена.";
+            case "server_temporarily_unavailable": return "Сервер временно недоступен.";
+            case "publisher_page_review_changed": return "План изменился после проверки. Нужна новая ссылка.";
+            case "publisher_approval_refused": return "Сервер отказал в публикации точного плана.";
+            default: return "Проверка или публикация не выполнены. Публикация не подписана.";
+        }
+    }
+}
+
+// Bounded, independently parsed copy of the worker's frozen projection. Only
+// allowlisted fields survive; unknown keys, wrong types, stale/extra rows and
+// non-canonical hashes are refused before anything is served to the local page.
+sealed class ReviewProjection {
+    public readonly Dictionary<string, object> Body;
+    public readonly string PlanId;
+    public readonly long Expires;
+    public readonly int TargetCount;
+
+    ReviewProjection(Dictionary<string, object> body, string planId, long expires, int targetCount) {
+        Body = body; PlanId = planId; Expires = expires; TargetCount = targetCount;
+    }
+
+    public static bool TryParse(Dictionary<string, object> value, out ReviewProjection projection) {
+        projection = null;
+        try {
+            if (value == null) return false;
+            ExactKeys(value, "version state locale plan targets included excluded package_files counts result");
+            if (Int(value["version"], 0, 1) != 1) return false;
+            if (Text(value["state"], 32) != "review") return false;
+            string locale = Text(value["locale"], 2);
+            if (locale != "en" && locale != "ru") return false;
+            var plan = Map(value["plan"]);
+            ExactKeys(plan, "id confirmation user_id device_id policy_version expires revision_sha256 dependencies_sha256 renderer parents");
+            string planId = Hash(plan["id"]);
+            if (!System.Text.RegularExpressions.Regex.IsMatch(Text(plan["confirmation"], 8), "\\A[A-Z0-9]{8}\\z"))
+                return false;
+            Text(plan["user_id"], 128);
+            Hash(plan["device_id"]);
+            Int(plan["policy_version"], 1, 1000000);
+            long expires = Long(plan["expires"], 0, 99999999999L);
+            Hash(plan["revision_sha256"]); Hash(plan["dependencies_sha256"]);
+            var renderer = Map(plan["renderer"]);
+            ExactKeys(renderer, "build_id js_sha256 css_sha256");
+            Text(renderer["build_id"], 128); Hash(renderer["js_sha256"]); Hash(renderer["css_sha256"]);
+            var parents = Array(plan["parents"], 32);
+            for (int index = 0; index < parents.Length; index++) Hash(parents[index]);
+            var targets = Array(value["targets"], 100);
+            if (targets.Length < 1) return false;
+            var identities = new HashSet<string>(StringComparer.Ordinal);
+            for (int index = 0; index < targets.Length; index++) {
+                var target = Map(targets[index]);
+                ExactKeys(target, "device_id projection destination profile_id profile_version mode configuration_sha256 page_target start_page page_count block_count dataset_count event_count revision_sha256 content_sha256 metadata_sha256 package_id raw_manifest_sha256 file_count");
+                string device = Identifier(target["device_id"]);
+                if (!identities.Add(device)) return false;
+                Text(target["projection"], 64); Text(target["destination"], 256);
+                NullableIdentifier(target["profile_id"]);
+                Int(target["profile_version"], 0, 1000000);
+                NullableText(target["mode"], 64);
+                NullableHash(target["configuration_sha256"]);
+                Identifier(target["page_target"]);
+                NullableText(target["start_page"], 128);
+                Int(target["page_count"], 0, 100000);
+                Int(target["block_count"], 0, 100000);
+                Int(target["dataset_count"], 0, 100000);
+                Int(target["event_count"], 0, 1000000);
+                Hash(target["revision_sha256"]); Hash(target["content_sha256"]); Hash(target["metadata_sha256"]);
+                Hash(target["package_id"]); Hash(target["raw_manifest_sha256"]);
+                Int(target["file_count"], 0, 51200);
+            }
+            var included = Array(value["included"], 2048);
+            for (int index = 0; index < included.Length; index++) Object(included[index], false);
+            var excluded = Array(value["excluded"], 2048);
+            for (int index = 0; index < excluded.Length; index++) Object(excluded[index], true);
+            var files = Array(value["package_files"], 512);
+            for (int index = 0; index < files.Length; index++) {
+                var file = Map(files[index]);
+                ExactKeys(file, "device_id path size sha256");
+                Identifier(file["device_id"]); SafePath(file["path"], 256);
+                Int(file["size"], 0, 536870912); Hash(file["sha256"]);
+            }
+            var counts = Map(value["counts"]);
+            ExactKeys(counts, "targets included excluded package_files settings_version");
+            if (Int(counts["targets"], 1, 100) != targets.Length) return false;
+            if (Int(counts["included"], 0, 2048) != included.Length) return false;
+            if (Int(counts["excluded"], 0, 2048) != excluded.Length) return false;
+            if (Int(counts["package_files"], 0, 512) != files.Length) return false;
+            Int(counts["settings_version"], 0, 1000000);
+            if (value["result"] != null) return false;
+            projection = new ReviewProjection(value, planId, expires, targets.Length);
+            return true;
+        } catch { return false; }
+    }
+
+    static void Object(object value, bool excluded) {
+        var item = Map(value);
+        ExactKeys(item, excluded ? "kind id version author reason" : "kind id version author");
+        string kind = Text(item["kind"], 16);
+        if (kind != "event" && kind != "dataset" && kind != "block" && kind != "layout" &&
+            kind != "page" && kind != "profile" && kind != "assignment")
+            throw new InvalidDataException("review_kind");
+        Text(item["id"], 128); Int(item["version"], 0, 1000000); Text(item["author"], 256);
+        if (excluded) {
+            string reason = Text(item["reason"], 32);
+            if (reason != "unready" && reason != "unselected" && reason != "invalid" && reason != "dependency")
+                throw new InvalidDataException("review_reason");
+        }
+    }
+
+    static void ExactKeys(Dictionary<string, object> value, string names) {
+        string[] keys = names.Split(' ');
+        if (value.Count != keys.Length) throw new InvalidDataException("review_keys");
+        for (int index = 0; index < keys.Length; index++)
+            if (!value.ContainsKey(keys[index])) throw new InvalidDataException("review_keys");
+    }
+    static Dictionary<string, object> Map(object value) {
+        var map = value as Dictionary<string, object>;
+        if (map == null) throw new InvalidDataException("review_map");
+        return map;
+    }
+    static object[] Array(object value, int maximum) {
+        var items = value as object[];
+        if (items == null && value != null && !(value is string)) {
+            var enumerable = value as System.Collections.IEnumerable;
+            if (enumerable != null) {
+                var collected = new List<object>();
+                foreach (object item in enumerable) collected.Add(item);
+                items = collected.ToArray();
+            }
+        }
+        if (items == null || items.Length > maximum) throw new InvalidDataException("review_array");
+        return items;
+    }
+    static string Text(object value, int maximum) {
+        string text = value as string;
+        if (text == null || text.Length < 1 || text.Length > maximum) throw new InvalidDataException("review_text");
+        for (int index = 0; index < text.Length; index++)
+            if (text[index] < 32 || text[index] == 127) throw new InvalidDataException("review_text");
+        return text;
+    }
+    static string Identifier(object value) {
+        string text = Text(value, 128);
+        if (!System.Text.RegularExpressions.Regex.IsMatch(text, "\\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\\z"))
+            throw new InvalidDataException("review_identifier");
+        return text;
+    }
+    static string Hash(object value) {
+        string text = value as string;
+        if (text == null || !System.Text.RegularExpressions.Regex.IsMatch(text, "\\A[0-9a-f]{64}\\z"))
+            throw new InvalidDataException("review_hash");
+        return text;
+    }
+    static void NullableText(object value, int maximum) { if (value != null) Text(value, maximum); }
+    static void NullableHash(object value) { if (value != null) Hash(value); }
+    static void NullableIdentifier(object value) { if (value != null) Identifier(value); }
+    static int Int(object value, int minimum, int maximum) {
+        if (!(value is int)) throw new InvalidDataException("review_int");
+        int number = (int)value;
+        if (number < minimum || number > maximum) throw new InvalidDataException("review_int");
+        return number;
+    }
+    static long Long(object value, long minimum, long maximum) {
+        long number;
+        if (value is int) number = (int)value;
+        else if (value is long) number = (long)value;
+        else throw new InvalidDataException("review_long");
+        if (number < minimum || number > maximum) throw new InvalidDataException("review_long");
+        return number;
+    }
+    static void SafePath(object value, int maximum) {
+        string text = Text(value, maximum);
+        if (text.StartsWith("/", StringComparison.Ordinal) || text.IndexOf('\\') >= 0)
+            throw new InvalidDataException("review_path");
+        string[] parts = text.Split('/');
+        for (int index = 0; index < parts.Length; index++)
+            if (parts[index] == "..") throw new InvalidDataException("review_path");
+    }
+}
+
+// Exact bundled runtime assets, read only from the installed package directory.
+// Optional review-assets.json is verified when present; links and excess bytes
+// are refused so a substituted local page cannot reach the native candidate.
+sealed class ReviewAssets {
+    public readonly byte[] Index, Css, Js, Messages;
+
+    ReviewAssets(byte[] index, byte[] css, byte[] js, byte[] messages) {
+        Index = index; Css = css; Js = js; Messages = messages;
+    }
+
+    public static bool TryLoad(string workerExecutable, out ReviewAssets assets) {
+        assets = null;
+        try {
+            if (String.IsNullOrEmpty(workerExecutable)) return false;
+            string package = Path.GetDirectoryName(Path.GetFullPath(workerExecutable));
+            string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
+            string[] candidates = new string[] {
+                Path.Combine(package, "_internal", "review_ui"),
+                Path.Combine(baseDirectory, "_internal", "review_ui"),
+                Path.Combine(package, "review_ui"),
+                Path.Combine(baseDirectory, "review_ui"),
+                Path.Combine(baseDirectory, "..", "dist", "KioskConnect", "review_ui"),
+                Path.Combine(package, "..", "review_ui"),
+            };
+            for (int index = 0; index < candidates.Length; index++) {
+                string directory;
+                try { directory = Path.GetFullPath(candidates[index]); } catch { continue; }
+                if (!Directory.Exists(directory) || IsLink(directory)) continue;
+                if (TryRead(directory, out assets)) return true;
+            }
+            return false;
+        } catch { return false; }
+    }
+
+    static bool TryRead(string directory, out ReviewAssets assets) {
+        assets = null;
+        Dictionary<string, string> digests;
+        if (!Manifest(directory, out digests)) return false;
+        byte[] index = Read(directory, "index.html", 8 * 1024 * 1024, digests);
+        byte[] css = Read(directory, "review.css", 4 * 1024 * 1024, digests);
+        byte[] js = Read(directory, "review.js", 8 * 1024 * 1024, digests);
+        byte[] messages = Read(directory, "messages.json", 1024 * 1024, digests);
+        if (index == null || css == null || js == null || messages == null) return false;
+        assets = new ReviewAssets(index, css, js, messages);
+        return true;
+    }
+
+    static bool Manifest(string directory, out Dictionary<string, string> digests) {
+        digests = null;
+        string path = Path.Combine(directory, "review-assets.json");
+        if (!System.IO.File.Exists(path)) return true;
+        if (IsLink(path) || new FileInfo(path).Length <= 0 || new FileInfo(path).Length > 65536) return false;
+        Dictionary<string, object> value;
+        try {
+            value = new JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 8 }
+                .Deserialize<Dictionary<string, object>>(System.IO.File.ReadAllText(path, Encoding.UTF8));
+        } catch { return false; }
+        if (value == null || value.Count != 5 || !value.ContainsKey("version") || !value.ContainsKey("origin") ||
+            !value.ContainsKey("runtime") || !value.ContainsKey("schema") || !value.ContainsKey("files")) return false;
+        if (!(value["version"] is int) || (int)value["version"] != 1) return false;
+        if (!String.Equals(value["origin"] as string, "https://review.kiosk.invalid", StringComparison.Ordinal)) return false;
+        var runtime = value["runtime"] as object[];
+        if (runtime == null && value["runtime"] != null && !(value["runtime"] is string)) {
+            var enumerable = value["runtime"] as System.Collections.IEnumerable;
+            if (enumerable != null) {
+                var collected = new List<object>();
+                foreach (object item in enumerable) collected.Add(item);
+                runtime = collected.ToArray();
+            }
+        }
+        string[] names = new string[] { "index.html", "review.css", "review.js", "messages.json" };
+        if (runtime == null || runtime.Length != names.Length) return false;
+        for (int index = 0; index < names.Length; index++)
+            if (!String.Equals(runtime[index] as string, names[index], StringComparison.Ordinal)) return false;
+        if (!String.Equals(value["schema"] as string, "projection-v1.schema.json", StringComparison.Ordinal)) return false;
+        var files = value["files"] as Dictionary<string, object>;
+        if (files == null || files.Count != 5) return false;
+        digests = new Dictionary<string, string>(StringComparer.Ordinal);
+        string[] listed = new string[] { "index.html", "review.css", "review.js", "messages.json", "projection-v1.schema.json" };
+        for (int index = 0; index < listed.Length; index++) {
+            object item;
+            if (!files.TryGetValue(listed[index], out item)) return false;
+            var entry = item as Dictionary<string, object>;
+            if (entry == null || entry.Count != 2 || !entry.ContainsKey("size") || !entry.ContainsKey("sha256")) return false;
+            object size, hash;
+            if (!entry.TryGetValue("size", out size) || !(size is int) || !entry.TryGetValue("sha256", out hash)) return false;
+            string text = hash as string;
+            if (text == null || !System.Text.RegularExpressions.Regex.IsMatch(text, "\\A[0-9a-f]{64}\\z")) return false;
+            digests[listed[index]] = text;
+        }
+        return true;
+    }
+
+    static byte[] Read(string directory, string name, int maximum, Dictionary<string, string> digests) {
+        string path = Path.Combine(directory, name);
+        if (!System.IO.File.Exists(path) || IsLink(path)) return null;
+        var info = new FileInfo(path);
+        if (info.Length <= 0 || info.Length > maximum) return null;
+        byte[] payload = System.IO.File.ReadAllBytes(path);
+        string expected;
+        if (digests != null && digests.TryGetValue(name, out expected)) {
+            string actual;
+            using (var sha = System.Security.Cryptography.SHA256.Create()) {
+                byte[] hash = sha.ComputeHash(payload);
+                var builder = new StringBuilder(hash.Length * 2);
+                for (int index = 0; index < hash.Length; index++) builder.Append(hash[index].ToString("x2"));
+                actual = builder.ToString();
+            }
+            if (!String.Equals(actual, expected, StringComparison.Ordinal)) return null;
+        }
+        return payload;
+    }
+
+    static bool IsLink(string path) {
+        return (System.IO.File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
     }
 }

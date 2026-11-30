@@ -1,13 +1,16 @@
 """Native Windows Events delivery using the existing store and display coordinator."""
 import argparse
 from contextlib import contextmanager
+from ipaddress import IPv4Address
 import json
 import secrets
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlencode
 
 from kiosk.delivery.protocol import DeliveryError, PROFILE, decode, digest, encode, fields, sha, text
+from kiosk.discovery import search as search_lan
 from kiosk.publication.exporter import PackageError, _json, verify_package
 from kiosk.publication.store import PublicationStore
 from .cache import renderer_identity, verify_cached_view
@@ -21,6 +24,7 @@ from . import page_view
 
 
 PAGE_DESTINATION = 'windows-pages-v1'
+LAN_RETRY_ERRORS = frozenset({'network_unavailable', 'tls_publisher_pin_refused'})
 
 
 def page_expectation(native):
@@ -130,6 +134,8 @@ class Client:
         self.audit = audit
         self.capture = Capture(self.capture_root, reuse_roots=(self.store / 'revisions', self.cache), audit=audit)
         self.transport = None
+        self.route_address = None
+        self.next_lan_search = 0
         self.progress = Reporter(self.private / 'progress-sequence.json')
         self.progress_target = None
 
@@ -143,15 +149,64 @@ class Client:
             finally:
                 self.progress.close()
 
-    def connect(self):
+    def connect(self, *, route=None):
         value = self.native.data
         if 'bootstrap' not in value:
             raise PackageError('confirmed_bootstrap_required')
-        self.transport = Transport(value['bootstrap'], secret=value.get('secret'), audit=self.audit)
+        self.transport = Transport(value['bootstrap'], secret=value.get('secret'), audit=self.audit,
+                                   route=route)
         if value.get('trust'):
             self.transport.pin = value['trust']['tls_pin']
             self.transport.pin_kind = value['trust'].get('pin_kind', 'leaf')
         return self.transport
+
+    def _authority_connection(self):
+        route = self.route_address
+        transport = self.connect(route=route) if route else self.connect()
+        try:
+            return transport, transport.json('/api/v2/client/status'), route, False
+        except PackageError as unavailable:
+            if str(unavailable) not in LAN_RETRY_ERRORS:
+                raise
+            original_failure = unavailable
+        if route:
+            self.route_address = None
+            transport = self.connect()
+            try:
+                return transport, transport.json('/api/v2/client/status'), None, False
+            except PackageError as unavailable:
+                if str(unavailable) not in LAN_RETRY_ERRORS:
+                    raise
+                original_failure = unavailable
+        if not transport.pin or not transport.secret or time.monotonic() < self.next_lan_search:
+            raise original_failure
+        try:
+            saved_ip = IPv4Address(transport.host)
+        except ValueError:
+            raise original_failure from None
+        if saved_ip.is_loopback or saved_ip.is_unspecified or saved_ip.is_multicast:
+            raise original_failure
+        self.next_lan_search = time.monotonic() + 30
+        try:
+            candidates = search_lan(threading.Event(), trusted_origin=self.native.data['bootstrap']['origin'])
+        except OSError:
+            raise original_failure from None
+        for candidate in candidates:
+            if candidate in (route, transport.host):
+                continue
+            substitute = self.connect(route=candidate)
+            try:
+                status = substitute.json('/api/v2/client/status')
+                trust = substitute.json('/api/v2/group/trust')
+                self.native.verify_trust(trust, substitute.observed_pin, substitute.observed_issuer_pin)
+            except PackageError as refused:
+                # A pinned server's authenticated refusal retains its ordinary
+                # recovery path. Network and trust refusals leave the route unused.
+                if isinstance(refused, TransportError) and refused.status in (401, 403):
+                    raise
+                continue
+            return substitute, status, candidate, True
+        raise original_failure
 
     def enroll(self, bootstrap_path=None, confirmation=None, confirmed_utc=None):
         value = self.native.data
@@ -357,11 +412,13 @@ class Client:
         if self.native.data.get('revoked') or (recovery and recovery['state'] == 'revoked_or_replaced'):
             raise PackageError('credential_revoked')
         self.native.now()
-        transport = self.connect()
         try:
-            self._credential(transport.json('/api/v2/client/status'))
-            trust = transport.json('/api/v2/group/trust')
-            self.native.verify_trust(trust, transport.observed_pin, transport.observed_issuer_pin)
+            transport, status, route, trust_verified = self._authority_connection()
+            self._credential(status)
+            if not trust_verified:
+                trust = transport.json('/api/v2/group/trust')
+                self.native.verify_trust(trust, transport.observed_pin, transport.observed_issuer_pin)
+            self.route_address = route
             transport.pin = self.native.data['trust']['tls_pin']
             transport.pin_kind = self.native.data['trust'].get('pin_kind', 'leaf')
             if (self.recovery() or {}).get('state') == 'authority_expired':
@@ -482,6 +539,7 @@ class Client:
             files = page_view.read_package_tree(package)
             admit_page_package(self.native, fresh,
                                {'package': files, 'kiosk': {}, 'tv': {}})
+            report('verified', total)
             self.native.accept_page(fresh)
             page_view.install_page_for_display(package, fresh['metadata'], self.store,
                                                self.cache, mode=fresh['display']['mode'])
@@ -583,10 +641,18 @@ class Client:
             outbox.remove(body)
             sent.remove(key)
             raise
+        # A software report never changes the already queued publication receipt.
+        if (self.private / 'software-updates' / 'activation.json').is_file():
+            try:
+                from .software_update import report_runtime
+                report_runtime(self, package)
+            except Exception:
+                if self.audit:
+                    self.audit({'event': 'software_runtime_report_pending'})
 
     def flush_ready(self):
         # Accepted historical ready can drain after reboot without NEW admission authority.
-        transport = self.connect()
+        transport = self.connect(route=self.route_address) if self.route_address else self.connect()
         for body in list(self.native.data.get('outbox', [])):
             result = transport.json('/api/v2/client/receipts', body=body)
             fields(result, 'version receipt_id state')
@@ -701,7 +767,11 @@ def main():
                     stop = client.root / 'control/stop.request'
                     while native.process.poll() is None and not stop.exists():
                         try:
-                            client.flush_ready()
+                            try:
+                                client.flush_ready()
+                            except PackageError as error:
+                                if str(error) not in LAN_RETRY_ERRORS:
+                                    raise
                             client.synchronize()
                             target = client.active_publication()
                             if target is None:

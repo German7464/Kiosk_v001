@@ -1,9 +1,12 @@
 package org.kiosk.harness.delivery;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
+import org.json.JSONObject;
 import org.junit.*;
 import org.kiosk.harness.core.LocalView;
 import org.kiosk.harness.publishing.*;
@@ -180,6 +183,129 @@ public class PageReleaseProtocolTest {
             "projection",target.projection(),"metadata_sha256",target.metadataSha(),"metadata",target.metadata(),
             "display",target.configuration(),"publisher",proof);
     }
+
+    @Test public void visiblePackageReportsNewGenerationForAnIdenticalSignedVariant()throws Exception{
+        SoftwareKey root=new SoftwareKey(fixture.root()),signer=new SoftwareKey(fixture.device());
+        String keyId=PublisherAuthority.keyId(root.publicKey()),peer="a".repeat(64);
+        byte[] bootstrap=PublisherAuthority.canonical(m("version",n(1),"bootstrap_id","test-bootstrap",
+            "group_id",GROUP,"server_id","test-server","origin",ORIGIN,"tls_ca_pem","",
+            "group_key_id",keyId,"group_spki_base64",Base64.getEncoder().encodeToString(root.publicKey().getEncoded()),
+            "issued_at",n(NOW-10),"expires_at",n(NOW+1000)));
+        byte[] trust=PublisherAuthority.canonical(m("version",n(1),"group_id",GROUP,"generation",n(1),
+            "issued_at",n(NOW-10),"expires_at",n(NOW+1000),"servers",a(m("server_id","test-server",
+                "origin",ORIGIN,"tls_spki_sha256",peer,"roles",a("publisher")))));
+        byte[] trustResponse=PublisherAuthority.canonical(m("version",n(1),"key_id",keyId,
+            "algorithm","RSA3072-SHA256-PKCS1-v1_5","payload_base64",Base64.getEncoder().encodeToString(trust),
+            "signature_base64",Base64.getEncoder().encodeToString(root.sign(bytes("Kiosk/GroupTrust/v1\0"),trust))));
+        Map<String,Object> first=obj(fixture.document(),"plan"),next=copy(first);
+        next.put("parents",a(str(first,"id")));
+        next.put("id",planId(next));
+        Map<String,Object> firstAssignment=assignment(fixture,KIOSK_DEVICE,
+            proof(fixture,PublisherEnvelope.signPage(signer,first),a()));
+        Map<String,Object> nextAssignment=assignment(fixture,KIOSK_DEVICE,
+            proof(fixture,PublisherEnvelope.signPage(signer,next),a()));
+        nextAssignment.put("generation",n(2));
+        Map<String,byte[]> artifacts=fixture.files().get(KIOSK_DEVICE).packageFiles();
+        String packageId=fixture.targets().get(KIOSK_DEVICE).packageId();
+
+        class Wire implements DeliveryIO.Wire {
+            Map<String,Object> current=firstAssignment;
+            final List<JSONObject> receipts=new ArrayList<>();
+            int artifactCalls;
+            boolean corruptArtifact;
+            public NativeTransport.Response call(String path,String secret,byte[] body,int cap,NativeTransport.PeerPin pin)throws Exception{
+                if(path.equals("/api/v2/group/trust"))return new NativeTransport.Response(200,trustResponse,peer,"");
+                pin.require(peer,"");
+                if(path.equals("/api/v2/client/capabilities")){
+                    JSONObject capabilities=new JSONObject(new String(body,StandardCharsets.UTF_8));
+                    assertEquals(PageReleaseProtocol.rendererBuildId(PageReleaseProtocol.SHIPPED_JS_SHA256,
+                        PageReleaseProtocol.SHIPPED_CSS_SHA256), capabilities.getString("pages_renderer"));
+                    return new NativeTransport.Response(200,bytes("{}"),peer,"");
+                }
+                if(path.startsWith("/api/v2/client/assignment?"))
+                    return new NativeTransport.Response(200,PublisherAuthority.canonical(current),peer,"");
+                if(path.equals("/api/v2/client/progress")){
+                    JSONObject progress=new JSONObject(new String(body,StandardCharsets.UTF_8));
+                    ContentProgress.validate(progress);
+                    String ack=new JSONObject().put("version",1).put("sequence",progress.getLong("sequence"))
+                        .put("state","recorded").toString();
+                    return new NativeTransport.Response(200,bytes(ack),peer,"");
+                }
+                assertEquals("/api/v2/client/receipts",path);
+                receipts.add(new JSONObject(new String(body,StandardCharsets.UTF_8)));
+                return new NativeTransport.Response(200,bytes("{}"),peer,"");
+            }
+            public InputStream artifact(String path,String secret,long size,NativeTransport.PeerPin pin)throws IOException{
+                artifactCalls++;
+                String prefix="/api/v2/publications/"+packageId+"/package/";
+                assertTrue(path.startsWith(prefix));
+                byte[] payload=artifacts.get(path.substring(prefix.length()));
+                assertNotNull(payload);
+                assertEquals(size,payload.length);
+                if(corruptArtifact){payload=payload.clone();payload[0]^=1;}
+                return new ByteArrayInputStream(payload);
+            }
+        }
+        Wire wire=new Wire();
+        var store=new DeliveryClientRecoveryTest.Store();
+        var clock=new DeliveryClientRecoveryTest.Clock();
+        clock.now=NOW;
+        store.saved.put("bootstrap",new String(bootstrap,StandardCharsets.UTF_8)).put("confirmed_at",NOW)
+            .put("clock_boot",clock.boot()).put("secret","fixture-secret").put("credential","fixture-credential")
+            .put("credential_expires",NOW+172800).put("device",KIOSK_DEVICE);
+        var client=new DeliveryClient(null,store,ignored->wire,clock,(r,p,k,t)->{throw new AssertionError("Events capture");});
+        client.confirmPublisherRoot(Base64.getEncoder().encodeToString(root.publicKey().getEncoded()),keyId);
+        List<String> progress=new ArrayList<>();
+        client.setProgressListener(progress::add);
+        Map<String,Object> foreign=copy(firstAssignment);
+        foreign.put("device_id",TV_DEVICE);
+        wire.current=foreign;
+        assertThrows(PageReleaseProtocol.Refused.class,()->client.downloadPage(null));
+        assertTrue(progress.isEmpty());
+        assertEquals(0,wire.artifactCalls);
+
+        wire.current=firstAssignment;
+        long total=artifacts.values().stream().mapToLong(value->value.length).sum();
+        assertEquals(packageId,client.downloadPage(null).admission().packageId());
+        assertEquals(artifacts.size(),wire.artifactCalls);
+        assertEquals(List.of("waiting 0/"+total+" bytes.","downloading 0/"+total+" bytes.",
+            "downloaded "+total+"/"+total+" bytes.","verified "+total+"/"+total+" bytes."),progress);
+        assertTrue(wire.receipts.isEmpty());
+        client.queueReady(packageId,"kiosk","view-session");
+        assertEquals(1,client.flush());
+        assertEquals(1,wire.receipts.get(0).getLong("generation"));
+
+        progress.clear();
+        wire.corruptArtifact=true;
+        assertThrows(PageReleaseProtocol.Refused.class,()->client.downloadPage(null));
+        assertEquals(List.of("waiting 0/"+total+" bytes.","downloading 0/"+total+" bytes.",
+            "downloaded "+total+"/"+total+" bytes.","Retry verified download; check server content."),progress);
+        assertEquals(1,wire.receipts.size());
+        assertEquals(1,store.saved.getJSONObject("accepted").getJSONObject(packageId).getLong("generation"));
+
+        progress.clear();
+        wire.corruptArtifact=false;
+        int priorCalls=wire.artifactCalls;
+        wire.current=nextAssignment;
+        assertNull(client.downloadPage(packageId).admission());
+        assertEquals(priorCalls,wire.artifactCalls);
+        assertTrue(progress.isEmpty());
+        assertEquals(str(next,"id"),store.saved.getJSONObject("publisher_anchor").getJSONArray("heads").getString(0));
+        client.queueReady(packageId,"kiosk","view-session");
+        assertEquals(1,client.flush());
+        assertEquals(2,wire.receipts.get(1).getLong("generation"));
+        assertEquals(packageId,wire.receipts.get(1).getString("package_id"));
+        assertNull(client.downloadPage(packageId).admission());
+        client.queueReady(packageId,"kiosk","view-session");
+        assertEquals(0,client.flush());
+
+        nextAssignment.put("generation",n(1));
+        assertEquals("display_profile_conflict",
+            assertThrows(IOException.class,()->client.downloadPage(packageId)).getMessage());
+        assertEquals(2,store.saved.getJSONObject("accepted").getJSONObject(packageId).getLong("generation"));
+        assertEquals(priorCalls,wire.artifactCalls);
+        client.closeProgress();
+    }
     private static PageReleaseProtocol.PageAdmission admit(Fixture value,String device,Map<String,Object> proof,
             PageReleaseProtocol.Files files,Set<String> heads)throws Exception{
         TargetData target=value.targets().get(device);
@@ -270,6 +396,18 @@ public class PageReleaseProtocolTest {
         assertEquals(target.destination(),str(kiosk,"destination"));assertEquals(target.metadataSha(),str(kiosk,"metadata_sha256"));
         assertEquals(LocalView.digest(target.content()),str(kiosk,"content_sha256"));
         assertEquals(target.renderer(),str(kiosk,"renderer"));
+        for(Object item:array(summary.get("targets"))){
+            Map<String,Object> facts=object(item);
+            byte[] content=fixture.targets().get(str(facts,"device_id")).content();
+            Map<String,Object> data=object(parse(content,PageReleaseProtocol.MAX_DOCUMENT));
+            Map<String,Object> page=obj(data,"page");
+            assertEquals(page.get("start_page"),facts.get("start_page"));
+            assertEquals((long)array(page.get("pages")).size(),facts.get("page_count"));
+            assertEquals((long)obj(page,"blocks").size(),facts.get("block_count"));
+            assertEquals((long)obj(page,"datasets").size(),facts.get("dataset_count"));
+            assertEquals((long)array(data.get("events")).size(),facts.get("event_count"));
+            assertTrue((Long)facts.get("page_count")>0);
+        }
     }
 
     @Test public void structuralPublishReviewRederivesEveryTargetAndRefusesSubstitution()throws Exception{

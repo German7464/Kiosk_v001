@@ -14,9 +14,15 @@ Responder is opt-in and owned by the normal server lifecycle, with bounded cance
 
 ## Security and client behavior
 
-Every result is an UNTRUSTED hint, including nonce-matched replies. Nonce correlation prevents stale accidental matches; it is not sender authentication. Display label/origin as escaped plain text. Deduplicate by exact origin, cap32 entries, retain only during the search/selection window. Never send enrollment, credentials or public bootstrap automatically to a discovered endpoint. Never import trust, accept a signing key from discovery, open a browser or fetch any URL just because it appeared.
+Every result is an UNTRUSTED hint, including nonce-matched replies. Nonce correlation prevents stale accidental matches. Display label/origin as escaped plain text. Deduplicate manual results by exact origin, cap32 entries and retain them only during the search/selection window. A discovery reply alone never permits enrollment, credential transfer, public bootstrap import, trust changes, browser navigation or URL fetching.
 
 Explicit selection only fills the manual-address input of an unconfigured connection. Existing independent public-bootstrap SHA256/facts confirmation and authenticated TLS/native pairing remain mandatory. Selecting a mismatched origin is rejected by the existing manual flow before enrollment. Saved configurations and accepted content are never replaced by discovery. Search cancellation/window close closes its socket; repeated clicks cannot fork concurrent searches or block the UI. No result explains how to enter a manual address. Android will use the same authority separation and its own physical acceptance after server/Windows review.
+
+## Recovery for an enrolled display
+
+After a connection failure, an enrolled native display with an existing TLS pin can use the same search to try up to three distinct IPv4 reply sources advertising its exact saved origin. A candidate is a temporary TCP route to the saved HTTPS port. TLS checks the saved IP identity against the bootstrap CA and the existing leaf or issuer pin before sending credentials. The original HTTP Host, signed GroupTrust and monotonic authority checks still apply. Promote the route in memory after successful signed trust validation. Startup can rediscover it again. A failed candidate leaves the verified display and enrollment available.
+
+For the Content side of the Maintenance host, set `LAN_DISCOVERY.enabled` to true, set `origin` to the exact existing Content origin and supply a short public `label`. The origin must identify a non-loopback IPv4 address. This opts into UDP 47751 discovery and an IPv4 wildcard HTTPS listener. Restrict access to the intended LAN using the host's firewall policy. Keep the original certificate, group and signed origin. UI discovery during first-run setup still stages a manual address. The browser and embedded administrative WebViews use their normal URL and DNS resolution.
 
 ## Evidence boundary
 

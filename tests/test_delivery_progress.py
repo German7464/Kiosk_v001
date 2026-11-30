@@ -135,6 +135,36 @@ class ProgressTests(unittest.TestCase):
 
 
 class ReporterTests(unittest.TestCase):
+    def test_pages_incompatible_hint_rechecks_native_protocol_and_posts_exact_binding(self):
+        target = dict(version=1, device_id='device', group_id='group', generation=2,
+                      package_id='a'*64, kind='page')
+        posted = threading.Event()
+        transport = Mock()
+        def request(path, **kwargs):
+            if path.startswith('/api/v2/client/assignment?'):
+                raise TransportError('requires_update', 409)
+            if not kwargs:
+                return target
+            body = kwargs['body']
+            posted.set()
+            return dict(version=1, sequence=body['sequence'], state='recorded')
+        transport.json = Mock(side_effect=request)
+        with tempfile.TemporaryDirectory() as folder:
+            reporter = Reporter(Path(folder)/'sequence.json')
+            self.addCleanup(reporter.close)
+            reporter.offer(transport, dict(version=1, device_id='device', group_id='group'),
+                           reporter.begin(), 'incompatible', error='requires_update')
+            self.assertTrue(posted.wait(2))
+            discovery, assignment, progress = transport.json.call_args_list
+            self.assertEqual(discovery.args, ('/api/v2/client/progress',))
+            self.assertIn('display_protocol=display-profile-v2', assignment.args[0])
+            self.assertIn('pages_renderer=', assignment.args[0])
+            body = progress.kwargs['body']
+            self.assertNotIn('kind', body)
+            self.assertEqual(body['generation'], 2)
+            self.assertEqual(body['package_id'], target['package_id'])
+            self.assertEqual(body['state'], 'incompatible')
+
     def test_incompatible_discovery_race_does_not_label_new_compatible_assignment(self):
         calls = []
         target = dict(version=1, device_id='device', group_id='group', generation=2, package_id='a'*64)

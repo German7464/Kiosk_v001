@@ -56,6 +56,31 @@ public class NativeTransportTest {
         java.security.KeyPair rotated=gen.generateKeyPair();Connection next=new Connection(new URL(b.origin()),rotated.getPublic(),issuerKey.getPublic());
         NativeTransport t2=new NativeTransport(b,u->next);assertEquals(issuer,t2.call("/api/version",null,null,100,PeerPin.issuer(issuer)).issuerSha256());
     }
+    @Test public void autoReconnectOnlyEligibleIpv4BootstrapOrigins() throws Exception {
+        for (String host : java.util.List.of("0.0.0.0", "127.0.0.1", "224.0.0.1", "server.test",
+                "[::1]", "192.168.001.20", "192.168.0.256")) {
+            assertFalse(host, LanReconnect.eligibleOrigin("https://" + host + ":24443"));
+        }
+        assertTrue(LanReconnect.eligibleOrigin("https://192.168.1.124:24443"));
+    }
+
+    @Test public void routedConnectionKeepsOriginalAuthorityAndRejectsRedirect() throws Exception {
+        var fixture = anchor();
+        var b = new DeliveryProtocol.Bootstrap(fixture.id(), fixture.group(), fixture.server(),
+                "https://192.168.1.124:24443", fixture.ca(), fixture.keyId(), fixture.key(),
+                fixture.issued(), fixture.expires());
+        Connection c = new Connection(new URL(b.origin()), b.key());
+        c.code = 302;
+        Inet4Address peer = (Inet4Address) InetAddress.getByName("192.168.2.22");
+        NativeTransport t = new NativeTransport(b, url -> {
+            assertEquals("https://192.168.2.22:24443/api/v2/group/trust", url.toString());
+            return c;
+        }, peer, PeerPin.leaf(LocalView.digest(b.key().getEncoded())));
+        refused(() -> t.call("/api/v2/group/trust", null, null, 100, null));
+        assertEquals("192.168.1.124:24443", c.getRequestProperty("Host"));
+        assertFalse(c.getInstanceFollowRedirects());
+        assertTrue(c.disconnected);
+    }
     @Test public void metadataCapOriginEscapeAndExactRequestBody()throws Exception{
         var b=anchor();Connection c=new Connection(new URL(b.origin()),b.key());NativeTransport t=new NativeTransport(b,u->c);
         refused(()->t.call("//other.invalid/",null,null,100,null));refused(()->t.call("/api/version",null,null,2,null));
