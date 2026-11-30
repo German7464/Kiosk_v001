@@ -1,6 +1,6 @@
 # MVP progress
 
-- Branch `MVP`; source candidate is this commit. Its parent integration is `f792dd4d0ee5ec95a211c7474bfff50fb5326c63`.
+- Branch `MVP`; the published source and artifact candidate is `f78c399e00dadbf2752904d464c5c9a1a3c083cb`.
 - Git recovery `recovery/mvp-20261201` matches `5c9f955f153dc7960bafdfd515568b7a228cfb79`. The original checkout, specification and stage ledger are intact.
 - [Artifact index and launch/rollback](C:/Users/-/KioskDevelopment/mvp-feed-20261201/evidence/README.md).
 - Signed two-target release, isolated draft save, reactions, feedback retry and rejection of changed prepared media passed the automated journey. [Integrated results](C:/Users/-/KioskDevelopment/mvp-feed-20261201/evidence/integrated-source/results.json) and [final changed-scope checks](C:/Users/-/KioskDevelopment/mvp-feed-20261201/evidence/final-mvp-checks/results.json).
