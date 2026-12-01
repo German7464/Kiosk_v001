@@ -97,7 +97,7 @@ def token():
 @guarded
 def onboarding(operation):
     service = current_app.extensions.get('device_onboarding')
-    if service is None or operation not in ('start', 'poll', 'exchange', 'finish'):
+    if service is None or operation not in ('start', 'arm', 'poll', 'exchange', 'finish'):
         raise DeliveryError('onboarding_unavailable', 404)
     if request.host_url.rstrip('/') != state().configuration()['origin']:
         raise DeliveryError('onboarding_origin_refused', 403)

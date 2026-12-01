@@ -1,10 +1,12 @@
 # MVP progress
 
-- Branch `MVP` has the J-PAKE candidate based on device-access commit `fdb1e82eb0c48a66592b0d3eb119a78fc9434f0c`. The Git recovery ref remains at `9dda979`.
-- First connection now generates a QR and fourteen digits on the new device. Group-authorized approval allows one J-PAKE attempt across connections. The verified site profile unlocks only the approved choices.
-- Repeat sign-in, explicit logout/forget and the independent bootstrap fallback remain available. Signed Events v1 now remains available to a Pages-capable probe when no page is assigned.
-- Windows native TLS confirmed all three actions with a simulated trusted phone. Notebook WebView2 reopened the same local TV view twice. Native delivery kept its device identity and HTTPS authority across a loopback listener address move.
-- The final universal APK v6 completed first setup and action selection on the Android 17 emulator. The signed Events TV marker survived a cold reopen with its Content route disconnected.
-- Moto g85 serial `ZY22KDWDNH` retained its encrypted registration and exact files across the update to v6. The physical phone was used for upgrade qualification.
-- [Artifacts, scoped evidence and hashes](C:/Users/-/KioskDevelopment/mvp-device-access-20261201/evidence/ONBOARDING.md) and [setup and upgrade](MVP_DEVICE_ACCESS.md). The specification and stage ledger remain intact.
-- Next: verify on the target LAN with the actual approving phone and Xiaomi TV. Confirm the QR camera path, Windows kiosk touch and live DHCP/discovery. Reliable context telemetry is unavailable.
+- Branch `MVP` started this block clean at `d54d24e72cf6b203b978180101538d1aec259464`, preserved as `recovery/mvp-short-code-20261201`.
+- First connection now uses a server-reserved two-digit group slot and a four-symbol device-generated J-PAKE secret. The QR includes the full request ID.
+- The signed-in phone reviews one exact request and the new device keeps the approved choice of sign-in, Kiosk or TV.
+- Fourteen-digit onboarding, ten-digit repeat sign-in, the independent bootstrap fallback and retained registrations keep their existing routes.
+- Focused source checks cover joint QR/manual attempt limits, a leading zero, replay, isolated slot selection, expiry and slot reuse.
+- Final artifacts and evidence are recorded in the [qualification index](C:/Users/-/KioskDevelopment/mvp-short-code-20261201/evidence/ONBOARDING.md). See the [setup and upgrade instructions](MVP_DEVICE_ACCESS.md).
+- On the two Android 17 AVDs the signed-in phone approved only the selected short-code request. The intended target joined in Kiosk mode. The unselected request remained pending.
+- The displayed QR decoded to the exact ID and code. Its decoded payload completed TV enrollment through the installed WebView. The virtual camera did not decode its preview. A reused slot rejected the previous QR ID.
+- PC4 timed out on SSH connection. PC5 timed out on the SSH banner. Physical devices were excluded.
+- Next: verify interactive Windows on the assigned VMs after SSH access is restored. The virtual camera check remains open. Reliable context telemetry is unavailable.

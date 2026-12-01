@@ -32,8 +32,12 @@ final class JoinPake {
 
     JoinPake(String role, String otherRole, String context, char[] password) throws IOException {
         require(role.matches("[a-z]{1,16}") && otherRole.matches("[a-z]{1,16}"));
-        require(!role.equals(otherRole) && context.matches("[0-9a-f]{64}") && password.length == 8);
-        for (char digit : password) require(digit >= '0' && digit <= '9');
+        require(!role.equals(otherRole) && context.matches("[0-9a-f]{64}"));
+        boolean legacy = password.length == 8;
+        require(legacy || password.length == 4);
+        for (char symbol : password) {
+            require(legacy ? symbol >= '0' && symbol <= '9' : JoinOnboarding.ALPHABET.indexOf(symbol) >= 0);
+        }
         this.context = context;
         this.peer = otherRole + ":" + context;
         this.participant = new JPAKEParticipant(role + ":" + context, password, JPAKEPrimeOrderGroups.NIST_3072);

@@ -13,7 +13,8 @@ import secrets
 
 from flask import current_app, g, jsonify, render_template, request, Response, session
 
-from kiosk.delivery.protocol import fields
+from kiosk.delivery.onboarding import split_code
+from kiosk.delivery.protocol import DeliveryError, fields
 from kiosk.display.qr_pairing import qr_png_bytes
 from . import permissions, sessions
 from .content import ContentRefused
@@ -28,7 +29,6 @@ MAX_PENDING = 256
 TOKEN = re.compile(r'[0-9a-f]{64}')
 CODE = re.compile(r'[0-9]{10}')
 JOIN_ID = re.compile(r'[0-9a-f]{32}')
-JOIN_CODE = re.compile(r'[0-9]{14}')
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS access_vouchers (
     digest TEXT PRIMARY KEY, device TEXT NOT NULL, registration TEXT NOT NULL,
@@ -378,11 +378,18 @@ def register(app, store, *, guard, body, terminal_id, csrf_token, require, disca
         if limiter.reserve(request.remote_addr or 'unknown', approver['user_id']):
             raise MaintenanceError('device_access_attempt_limit', 429)
 
-    def phone_join(code, approver):
-        if not isinstance(code, str) or not JOIN_CODE.fullmatch(code):
-            raise MaintenanceError('onboarding_code_refused', 403)
+    def phone_join(code, approver, identity=None):
+        try:
+            locator, _ = split_code(code)
+        except DeliveryError as error:
+            raise MaintenanceError(error.code, error.status) from None
+        selector = dict(locator=locator)
+        if identity is not None:
+            if not isinstance(identity, str) or not JOIN_ID.fullmatch(identity):
+                raise MaintenanceError('onboarding_input_refused')
+            selector['id'] = identity
         content = current_app.extensions['maintenance_content']
-        exact = content.device_onboarding('review', {'locator': code[:6]})
+        exact = content.device_onboarding('review', selector)
         if exact['group'] != current_app.extensions['maintenance_authority'].group_id:
             raise MaintenanceError('device_access_group_refused', 403)
         with store.connection(write=False) as db:
@@ -394,7 +401,11 @@ def register(app, store, *, guard, body, terminal_id, csrf_token, require, disca
         authority = current_app.extensions['maintenance_authority']
         approver = require(permissions.DEVICE_ENROLL, group=authority.group_id)
         limited(approver)
-        return jsonify(phone_join(json_body('code')['code'], approver))
+        value = body(2048)
+        fields(value, 'code id' if 'id' in value else 'code')
+        if 'id' in value and value['id'] is None:
+            raise MaintenanceError('onboarding_input_refused')
+        return jsonify(phone_join(value['code'], approver, value.get('id')))
 
     @route('onboarding/approve')
     def join_approve():
@@ -405,7 +416,7 @@ def register(app, store, *, guard, body, terminal_id, csrf_token, require, disca
         authority = current_app.extensions['maintenance_authority']
         approver = require(permissions.DEVICE_ENROLL, group=authority.group_id)
         limited(approver)
-        exact = phone_join(value['code'], approver)
+        exact = phone_join(value['code'], approver, value['id'])
         if not hmac.compare_digest(exact['id'], value['id']):
             raise MaintenanceError('device_access_binding_refused', 403)
         ca_path = Path(app.config.get('ONBOARDING_MAINTENANCE_CA_FILE') or app.config['CONTENT_CA_FILE'])

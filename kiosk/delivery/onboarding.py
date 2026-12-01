@@ -23,8 +23,11 @@ CLOCK_WINDOW = 3600
 MAX_REQUESTS = 256
 MAX_PEERS = 8
 LABEL = re.compile(r'[A-Za-z0-9 ._-]{1,48}')
-LOCATOR = re.compile(r'[0-9]{6}')
-HUMAN_CODE = re.compile(r'[0-9]{14}')
+LEGACY_LOCATOR = re.compile(r'[0-9]{6}')
+LOCATOR = re.compile(r'(?:[0-9]{2}|[0-9]{6})')
+LEGACY_CODE = re.compile(r'[0-9]{14}')
+SHORT_CODE = re.compile(r'([0-9]{2}) ?([ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4})',
+                        re.IGNORECASE | re.ASCII)
 IDENTITY = re.compile(r'[0-9a-f]{32}')
 FRAME = re.compile(r'[A-Za-z0-9:,-]{1,5700}')
 SCHEMA = """
@@ -37,6 +40,7 @@ CREATE TABLE IF NOT EXISTS device_onboarding (
  ticket_digest TEXT, action TEXT
 );
 CREATE INDEX IF NOT EXISTS device_onboarding_open_locator ON device_onboarding(locator, expires);
+CREATE INDEX IF NOT EXISTS device_onboarding_group_locator ON device_onboarding(group_id, locator, expires);
 """
 
 
@@ -51,8 +55,20 @@ def b64(value):
 
 
 def exchange_context(values):
-    return sha256('\n'.join(values[key] for key in ('id', 'device_id', 'locator', 'label'))
-                  .encode('ascii')).hexdigest()
+    parts = [values[key] for key in ('id', 'device_id', 'locator', 'label')]
+    if values.get('version') == 2:
+        parts = ['kiosk-onboarding-v2', *parts, values['group']]
+    return sha256('\n'.join(parts).encode('utf-8')).hexdigest()
+
+
+def split_code(value):
+    if isinstance(value, str):
+        short = SHORT_CODE.fullmatch(value)
+        if short:
+            return short[1], short[2].upper()
+        if LEGACY_CODE.fullmatch(value):
+            return value[:6], value[6:]
+    raise DeliveryError('onboarding_code_refused', 403)
 
 
 class ApproverPeer:
@@ -152,41 +168,85 @@ class Onboarding:
     def start(self, value):
         if not self.path.is_file():
             raise DeliveryError('onboarding_unavailable', 503)
-        fields(value, 'id device_id locator label round1')
+        short = 'version' in value
+        fields(value, 'version id device_id label' if short else 'id device_id locator label round1')
+        if short and (type(value['version']) is not int or value['version'] != 2):
+            raise DeliveryError('onboarding_input_refused')
         identity = checked(IDENTITY, value['id'])
         device = checked(IDENTITY, value['device_id'])
-        locator = checked(LOCATOR, value['locator'])
+        locator = checked(LEGACY_LOCATOR, value['locator']) if not short else None
         label = checked(LABEL, value['label'])
-        checked(FRAME, value['round1'])
-        context = exchange_context(value)
-        now = int(self.delivery.clock())
+        if not short:
+            checked(FRAME, value['round1'])
         config = self.delivery.configuration()
+        group = config['group_id']
         raw = encode(value)
         with self.delivery.connection() as db:
+            now = int(self.delivery.clock())
             existing = db.execute('SELECT * FROM device_onboarding WHERE id=?', (identity,)).fetchone()
             if existing is not None:
                 if existing['expires'] <= now:
                     raise DeliveryError('onboarding_expired', 410)
-                if bytes(existing['request']) != raw:
+                original = decode(bytes(existing['request']))
+                if original.get('version') == 2:
+                    original.pop('round1', None)
+                if (original != value or existing['group_id'] != group
+                        or existing['origin'] != config['origin']):
                     raise DeliveryError('onboarding_request_changed', 409)
                 if existing['phase'] in ('consumed', 'refused'):
                     raise DeliveryError('onboarding_used', 409)
+                if short:
+                    return dict(version=2, state='reserved', locator=existing['locator'],
+                                group=group, expires=existing['expires'], interval=3)
                 return dict(version=1, state='pending', expires=existing['expires'], interval=3)
             db.execute('DELETE FROM device_onboarding WHERE expires<=?', (now - CLOCK_WINDOW,))
             if db.execute('SELECT 1 FROM devices WHERE device_id=?', (device,)).fetchone():
                 raise DeliveryError('onboarding_device_exists', 409)
-            if db.execute('SELECT 1 FROM device_onboarding WHERE locator=? AND expires>?',
-                          (locator, now - CLOCK_WINDOW)).fetchone():
-                raise DeliveryError('onboarding_locator_in_use', 409)
-            if db.execute('SELECT COUNT(*) FROM device_onboarding').fetchone()[0] >= MAX_REQUESTS:
-                raise DeliveryError('onboarding_capacity', 429)
+            if short:
+                occupied = {row['locator'] for row in db.execute(
+                    'SELECT locator FROM device_onboarding '
+                    'WHERE group_id=? AND length(locator)=2 AND expires>?', (group, now))}
+                locator = next((f'{number:02d}' for number in range(100)
+                                if f'{number:02d}' not in occupied), None)
+                if locator is None:
+                    raise DeliveryError('onboarding_slots_full', 429)
+                context = exchange_context(dict(value, locator=locator, group=group))
+            else:
+                if db.execute('SELECT 1 FROM device_onboarding WHERE group_id=? AND locator=? AND expires>?',
+                              (group, locator, now - CLOCK_WINDOW)).fetchone():
+                    raise DeliveryError('onboarding_locator_in_use', 409)
+                if db.execute('SELECT COUNT(*) FROM device_onboarding '
+                              'WHERE group_id=? AND length(locator)=6', (group,)).fetchone()[0] >= MAX_REQUESTS:
+                    raise DeliveryError('onboarding_capacity', 429)
+                context = exchange_context(value)
             until = now + LIFETIME
             db.execute('INSERT INTO device_onboarding '
                        '(id,device_id,locator,label,context,group_id,origin,request,expires,phase) '
                        'VALUES(?,?,?,?,?,?,?,?,?,?)',
-                       (identity, device, locator, label, context, config['group_id'],
-                        config['origin'], raw, until, 'pending'))
+                       (identity, device, locator, label, context, group, config['origin'],
+                        raw, until, 'reserved' if short else 'pending'))
+        if short:
+            return dict(version=2, state='reserved', locator=locator, group=group,
+                        expires=until, interval=3)
         return dict(version=1, state='pending', expires=until, interval=3)
+
+    def arm(self, value):
+        fields(value, 'id round1')
+        identity = checked(IDENTITY, value['id'])
+        frame = checked(FRAME, value['round1'])
+        config = self.delivery.configuration()
+        with self.delivery.connection() as db:
+            row = self._row(db, identity)
+            request = decode(bytes(row['request']))
+            if (request.get('version') != 2 or row['group_id'] != config['group_id']
+                    or row['origin'] != config['origin']):
+                raise DeliveryError('onboarding_binding_refused', 403)
+            if row['phase'] == 'reserved':
+                db.execute("UPDATE device_onboarding SET phase='pending', request=? WHERE id=?",
+                           (encode(dict(request, round1=frame)), identity))
+            elif row['phase'] != 'pending' or request['round1'] != frame:
+                raise DeliveryError('onboarding_used', 409)
+        return dict(version=2, state='pending', expires=row['expires'], interval=3)
 
     def _profiles(self, db):
         result = {}
@@ -198,14 +258,22 @@ class Onboarding:
         return result
 
     def review(self, value):
-        fields(value, 'locator')
+        fields(value, 'locator id' if 'id' in value else 'locator')
         locator = checked(LOCATOR, value['locator'])
+        config = self.delivery.configuration()
         with self.delivery.connection(write=False) as db:
-            located = db.execute('SELECT id FROM device_onboarding WHERE locator=? ORDER BY expires DESC',
-                                 (locator,)).fetchone()
-            if located is None:
+            if 'id' in value:
+                row = self._row(db, checked(IDENTITY, value['id']))
+            else:
+                located = db.execute('SELECT id FROM device_onboarding '
+                                     'WHERE group_id=? AND origin=? AND locator=? ORDER BY expires DESC',
+                                     (config['group_id'], config['origin'], locator)).fetchone()
+                if located is None:
+                    raise DeliveryError('onboarding_code_refused', 404)
+                row = self._row(db, located['id'])
+            if (row['locator'] != locator or row['group_id'] != config['group_id']
+                    or row['origin'] != config['origin'] or row['phase'] == 'reserved'):
                 raise DeliveryError('onboarding_code_refused', 404)
-            row = self._row(db, located['id'])
             if row['phase'] != 'pending':
                 raise DeliveryError('onboarding_attempt_limit', 429)
             modes = sorted(self._profiles(db))
@@ -215,7 +283,7 @@ class Onboarding:
     def approve(self, value):
         fields(value, 'id code site login')
         identity = checked(IDENTITY, value['id'])
-        code = checked(HUMAN_CODE, value['code'])
+        locator, password = split_code(value['code'])
         site = value['site']
         fields(site, 'maintenance_origin maintenance_ca publisher_root')
         config = self.delivery.configuration()
@@ -244,7 +312,7 @@ class Onboarding:
                 row = self._row(db, identity)
                 if row['phase'] != 'pending':
                     raise DeliveryError('onboarding_attempt_limit', 429)
-                if (row['locator'] != code[:6] or row['group_id'] != config['group_id']
+                if (row['locator'] != locator or row['group_id'] != config['group_id']
                         or row['origin'] != config['origin']):
                     raise DeliveryError('onboarding_binding_refused', 403)
                 modes = self._profiles(db)
@@ -258,7 +326,7 @@ class Onboarding:
                            (attempt, encode(dict(modes, login=login is not None)), identity))
             try:
                 request = decode(bytes(row['request']))
-                peer = self.peer(self.path, row['context'], code[6:], request['round1'])
+                peer = self.peer(self.path, row['context'], password, request['round1'])
                 with self.delivery.connection() as db:
                     db.execute("UPDATE device_onboarding SET phase='exchange', peer_frames=? WHERE id=?",
                                (encode(peer.frames), identity))

@@ -18,6 +18,15 @@ public class DeviceAccessNativeTest {
         }
     }
 
+    @Test public void scannerPreservesBothConnectionVersionsAndFullShortRequestIdentity() {
+        String pending = "KIOSK JOIN 2\n" + "09".repeat(16) + "\n07K7XM";
+        assertTrue(DeviceAccessNative.validScan(pending));
+        assertTrue(DeviceAccessNative.validScan("kiosk-device-join:01234567890123"));
+        assertFalse(DeviceAccessNative.validScan("07K7XM"));
+        assertFalse(DeviceAccessNative.validScan(pending.replace("09".repeat(16) + "\n", "")));
+        assertFalse(DeviceAccessNative.validScan("https://example.test/" + pending));
+    }
+
     @Test public void acceptsOnlyVersionedFixedVoucherResponse() throws Exception {
         assertEquals(VOUCHER, DeviceAccessNative.parseVoucher(bytes("{\"version\":1,\"voucher\":\"" + VOUCHER + "\"}")));
         for (String invalid : new String[]{

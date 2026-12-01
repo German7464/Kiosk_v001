@@ -21,7 +21,8 @@ public class JoinPakeTest {
     private static final String CONTEXT = "cd".repeat(32);
     private static final String TARGET = "target:" + CONTEXT;
     private static final String APPROVER = "approver:" + CONTEXT;
-    private static final String CODE = "01825324";
+    private static final String CODE = "K7XM";
+    private static final String REQUEST = "11".repeat(16), DEVICE = "22".repeat(16);
     private static final byte[] NONCE = Base64.getDecoder().decode("AQIDBAUGBwgJCgsM");
 
     @Test public void exactCodeAndConfirmedPeerOpenAuthenticatedBundle() throws Exception {
@@ -35,7 +36,7 @@ public class JoinPakeTest {
     }
 
     @Test public void wrongCodeNeverConfirms() throws Exception {
-        var fixture = exchange("91825324",CODE);
+        var fixture = exchange("M7XM", CODE);
         assertThrows(CryptoException.class,
             ()->fixture.approver.validateRound3PayloadReceived(round3(fixture.targetConfirmation),fixture.approverMaterial));
         assertThrows(CryptoException.class,
@@ -60,6 +61,18 @@ public class JoinPakeTest {
     }
 
     @Test public void QRAndManualCodeHaveOneExactAsciiShape() {
+        String shortQr = "KIOSK JOIN 2\n" + REQUEST + "\n07K7XM";
+        assertTrue(JoinOnboarding.validScan(shortQr));
+        assertFalse(JoinOnboarding.validScan(shortQr.replace(REQUEST, "a1")));
+        assertFalse(JoinOnboarding.validScan(shortQr + "\n"));
+        assertFalse(JoinOnboarding.validScan(shortQr.replace("07K7XM", "07 K7XM")));
+        assertFalse(JoinOnboarding.validScan("kiosk-device-join:07K7XM"));
+        assertTrue(JoinOnboarding.validCode("07K7XM"));
+        assertTrue(JoinOnboarding.validCode("07 k7xm"));
+        assertFalse(JoinOnboarding.validCode("7K7XM"));
+        assertFalse(JoinOnboarding.validCode("07 I0O1"));
+        assertFalse(JoinOnboarding.validCode("07  K7XM"));
+        assertFalse(JoinOnboarding.validCode("07K7Xſ"));
         assertTrue(JoinOnboarding.validScan("kiosk-device-join:01234567890123"));
         assertTrue(JoinOnboarding.validCode("01234567890123"));
         assertFalse(JoinOnboarding.validScan("kiosk-device-join:01234567890123\n"));
@@ -68,31 +81,67 @@ public class JoinPakeTest {
         assertFalse(JoinOnboarding.validCode("０1234567890123"));
     }
 
-    @Test public void targetDisplaysExactlyTheLocallyGeneratedCodeAfterValidStart() throws Exception {
-        assertTrue(JoinOnboarding.validCode(new String(JoinOnboarding.generateCode())));
-        String accepted = "{\"version\":1,\"state\":\"pending\",\"expires\":1060,\"interval\":3}";
+    @Test public void targetDisplaysServerNumberAndLocalSecretAfterActivation() throws Exception {
+        assertEquals(32, JoinOnboarding.ALPHABET.length());
+        assertTrue(JoinOnboarding.validCode("07" + new String(JoinOnboarding.generateSecret())));
+        String input = "{\"version\":2,\"state\":\"reserved\",\"locator\":\"07\","
+            + "\"group\":\"example-group\",\"expires\":1060,\"interval\":3}";
+        var booked = JoinOnboarding.reservation(parsed(input), 1000);
+        assertEquals("07", booked.locator());
+        String accepted = "{\"version\":2,\"state\":\"pending\",\"expires\":1060,\"interval\":3}";
         var code = new AtomicReference<JoinOnboarding.PendingCode>();
-        assertEquals(1060, JoinOnboarding.announceStarted(
-            DeliveryProtocol.json(accepted.getBytes(StandardCharsets.US_ASCII),256),
-            "01234567890123".toCharArray(),1000,()->false,code::set));
+        assertEquals(1060, JoinOnboarding.announceArmed(parsed(accepted), REQUEST, booked,
+            CODE.toCharArray(), 1000, () -> false, code::set));
         assertNotNull(code.get());
-        assertEquals("01234567890123",code.get().digits);
-        assertEquals("kiosk-device-join:01234567890123",code.get().qr);
-        assertEquals(1060,code.get().expires);
+        assertEquals("07 K7XM", code.get().displayCode);
+        assertEquals("KIOSK JOIN 2\n" + REQUEST + "\n07K7XM", code.get().qr);
+        assertEquals(1060, code.get().expires);
+        assertThrows(Exception.class, () -> JoinOnboarding.reservation(parsed(input.replace("\"07\"", "7")), 1000));
+        assertThrows(Exception.class, () -> JoinOnboarding.reservation(parsed(input.replace("example-group", "other/group")), 1000));
     }
 
-    @Test public void targetNeverDisplaysCodeForExpiredMalformedOrCancelledStart() throws Exception {
-        String accepted = "{\"version\":1,\"state\":\"pending\",\"expires\":1060,\"interval\":3}";
-        var start = DeliveryProtocol.json(accepted.getBytes(StandardCharsets.US_ASCII),256);
-        var rejected = DeliveryProtocol.json(accepted.replace("pending","exchange")
-            .getBytes(StandardCharsets.US_ASCII),256);
-        char[] testCode = "01234567890123".toCharArray();
-        assertThrows(Exception.class,()->JoinOnboarding.announceStarted(
-            start,testCode,1060,()->false,code->fail("Expired code exposed")));
-        assertThrows(Exception.class,()->JoinOnboarding.announceStarted(
-            rejected,testCode,1000,()->false,code->fail("Unconfirmed code exposed")));
-        assertThrows(Exception.class,()->JoinOnboarding.announceStarted(
-            start,testCode,1000,()->true,code->fail("Cancelled code exposed")));
+    @Test public void targetNeverDisplaysCodeForExpiredMalformedOrCancelledRequest() throws Exception {
+        String accepted = "{\"version\":2,\"state\":\"pending\",\"expires\":1060,\"interval\":3}";
+        var booked = new JoinOnboarding.Reservation("07", "example-group", 1060);
+        char[] testCode = CODE.toCharArray();
+        assertThrows(Exception.class, () -> JoinOnboarding.announceArmed(
+            parsed(accepted), REQUEST, booked, testCode, 1060, () -> false, code -> fail("Expired code exposed")));
+        assertThrows(Exception.class, () -> JoinOnboarding.announceArmed(
+            parsed(accepted.replace("pending", "exchange")), REQUEST, booked, testCode,
+            1000, () -> false, code -> fail("Unconfirmed code exposed")));
+        assertThrows(Exception.class, () -> JoinOnboarding.announceArmed(
+            parsed(accepted.replace("1060", "1061")), REQUEST, booked, testCode,
+            1000, () -> false, code -> fail("Code exposed after reservation changed")));
+        assertThrows(Exception.class, () -> JoinOnboarding.announceArmed(
+            parsed(accepted), REQUEST, booked, testCode, 1000, () -> true, code -> fail("Cancelled code exposed")));
+    }
+
+    @Test public void exchangeContextBindsFullRequestDeviceAndGroup() {
+        var booked = new JoinOnboarding.Reservation("07", "example-group", 1060);
+        String context = JoinOnboarding.context(REQUEST, DEVICE, "Display 1", booked);
+        assertEquals("06bd0089906c3ab77bb85549b9a4e26f5734fb8cc54d31e286d5337d3a758d29", context);
+        assertNotEquals(context, JoinOnboarding.context("12".repeat(16), DEVICE, "Display 1", booked));
+        assertNotEquals(context, JoinOnboarding.context(REQUEST, "13".repeat(16), "Display 1", booked));
+        assertNotEquals(context, JoinOnboarding.context(REQUEST, DEVICE, "Display 1",
+            new JoinOnboarding.Reservation("07", "other-group", 1060)));
+    }
+
+    @Test public void distinguishesOccupiedNumbersFromOtherRateLimits() {
+        assertTrue(JoinOnboarding.slotsFull(bytes("{\"version\":1,\"error\":\"onboarding_slots_full\"}")));
+        assertFalse(JoinOnboarding.slotsFull(bytes("{\"version\":1,\"error\":\"request_limit\"}")));
+        assertFalse(JoinOnboarding.slotsFull(bytes("503")));
+    }
+
+    @Test public void legacyPakeSecretStillUsesEightDigits() throws Exception {
+        var fixture = exchange("01234567", "01234567");
+        fixture.approver.validateRound3PayloadReceived(round3(fixture.targetConfirmation), fixture.approverMaterial);
+        assertThrows(Exception.class, () -> new JoinPake("target", "approver", CONTEXT, "K700".toCharArray()));
+        assertThrows(Exception.class, () -> new JoinPake("target", "approver", CONTEXT, "K7XM5678".toCharArray()));
+    }
+
+    private static byte[] bytes(String value) { return value.getBytes(StandardCharsets.US_ASCII); }
+    private static java.util.Map<String,Object> parsed(String value) throws Exception {
+        return DeliveryProtocol.json(bytes(value), 256);
     }
 
     private record Exchange(JoinPake target,JPAKEParticipant approver,BigInteger approverMaterial,

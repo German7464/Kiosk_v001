@@ -305,9 +305,13 @@ public final class StoredHarnessActivity extends Activity {
     }
 
     private void showJoinWizard(String origin){
+        showJoinWizard(origin, "");
+    }
+
+    private void showJoinWizard(String origin,String notice){
         if(closed||closing||delivery.confirmed())return;
         new android.app.AlertDialog.Builder(this).setTitle("Connect this device")
-            .setMessage(origin+"\nShow a one-time connection code on this device. Approve it from Kiosk Maintenance on your phone.")
+            .setMessage(origin+"\n"+notice+"Show a one-time connection code on this device. Approve it from Kiosk Maintenance on your phone.")
             .setPositiveButton("Show QR and code",(d,w)->startJoin(origin))
             .setNeutralButton("Public bootstrap",(d,w)->useLegacyBootstrap(origin))
             .setNegativeButton("Cancel",null).show();
@@ -357,17 +361,15 @@ public final class StoredHarnessActivity extends Activity {
                     ()->closed||closing||joinGeneration.get()!=attempt,pending->ui.post(()->{
                         long remaining=pending.expires*1000L-System.currentTimeMillis();
                         if(closed||closing||joinGeneration.get()!=attempt||!progress.isShowing()||remaining<=0)return;
-                        instructions.setText("Scan this QR or enter the fourteen digits in Kiosk Maintenance on your phone. Review and approve the device there.");
-                        String code=pending.digits;
-                        digits.setText(code.substring(0,3)+" "+code.substring(3,6)+" "
-                            +code.substring(6,10)+" "+code.substring(10));
+                        instructions.setText("Scan this QR or enter the six-character code in Kiosk Maintenance on your phone. Review and approve the device there.");
+                        digits.setText(pending.displayCode);
                         try{
                             QrCodeView qr=new QrCodeView(this,pending.qr);
-                            qr.setContentDescription("Connection QR. The fourteen digits are shown below.");
+                            qr.setContentDescription("Connection QR. The six-character code is shown below.");
                             qrHost.addView(qr,new FrameLayout.LayoutParams(-1,-1));
                             qrHost.setVisibility(View.VISIBLE);
                         }catch(RuntimeException unavailable){
-                            instructions.setText("Enter the fourteen digits in Kiosk Maintenance on your phone and approve the device there.");
+                            instructions.setText("Enter the six-character code in Kiosk Maintenance on your phone and approve the device there.");
                         }
                         ui.postDelayed(()->{
                             digits.setText("");
@@ -386,8 +388,10 @@ public final class StoredHarnessActivity extends Activity {
                 ui.post(()->{
                     if(!closed&&!closing&&joinGeneration.get()==attempt){
                         progress.dismiss();
-                        nativeStatus("Connection refused or expired. Start a fresh request and use its new code.");
-                        showJoinWizard(origin);
+                        String reason=JoinOnboarding.SLOTS_FULL.equals(refusal.getMessage())
+                            ? "All 100 connection numbers in this group are in use. Wait for a request to expire, then try again."
+                            : "Connection refused or expired. Start a fresh request and use its new code.";
+                        showJoinWizard(origin,reason+"\n\n");
                     }
                 });
             }

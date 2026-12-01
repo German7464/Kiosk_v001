@@ -54,7 +54,7 @@ def error_status(error):
     code = str(error)
     if code in ('onboarding_peer_unavailable', 'onboarding_tls_refused', 'onboarding_code_refused',
                 'onboarding_status_pending', 'onboarding_refused', 'onboarding_expired',
-                'onboarding_cancelled', 'onboarding_restart_required'):
+                'onboarding_cancelled', 'onboarding_restart_required', 'onboarding_slots_full'):
         return code
     if code in ('time_confirmation_required', 'uncertain_time', 'time_confirmation_refused'):
         return 'time_required'
@@ -203,7 +203,8 @@ class Connection:
                         raise PackageError('saved_connection_preserved')
                     self._joining = None
                     bundle, confirmed = join(options['address'], options['label'], self.onboarding_peer, self.stop,
-                                            lambda code: self.emit('onboarding_wait', code=code))
+                                            lambda code, request_id: self.emit(
+                                                'onboarding_wait', code=code, join_request_id=request_id))
                     if self.stop.is_set():
                         raise Cancelled()
                     self._joining = bundle, confirmed

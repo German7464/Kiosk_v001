@@ -37,10 +37,13 @@ is used on the signed-in phone.
 ## First connection
 
 1. In Windows Connect or Android **Connect server**, discover the server or enter
-   its HTTPS origin. Ask the new device to show its QR and fourteen-digit code.
-2. Scan that QR in the signed-in Kiosk phone profile, or enter the fourteen
-   digits in the same profile. Check the device, group and offered modes, then
-   approve. **Also allow one sign-in as me** is optional.
+   its HTTPS origin. Ask the new device to show its QR and connection code,
+   for example `07 K7XM`.
+2. Scan that QR in the signed-in Kiosk phone profile, or enter the code in the
+   same profile and select **Review Kiosk request**. Lowercase and an omitted
+   space are accepted. Keep both initial digits, including any leading zero.
+   Confirm the one displayed device and group, then select **Connect this
+   device**. **Also allow one sign-in as me** is optional.
 3. On the new device, choose the approved account, **Kiosk** or **TV**. The first
    choice opens Maintenance with a separate personal session. Kiosk and TV close
    that offer and wait for an authorized publication for the selected profile.
@@ -48,10 +51,15 @@ is used on the signed-in phone.
    the platform's trust UI using the verified site's CA. Android provides
    **CA setup**. A failed TLS check blocks the WebView.
 
-Both approval inputs select the same five-minute request. One J-PAKE attempt
-is allowed per request across connections and addresses. A failed code needs a
-fresh request. The client verifies the authenticated profile and the exact HTTPS
-origin before establishing registration. The code only applies to this request.
+Both approval inputs select the same five-minute request. The server reserves
+one of 100 group-local numbers until expiry. If all numbers are in use, wait for
+a request to expire. A new request may reuse the number. The QR carries the full
+request ID, so a saved QR cannot open a replacement request. The new device
+generates the remaining four symbols from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`.
+One J-PAKE attempt is allowed per request across both inputs, connections and
+addresses. A failed code needs a fresh request. The client verifies the
+authenticated profile and exact HTTPS origin before establishing registration.
+Existing clients' fourteen-digit connection codes still work.
 
 The alternative **Public bootstrap** option uses independently obtained
 bootstrap bytes. Compare the SHA-256 and exact origin, then use the existing
@@ -89,13 +97,13 @@ standalone reusable saved-login token is stored by this feature.
 Reuse the current Windows state root and WebView2 runtime with the new portable
 files. Retain the previous binaries as the recovery copy. Update only the
 matching Android package in place with a higher version code and the same signer.
-The development candidate is version code 6. Do not remove the old app or clear
+The development candidate is version code 7. Do not remove the old app or clear
 its data. Retain bootstrap, device enrollment, signed display cache and publisher
 trust. Do not downgrade Android by uninstalling it.
 
 ## Qualification boundary
 
-The [local evidence index](C:/Users/-/KioskDevelopment/mvp-device-access-20261201/evidence/ONBOARDING.md)
+The [local evidence index](C:/Users/-/KioskDevelopment/mvp-short-code-20261201/evidence/ONBOARDING.md)
 records the tested devices, TLS fixture, source and artifact hashes. The
 logical HTTPS origin, group and certificate identity remain fixed when a native
 client changes its route. If a browser uses a literal old IP for Maintenance,

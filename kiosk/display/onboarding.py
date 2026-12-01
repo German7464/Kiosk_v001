@@ -27,11 +27,12 @@ from .delivery_transport import Transport
 from .native_crypto import b64, certificate_spki, rsa_parameters
 
 
-START, POLL, EXCHANGE, FINISH = ('/api/v2/onboarding/' + action
-                                 for action in ('start', 'poll', 'exchange', 'finish'))
+START, ARM, POLL, EXCHANGE, FINISH = ('/api/v2/onboarding/' + action
+                                 for action in ('start', 'arm', 'poll', 'exchange', 'finish'))
 STATUS = '/api/v2/client/status'
 PUBLIC_ROUTES = {
-    START: 'id device_id locator label round1',
+    START: 'version id device_id label',
+    ARM: 'id round1',
     POLL: 'id',
     EXCHANGE: 'id attempt round2 round3',
 }
@@ -39,6 +40,9 @@ ROUND_MAX = 8192
 WIRE_MAX = 256 * 1024
 REQUEST_LIFETIME = 600
 PEER = 'KioskOnboardingPeer.exe'
+CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+LOCATOR = re.compile(r'[0-9]{2}')
+SHORT_CODE = re.compile(r'[0-9]{2}[' + CODE_ALPHABET + r']{4}')
 IDENTITY = re.compile(r'[0-9a-f]{32}')
 TICKET = re.compile(r'[0-9a-f]{64}')
 LABEL = re.compile(r'[A-Za-z0-9 ._-]{1,48}')
@@ -50,9 +54,13 @@ def _identity(value, pattern):
     return value
 
 
-def _version(value):
-    if type(value.get('version')) is not int or value['version'] != 1:
+def _version(value, expected=1):
+    if type(value.get('version')) is not int or value['version'] != expected:
         raise PackageError('onboarding_refused')
+
+
+def join_qr_text(code, request_id):
+    return 'KIOSK JOIN 2\n' + _identity(request_id, IDENTITY) + '\n' + _identity(code, SHORT_CODE)
 
 
 def _leaf_hostname(payload, host):
@@ -102,14 +110,19 @@ class Relay:
                     raise PackageError('onboarding_code_refused')
                 if response.status in (404, 410):
                     raise PackageError('onboarding_expired')
-                if (response.status not in (200, 202)
+                if (response.status not in (200, 202, 429)
                         or response.getheader('Content-Type', '').split(';', 1)[0] != 'application/json'
                         or response.getheader('Content-Encoding', 'identity') != 'identity'):
                     raise PackageError('onboarding_refused')
                 raw = response.read(WIRE_MAX + 1)
                 if len(raw) > WIRE_MAX:
                     raise PackageError('onboarding_refused')
-                return decode(raw)
+                result = decode(raw)
+                if response.status == 429:
+                    if path == START and result == {'version': 1, 'error': 'onboarding_slots_full'}:
+                        raise PackageError('onboarding_slots_full')
+                    raise PackageError('onboarding_refused')
+                return result
         except (OSError, http.client.HTTPException, x509.ExtensionNotFound):
             raise PackageError('onboarding_tls_refused') from None
         finally:
@@ -213,7 +226,7 @@ def _strict_origin(address, anchor, spki):
     return server_utc
 
 
-def validate_bundle(raw, *, address, request_id, device_id, deadline):
+def validate_bundle(raw, *, address, request_id, device_id, expected_group, deadline):
     value = decode(raw)
     fields(value, 'version id device_id group expires bootstrap maintenance_origin maintenance_ca '
                   'publisher_root ticket modes login')
@@ -224,7 +237,8 @@ def validate_bundle(raw, *, address, request_id, device_id, deadline):
         raise PackageError('onboarding_refused')
     group = text(value['group'])
     anchor = bootstrap(value['bootstrap'], now)
-    if anchor['origin'] != address or anchor['group_id'] != group or len(encode(anchor)) > 16384:
+    if (group != expected_group or anchor['origin'] != address or anchor['group_id'] != group
+            or len(encode(anchor)) > 16384):
         raise PackageError('onboarding_refused')
     _identity(value['ticket'], TICKET)
     authority.origin(value['maintenance_origin'])
@@ -264,26 +278,41 @@ def join(address, label, peer_path, stop, show):
     """Return one authenticated, normally verified bootstrap or refuse the request."""
     _identity(label, LABEL)
     request_id, device_id = secrets.token_hex(16), secrets.token_hex(16)
-    locator = '{:06d}'.format(secrets.randbelow(10**6))
-    password = '{:08d}'.format(secrets.randbelow(10**8))
-    context = sha('\n'.join((request_id, device_id, locator, label)).encode('ascii'))
+    if stop.is_set():
+        raise PackageError('onboarding_cancelled')
     relay = Relay(address)
+    reserved = relay.post(START, {'version': 2, 'id': request_id, 'device_id': device_id, 'label': label})
+    fields(reserved, 'version state locator group expires interval')
+    _version(reserved, 2)
+    locator = _identity(reserved['locator'], LOCATOR)
+    group = text(reserved['group'])
+    now = int(time.time())
+    deadline = reserved['expires']
+    if (reserved['state'] != 'reserved' or type(deadline) is not int
+            or not now < deadline <= now + REQUEST_LIFETIME
+            or type(reserved['interval']) is not int or reserved['interval'] != 3):
+        raise PackageError('onboarding_refused')
+    local_deadline = time.monotonic() + deadline - now
+    password = ''.join(secrets.choice(CODE_ALPHABET) for _ in range(4))
+    context = sha('\n'.join(('kiosk-onboarding-v2', request_id, device_id, locator, label, group))
+                  .encode('utf-8'))
     remote = 'approver:' + context
     try:
         with Peer(peer_path, context, password, stop) as peer:
             first = peer.read(7)
-            initial = relay.post(START, {'id': request_id, 'device_id': device_id, 'locator': locator,
-                                         'label': label, 'round1': first})
-            fields(initial, 'version state expires interval')
-            _version(initial)
-            now = int(time.time())
-            deadline = initial['expires']
-            if (initial['state'] != 'pending' or type(deadline) is not int
-                    or not now < deadline <= now + REQUEST_LIFETIME
-                    or type(initial['interval']) is not int or initial['interval'] != 3):
+            if stop.is_set():
+                raise PackageError('onboarding_cancelled')
+            if time.monotonic() >= local_deadline:
+                raise PackageError('onboarding_expired')
+            armed = relay.post(ARM, {'id': request_id, 'round1': first})
+            if (armed != {'version': 2, 'state': 'pending', 'expires': deadline, 'interval': 3}
+                    or type(armed['expires']) is not int or type(armed['interval']) is not int):
                 raise PackageError('onboarding_refused')
-            local_deadline = time.monotonic() + deadline - now
-            show(locator + password)
+            if stop.is_set():
+                raise PackageError('onboarding_cancelled')
+            if time.monotonic() >= local_deadline:
+                raise PackageError('onboarding_expired')
+            show(locator + password, request_id)
             password = None
             while not stop.wait(3):
                 if time.monotonic() >= local_deadline or time.time() >= deadline:
@@ -320,7 +349,7 @@ def join(address, label, peer_path, stop, show):
                     raise PackageError('onboarding_refused')
                 raw = AESGCM(key).decrypt(nonce, b64(result['bundle'], WIRE_MAX), context.encode('ascii'))
                 bundle = validate_bundle(raw, address=address, request_id=request_id,
-                                         device_id=device_id, deadline=deadline)
+                                         device_id=device_id, expected_group=group, deadline=deadline)
                 confirmed = _strict_origin(address, bundle['bootstrap'], relay.spki)
                 if stop.is_set() or time.monotonic() >= local_deadline:
                     break

@@ -26,31 +26,43 @@ import static org.kiosk.harness.delivery.DeliveryProtocol.*;
 /** Target-only first trust. Only the authenticated profile can open ordinary delivery TLS. */
 public final class JoinOnboarding {
     public static final String QR_PREFIX = "kiosk-device-join:";
+    static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     static final String FINISH = "/api/v2/onboarding/finish";
+    public static final String SLOTS_FULL = "onboarding_slots_full";
+    private static final String QR_SHORT_PREFIX = "KIOSK JOIN 2\n";
+    private static final String SHORT_SECRET = "[A-HJ-NP-Z2-9]{4}";
+    private static final int SHORT_VERSION = 2;
     private static final int MAX_RESPONSE = 96 * 1024;
     private static final long MAX_LIFETIME = 600;
 
     private JoinOnboarding() {}
 
     public static boolean validCode(String value) {
-        return value != null && value.length() == 14 && value.matches("[0-9]{14}");
+        return value != null && value.matches("[0-9]{14}|(?i:[0-9]{2} ?" + SHORT_SECRET + ")");
     }
 
     public static boolean validScan(String value) {
-        return value != null && value.startsWith(QR_PREFIX) && validCode(value.substring(QR_PREFIX.length()));
+        if (value == null) return false;
+        if (value.startsWith(QR_SHORT_PREFIX)) {
+            return value.substring(QR_SHORT_PREFIX.length()).matches("[0-9a-f]{32}\n[0-9]{2}" + SHORT_SECRET);
+        }
+        return value.startsWith(QR_PREFIX) && value.substring(QR_PREFIX.length()).matches("[0-9]{14}");
     }
 
-    /** Display-only, short-lived code delivered after a confirmed start response. */
+    /** Display-only code published after the server activates its reserved request. */
     public static final class PendingCode {
-        public final String digits, qr;
+        public final String displayCode, qr;
         public final long expires;
 
-        private PendingCode(char[] code, long expires) {
-            digits = new String(code);
-            qr = QR_PREFIX + digits;
-            this.expires = expires;
+        private PendingCode(String id, Reservation reservation, char[] secret) {
+            String suffix = new String(secret);
+            displayCode = reservation.locator + " " + suffix;
+            qr = QR_SHORT_PREFIX + id + "\n" + reservation.locator + suffix;
+            expires = reservation.expires;
         }
     }
+
+    record Reservation(String locator, String group, long expires) {}
 
     public static final class Profile {
         final String id, device, bootstrapText, rootSpki, rootSha, finishTicket, loginTicket;
@@ -74,24 +86,21 @@ public final class JoinOnboarding {
 
     public static Profile connect(String selectedOrigin, String label, BooleanSupplier cancelled,
                                   Consumer<PendingCode> display) throws Exception {
-        char[] code = generateCode();
-        char[] password = null;
+        char[] password = generateSecret();
         try {
             String origin = DiscoveryProtocol.origin(selectedOrigin);
             need(label.matches("[A-Za-z0-9 ._-]{1,48}") && !label.trim().isEmpty());
-            String id = nonce(), device = nonce(), locator = new String(code, 0, 6);
-            String context = LocalView.digest((id + "\n" + device + "\n" + locator + "\n" + label)
-                .getBytes(StandardCharsets.US_ASCII));
-            password = Arrays.copyOfRange(code, 6, 14);
-            JoinPake peer = new JoinPake("target", "approver", context, password);
-            Arrays.fill(password, '\0');
+            String id = nonce(), device = nonce();
             Endpoint endpoint = new Endpoint(origin);
             stopped(cancelled);
-            Map<String,Object> started = endpoint.post(Route.START, Map.of(
-                "id",id,"device_id",device,"label",label,"locator",locator,"round1",peer.begin()));
+            Reservation reserved = reservation(endpoint.post(Route.START, Map.of(
+                "version", SHORT_VERSION, "id", id, "device_id", device, "label", label)), now());
+            JoinPake peer = new JoinPake("target", "approver", context(id, device, label, reserved), password);
+            stopped(cancelled);
+            Map<String,Object> armed = endpoint.post(Route.ARM, Map.of("id", id, "round1", peer.begin()));
             long now = now();
-            long expires = announceStarted(started,code,now,cancelled,display);
-            Arrays.fill(code,'\0');
+            long expires = announceArmed(armed, id, reserved, password, now, cancelled, display);
+            Arrays.fill(password, '\0');
             long deadline = System.nanoTime() + (expires - now) * 1_000_000_000L;
             while (true) {
                 timely(expires, deadline, cancelled);
@@ -117,7 +126,7 @@ public final class JoinOnboarding {
                 Profile profile;
                 try {
                     timely(expires, deadline, cancelled);
-                    profile = profile(plaintext,id,device,origin,now(),expires);
+                    profile = profile(plaintext,id,device,origin,reserved.group,now(),expires);
                 } finally {
                     Arrays.fill(plaintext,(byte)0);
                 }
@@ -131,31 +140,44 @@ public final class JoinOnboarding {
                 return profile;
             }
         } finally {
-            Arrays.fill(code,'\0');
-            if (password != null) Arrays.fill(password,'\0');
+            Arrays.fill(password, '\0');
         }
     }
 
-    static char[] generateCode() {
+    static char[] generateSecret() {
         SecureRandom random = new SecureRandom();
-        char[] code = new char[14];
-        for (int i = 0; i < code.length; i++) code[i] = (char) ('0' + random.nextInt(10));
-        return code;
+        char[] secret = new char[4];
+        for (int i = 0; i < secret.length; i++) secret[i] = ALPHABET.charAt(random.nextInt(ALPHABET.length()));
+        return secret;
     }
 
-    static long announceStarted(Map<String,Object> started, char[] code, long now,
-                                BooleanSupplier cancelled, Consumer<PendingCode> display) throws Exception {
-        DeliveryJson.keys(started,"version","state","expires","interval");
-        version(started);
-        long expires = num(started,"expires");
-        need("pending".equals(str(started,"state")) && num(started,"interval") == 3
+    static Reservation reservation(Map<String,Object> value, long now) throws Exception {
+        DeliveryJson.keys(value,"version","state","locator","group","expires","interval");
+        long expires = num(value,"expires");
+        String locator = str(value,"locator");
+        need(num(value,"version") == SHORT_VERSION && "reserved".equals(str(value,"state"))
+            && num(value,"interval") == 3 && locator.matches("[0-9]{2}")
             && expires > now && expires - now <= MAX_LIFETIME);
+        return new Reservation(locator, id(str(value,"group")), expires);
+    }
+
+    static String context(String id, String device, String label, Reservation reserved) {
+        return LocalView.digest(String.join("\n", "kiosk-onboarding-v2", id, device, reserved.locator, label,
+            reserved.group).getBytes(StandardCharsets.UTF_8));
+    }
+
+    static long announceArmed(Map<String,Object> value, String id, Reservation reserved, char[] secret,
+                              long now, BooleanSupplier cancelled, Consumer<PendingCode> display) throws Exception {
+        DeliveryJson.keys(value,"version","state","expires","interval");
+        long expires = num(value,"expires");
+        need(num(value,"version") == SHORT_VERSION && "pending".equals(str(value,"state"))
+            && num(value,"interval") == 3 && expires == reserved.expires && expires > now);
         stopped(cancelled);
-        display.accept(new PendingCode(code,expires));
+        display.accept(new PendingCode(id, reserved, secret));
         return expires;
     }
 
-    static Profile profile(byte[] plaintext, String id, String device, String origin,
+    static Profile profile(byte[] plaintext, String id, String device, String origin, String expectedGroup,
                            long now, long requestExpires) throws Exception {
         Map<String,Object> value = json(plaintext, JoinPake.BUNDLE_LIMIT);
         DeliveryJson.keys(value,"version","id","device_id","group","expires","bootstrap","maintenance_origin",
@@ -163,6 +185,7 @@ public final class JoinOnboarding {
         version(value);
         need(id.equals(str(value,"id")) && device.equals(str(value,"device_id")));
         String group = id(str(value,"group"));
+        need(expectedGroup.equals(group));
         long expiry = num(value,"expires");
         need(expiry > now && expiry <= requestExpires);
         String bootstrapText = canonical(obj(value,"bootstrap"));
@@ -216,9 +239,9 @@ public final class JoinOnboarding {
         return text.toString();
     }
 
-    private enum Route { START, POLL, EXCHANGE }
+    private enum Route { START, ARM, POLL, EXCHANGE }
 
-    /** Provisional TLS for three PAKE frames only. Platform hostname checks still apply. */
+    /** Provisional TLS for slot reservation and PAKE only. Platform hostname checks still apply. */
     private static final class Endpoint {
         private final String origin;
         private final javax.net.ssl.SSLSocketFactory sockets;
@@ -244,7 +267,12 @@ public final class JoinOnboarding {
 
         Map<String,Object> post(Route route, Map<String,Object> value) throws Exception {
             need(CookieHandler.getDefault()==null);
-            String suffix = switch(route) {case START -> "start"; case POLL -> "poll"; case EXCHANGE -> "exchange";};
+            String suffix = switch (route) {
+                case START -> "start";
+                case ARM -> "arm";
+                case POLL -> "poll";
+                case EXCHANGE -> "exchange";
+            };
             byte[] body = canonical(value).getBytes(StandardCharsets.US_ASCII);
             need(body.length <= 16_384);
             var endpoint=URI.create(origin+"/api/v2/onboarding/"+suffix).toURL();
@@ -264,12 +292,25 @@ public final class JoinOnboarding {
                 connection.setFixedLengthStreamingMode(body.length);
                 try(var output=connection.getOutputStream()){output.write(body);}
                 int status=connection.getResponseCode();
-                if(status!=200 && !(route!=Route.EXCHANGE && status==202))refuse("onboarding_pake_refused");
                 String actual=LocalView.digest(connection.getServerCertificates()[0].getPublicKey().getEncoded());
                 if(leaf==null)leaf=actual;
                 else if(!leaf.equals(actual))refuse("onboarding_peer_changed");
+                if (route == Route.START && status == 429) {
+                    try (var error = connection.getErrorStream()) {
+                        if (error != null && slotsFull(LocalView.readBounded(error, 1024))) refuse(SLOTS_FULL);
+                    }
+                }
+                if(status!=200 && !(route!=Route.EXCHANGE && status==202))refuse("onboarding_pake_refused");
                 return json(LocalView.readBounded(connection.getInputStream(),MAX_RESPONSE),MAX_RESPONSE);
             } finally { connection.disconnect(); }
+        }
+    }
+
+    static boolean slotsFull(byte[] error) {
+        try {
+            return SLOTS_FULL.equals(str(json(error, 1024), "error"));
+        } catch (Exception malformed) {
+            return false;
         }
     }
 }

@@ -49,11 +49,20 @@ class OnboardingTests(fixture.Stage6ServerReleaseTests):
         self.assertEqual(response.status_code, status, response.get_json())
         return response.get_json()
 
-    def target(self):
+    def target(self, *, short=False, label='Fresh Kiosk'):
         value = dict(id=secrets.token_hex(16), device_id=secrets.token_hex(16),
-                     locator=f'{secrets.randbelow(10**6):06d}', label='Fresh Kiosk')
-        context = exchange_context(value)
-        password = f'{secrets.randbelow(10**8):08d}'
+                     label=label)
+        if short:
+            value['version'] = 2
+            reservation = self.send('start', value)
+            self.assertEqual(self.send('start', value), reservation)
+            fields = dict(value, locator=reservation['locator'], group=reservation['group'])
+            password = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(4))
+        else:
+            value['locator'] = f'{secrets.randbelow(10**6):06d}'
+            fields = value
+            password = f'{secrets.randbelow(10**8):08d}'
+        context = exchange_context(fields)
         # The adapter's transport helpers do not implement PAKE. Both sides
         # execute the same pinned upstream BC algorithm and validate round 3.
         peer = ApproverPeer.__new__(ApproverPeer)
@@ -66,9 +75,15 @@ class OnboardingTests(fixture.Stage6ServerReleaseTests):
         threading.Thread(target=peer._read, daemon=True).start()
         self.addCleanup(peer.close)
         peer._send('target', context, password)
-        value['round1'] = peer._response()
-        self.send('start', value)
-        return value, peer, context, value['locator'] + password
+        frame = peer._response()
+        if short:
+            armed = self.send('arm', dict(id=value['id'], round1=frame))
+            self.assertEqual(self.send('arm', dict(id=value['id'], round1=frame)), armed)
+            self.send('arm', dict(id=value['id'], round1=frame + '1'), 409)
+        else:
+            value['round1'] = frame
+            self.send('start', value)
+        return value, peer, context, fields['locator'] + password
 
     def exchange(self, identity, peer, *, status=200):
         offer = self.send('poll', {'id': identity})
@@ -157,6 +172,67 @@ class OnboardingTests(fixture.Stage6ServerReleaseTests):
         self.send('start', fresh, 410)
         self.phone_call('approve', dict(id=fresh['id'], code=code, allow_login=True), 410)
         self.send('start', fresh, 403, origin=fixture.CONTENT_ORIGIN.replace('https:', 'http:'))
+
+    def test_short_code_selects_exact_request_and_old_qr_does_not_follow_reused_slot(self):
+        first, peer, context, code = self.target(short=True, label='First screen')
+        second, _, _, other = self.target(short=True, label='Second screen')
+        self.assertEqual((code[:2], other[:2]), ('00', '01'))
+        entered = code[:2] + ' ' + code[2:].lower()
+        reviewed = self.phone_call('review', {'code': entered})
+        self.assertEqual((reviewed['id'], reviewed['label'], reviewed['group']),
+                         (first['id'], 'First screen', fixture.GROUP))
+        self.assertEqual(self.phone_call('review', dict(id=first['id'], code=code)), reviewed)
+        self.phone_call('review', dict(id=second['id'], code=code), 404)
+        self.phone_call('approve', dict(id=first['id'], code=entered, allow_login=False))
+        sealed, raw_key = self.exchange(first['id'], peer)
+        key = HKDF(algorithm=hashes.SHA256(), length=32, info=b'kiosk-onboarding-v1',
+                   salt=bytes.fromhex(context)).derive(raw_key)
+        profile = decode(AESGCM(key).decrypt(base64.b64decode(sealed['nonce']),
+                                              base64.b64decode(sealed['bundle']), context.encode('ascii')))
+        result = self.send('finish', dict(id=first['id'], ticket=profile['ticket'], action='kiosk',
+                                          secret_verifier=secrets.token_hex(32)))
+        self.assertEqual(result['device_id'], first['device_id'])
+        self.assertEqual(self.send('poll', {'id': second['id']})['state'], 'pending')
+        self.phone_call('approve', dict(id=first['id'], code=code, allow_login=False), 429)
+        self.counter += 300
+        third, _, _, replacement = self.target(short=True)
+        self.assertEqual(replacement[:2], '00')
+        self.phone_call('review', dict(id=first['id'], code=code), 410)
+        self.assertEqual(self.phone_call('review', {'code': replacement})['id'], third['id'])
+        self.phone_call('approve', dict(id=first['id'], code=replacement, allow_login=False), 410)
+
+    def test_short_wrong_secret_consumes_qr_and_manual_budget_across_ips(self):
+        fresh, peer, _, code = self.target(short=True)
+        self.phone_call('review', dict(id=fresh['id'], code=code))
+        wrong = code[:-1] + ('B' if code[-1] == 'A' else 'A')
+        self.phone_call('approve', dict(id=fresh['id'], code=wrong, allow_login=True))
+        self.assertEqual(self.exchange(fresh['id'], peer, status=403)['error'],
+                         'onboarding_proof_refused')
+        self.phone_call('approve', dict(id=fresh['id'], code=code, allow_login=True), 429,
+                        user_ip='192.0.2.3')
+        self.phone_call('review', {'code': code}, 429, user_ip='192.0.2.4')
+        self.send('start', fresh, 409)
+        self.send('poll', {'id': fresh['id']}, 409)
+
+    def test_short_reservation_is_atomic_and_held_until_expiry(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from kiosk.delivery.protocol import DeliveryError
+        coordinator = self.content.extensions['device_onboarding']
+
+        def reserve(number):
+            return coordinator.start(dict(version=2, id=f'{number:032x}',
+                                          device_id=secrets.token_hex(16), label='Test screen'))
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            rows = list(pool.map(reserve, range(1, 101)))
+        self.assertEqual(sorted(row['locator'] for row in rows), [f'{n:02d}' for n in range(100)])
+        self.phone_call('review', {'code': '00K7XM'}, 404)
+        self.counter += 299
+        with self.assertRaises(DeliveryError) as error:
+            reserve(101)
+        self.assertEqual((error.exception.code, error.exception.status), ('onboarding_slots_full', 429))
+        self.counter += 1
+        self.assertEqual(reserve(101)['locator'], '00')
 
     def test_pages_probe_can_keep_signed_events_when_no_page_is_assigned(self):
         from kiosk.display.cache import renderer_identity

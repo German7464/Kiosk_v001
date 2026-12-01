@@ -594,32 +594,47 @@ public class AdminActivity extends Activity {
     private void enterDeviceAccessCode(long epoch, String document) {
         EditText code = new EditText(this);
         code.setSingleLine(true);
-        code.setHint("10 or 14 digits");
-        code.setInputType(InputType.TYPE_CLASS_NUMBER);
+        code.setHint("Connection code or sign-in digits");
+        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        code.setSaveEnabled(false);
         code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(14)});
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Enter Kiosk device code").setView(code)
             .setNegativeButton("Cancel", null).setPositiveButton("Use code", null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String prefix=code.length()==14?JoinOnboarding.QR_PREFIX:"kiosk-device-access:";
-            String payload = prefix + code.getText();
-            if (!DeviceAccessNative.validScan(payload)) {
-                code.setError("Enter exactly ten or fourteen digits.");
+            String entered = code.getText().toString();
+            if (!entered.matches("[0-9]{10}") && !JoinOnboarding.validCode(entered)) {
+                code.setError("Enter a six-character connection code, ten sign-in digits, or fourteen legacy connection digits.");
                 return;
             }
             dialog.dismiss();
-            submitDeviceAccessScan(epoch, document, payload);
+            if (entered.matches("[0-9]{10}")) {
+                submitDeviceAccessScan(epoch, document, "kiosk-device-access:" + entered);
+            } else if (entered.matches("[0-9]{14}")) {
+                submitDeviceAccessScan(epoch, document, JoinOnboarding.QR_PREFIX + entered);
+            } else {
+                submitDeviceAccess(epoch, document, "const form = document.getElementById('device-access-review');"
+                    + " if (!form || !form.elements.code) return false;"
+                    + " form.elements.code.value = " + org.json.JSONObject.quote(entered) + ";"
+                    + " form.requestSubmit();");
+            }
         });
     }
 
     private void submitDeviceAccessScan(long epoch, String document, String payload) {
-        if (!currentScanDocument(epoch, document) || !DeviceAccessNative.validScan(payload)) return;
+        if (!DeviceAccessNative.validScan(payload)) return;
+        submitDeviceAccess(epoch, document, "if (typeof window.kioskDeviceAccessScan !== 'function') return false;"
+            + " window.kioskDeviceAccessScan(" + org.json.JSONObject.quote(payload) + ");");
+    }
+
+    private void submitDeviceAccess(long epoch, String document, String action) {
+        if (!currentScanDocument(epoch, document)) return;
         String script = "(() => { if (location.href !== " + org.json.JSONObject.quote(document)
-            + " || typeof window.kioskDeviceAccessScan !== 'function') return false;"
-            + " window.kioskDeviceAccessScan(" + org.json.JSONObject.quote(payload) + "); return true; })()";
+            + ") return false; " + action + " return true; })()";
         browser.evaluateJavascript(script, result -> {
             if (!"true".equals(result) && currentScanDocument(epoch, document)) {
-                flash("Device scanning is not available on this Maintenance page.");
+                flash("Device code entry is not available on this Maintenance page.");
             }
         });
     }

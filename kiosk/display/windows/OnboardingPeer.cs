@@ -9,6 +9,8 @@ using Org.BouncyCastle.Math;
 // protocol command beyond one role-bound J-PAKE participant.
 internal static class OnboardingPeer {
     const int MaxRound = 8192;
+    const string ShortAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const string LegacyAlphabet = "0123456789";
     static readonly Regex Context = new Regex(@"\A[0-9a-f]{64}\z");
     static readonly Regex Decimal = new Regex(@"\A(?:0|-?[1-9][0-9]{0,924})\z");
 
@@ -69,9 +71,10 @@ internal static class OnboardingPeer {
             char[] password = ReadBounded(8);
             JPakeParticipant local;
             try {
-                if (password.Length != 8) return 2;
-                foreach (char digit in password)
-                    if (digit < '0' || digit > '9') return 2;
+                if (password.Length != 4 && password.Length != 8) return 2;
+                string allowed = password.Length == 4 ? ShortAlphabet : LegacyAlphabet;
+                foreach (char symbol in password)
+                    if (allowed.IndexOf(symbol) < 0) return 2;
                 local = new JPakeParticipant(role + ":" + context, password, JPakePrimeOrderGroups.NIST_3072);
             } finally { Array.Clear(password, 0, password.Length); }
 

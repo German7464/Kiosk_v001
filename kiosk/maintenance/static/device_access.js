@@ -1,6 +1,6 @@
 'use strict';
 
-const access = { id: null, timer: 0, owner: null, revision: 0 };
+const access = { id: null, timer: 0, owner: null, revision: 0, review: 0 };
 const accessPath = '/api/device-access/';
 
 function accessButton(label, action) {
@@ -75,14 +75,20 @@ async function startAccess() {
   access.timer = setTimeout(pollAccess, 3000);
 }
 
-async function reviewAccess(code) {
+async function reviewAccess(code, requestId) {
   const box = el('device-access-decision');
+  const review = ++access.review;
   const revision = access.revision;
   box.replaceChildren();
-  const joining = /^[0-9]{14}$/.test(code);
+  const short = /^([0-9]{2}) ?([ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4})$/i.exec(code);
+  if (short) code = short[1] + short[2].toUpperCase();
+  const joining = Boolean(short) || /^[0-9]{14}$/.test(code);
+  if (!joining && !/^[0-9]{10}$/.test(code)) throw new Error('Enter the code shown in Kiosk.');
   const prefix = accessPath + (joining ? 'onboarding/' : '');
-  const result = await api(prefix + 'review', { code });
-  if (revision !== access.revision) return;
+  const selector = requestId ? { code, id: requestId } : { code };
+  const result = await api(prefix + 'review', selector);
+  const current = () => revision === access.revision && review === access.review;
+  if (!current()) return;
   const summary = document.createElement('p');
   summary.textContent = joining
     ? 'Connect ' + result.label + ' (' + result.device_id + ') to ' + result.group +
@@ -94,11 +100,11 @@ async function reviewAccess(code) {
   const login = document.createElement('label');
   login.append(allowLogin, document.createTextNode(' Also allow one sign-in as me'));
   const approve = accessButton(joining ? 'Connect this device' : 'Allow one sign-in', async () => {
-    if (revision !== access.revision) return;
+    if (!current()) return;
     const approval = { id: result.id, code };
     if (joining) approval.allow_login = allowLogin.checked;
     await api(prefix + 'approve', approval);
-    box.replaceChildren();
+    if (current()) box.replaceChildren();
     message(joining ? 'Device approved. Continue on its setup screen.'
       : 'One sign-in approved. Choose your name on the requesting device.');
   });
@@ -108,9 +114,11 @@ async function reviewAccess(code) {
 }
 
 window.kioskDeviceAccessScan = value => {
-  const match = /^(?:kiosk-device-access:([0-9]{10})|kiosk-device-join:([0-9]{14}))$/.exec(value);
-  if (!match || !access.owner) return;
-  reviewAccess(match[1] || match[2]).catch(error => message(error.message));
+  if (!access.owner) return;
+  const short = /^KIOSK JOIN 2\n([0-9a-f]{32})\n([0-9]{2}[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4})$/.exec(value);
+  const legacy = /^(?:kiosk-device-access:([0-9]{10})|kiosk-device-join:([0-9]{14}))$/.exec(value);
+  if (short) reviewAccess(short[2], short[1]).catch(error => message(error.message));
+  else if (legacy) reviewAccess(legacy[1] || legacy[2]).catch(error => message(error.message));
 };
 
 window.refreshDeviceAccess = async data => {

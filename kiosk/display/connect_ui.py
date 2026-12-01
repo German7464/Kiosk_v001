@@ -17,6 +17,7 @@ from . import admin as admin_ui
 from . import inapp_publisher as publisher_ui
 from .connect import Connection, confirmed_time, public_input
 from .device_access import native_voucher
+from .onboarding import join_qr_text
 from .qr_pairing import pairing_url, qr_image
 
 
@@ -46,6 +47,7 @@ MESSAGES = {
     'onboarding_code_refused': 'Код или подтверждение не совпали. Начните новое подключение.',
     'onboarding_refused': 'Подключение не подтверждено. Проверьте выбранный сервер.',
     'onboarding_expired': 'Срок подключения истёк. Начните новое подключение.',
+    'onboarding_slots_full': 'Все 100 номеров подключения заняты. Повторите после истечения одной из заявок.',
     'onboarding_cancelled': 'Подключение отменено.',
     'onboarding_status_pending': 'Ответ не получен. Нажмите «Подключить / продолжить», чтобы проверить тот же запрос.',
     'onboarding_joined': 'Подключение подтверждено.',
@@ -373,12 +375,10 @@ class Window:
         except Exception:
             self.clear_qr()
 
-    def show_join_qr(self, code):
+    def show_join_qr(self, code, request_id):
         try:
             from PIL import ImageTk
-            if re.fullmatch(r'[0-9]{14}', code) is None:
-                return
-            self.qr_photo = ImageTk.PhotoImage(qr_image('kiosk-device-join:' + code), master=self.root)
+            self.qr_photo = ImageTk.PhotoImage(qr_image(join_qr_text(code, request_id)), master=self.root)
             self.qr_label.configure(image=self.qr_photo, text='')
         except Exception:
             self.clear_qr()
@@ -457,7 +457,8 @@ class Window:
                 if self.events:
                     with self.events.open('a', encoding='utf-8') as out:
                         # Active pairing codes never enter persistent diagnostics.
-                        recorded = {key: item for key, item in value.items() if key not in ('code', 'login_name')}
+                        recorded = {key: item for key, item in value.items()
+                                    if key not in ('code', 'join_request_id', 'login_name')}
                         out.write(json.dumps(recorded, ensure_ascii=False) + '\n')
                 state = value['state']
                 if state == 'discovered':
@@ -494,8 +495,8 @@ class Window:
                             state='normal' if value.get('recovery') in ('expired', 'revoked_or_replaced') else 'disabled')
                 if state == 'onboarding_wait':
                     code = value['code']
-                    self.code.set(code[:6] + ' ' + code[6:])
-                    self.show_join_qr(code)
+                    self.code.set(code[:2] + ' ' + code[2:])
+                    self.show_join_qr(code, value['join_request_id'])
                 elif state == 'onboarding_ready':
                     self.code.set('—')
                     self.clear_qr()

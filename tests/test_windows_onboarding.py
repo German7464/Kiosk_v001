@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import base64
 from pathlib import Path
+import queue
 import tempfile
 import time
 import unittest
@@ -45,8 +46,14 @@ class OnboardingProtocolTests(unittest.TestCase):
     def test_bundle_requires_exact_site_target_roles_and_freshness(self):
         def validated(value):
             return onboarding.validate_bundle(encode(value), address=self.address, request_id='a' * 32,
-                                              device_id='b' * 32, deadline=self.now + 150)
+                                              device_id='b' * 32, expected_group=self.bundle['group'],
+                                              deadline=self.now + 150)
         self.assertEqual(validated(self.bundle), self.bundle)
+        other_group = 'another-group'
+        with self.assertRaises(PackageError):
+            validated(dict(self.bundle, group=other_group,
+                           bootstrap=dict(self.bundle['bootstrap'], group_id=other_group),
+                           publisher_root=dict(self.bundle['publisher_root'], group_id=other_group)))
         for changes in (
                 {'expires': self.now - 1}, {'id': '3' * 32}, {'device_id': '8' * 32},
                 {'bootstrap': dict(self.bundle['bootstrap'], origin='https://other.example:8443')},
@@ -58,8 +65,9 @@ class OnboardingProtocolTests(unittest.TestCase):
                     validated(dict(self.bundle, **changes))
 
     def test_target_consumes_one_transcript_and_checks_tls_before_accepting(self):
-        label, locator, password = 'Windows Lab', '123456', '01234567'
-        context = sha(('\n'.join(('a' * 32, 'b' * 32, locator, label))).encode('ascii'))
+        label, locator, password = 'Windows Lab', '07', 'K7XM'
+        context = sha('\n'.join(('kiosk-onboarding-v2', 'a' * 32, 'b' * 32, locator, label,
+                                self.bundle['group'])).encode('utf-8'))
         target, approver = 'target:' + context, 'approver:' + context
         key = HKDF(algorithm=hashes.SHA256(), length=32, salt=bytes.fromhex(context),
                    info=b'kiosk-onboarding-v1').derive(b'\x01')
@@ -70,7 +78,9 @@ class OnboardingProtocolTests(unittest.TestCase):
         sender.read.side_effect = [target + ',1,2,3,4,5,6', target + ',1,2,3', target + ',-1', 'AQ==']
         relay = Mock(spki='d' * 64)
         relay.post.side_effect = [
-            {'version': 1, 'state': 'pending', 'expires': self.now + 120, 'interval': 3},
+            {'version': 2, 'state': 'reserved', 'locator': locator, 'group': self.bundle['group'],
+             'expires': self.now + 120, 'interval': 3},
+            {'version': 2, 'state': 'pending', 'expires': self.now + 120, 'interval': 3},
             {'version': 1, 'state': 'exchange', 'attempt': 'c' * 32,
              'round1': approver + ',1,2,3,4,5,6', 'round2': approver + ',1,2,3'},
             {'version': 1, 'round3': approver + ',1', 'nonce': base64.b64encode(nonce).decode('ascii'),
@@ -78,7 +88,9 @@ class OnboardingProtocolTests(unittest.TestCase):
         ]
 
         @contextmanager
-        def peer(*args):
+        def peer(path, peer_context, peer_password, cancelled):
+            self.assertEqual(relay.post.call_count, 1)
+            self.assertEqual((peer_context, peer_password), (context, password))
             yield sender
 
         stop = Mock()
@@ -86,14 +98,19 @@ class OnboardingProtocolTests(unittest.TestCase):
         show = Mock()
         with patch.object(onboarding, 'Relay', return_value=relay), patch.object(onboarding, 'Peer', peer), \
                 patch.object(onboarding.secrets, 'token_hex', side_effect=('a' * 32, 'b' * 32)), \
-                patch.object(onboarding.secrets, 'randbelow', side_effect=(123456, 1234567)), \
+                patch.object(onboarding.secrets, 'choice', side_effect=password) as choice, \
                 patch.object(onboarding, '_strict_origin', return_value=self.now) as strict:
             self.assertEqual(onboarding.join(self.address, label, Path('peer.exe'), stop, show),
                              (self.bundle, self.now))
         strict.assert_called_once_with(self.address, self.bundle['bootstrap'], relay.spki)
-        show.assert_called_once_with(locator + password)
+        show.assert_called_once_with(locator + password, 'a' * 32)
         self.assertEqual([call.args[0] for call in relay.post.call_args_list],
-                         [onboarding.START, onboarding.POLL, onboarding.EXCHANGE])
+                         [onboarding.START, onboarding.ARM, onboarding.POLL, onboarding.EXCHANGE])
+        self.assertEqual(relay.post.call_args_list[0].args[1],
+                         {'version': 2, 'id': 'a' * 32, 'device_id': 'b' * 32, 'label': label})
+        self.assertEqual(relay.post.call_args_list[1].args[1], {'id': 'a' * 32, 'round1': target + ',1,2,3,4,5,6'})
+        self.assertEqual(choice.call_count, 4)
+        self.assertEqual(len(set(onboarding.CODE_ALPHABET)), 32)
         self.assertNotIn(password, repr(relay.post.call_args_list))
         self.assertEqual([call.args[0] for call in sender.write.call_args_list],
                          [approver + ',1,2,3,4,5,6', approver + ',1,2,3', approver + ',1'])
@@ -106,12 +123,68 @@ class OnboardingProtocolTests(unittest.TestCase):
             target = peer.return_value.__enter__.return_value
             target.read.return_value = 'unused'
             relay.return_value.post.side_effect = [
-                {'version': 1, 'state': 'pending', 'expires': self.now + 120, 'interval': 3},
+                {'version': 2, 'state': 'reserved', 'locator': '07', 'group': self.bundle['group'],
+                 'expires': self.now + 120, 'interval': 3},
+                {'version': 2, 'state': 'pending', 'expires': self.now + 120, 'interval': 3},
                 PackageError('onboarding_code_refused'),
             ]
             with self.assertRaisesRegex(PackageError, '^onboarding_code_refused$'):
                 onboarding.join(self.address, 'Windows', Path('peer.exe'), stop, Mock())
-            self.assertEqual(relay.return_value.post.call_count, 2)
+            self.assertEqual(relay.return_value.post.call_count, 3)
+
+    def test_qr_is_versioned_plain_text_and_binds_the_full_id(self):
+        identity, code = 'a' * 32, '07K7XM'
+        self.assertEqual(onboarding.join_qr_text(code, identity), 'KIOSK JOIN 2\n' + identity + '\n' + code)
+        for invalid in ('7K7XM', '07O1IL', '07 K7XM', '07K7XM\n'):
+            with self.subTest(invalid=invalid), self.assertRaises(PackageError):
+                onboarding.join_qr_text(invalid, identity)
+        with self.assertRaises(PackageError):
+            onboarding.join_qr_text(code, 'short-id')
+
+    def test_setup_view_preserves_leading_zero_and_excludes_pairing_data_from_diagnostics(self):
+        from kiosk.display.connect_ui import Window
+
+        view = Window.__new__(Window)
+        view.connection = Mock(busy=True, events=queue.Queue())
+        view.root = Mock()
+        view.code, view.status, view.show_join_qr = Mock(), Mock(), Mock()
+        view._finish_maintenance_access = Mock()
+        view.admin_session = view.maintenance_session = view.after_join = None
+        view.updating = view.saved = view.restart_join = view.closing = False
+        view.editables = view.join_actions = []
+        view.join_buttons = view.facts = {}
+        for button in ('mode_box', 'time_button', 'join_button', 'recover_button', 'cancel_button'):
+            setattr(view, button, Mock())
+        identity, code = 'a' * 32, '07K7XM'
+        with tempfile.TemporaryDirectory() as temporary:
+            view.events = Path(temporary) / 'connect-events.jsonl'
+            view.connection.events.put({'state': 'onboarding_wait', 'code': code, 'join_request_id': identity})
+            view.tick()
+            view.code.set.assert_called_once_with('07 K7XM')
+            view.show_join_qr.assert_called_once_with(code, identity)
+            self.assertEqual(decode(view.events.read_bytes()), {'state': 'onboarding_wait'})
+
+    def test_slot_capacity_error_survives_transport_and_connect_worker(self):
+        from kiosk.display.connect import error_status
+
+        relay = onboarding.Relay(self.address)
+        response = Mock(status=429)
+        response.getheader.side_effect = lambda name, default: {
+            'Content-Type': 'application/json', 'Content-Encoding': 'identity'}.get(name, default)
+        request = {'version': 2, 'id': 'a' * 32, 'device_id': 'b' * 32, 'label': 'Windows Lab'}
+        connection = Mock()
+        connection.getresponse.return_value.__enter__ = Mock(return_value=response)
+        connection.getresponse.return_value.__exit__ = Mock(return_value=False)
+        with patch.object(onboarding.http.client, 'HTTPSConnection', return_value=connection), \
+                patch.object(onboarding, '_leaf_hostname'), patch.object(onboarding, 'certificate_spki',
+                                                                         return_value=b'public'):
+            connection.sock.getpeercert.return_value = b'public leaf'
+            for failure in ('onboarding_slots_full', 'request_limit'):
+                response.read.return_value = encode({'version': 1, 'error': failure})
+                with self.assertRaises(PackageError) as error:
+                    relay.post(onboarding.START, request)
+                expected = failure if failure == 'onboarding_slots_full' else 'onboarding_refused'
+                self.assertEqual(error_status(error.exception), expected)
 
 
 class WindowsOnboardingPersistenceTests(unittest.TestCase):
