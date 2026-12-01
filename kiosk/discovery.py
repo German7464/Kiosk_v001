@@ -1,5 +1,6 @@
 """Bounded advisory IPv4 discovery. Hints never grant native authority."""
 from collections import deque
+from ipaddress import IPv4Address, IPv4Network
 import re
 import secrets
 import socket
@@ -83,9 +84,10 @@ def receive(sock):
 
 class Responder:
     """Explicit runtime-owned listener; a bind error leaves HTTPS running."""
-    def __init__(self, address, label, *, audit=None):
+    def __init__(self, address, label, *, audit=None, networks=()):
         self.template = public_hint(address, label)
         self.audit = audit
+        self.networks = tuple(IPv4Network(value) for value in networks)
         self.stop = threading.Event()
         self.socket = None
         self.thread = None
@@ -124,6 +126,8 @@ class Responder:
                 except ValueError:
                     continue
                 if sender is None or not self.limiter.allow(sender[0], time.monotonic()):
+                    continue
+                if self.networks and not any(IPv4Address(sender[0]) in network for network in self.networks):
                     continue
                 reply = encode(dict(self.template, nonce=value['nonce']))
                 self.socket.sendto(reply, sender)
@@ -200,7 +204,10 @@ def start_discovery(app):
             return None
         if type(config) is not dict or set(config) != {'enabled', 'origin', 'label'} or config['enabled'] is not True:
             raise ValueError('invalid_discovery_configuration')
-        responder = Responder(config['origin'], config['label'], audit=app.extensions.get('discovery_audit'))
+        from kiosk.maintenance.lan import lan_https
+        networks, _ = lan_https(app.config)
+        responder = Responder(config['origin'], config['label'],
+                              audit=app.extensions.get('discovery_audit'), networks=networks)
         app.extensions['lan_discovery'] = responder
         if not responder.start():
             app.logger.error('LAN discovery unavailable: %s', responder.error)

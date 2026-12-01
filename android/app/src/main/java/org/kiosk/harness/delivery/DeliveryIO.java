@@ -15,6 +15,10 @@ final class DeliveryIO {
         default org.kiosk.harness.binding.ResumableCapture.Reply rangeArtifact(String path,String secret,long size,String sha256,long offset,NativeTransport.PeerPin pin)throws Exception{throw new java.io.IOException("range_transport_required");}
     }
     interface Wires {Wire create(DeliveryProtocol.Bootstrap b)throws Exception;}
+    interface Routes {
+        Wire candidate(DeliveryProtocol.Bootstrap anchor,String address,NativeTransport.PeerPin pin)throws Exception;
+        java.util.List<String> discover(DeliveryProtocol.Bootstrap anchor)throws Exception;
+    }
     interface Clock {long now();long elapsed();int boot();boolean automatic();}
     interface Capture {CapturedCandidate create(PreparedAdmission.Request r,LocalView.Source pkg,LocalView.Source kiosk,LocalView.Source tv)throws Exception;}
 }

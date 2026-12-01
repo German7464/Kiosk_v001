@@ -25,6 +25,7 @@ from kiosk.trust.crypto import (issue_intermediate_ca, issue_root_ca, issue_tls_
 from . import accounts, permissions
 from .authority import MaintenanceAuthority
 from .store import MaintenanceStore
+from .lan import lan_networks, lan_origin
 
 GROUP_DOMAIN = b'Kiosk/GroupTrust/v2\0'
 ALGORITHM = 'RSA3072-SHA256-PKCS1-v1_5'
@@ -106,7 +107,7 @@ def _bootstrap(group_key, group_id, server_id, origin, ca_pem, now, days=90):
 def create_lab(root, *, mode='combined', content_origin, maintenance_origin, group_id,
                admin_user='admin', admin_password, maintenance_node='n1',
                content_node='n1', counterpart='', bootstrap_days=104,
-               tls_material=None):
+               tls_material=None, networks=(), lan_label="Kiosk"):
     """Create both sides under one empty root and return their config paths.
 
     ``tls_material`` lets a supported installation reuse an already trusted lab
@@ -115,6 +116,15 @@ def create_lab(root, *, mode='combined', content_origin, maintenance_origin, gro
     """
     if mode not in ('combined', 'separated'):
         raise SetupError('placement_mode_refused')
+    if networks:
+        from kiosk.discovery import public_hint
+        networks = lan_networks(networks)
+        content_url, maintenance_url = map(lan_origin, (content_origin, maintenance_origin))
+        if mode == 'combined' and content_url.port == maintenance_url.port:
+            raise SetupError('combined_lan_ports_must_differ')
+        if counterpart and mode == 'combined':
+            raise SetupError('combined_lan_counterpart_refused')
+        public_hint(content_origin, lan_label)
     root = Path(root).absolute()
     if root.exists() and any(root.iterdir()):
         raise SetupError('setup_destination_exists')
@@ -222,6 +232,14 @@ def create_lab(root, *, mode='combined', content_origin, maintenance_origin, gro
         TLS=maintenance_tls,
     )
 
+    if networks:
+        content_config['LAN_HTTPS'] = dict(networks=list(networks))
+        maintenance_config['LAN_HTTPS'] = dict(networks=list(networks))
+        if mode == 'combined':
+            content_config['LAN_HTTPS']['local_peer_origin'] = maintenance_origin
+            maintenance_config['LAN_HTTPS']['local_peer_origin'] = content_origin
+        content_config['LAN_DISCOVERY'] = dict(enabled=True, origin=content_origin, label=lan_label)
+
     # --- content-side placement record (same fence/generation semantics).
     workspace = Workspace(content_config['ROAMING_WORKSPACE']['database'],
                           base64.b64decode(public['root_spki'], validate=True),
@@ -255,18 +273,19 @@ def create_lab(root, *, mode='combined', content_origin, maintenance_origin, gro
                               generation=1)
     store.configure_schedule(now, 90)
 
-    if (not tls_material and _is_ip(urlsplit(content_origin).hostname)
-            and _is_ip(urlsplit(maintenance_origin).hostname)):
+    if not tls_material and (networks or (
+            _is_ip(urlsplit(content_origin).hostname) and _is_ip(urlsplit(maintenance_origin).hostname))):
         # Only the trusted Maintenance identity receives this online issuer.
         # The content side holds its own leaf key and a content-only request MAC.
-        from kiosk.trust.roles import make_delegation, sign_delegation, delegation_payload
+        from kiosk.trust.roles import make_delegation, sign_delegation, delegation_payload, origin_tls_names
         from .tls import provision
         tls_secret = secrets.token_hex(32)
         delegated = {}
         for side, endpoint, identity in (('content', content_origin, server_id),
                                          ('maintenance', maintenance_origin, server_id + '-maintenance')):
+            ips, names = origin_tls_names(urlsplit(endpoint).hostname)
             item = make_delegation(group_id=group_id, server_id=identity, origin=endpoint,
-                permitted_ip=[urlsplit(endpoint).hostname], permitted_dns=[],
+                permitted_ip=ips, permitted_dns=names,
                 issuer_key_id=issuer_spki,
                 issuer_spki_base64=base64.b64encode(spki_der(load_private(issuer_key))).decode('ascii'),
                 # One full leaf lifetime beyond the fourteen-day authority

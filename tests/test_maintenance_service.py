@@ -607,6 +607,29 @@ class RuntimePlacementTests(unittest.TestCase):
         with self.assertRaises(Exception):
             caddyfile('https://0.0.0.0:29443', 'cert.pem', 'key.pem', 5000, 'store')
 
+    def test_explicit_lan_listener_and_peer_route_scope(self):
+        from kiosk.maintenance.lan import lan_networks, lan_origin, local_peer_route
+        from kiosk.maintenance.serve import caddyfile
+
+        content = 'https://content.kiosk.test:29543'
+        networks = ['192.168.0.0/24', '192.168.1.0/24']
+        config = {'LAN_HTTPS': {'networks': networks, 'local_peer_origin': content}}
+        text = caddyfile(content, 'cert.pem', 'key.pem', 5000, 'store', networks=networks)
+        self.assertIn('bind 0.0.0.0', text)
+        self.assertIn('not remote_ip 127.0.0.1/32 192.168.0.0/24 192.168.1.0/24', text)
+        self.assertIn('header_up Host content.kiosk.test:29543', text)
+        self.assertIn('reverse_proxy 127.0.0.1:5000', text)
+        self.assertEqual(local_peer_route(config, content, 'combined'), '127.0.0.1')
+        self.assertIsNone(local_peer_route(config, content, 'separated'))
+        self.assertIsNone(local_peer_route(config, content.replace('content.', 'other.'), 'combined'))
+        for invalid in ('0.0.0.0/0', '192.168.0.17/24', '2001:db8::/32'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                lan_networks([invalid])
+        for invalid in ('https://kiosk.local:29543', 'https://*.kiosk.test:29543',
+                        'https://user@content.kiosk.test:29543', 'https://content.kiosk.test:29543/'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                lan_origin(invalid)
+
     def test_stage_remote_writes_destination_config_and_own_leaf(self):
         from types import SimpleNamespace
         from kiosk.maintenance.host import stage_remote

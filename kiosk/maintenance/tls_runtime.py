@@ -24,6 +24,7 @@ from kiosk.delivery.protocol import decode, encode
 from kiosk.publication.store import _atomic_write
 from kiosk.trust.crypto import generate_private_key, private_pem, spki_der
 from .content import ContentClient
+from .lan import local_peer_route
 from .tls import PATH, SERVICE_ID
 
 RENEW_BEFORE = 2 * 86400
@@ -91,8 +92,10 @@ class TLSRuntime:
             config = runtime.value['TLS_RENEWAL']
             from .tls_binding import current_origin
             origin = current_origin(self.app, config['authority_origin'])
-            client = ContentClient(origin, runtime.tls['ca'],
-                                   SERVICE_ID, config['secret'], timeout=10)
+            placement = self.app.extensions['roaming_workspace'].placement() or {}
+            client = ContentClient(origin, runtime.tls['ca'], SERVICE_ID, config['secret'],
+                                   timeout=10, route=local_peer_route(
+                                       runtime.value, origin, placement.get('mode')))
             result = client._request('POST', PATH, dict(csr=csr))
         certificates = x509.load_pem_x509_certificates(result['chain_pem'].encode('ascii'))
         if (len(certificates) != 2 or hashlib.sha256(spki_der(certificates[1].public_key())).hexdigest()

@@ -21,7 +21,7 @@ import json
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from kiosk.trust.crypto import ALGORITHM, load_private, sign, verify
+from kiosk.trust.crypto import ALGORITHM, load_private, sign, valid_dns_name, verify
 
 ROLES = ("root", "issuer", "recovery", "update")
 # The constrained online signer is allowed only this scope: short-lived TLS leaf
@@ -90,9 +90,22 @@ def _parse_origin(origin: str) -> tuple[str, int]:
     return parsed.hostname, parsed.port
 
 
+def origin_tls_names(host):
+    """Return the single exact IP or DNS SAN for a serving origin host."""
+    try:
+        address = ipaddress.IPv4Address(host)
+    except ipaddress.AddressValueError:
+        if not valid_dns_name(host) or all(part.isdecimal() for part in host.split(".")):
+            raise RoleError("Unsupported TLS origin hostname.") from None
+        return (), (host,)
+    if address.is_unspecified or address.is_multicast or address.is_reserved:
+        raise RoleError("A unicast IPv4 TLS origin is required.")
+    return (str(address),), ()
+
+
 def _validate_permitted(permitted_ip, permitted_dns, origin_host) -> None:
-    if not isinstance(permitted_ip, (list, tuple)) or not permitted_ip:
-        raise RoleError("Delegation must permit at least one unicast IPv4 name.")
+    if not isinstance(permitted_ip, (list, tuple)):
+        raise RoleError("Delegation permitted IP names must be a list.")
     if not isinstance(permitted_dns, (list, tuple)):
         raise RoleError("Delegation permitted DNS names must be a list.")
     ips = []
@@ -108,14 +121,13 @@ def _validate_permitted(permitted_ip, permitted_dns, origin_host) -> None:
         raise RoleError("Duplicate permitted IP names are not allowed.")
     dns = list(permitted_dns)
     for value in dns:
-        if (not isinstance(value, str) or value != value.lower() or
-                not __import__("re").fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", value) or len(value) > 253):
+        if not valid_dns_name(value):
             raise RoleError("Delegation permitted_dns must be explicit lowercase DNS names.")
     if len(set(dns)) != len(dns):
         raise RoleError("Duplicate permitted DNS names are not allowed.")
-    # The origin host must be one of the permitted IP names (the pilot uses an IP
-    # origin; a hostname origin would be listed in permitted_dns).
-    if origin_host not in ips:
+    # IP authorities must use an IP SAN, including numeric dotted hostnames.
+    required_ip, _ = origin_tls_names(origin_host)
+    if origin_host not in (ips if required_ip else dns):
         raise RoleError("Delegation origin host must be among the permitted names.")
 
 

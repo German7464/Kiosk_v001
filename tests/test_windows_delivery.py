@@ -8,7 +8,7 @@ import secrets
 import tempfile
 import time
 import unittest
-from unittest.mock import patch, Mock
+from unittest.mock import call, patch, Mock
 
 from kiosk.delivery.protocol import DeliveryError, PROFILE, encode, sha
 from kiosk.delivery.publication import publish
@@ -49,6 +49,61 @@ class NativeAuthorityTests(unittest.TestCase):
         persisted = PrivateState(self.root)
         self.assertEqual(persisted.data, self.state.data)
         self.assertNotIn(b'a' * 64, (self.root / 'native.dpapi').read_bytes())
+
+    def test_lan_hint_survives_restart_but_requires_current_group_trust(self):
+        device_id = 'route-device'
+        credential = {'version': 1, 'state': 'approved', 'device_id': device_id, 'profile': PROFILE,
+                      'credential_id': 'route-credential', 'expires_at': self.now + 172800,
+                      'scopes': ['read_assignment', 'submit_receipt']}
+        binding = {'device_id': device_id, 'request_id': 'route-request'}
+        self.state.data.update(binding=binding, credential=credential, secret='b' * 64)
+        self.state.verify_trust(self.public['trust'], self.pin)
+        saved_origin = self.anchor['origin']
+        address = '192.168.10.32'
+        direct = Mock(host=origin(saved_origin)[0], pin=self.pin, secret='b' * 64)
+        direct.json.side_effect = TransportError('network_unavailable')
+        route = Mock(observed_pin=self.pin, observed_issuer_pin=None)
+
+        def client_from_disk():
+            client = Client.__new__(Client)
+            client.native = PrivateState(self.root)
+            client.route_address = None
+            client.next_lan_search = 0
+            client.connect = Mock(side_effect=lambda **kw: route if kw.get('route') == address else direct)
+            return client
+
+        route.json.side_effect = [self.public['trust'], credential]
+        first = client_from_disk()
+        with patch('kiosk.display.delivery_client.search_lan', return_value=[address]) as search:
+            self.assertIs(first._online_authority(), route)
+        search.assert_called_once()
+        self.assertEqual(first.route_address, address)
+        first_binding = PrivateState(self.root).data['binding']
+        self.assertEqual(first_binding, binding)
+        self.assertNotIn(address.encode(), (self.root / 'native.dpapi').read_bytes())
+
+        fresh = client_from_disk()
+        self.assertIsNone(fresh.route_address)
+        self.assertEqual(fresh.native.data['bootstrap']['origin'], saved_origin)
+        self.assertEqual(fresh._saved_lan_route(), address)
+        route.json.reset_mock(side_effect=True)
+        route.json.side_effect = [self.public['trust'], credential]
+        with patch('kiosk.display.delivery_client.search_lan') as search:
+            self.assertIs(fresh._online_authority(), route)
+        search.assert_not_called()
+        self.assertEqual(route.json.call_args_list, [call('/api/v2/group/trust'), call('/api/v2/client/status')])
+
+        route.json.reset_mock(side_effect=True)
+        route.json.side_effect = [{**self.public['trust'], 'key_id': '0' * 64}]
+        wrong = client_from_disk()
+        with patch('kiosk.display.delivery_client.search_lan', return_value=[address]):
+            with self.assertRaisesRegex(PackageError, 'network_unavailable'):
+                wrong._online_authority()
+        self.assertIsNone(wrong.route_address)
+        route.json.assert_called_once_with('/api/v2/group/trust')
+        self.assertIsNone(wrong.recovery())
+        wrong.native.data['binding'] = {**binding, 'request_id': 'another-registration'}
+        self.assertIsNone(wrong._saved_lan_route())
 
     def test_unknown_key_signature_payload_and_group_server_origin_tls_binding(self):
         for field, value in [('key_id', '0' * 64), ('signature_base64', 'A' * 512), ('payload_base64', 'e30=')]:
@@ -379,9 +434,9 @@ class NativeClientTests(unittest.TestCase):
         original = Mock(host='192.168.1.124', pin='a' * 64, secret='b' * 64)
         original.json.side_effect = TransportError('network_unavailable')
         rejected = Mock()
-        rejected.json.side_effect = ({}, {'invalid': True})
+        rejected.json.side_effect = ({'invalid': True},)
         accepted = Mock()
-        accepted.json.side_effect = ({}, {'valid': True})
+        accepted.json.side_effect = ({'valid': True}, {})
         client.connect = Mock(side_effect=(original, rejected, accepted))
         client.native.verify_trust.side_effect = (PackageError('trust_binding_or_time_refused'), None)
         with patch('kiosk.display.delivery_client.search_lan',
@@ -393,6 +448,62 @@ class NativeClientTests(unittest.TestCase):
         self.assertIsNone(client.route_address)
         self.assertEqual(client.native.data['bootstrap']['origin'], saved_origin)
         self.assertEqual(search.call_args.kwargs['trusted_origin'], saved_origin)
+
+    def test_dns_prefers_normal_resolution_over_saved_ip(self):
+        client = Client.__new__(Client)
+        client.next_lan_search = 0
+        client.route_address = '192.0.2.19'
+        client.native = Mock()
+        client.native.data = {'bootstrap': {'origin': 'https://content.kiosk.test:24443'},
+                              'credential': {'credential_id': 'test'},
+                              'binding': {'device_id': 'device'}}
+        client._remember_lan_route(client.route_address)
+        direct = Mock(host='content.kiosk.test', pin='a' * 64, secret='b' * 64)
+        client.connect = Mock(return_value=direct)
+        with patch('kiosk.display.delivery_client.search_lan') as search:
+            transport, _, address, verified = client._authority_connection()
+        self.assertIs(transport, direct)
+        self.assertIsNone(address)
+        self.assertFalse(verified)
+        client.connect.assert_called_once_with()
+        search.assert_not_called()
+
+    def test_unavailable_outbox_route_recovers_with_the_same_receipt(self):
+        client = Client.__new__(Client)
+        client.route_address = '192.0.2.19'
+        body = {'receipt_id': 'existing-render-confirmation'}
+        client.native = Mock()
+        client.native.data = {'outbox': [body]}
+        stale = Mock()
+        stale.json.side_effect = TransportError('network_unavailable')
+        current = Mock()
+        current.json.return_value = {'version': 1, 'receipt_id': body['receipt_id'], 'state': 'recorded'}
+        client.connect = Mock(return_value=stale)
+        client._online_authority = Mock(return_value=current)
+        client.flush_ready()
+        client._online_authority.assert_called_once_with()
+        self.assertEqual(stale.json.call_args, current.json.call_args)
+        self.assertEqual(client.native.data['outbox'], [])
+
+    def test_alternate_tcp_does_not_replace_tls_hostname_or_send_on_wrong_pin(self):
+        anchor = json.loads(PUBLIC.read_text())['bootstrap']
+        name, port = origin(anchor['origin'])
+        route = '192.0.2.19'
+        with self.assertRaisesRegex(PackageError, 'invalid_native_route_address'):
+            Transport(anchor, route='bad.example')
+        transport = Transport(anchor, secret='a' * 64, route=route)
+        transport.pin = 'b' * 64
+        transport.pin_kind = 'leaf'
+        connection = Mock()
+        with patch('kiosk.display.delivery_transport.http.client.HTTPSConnection', return_value=connection) as https, \
+                patch('kiosk.display.delivery_transport.socket.create_connection') as tcp, \
+                patch.object(transport, '_peer_spkis', return_value=('c' * 64, None)):
+            with self.assertRaisesRegex(PackageError, 'tls_publisher_pin_refused'):
+                transport.json('/api/v2/client/status')
+            connection._create_connection((name, port), 3, None)
+        self.assertEqual(https.call_args.args, (name, port))
+        tcp.assert_called_once_with((route, port), 3, None)
+        connection.request.assert_not_called()
 
     def test_enrollment_secret_precedes_request_and_lost_responses_recover_same_credential(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -236,6 +236,13 @@ def _san_names(san_ips, san_dns):
     return names
 
 
+def valid_dns_name(value):
+    """An explicit ASCII DNS name with no wildcard or trailing root dot."""
+    return (isinstance(value, str) and len(value) <= 253 and all(
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in value.split(".")))
+
+
 def validate_leaf_identity(san_ips: list[str], san_dns: list[str]) -> None:
     if not san_ips and not san_dns:
         raise ValueError("A TLS leaf requires at least one identity.")
@@ -244,9 +251,7 @@ def validate_leaf_identity(san_ips: list[str], san_dns: list[str]) -> None:
         if address.is_unspecified or address.is_multicast or address.is_reserved:
             raise ValueError("Unicast IPv4 is required for TLS leaf names.")
     for value in san_dns:
-        if (not isinstance(value, str) or value != value.lower()
-                or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", value)
-                or len(value) > 253):
+        if not valid_dns_name(value):
             raise ValueError("Explicit lowercase DNS names are required for TLS leaf names.")
 
 

@@ -6,7 +6,7 @@ from kiosk.delivery.protocol import decode, encode, fields
 from kiosk.publication.store import _atomic_write
 from kiosk.publication.workspace import WorkspaceError
 from kiosk.trust.lifecycle import delegation_from_payload
-from kiosk.trust.roles import verify_delegation
+from kiosk.trust.roles import origin_tls_names, verify_delegation
 
 
 def validate(app, value):
@@ -25,7 +25,8 @@ def validate(app, value):
     if (delegated.group_id != public['group_id'] or delegated.server_id != public['server_id']+'-maintenance'
             or delegated.issuer_key_id != trust['servers'][0]['tls_issuer_spki_sha256']
             or delegated.scopes != ('issue_tls_leaf',) or delegated.max_tls_validity_days != 7
-            or delegated.permitted_dns or delegated.permitted_ip != (urlsplit(delegated.origin).hostname,)
+            or (delegated.permitted_ip, delegated.permitted_dns) !=
+            origin_tls_names(urlsplit(delegated.origin).hostname)
             or not delegated.issued_at <= now < delegated.expires_at
             or delegated.expires_at - delegated.issued_at > 111*86400):
         raise WorkspaceError('tls_authority_scope_refused', 403)

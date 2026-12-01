@@ -10,11 +10,13 @@ import hashlib
 import hmac
 import http.client
 import json
+import socket
 import ssl
 import time
 from urllib.parse import urlsplit
 
 from kiosk.delivery.protocol import decode, encode
+from .lan import LOOPBACK
 
 MAX_RESPONSE = 8 * 1024 * 1024
 MAX_ARTIFACT = 64 * 1024 * 1024
@@ -27,7 +29,7 @@ class ContentRefused(ValueError):
 
 
 class ContentClient:
-    def __init__(self, origin, ca_file, service_id, secret, *, timeout=20):
+    def __init__(self, origin, ca_file, service_id, secret, *, timeout=20, route=None):
         parsed = urlsplit(origin)
         if parsed.scheme != 'https' or not parsed.hostname or parsed.port is None:
             raise ContentRefused('content_origin_refused')
@@ -40,6 +42,9 @@ class ContentClient:
         self.context = ssl.create_default_context(cafile=str(ca_file))
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.timeout = timeout
+        if route not in (None, LOOPBACK):
+            raise ContentRefused('content_route_refused')
+        self.route = route
 
     def _request(self, method, path, payload=None, *, headers=None, allow_fenced=False,
                  binary=False, limit=None):
@@ -64,6 +69,9 @@ class ContentClient:
             headers['Content-Type'] = 'application/json'
         connection = http.client.HTTPSConnection(self.host, self.port, context=self.context,
                                                  timeout=self.timeout)
+        if self.route:
+            connection._create_connection = lambda _, timeout, source_address: socket.create_connection(
+                (self.route, self.port), timeout, source_address)
         try:
             connection.request(method, path, body=body or None, headers=headers)
             response = connection.getresponse()

@@ -60,4 +60,11 @@ public final class AdminNavigationPolicyTest {
         assertFalse(policy.isLogin(ORIGIN + "/admin/devices/pair"));
         assertEquals("/admin/devices/pair", policy.path(ORIGIN + "/admin/devices/pair"));
     }
+
+    @Test public void managedDnsRemainsTheBrowserOrigin() {
+        var named = new AdminNavigationPolicy("https://maintenance.kiosk.test:29553");
+        assertTrue(named.navigation("https://maintenance.kiosk.test:29553/admin/login"));
+        assertFalse(named.navigation("https://192.168.0.109:29553/admin/login"));
+        assertFalse(named.navigation("https://content.kiosk.test:29553/admin/login"));
+    }
 }

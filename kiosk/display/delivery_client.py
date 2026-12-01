@@ -1,7 +1,7 @@
 """Native Windows Events delivery using the existing store and display coordinator."""
 import argparse
 from contextlib import contextmanager
-from ipaddress import IPv4Address
+from ipaddress import ip_address
 import json
 import secrets
 import threading
@@ -18,13 +18,14 @@ from .coordinator import _check_storage, _view_identity, _read_json, display_ses
 from .session import install_for_display
 from .delivery_authority import PrivateState, bootstrap, positive
 from .delivery_capture import Capture, validate_metadata
-from .delivery_transport import MAX_RETRY_SECONDS, Transport, TransportError, retry_delay
+from .delivery_transport import MAX_RETRY_SECONDS, Transport, TransportError, lan_address, retry_delay
 from .delivery_progress import Reporter
 from . import page_view
 
 
 PAGE_DESTINATION = 'windows-pages-v1'
 LAN_RETRY_ERRORS = frozenset({'network_unavailable', 'tls_publisher_pin_refused'})
+LAN_ROUTE_KEY = 'lan_route'
 
 
 def page_expectation(native):
@@ -144,6 +145,7 @@ class Client:
         with PublicationStore(self.private)._lease():
             # Reload only after acquiring the one network/capture/outbox owner's lease.
             self.native = PrivateState(self.private)
+            self.route_address = None
             try:
                 yield self
             finally:
@@ -160,31 +162,91 @@ class Client:
             self.transport.pin_kind = value['trust'].get('pin_kind', 'leaf')
         return self.transport
 
-    def _authority_connection(self):
-        route = self.route_address
-        transport = self.connect(route=route) if route else self.connect()
+    def _lan_route_scope(self):
+        value = self.native.data
+        if value.get('bootstrap') and value.get('binding') and value.get('credential'):
+            return sha(encode({'bootstrap': value['bootstrap'], 'binding': value['binding']}))
+        return None
+
+    def _saved_lan_route(self):
+        record = self.native.data.get(LAN_ROUTE_KEY)
+        scope = self._lan_route_scope()
+        if scope and isinstance(record, dict) and record.get('scope') == scope:
+            return lan_address(record.get('address'))
+        return None
+
+    def _remember_lan_route(self, route):
+        value = self.native.data
+        scope = self._lan_route_scope() if route else None
+        record = {'scope': scope, 'address': route} if scope else None
+        previous = value.get(LAN_ROUTE_KEY)
+        if previous == record:
+            return
+        if record:
+            value[LAN_ROUTE_KEY] = record
+        else:
+            value.pop(LAN_ROUTE_KEY, None)
         try:
-            return transport, transport.json('/api/v2/client/status'), route, False
+            self.native.save()
+        except (OSError, PackageError):
+            if previous is None:
+                value.pop(LAN_ROUTE_KEY, None)
+            else:
+                value[LAN_ROUTE_KEY] = previous
+            raise
+
+    def _try_lan_authority(self, address, *, known_route=False):
+        substitute = self.connect(route=address)
+        verified = False
+        try:
+            trust = substitute.json('/api/v2/group/trust')
+            self.native.verify_trust(trust, substitute.observed_pin, substitute.observed_issuer_pin)
+            verified = True
+            status = substitute.json('/api/v2/client/status')
+        except TransportError as refused:
+            # A reassigned IP is a hint, even after restart. Never accept a
+            # revocation from a candidate without its current signed group.
+            if (verified and str(refused) not in LAN_RETRY_ERRORS
+                    or known_route and refused.status in RETRYABLE_STATUSES):
+                raise
+        except (PackageError, DeliveryError):
+            pass
+        else:
+            return substitute, status, address, True
+        return None
+
+    def _authority_connection(self):
+        route = self._saved_lan_route()
+        self.route_address = None
+        transport = self.connect()
+        host = transport.host
+        literal = lan_address(host)
+        try:
+            ip_address(host)
+            discovery_allowed = bool(literal)
+        except ValueError:
+            discovery_allowed = '.' in host
+        # A saved TCP hint avoids waiting for an obsolete literal address. DNS
+        # installations continue to use normal resolver updates first.
+        use_lan = discovery_allowed and transport.pin and transport.secret
+        tried = {host}
+        if use_lan and route and literal:
+            tried.add(route)
+            verified = self._try_lan_authority(route, known_route=True)
+            if verified:
+                return verified
+        try:
+            return transport, transport.json('/api/v2/client/status'), None, False
         except PackageError as unavailable:
             if str(unavailable) not in LAN_RETRY_ERRORS:
                 raise
             original_failure = unavailable
-        if route:
-            self.route_address = None
-            transport = self.connect()
-            try:
-                return transport, transport.json('/api/v2/client/status'), None, False
-            except PackageError as unavailable:
-                if str(unavailable) not in LAN_RETRY_ERRORS:
-                    raise
-                original_failure = unavailable
-        if not transport.pin or not transport.secret or time.monotonic() < self.next_lan_search:
-            raise original_failure
-        try:
-            saved_ip = IPv4Address(transport.host)
-        except ValueError:
-            raise original_failure from None
-        if saved_ip.is_loopback or saved_ip.is_unspecified or saved_ip.is_multicast:
+        if use_lan and route and route not in tried:
+            tried.add(route)
+            verified = self._try_lan_authority(route, known_route=True)
+            if verified:
+                return verified
+        if not use_lan or time.monotonic() < self.next_lan_search:
             raise original_failure
         self.next_lan_search = time.monotonic() + 30
         try:
@@ -192,20 +254,13 @@ class Client:
         except OSError:
             raise original_failure from None
         for candidate in candidates:
-            if candidate in (route, transport.host):
+            address = lan_address(candidate)
+            if not address or address in tried:
                 continue
-            substitute = self.connect(route=candidate)
-            try:
-                status = substitute.json('/api/v2/client/status')
-                trust = substitute.json('/api/v2/group/trust')
-                self.native.verify_trust(trust, substitute.observed_pin, substitute.observed_issuer_pin)
-            except PackageError as refused:
-                # A pinned server's authenticated refusal retains its ordinary
-                # recovery path. Network and trust refusals leave the route unused.
-                if isinstance(refused, TransportError) and refused.status in (401, 403):
-                    raise
-                continue
-            return substitute, status, candidate, True
+            tried.add(address)
+            verified = self._try_lan_authority(address)
+            if verified:
+                return verified
         raise original_failure
 
     def finish_onboarding(self, bundle, confirmed_utc, action):
@@ -498,6 +553,7 @@ class Client:
         value.pop('revoked', None)
         value.pop('recovery', None)
         value.pop('pending', None)
+        value.pop(LAN_ROUTE_KEY, None)
         value.pop(RETRY_DEADLINE_KEY, None)
         value.pop('next_poll', None)
         self.native.save()
@@ -517,6 +573,7 @@ class Client:
             if not trust_verified:
                 trust = transport.json('/api/v2/group/trust')
                 self.native.verify_trust(trust, transport.observed_pin, transport.observed_issuer_pin)
+            self._remember_lan_route(route)
             self.route_address = route
             transport.pin = self.native.data['trust']['tls_pin']
             transport.pin_kind = self.native.data['trust'].get('pin_kind', 'leaf')
@@ -751,9 +808,22 @@ class Client:
 
     def flush_ready(self):
         # Accepted historical ready can drain after reboot without NEW admission authority.
+        queued = list(self.native.data.get('outbox', []))
+        if not queued:
+            return
         transport = self.connect(route=self.route_address) if self.route_address else self.connect()
-        for body in list(self.native.data.get('outbox', [])):
-            result = transport.json('/api/v2/client/receipts', body=body)
+        rerouted = False
+        for body in queued:
+            try:
+                result = transport.json('/api/v2/client/receipts', body=body)
+            except PackageError as error:
+                if rerouted or str(error) not in LAN_RETRY_ERRORS:
+                    raise
+                # The outbox is drained before synchronization. A stranded
+                # receipt must allow the normal verified route recovery to run.
+                transport = self._online_authority()
+                rerouted = True
+                result = transport.json('/api/v2/client/receipts', body=body)
             fields(result, 'version receipt_id state')
             if type(result['version']) is not int or result['version'] != 1 or result['receipt_id'] != body['receipt_id'] or result['state'] != 'recorded':
                 raise PackageError('receipt_ack_refused')

@@ -141,6 +141,110 @@ public class DeliveryClientRecoveryTest {
         try(var lab=new Lab()){var c=lab.enrolled();lab.accept(c);assertFalse(lab.store.saved.has("outbox"));int reads=lab.artifactCalls;
             assertNull(lab.client().download(lab.pid));assertEquals(reads,lab.artifactCalls);assertEquals(1,lab.authorizeCalls);assertEquals(1,lab.captures);}
     }
+
+    private static final String OLD_ADDRESS = "192.168.0.40";
+    private static final String NEW_ADDRESS = "192.168.0.41";
+
+    private final class ReconnectLab implements DeliveryIO.Routes {
+        private final Lab lab;
+        private final List<String> attempts = new ArrayList<>();
+        private boolean originalOnline;
+        private String answeringAddress = OLD_ADDRESS;
+        private byte[] alternateTrust;
+        private String alternatePeer;
+        private int discoveries;
+
+        ReconnectLab(Lab lab) { this.lab = lab; }
+
+        private DeliveryIO.Wire wire(String address, NativeTransport.PeerPin handshakePin) {
+            return new DeliveryIO.Wire() {
+                public NativeTransport.Response call(String path,String secret,byte[] body,int cap,
+                                                      NativeTransport.PeerPin pin) throws Exception {
+                    if (path.equals("/api/v2/group/trust")) {
+                        if (attempts.isEmpty() || !address.equals(attempts.get(attempts.size()-1))) {
+                            attempts.add(address);
+                        }
+                        if (address.equals("original") && !originalOnline) throw new IOException("offline");
+                        if (!address.equals("original")) {
+                            assertNotNull("alternate connection must use the existing pin", handshakePin);
+                            assertEquals(lab.peer, handshakePin.leafSha256());
+                            if (!address.equals(answeringAddress)) {
+                                String peer = alternatePeer == null ? lab.peer : alternatePeer;
+                                handshakePin.require(peer, lab.issuer);
+                                return new NativeTransport.Response(200, alternateTrust, peer, lab.issuer);
+                            }
+                        }
+                    }
+                    return lab.call(path, secret, body, cap, pin);
+                }
+                public InputStream artifact(String path,String secret,long size,NativeTransport.PeerPin pin)
+                        throws IOException {
+                    return lab.artifact(path, secret, size, pin);
+                }
+            };
+        }
+
+        @Override public DeliveryIO.Wire candidate(DeliveryProtocol.Bootstrap anchor,String address,
+                                                    NativeTransport.PeerPin pin) {
+            assertEquals(lab.peer, pin.leafSha256());
+            return wire(address,pin);
+        }
+
+        @Override public List<String> discover(DeliveryProtocol.Bootstrap anchor) {
+            discoveries++;
+            return List.of(answeringAddress);
+        }
+
+        DeliveryClient open() throws Exception {
+            return new DeliveryClient(null, lab.store, bootstrap -> wire("original",null), lab.clock,
+                    (r,p,k,t)-> { throw new AssertionError("an accepted display must not be re-downloaded"); },this);
+        }
+    }
+
+    @Test public void verifiedHintSurvivesProcessRestartWithSameEnrollment() throws Exception {
+        try (var lab = new Lab()) {
+            var request = lab.accept(lab.enrolled());
+            var prior = lab.store.read();
+            var network = new ReconnectLab(lab);
+            assertNull(network.open().download(lab.pid));
+            assertEquals(List.of("original", OLD_ADDRESS), network.attempts);
+            assertEquals(OLD_ADDRESS, lab.store.saved.getString("lan_route_hint"));
+
+            network.attempts.clear();
+            var restarted = network.open();
+            assertNull(restarted.download(lab.pid));
+            assertEquals(List.of("original", OLD_ADDRESS), network.attempts);
+            assertEquals("reuse does not require another broadcast", 1, network.discoveries);
+            assertEquals(prior.getString("bootstrap"), lab.store.saved.getString("bootstrap"));
+            assertEquals(prior.getString("credential"), lab.store.saved.getString("credential"));
+            assertEquals(prior.getString("secret"), lab.store.saved.getString("secret"));
+            restarted.verify(request, PreparedAdmission.Phase.PRIVATE_REOPEN);
+
+            network.originalOnline = true;
+            network.attempts.clear();
+            assertNull(network.open().download(lab.pid));
+            assertEquals(List.of("original"), network.attempts);
+            assertFalse(lab.store.saved.has("lan_route_hint"));
+        }
+    }
+
+    @Test public void rememberedRouteMustRevalidatePeerAndSignedTrust() throws Exception {
+        try (var lab = new Lab()) {
+            lab.accept(lab.enrolled());
+            var network = new ReconnectLab(lab);
+            JSONObject initial = lab.store.read().put("lan_route_hint", OLD_ADDRESS);
+            for (boolean samePin : List.of(false, true)) {
+                lab.store.write(initial);
+                network.attempts.clear();
+                network.answeringAddress = NEW_ADDRESS;
+                network.alternatePeer = samePin ? lab.peer : "0".repeat(64);
+                network.alternateTrust = bytes("{}");
+                assertNull(network.open().download(lab.pid));
+                assertEquals(List.of("original", OLD_ADDRESS, NEW_ADDRESS), network.attempts);
+                assertEquals(NEW_ADDRESS, lab.store.saved.getString("lan_route_hint"));
+            }
+        }
+    }
     @Test public void newPagesDeviceReportsRendererBeforeFirstAssignment()throws Exception{
         try(var lab=new Lab()){
             var client=lab.enrolled();lab.fault="first-page-assignment";

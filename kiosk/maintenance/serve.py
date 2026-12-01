@@ -15,14 +15,14 @@ import http.client
 import ipaddress
 import json
 import logging
-import os
-import re
 import socket
 import subprocess
 import threading
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from .lan import LOOPBACK, lan_https, lan_networks, lan_origin
 
 CADDY_VERSION = 'v2.11.7'
 CADDY_SHA256 = '5f93a9bd555f3aac9d33af2756ba14b3519d8cca4ffd55256bdaeab444c9db2a'
@@ -69,20 +69,29 @@ def _origin_host(host):
     return str(address)
 
 
-def caddyfile(origin, certificate, key, backend_port, storage, *, lan_reconnect=False):
+def caddyfile(origin, certificate, key, backend_port, storage, *, lan_reconnect=False, networks=()):
     parsed = urlsplit(origin)
-    if parsed.scheme != 'https' or parsed.port is None:
+    if (parsed.scheme != 'https' or not parsed.port
+            or parsed.username is not None or parsed.password is not None):
         raise RuntimeError_('origin_refused')
-    host = _origin_host(parsed.hostname)
+    if networks:
+        networks = lan_networks(networks)
+        host = lan_origin(origin).hostname
+    else:
+        host = _origin_host(parsed.hostname)
     if parsed.path not in ('', '/') or parsed.query or parsed.fragment:
         raise RuntimeError_('origin_refused')
-    if lan_reconnect and (host == 'localhost' or not isinstance(ipaddress.ip_address(host), ipaddress.IPv4Address)
-                          or ipaddress.ip_address(host).is_loopback):
+    if lan_reconnect and not networks and (host == 'localhost'
+            or not isinstance(ipaddress.ip_address(host), ipaddress.IPv4Address)
+            or ipaddress.ip_address(host).is_loopback):
         raise RuntimeError_('lan_reconnect_requires_lan_ipv4')
-    listener = '0.0.0.0' if lan_reconnect else host
+    wildcard = bool(networks or lan_reconnect)
+    listener = '0.0.0.0' if wildcard else host
+    authority = parsed.netloc
+    ingress = f"    @outside not remote_ip {LOOPBACK}/32 {' '.join(networks)}\n    respond @outside 403\n" if networks else ''
     # IP-literal HTTPS does not send SNI. Select the existing certificate even
     # when the local socket address differs from the certificate's IP SAN.
-    sni = f'    default_sni {host}\n' if lan_reconnect else ''
+    sni = f'    default_sni {host}\n' if wildcard else ''
     return f"""{{
     admin off
     persist_config off
@@ -94,12 +103,12 @@ def caddyfile(origin, certificate, key, backend_port, storage, *, lan_reconnect=
     }}
 }}
 
-https://{host}:{parsed.port} {{
+https://{authority} {{
     bind {listener}
     tls {certificate} {key} {{
         protocols tls1.2 tls1.3
     }}
-    @invalid not host {host}
+{ingress}    @invalid not host {host}
     respond @invalid 400
     request_body {{
         max_size {REQUEST_LIMIT}
@@ -108,8 +117,8 @@ https://{host}:{parsed.port} {{
     request_header -X-Forwarded-*
     request_header -X-Real-IP
     reverse_proxy 127.0.0.1:{backend_port} {{
-        header_up Host {host}:{parsed.port}
-        header_up X-Forwarded-Host {host}:{parsed.port}
+        header_up Host {authority}
+        header_up X-Forwarded-Host {authority}
         header_up X-Forwarded-Proto https
         header_up X-Forwarded-For {{http.request.remote.host}}
     }}
@@ -131,6 +140,9 @@ class Runtime:
             raise RuntimeError_('tls_material_missing')
         self.origin = (self.value.get('MAINTENANCE_ORIGIN') if side == 'maintenance'
                        else self.value['ROAMING_WORKSPACE']['origin'])
+        self.networks, _ = lan_https(self.value)
+        if self.networks:
+            lan_origin(self.origin)
         self.discovery = None
         discovery = self.value.get('LAN_DISCOVERY')
         self.lan_reconnect = side == 'content' and isinstance(discovery, dict) and discovery.get('enabled') is True
@@ -188,7 +200,8 @@ class Runtime:
         storage.mkdir(parents=True, exist_ok=True)
         config = self.root / 'caddy' / (self.side + '.caddyfile')
         config.write_text(caddyfile(self.origin, self.tls['cert'], self.tls['key'],
-                                    self.backend_port, str(storage), lan_reconnect=self.lan_reconnect),
+                                    self.backend_port, str(storage), lan_reconnect=self.lan_reconnect,
+                                    networks=self.networks),
                           encoding='utf-8')
         self.caddy = subprocess.Popen(
             [str(self.caddy_path), 'run', '--config', str(config), '--adapter', 'caddyfile'],
@@ -265,9 +278,9 @@ class Runtime:
             if self.edge_failed():
                 raise RuntimeError_('caddy_exited')
             try:
-                if self.lan_reconnect:
+                if self.local_route:
                     if self._local_https_status(path, context) < 500:
-                        if self.discovery is None:
+                        if self.lan_reconnect and self.discovery is None:
                             from kiosk.discovery import start_discovery
                             self.discovery = start_discovery(self.app)
                         return True
@@ -290,7 +303,7 @@ class Runtime:
 
     @property
     def local_route(self):
-        return '127.0.0.1' if self.lan_reconnect else None
+        return LOOPBACK if self.networks or self.lan_reconnect else None
 
     def _local_https_status(self, path, context):
         address = urlsplit(self.origin)

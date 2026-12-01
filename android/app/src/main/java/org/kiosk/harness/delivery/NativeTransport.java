@@ -100,7 +100,6 @@ public final class NativeTransport implements DeliveryIO.Wire {
         SSLContext ssl=SSLContext.getInstance("TLS");ssl.init(null,managers,null);sockets=ssl.getSocketFactory();
     }
 
-    boolean hasRoute() { return route != null; }
     boolean usesSavedPin() { return routePin != null; }
 
     NativeTransport withRoutePin(PeerPin pin) throws Exception {

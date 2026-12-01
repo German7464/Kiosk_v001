@@ -34,6 +34,87 @@ On Android or Android TV, install the same `org.kiosk.harness.mvpfeed` APK. The
 universal build has a Leanback entry and no bundled site bootstrap. The scanner
 is used on the signed-in phone.
 
+## Managed DNS profile and address changes
+
+For a new LAN site, assign stable lowercase DNS names for Content and
+Maintenance. Publish both IPv4 records in the site resolver and have the
+network administrator update them when the server lease changes. Use names
+served by that resolver on every client. The setup refuses `.local` pending
+separate Windows and Android WebView qualification.
+
+Pass the exact origins and each permitted private IPv4 network to the packaged
+host setup. Use the existing credential-input procedure in the
+[host installation instructions](../kiosk/launcher/README.md#supported-packaged-installation-migration-and-https).
+
+```powershell
+& '.\KioskMaintenanceHost.exe' create-lab --mode combined --root 'C:\KioskMvp\host' `
+    --content-origin 'https://content.kiosk.example:29543' `
+    --maintenance-origin 'https://maintenance.kiosk.example:29553' `
+    --lan-network '192.168.10.0/24' --lan-network '192.168.20.0/24' `
+    --lan-label 'Kiosk' --group 'site-a'
+```
+
+Supply the administrator password through the existing host command input.
+The local certificate authority issues distinct DNS SAN leaves for the exact
+names. Install its independently verified public root through ordinary browser
+trust configuration. Maintain DNS records and use each configured origin in
+Windows WebView2, Android WebView and the device bootstrap. On a Combined host
+the services call their exact peer origin over loopback, including Content CSR
+renewal and Maintenance notifications. Separated services use normal DNS, TLS
+and service authentication.
+
+Caddy listens on IPv4 while Waitress remains on loopback. The edge restricts
+requests to the configured private CIDRs and local service calls. Apply inbound
+Windows firewall rules to **the assigned LAN adapter**, the same remote CIDRs,
+the exact Caddy executable and its two HTTPS ports. Scope the Content host's
+UDP 47751 discovery rule to the same adapter and CIDRs. Use the path and
+protocol filters for the actual installation. Confirm default inbound block
+and review any broader existing rules for these ports before opening access.
+Repeat the scoped rules for the two hosts in a Separated deployment.
+See the [Windows firewall parameters](https://learn.microsoft.com/en-us/powershell/module/netsecurity/new-netfirewallrule).
+
+### Keep an existing IP profile
+
+Back up both service configurations. To enable the DHCP-safe listeners for a
+Combined IP installation, add the following structure to each side, supplying
+that side's **other service's** exact saved origin. Omit the local peer for
+Separated services.
+
+```json
+{
+  "LAN_HTTPS": {
+    "networks": ["192.168.10.0/24", "192.168.20.0/24"],
+    "local_peer_origin": "https://192.168.10.124:29553"
+  }
+}
+```
+
+In Content, enable `LAN_DISCOVERY` with its exact signed Content origin and a
+public label. Retain the existing certificates, registrations, origins and
+keys. Create the scoped firewall rules first, then restart only the two Kiosk
+services and verify both edge listeners. For rollback, restore the two config
+copies and restart the same services.
+
+The native displays revalidate a saved LAN route against the enrolled TLS
+identity and signed group whenever they reconnect. A failed route leaves the
+last verified feed available. Windows can verify an alternate IPv4 discovery hint as a fallback for
+a named origin. Android named profiles use the site resolver.
+An administrative WebView configured with an IP origin needs that IP reachable.
+Managed DNS keeps the admin URL stable.
+
+### Move an IP installation to managed DNS
+
+Treat this as a separate cutover. Back up the two service configurations,
+verified site data, current trust material and retained device state before
+preparing a parallel named installation. Original IP origins are part of
+signed authority, enrollment and publication records. Switching them requires
+an explicitly approved trust reissue and device transition. An in-place
+origin rewrite is unsupported. Switch only after validating the named
+installation and recording a rollback to the original IP profile. Retain
+the original service state and DNS and firewall settings until that check
+passes. Address changes within the named profile require only the site's DNS
+update and network reachability.
+
 ## First connection
 
 1. In Windows Connect or Android **Connect server**, discover the server or enter

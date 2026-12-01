@@ -91,6 +91,59 @@ class TLSRuntimeTests(unittest.TestCase):
             finally:
                 runtime.stop()
 
+    def test_named_lan_combined_uses_exact_tls_over_loopback_in_both_directions(self):
+        from cryptography import x509
+        from kiosk.maintenance.content import ContentClient, ContentRefused
+
+        with tempfile.TemporaryDirectory(prefix='kiosk-lan-dns-') as temporary:
+            root = Path(temporary) / 'lab'
+            with socket.socket() as first, socket.socket() as second:
+                first.bind(('127.0.0.1', 0))
+                second.bind(('127.0.0.1', 0))
+                content = f'https://content.kiosk.test:{first.getsockname()[1]}'
+                maintenance = f'https://maintenance.kiosk.test:{second.getsockname()[1]}'
+            created = create_lab(root, content_origin=content, maintenance_origin=maintenance,
+                                 group_id='named-lan-test', admin_password='disposable-runtime-password',
+                                 networks=['192.168.10.0/24', '192.168.20.0/24'])
+            (root / 'logs').mkdir()
+            ca = root / 'ca' / 'root-ca.pem'
+            runtimes = {}
+            try:
+                for side in ('maintenance', 'content'):
+                    runtime = Runtime(created[f'{side}_config'], side,
+                                      caddy_path=os.environ['KIOSK_STAGE5_TEST_CADDY'])
+                    runtimes[side] = runtime
+                    runtime.start()
+                    with patch('kiosk.discovery.PORT', 0):
+                        self.assertTrue(runtime.wait_ready(timeout=15))
+                    self.assertIn('bind 0.0.0.0', (root / 'caddy' / f'{side}.caddyfile').read_text())
+                    self.assertEqual(runtime.local_route, '127.0.0.1')
+
+                maintenance_runtime = runtimes['maintenance']
+                client = maintenance_runtime.app.extensions['maintenance_content']
+                self.assertEqual(client.route, '127.0.0.1')
+                self.assertEqual(client.origin, content)
+                self.assertEqual(client.software_devices(), [])
+                wrong_name = ContentClient(content.replace('content.', 'other.'), ca,
+                                           'fixture', 'fixture', route='127.0.0.1')
+                with self.assertRaisesRegex(ContentRefused, 'content_unavailable'):
+                    wrong_name.software_devices()
+
+                # Content sends a CSR to the named Maintenance issuer over the
+                # same verified loopback transport. Both replacements retain SAN.
+                for side, runtime in runtimes.items():
+                    manager = runtime.tls_manager
+                    record = manager.candidate()
+                    runtime.rotate_edge(manager.select(record), record['spki'])
+                    manager.commit(record)
+                    cert = x509.load_pem_x509_certificate(Path(runtime.tls['cert']).read_bytes())
+                    san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+                    self.assertEqual(list(san), [x509.DNSName(side + '.kiosk.test')])
+                self.assertEqual(client.software_devices(), [])
+            finally:
+                for runtime in reversed(tuple(runtimes.values())):
+                    runtime.stop()
+
     def test_expired_maintenance_self_start_then_running_content_csr_rotation(self):
         caddy = Path(os.environ['KIOSK_STAGE5_TEST_CADDY'])
         verify_caddy(caddy)

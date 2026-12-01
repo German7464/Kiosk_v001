@@ -19,11 +19,13 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
     private final Context context;
     private final DeliveryIO.Store disk;
     private final DeliveryIO.Wires wires;
+    private final DeliveryIO.Routes routes;
     private final DeliveryIO.Clock clock;
     private final DeliveryIO.Capture capture;
     private JSONObject state;
     private volatile Bootstrap anchor;
     private DeliveryIO.Wire transport;
+    private String activeRoute;
     private long nextLanSearch;
     private Assignment live;
     private org.kiosk.harness.publishing.PublisherAuthority.Admission publisherCandidate;
@@ -45,10 +47,15 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
             public long now(){return System.currentTimeMillis()/1000;}public long elapsed(){return SystemClock.elapsedRealtime();}
             public int boot(){return Settings.Global.getInt(c.getContentResolver(),Settings.Global.BOOT_COUNT,-1);}
             public boolean automatic(){return Settings.Global.getInt(c.getContentResolver(),Settings.Global.AUTO_TIME,0)==1;}
-        },(r,p,k,t)->CapturedCandidate.capture(c,p,k,t,r.pkg(),r.renderer(),r.kiosk(),r.tv(),r.storage(),new CapturedCandidate.Cancellation()));
+        },(r,p,k,t)->CapturedCandidate.capture(c,p,k,t,r.pkg(),r.renderer(),r.kiosk(),r.tv(),r.storage(),new CapturedCandidate.Cancellation()),
+                new LanReconnect(c.getApplicationContext()));
     }
     DeliveryClient(Context c,DeliveryIO.Store store,DeliveryIO.Wires wires,DeliveryIO.Clock clock,DeliveryIO.Capture capture)throws Exception {
-        context=c;disk=store;this.wires=wires;this.clock=clock;this.capture=capture;
+        this(c,store,wires,clock,capture,null);
+    }
+    DeliveryClient(Context c,DeliveryIO.Store store,DeliveryIO.Wires wires,DeliveryIO.Clock clock,
+                   DeliveryIO.Capture capture,DeliveryIO.Routes routes)throws Exception {
+        context=c;disk=store;this.wires=wires;this.clock=clock;this.capture=capture;this.routes=routes;
         processWall=clock.now();processElapsed=clock.elapsed();state=disk.read();
         if(state.optInt("transfer_retry_boot",-2)==clock.boot())retryUntil=state.optLong("transfer_retry_elapsed",0);
         if(state.has("bootstrap"))loadAnchor();
@@ -239,8 +246,9 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         if(!commit||unchanged)return facts;
         DeliveryIO.Wire validated=wires.create(next);
         state.put("bootstrap",new String(bytes,StandardCharsets.UTF_8)).put("confirmed_at",now).put("highest_time",now);
+        state.remove("lan_route_hint");
         save();
-        anchor=next;transport=validated;
+        anchor=next;transport=validated;activeRoute=null;
         return facts;
     }
     private static boolean sameAnchor(Bootstrap a,Bootstrap b){
@@ -395,10 +403,12 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
     /** Explicit native action, never a page/Intent callback. Retains anchor and accepted offline associations. */
     public synchronized void reenroll()throws Exception {
         confirmClock();
+        DeliveryIO.Wire original = wires.create(anchor);
         if(progress!=null)progress.close();progress=null;progressToken=null;progressRequest=null;
         byte[] secret=new byte[32];new SecureRandom().nextBytes(secret);
         state.put("secret",hex(secret)).put("request",UUID.randomUUID().toString()).put("nonce",UUID.randomUUID().toString()).put("clock_boot",bootCount());
-        for(String key:List.of("credential","credential_expires","credential_recovery","credential_error","device_code","user_code","pair_expires","pair_blocked"))state.remove(key);save();
+        for(String key:List.of("credential","credential_expires","credential_recovery","credential_error","device_code","user_code","pair_expires","pair_blocked","lan_route_hint"))state.remove(key);save();
+        transport=original;activeRoute=null;
     }
     public synchronized void authorize()throws Exception {
         need(anchor!=null&&!joinPending());if(enrolled())return;
@@ -527,64 +537,83 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
             return reconnectTrust(unavailable);
         }
         if (response.status() == 401 || response.status() == 403) recordRefusal(response);
-        NativeTransport.PeerPin pin = acceptOnlineTrust(response, now);
-        if (transport instanceof NativeTransport nativeWire && nativeWire.usesSavedPin()) {
-            transport = nativeWire.withRoutePin(pin);
-        }
-        return pin;
+        return confirmTrust(transport, activeRoute, verifyOnlineTrust(response, now), now);
     }
 
     private NativeTransport.PeerPin reconnectTrust(IOException unavailable) throws Exception {
         NativeTransport.PeerPin savedPin = currentPin();
-        if (context == null || !enrolled() || savedPin == null || "credential_revoked".equals(credentialRecovery())
-                || !(transport instanceof NativeTransport nativeWire)
+        if (routes == null || !enrolled() || savedPin == null || "credential_revoked".equals(credentialRecovery())
                 || !LanReconnect.eligibleOrigin(anchor.origin())) throw unavailable;
 
         long elapsed = clock.elapsed();
         if (elapsed < nextLanSearch) throw unavailable;
         nextLanSearch = elapsed + 30_000;
 
-        // The anchored host can become reachable again after a second address change.
-        if (nativeWire.hasRoute()) {
-            NativeTransport original = new NativeTransport(anchor, savedPin);
-            NativeTransport.Response reply = probeTrust(original, savedPin);
-            if (reply != null) return confirmRoute(original, reply);
+        String remembered = state.optString("lan_route_hint", "");
+        if (activeRoute != null) {
+            // The anchored host can become reachable again after a second address change.
+            DeliveryIO.Wire original = wires.create(anchor);
+            if (original instanceof NativeTransport nativeWire) original = nativeWire.withRoutePin(savedPin);
+            NativeTransport.PeerPin pin = probeTrust(original, null, savedPin);
+            if (pin != null) return pin;
+        } else if (LanReconnect.literalIPv4(remembered)) {
+            // This is a new process. The saved address is never selected without a fresh trust exchange.
+            NativeTransport.PeerPin pin = probeAddress(remembered, savedPin);
+            if (pin != null) return pin;
         }
 
-        LanReconnect lan;
-        List<java.net.Inet4Address> candidates;
+        List<String> candidates;
         try {
-            lan = new LanReconnect(context);
-            candidates = lan.routes(anchor);
+            candidates = routes.discover(anchor);
         } catch (Exception noLanRoute) {
             throw unavailable;
         }
-        for (var peer : candidates) {
-            NativeTransport candidate = lan.candidate(anchor, peer, savedPin);
-            NativeTransport.Response reply = probeTrust(candidate, savedPin);
-            if (reply != null) return confirmRoute(candidate, reply);
+        for (String address : candidates) {
+            if (address.equals(remembered) || address.equals(activeRoute)) continue;
+            NativeTransport.PeerPin pin = probeAddress(address, savedPin);
+            if (pin != null) return pin;
         }
         throw unavailable;
     }
 
-    private NativeTransport.Response probeTrust(NativeTransport candidate, NativeTransport.PeerPin pin)
-            throws Exception {
+    private NativeTransport.PeerPin probeAddress(String address, NativeTransport.PeerPin pin) throws Exception {
+        DeliveryIO.Wire candidate;
         try {
-            return candidate.call(TRUST_ROUTE, secret(), null, 2 * 1024 * 1024, pin);
+            candidate = routes.candidate(anchor, address, pin);
         } catch (IOException unavailable) {
             return null;
         }
+        return probeTrust(candidate, address, pin);
     }
 
-    private NativeTransport.PeerPin confirmRoute(NativeTransport candidate, NativeTransport.Response reply)
-            throws Exception {
-        if (reply.status() == 401 || reply.status() == 403) recordRefusal(reply);
-        NativeTransport.PeerPin pin = acceptOnlineTrust(reply, certainNow());
-        transport = candidate.withRoutePin(pin);
-        return pin;
+    private NativeTransport.PeerPin probeTrust(DeliveryIO.Wire candidate, String address,
+                                              NativeTransport.PeerPin pin) throws Exception {
+        NativeTransport.Response reply;
+        try {
+            reply = candidate.call(TRUST_ROUTE, secret(), null, 2 * 1024 * 1024, pin);
+        } catch (IOException unavailable) {
+            return null;
+        }
+        if (reply.status() == 401 || reply.status() == 403) {
+            // Replies from an alternate address cannot change enrollment recovery
+            // until the peer proves the signed group and server in this exchange.
+            if (address != null) return null;
+            recordRefusal(reply);
+            if (!credentialRecovery().isEmpty()) refuse(credentialRecovery());
+        }
+        long now = certainNow();
+        VerifiedTrust verified;
+        try {
+            verified = verifyOnlineTrust(reply, now);
+        } catch (Exception refused) {
+            return null;
+        }
+        return confirmTrust(candidate, address, verified, now);
     }
 
-    private NativeTransport.PeerPin acceptOnlineTrust(NativeTransport.Response response, long now)
+    private record VerifiedTrust(Trust trust, NativeTransport.PeerPin pin, int version, byte[] envelope) {}
+
+    private VerifiedTrust verifyOnlineTrust(NativeTransport.Response response, long now)
             throws Exception {
         need(response.status()==200);
         long prior=state.optLong("trust_generation",0);String priorDigest=state.optString("trust_digest","");
@@ -593,18 +622,35 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
             // legitimate leaf rotation needs no re-enrollment and no v1 fallback is allowed.
             need(!response.issuerSha256().isEmpty());
             var accepted=trustV2(response.body(),anchor,response.issuerSha256(),now,prior,priorDigest);
-            state.put("trust_generation",accepted.trust().generation()).put("trust_digest",accepted.trust().digest())
-                .put("trust_envelope",Base64.getEncoder().encodeToString(response.body()))
-                .put("trust_version",2).put("trust_issuer",accepted.issuerPin()).put("trust_expires",accepted.trust().expires())
-                .put("highest_time",now);
-            state.remove("peer");
-            save();return NativeTransport.PeerPin.issuer(accepted.issuerPin());
+            return new VerifiedTrust(accepted.trust(), NativeTransport.PeerPin.issuer(accepted.issuerPin()), 2, response.body());
         }
         need(state.optInt("trust_version",1)<2);
         Trust accepted=trust(response.body(),anchor,response.leafSha256(),now,prior,priorDigest);
-        state.put("trust_generation",accepted.generation()).put("trust_digest",accepted.digest()).put("trust_envelope",Base64.getEncoder().encodeToString(response.body()))
-            .put("peer",response.leafSha256()).put("trust_version",1).put("trust_expires",accepted.expires()).put("highest_time",now);save();
-        return NativeTransport.PeerPin.leaf(response.leafSha256());
+        return new VerifiedTrust(accepted, NativeTransport.PeerPin.leaf(response.leafSha256()), 1, response.body());
+    }
+
+    private NativeTransport.PeerPin confirmTrust(DeliveryIO.Wire candidate, String address,
+                                                VerifiedTrust verified, long now) throws Exception {
+        NativeTransport.PeerPin pin = verified.pin();
+        if (candidate instanceof NativeTransport nativeWire && nativeWire.usesSavedPin()) {
+            candidate = nativeWire.withRoutePin(pin);
+        }
+        state.put("trust_generation",verified.trust().generation()).put("trust_digest",verified.trust().digest())
+            .put("trust_envelope",Base64.getEncoder().encodeToString(verified.envelope()))
+            .put("trust_version",verified.version()).put("trust_expires",verified.trust().expires()).put("highest_time",now);
+        if (verified.version() == 2) {
+            state.put("trust_issuer",pin.issuerSha256());
+            state.remove("peer");
+        } else {
+            state.put("peer",pin.leafSha256());
+        }
+        // The advisory route shares the atomic encrypted record with the exact enrollment.
+        if (address == null) state.remove("lan_route_hint");
+        else state.put("lan_route_hint", address);
+        save();
+        transport = candidate;
+        activeRoute = address;
+        return pin;
     }
     private String reportCapabilities(NativeTransport.PeerPin peer)throws Exception {
         String renderer=PageReleaseProtocol.rendererBuildId(PageReleaseProtocol.SHIPPED_JS_SHA256,

@@ -35,6 +35,13 @@ public class DeliveryProtocolTest {
         var cert=java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(new java.io.ByteArrayInputStream(b.ca().getBytes(StandardCharsets.UTF_8)));
         assertEquals(org.kiosk.harness.core.LocalView.digest(cert.getEncoded()),fp);
     }
+    @Test public void bootstrapPreservesExactManagedDnsOrigin() throws Exception {
+        var fixture = new JSONObject(new String(fixture("bootstrap"), StandardCharsets.UTF_8));
+        long now = fixture.getLong("issued_at") + 1;
+        String origin = "https://content.kiosk.test:24443";
+        assertEquals(origin, DeliveryProtocol.bootstrap(bytes(fixture.put("origin", origin).toString()), now).origin());
+        refused(() -> DeliveryProtocol.bootstrap(bytes(fixture.put("origin", origin + "0").toString()), now));
+    }
     @Test public void realV1SignatureBindingAndRollback()throws Exception {
         JSONObject j=new JSONObject(new String(fixture("bootstrap"),StandardCharsets.UTF_8));long now=j.getLong("issued_at")+1;
         var b=DeliveryProtocol.bootstrap(fixture("bootstrap"),now);byte[] envelope=fixture("trust");

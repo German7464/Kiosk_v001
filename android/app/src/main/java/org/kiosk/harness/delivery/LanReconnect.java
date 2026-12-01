@@ -10,12 +10,12 @@ import javax.net.ssl.HttpsURLConnection;
 import org.kiosk.harness.discovery.AndroidLanDiscovery;
 import org.kiosk.harness.discovery.DiscoverySearch;
 
-/** Candidate routes are scoped to the active LAN and never written into enrollment state. */
-final class LanReconnect {
-    private final AndroidLanDiscovery.Lan lan;
+/** Each candidate, including a remembered hint, must belong to the current active LAN. */
+final class LanReconnect implements DeliveryIO.Routes {
+    private final Context context;
 
-    LanReconnect(Context context) throws Exception {
-        lan = AndroidLanDiscovery.active(context);
+    LanReconnect(Context context) {
+        this.context = context;
     }
 
     static boolean literalIPv4(String host) {
@@ -34,17 +34,25 @@ final class LanReconnect {
         return !address.isAnyLocalAddress() && !address.isLoopbackAddress() && !address.isMulticastAddress();
     }
 
-    List<Inet4Address> routes(DeliveryProtocol.Bootstrap anchor) throws Exception {
+    @Override public List<String> discover(DeliveryProtocol.Bootstrap anchor) throws Exception {
+        var lan = AndroidLanDiscovery.active(context);
         String original = new URL(anchor.origin()).getHost();
         try (var search = new DiscoverySearch()) {
             return search.routes(lan::open, anchor.origin(),
-                    peer -> lan.includesPeer(peer) && !original.equals(peer.getHostAddress()));
+                    peer -> lan.includesPeer(peer) && !original.equals(peer.getHostAddress()))
+                    .stream().map(InetAddress::getHostAddress)
+                    .collect(java.util.stream.Collectors.toList());
         }
     }
 
-    NativeTransport candidate(DeliveryProtocol.Bootstrap anchor, Inet4Address peer,
-                              NativeTransport.PeerPin pin) throws Exception {
-        return new NativeTransport(anchor, url -> (HttpsURLConnection)
-                lan.network().openConnection(url, Proxy.NO_PROXY), peer, pin);
+    @Override public NativeTransport candidate(DeliveryProtocol.Bootstrap anchor, String address,
+                                               NativeTransport.PeerPin pin) throws Exception {
+        DeliveryProtocol.need(literalIPv4(address) && !new URL(anchor.origin()).getHost().equals(address));
+        var peer = (Inet4Address) InetAddress.getByName(address);
+        return new NativeTransport(anchor, url -> {
+            var lan = AndroidLanDiscovery.active(context);
+            DeliveryProtocol.need(lan.includesPeer(peer));
+            return (HttpsURLConnection)lan.network().openConnection(url, Proxy.NO_PROXY);
+        }, peer, pin);
     }
 }

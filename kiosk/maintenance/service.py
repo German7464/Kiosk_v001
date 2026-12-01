@@ -455,9 +455,12 @@ def create_maintenance_app(settings):
     app.extensions['maintenance_store'] = store
     app.extensions['maintenance_authority'] = authority_module.MaintenanceAuthority(
         store, Path(app.config['MAINTENANCE_SECRETS_DIR']), public, policy, clock=clock)
+    from .lan import local_peer_route
+    placement = app.config.get('MAINTENANCE_PLACEMENT') or {}
     app.extensions['maintenance_content'] = ContentClient(
         app.config['CONTENT_ORIGIN'], app.config['CONTENT_CA_FILE'],
-        app.config['CONTENT_SERVICE_ID'], app.config['CONTENT_SERVICE_SECRET'])
+        app.config['CONTENT_SERVICE_ID'], app.config['CONTENT_SERVICE_SECRET'],
+        route=local_peer_route(app.config, app.config['CONTENT_ORIGIN'], placement.get('mode')))
     app.extensions['maintenance_limiter'] = AuthenticationLimiter(account_limit=120,
                                                                   source_limit=600, window=60)
     app.extensions['maintenance_content_sessions'] = {}

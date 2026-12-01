@@ -58,7 +58,9 @@ public final class DeliveryProtocol {
     public static Bootstrap bootstrap(byte[] bytes,long now)throws Exception {
         var m=json(bytes,16384);keys(m,"version","bootstrap_id","group_id","server_id","origin","tls_ca_pem","group_key_id","group_spki_base64","issued_at","expires_at");version(m);
         String origin=str(m,"origin");URI uri=new URI(origin);
-        need("https".equals(uri.getScheme())&&uri.getHost()!=null&&uri.getPort()>0&&uri.getRawUserInfo()==null&&uri.getRawQuery()==null&&uri.getRawFragment()==null&&"".equals(uri.getRawPath())&&origin.equals("https://"+uri.getHost()+":"+uri.getPort()));
+        need("https".equals(uri.getScheme())&&uri.getHost()!=null&&uri.getPort()>0&&uri.getPort()<=65535
+            &&uri.getRawUserInfo()==null&&uri.getRawQuery()==null&&uri.getRawFragment()==null&&"".equals(uri.getRawPath())
+            &&origin.equals("https://"+uri.getHost()+":"+uri.getPort()));
         byte[] der=b64(str(m,"group_spki_base64"),1024);String keyId=hash(str(m,"group_key_id"));need(LocalView.digest(der).equals(keyId));
         PublicKey key=KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(der));
         need(key instanceof RSAPublicKey&&((RSAPublicKey)key).getModulus().bitLength()==3072&&((RSAPublicKey)key).getPublicExponent().equals(java.math.BigInteger.valueOf(65537)));

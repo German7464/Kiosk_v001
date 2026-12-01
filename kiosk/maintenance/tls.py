@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from kiosk.delivery.protocol import decode, encode, fields
+from kiosk.trust.roles import origin_tls_names
 from kiosk.trust.crypto import load_private, private_pem, spki_der, key_id
 from kiosk.trust.lifecycle import OnlineIssuer, delegation_from_payload, verify_group_window
 from kiosk.trust.state import LifecycleState
@@ -56,9 +57,10 @@ class TLSAuthority:
             old, new = delegated['payload'], replacement['payload']
             unchanged = ('group_id', 'server_id', 'issuer_key_id', 'issuer_spki_base64',
                          'scopes', 'max_tls_validity_days', 'issued_at', 'expires_at', 'version')
+            ips, names = origin_tls_names(urlsplit(self.maintenance_origin).hostname)
             if (any(new[name] != old[name] for name in unchanged)
-                    or new['origin'] != self.maintenance_origin or new['permitted_dns'] != []
-                    or new['permitted_ip'] != [urlsplit(self.maintenance_origin).hostname]):
+                    or new['origin'] != self.maintenance_origin
+                    or (tuple(new['permitted_ip']), tuple(new['permitted_dns'])) != (ips, names)):
                 raise MaintenanceError('tls_relocation_scope_refused', 403)
             verify_delegation(self.root_spki, delegation_from_payload(new),
                               base64.b64decode(replacement['signature'], validate=True))
@@ -147,8 +149,9 @@ class TLSAuthority:
             prior = old['delegations'][side]['payload']
             origin = self.maintenance_origin if side == 'maintenance' and self.maintenance_origin else prior['origin']
             if (item.group_id != prior['group_id'] or item.server_id != prior['server_id']
-                    or item.origin != origin or item.permitted_ip != (urlsplit(origin).hostname,)
-                    or item.permitted_dns or item.issuer_key_id != key_id(certificate.public_key())
+                    or item.origin != origin or (item.permitted_ip, item.permitted_dns) !=
+                    origin_tls_names(urlsplit(origin).hostname)
+                    or item.issuer_key_id != key_id(certificate.public_key())
                     or item.issuer_spki_base64 != prior['issuer_spki_base64']
                     or item.scopes != ('issue_tls_leaf',) or item.max_tls_validity_days != 7
                     or not item.issued_at <= now < item.expires_at
@@ -219,9 +222,10 @@ class TLSAuthority:
             old, new = delegated['payload'], replacement['payload']
             unchanged = ('group_id', 'server_id', 'issuer_key_id', 'issuer_spki_base64',
                          'scopes', 'max_tls_validity_days', 'issued_at', 'expires_at', 'version')
+            ips, names = origin_tls_names(urlsplit(self.maintenance_origin).hostname)
             if (any(new[name] != old[name] for name in unchanged)
-                    or new['origin'] != self.maintenance_origin or new['permitted_dns'] != []
-                    or new['permitted_ip'] != [urlsplit(self.maintenance_origin).hostname]):
+                    or new['origin'] != self.maintenance_origin
+                    or (tuple(new['permitted_ip']), tuple(new['permitted_dns'])) != (ips, names)):
                 raise MaintenanceError('tls_relocation_scope_refused', 403)
             delegated = replacement
         if side == 'maintenance' and self.maintenance_origin and delegated['payload']['origin'] != self.maintenance_origin:

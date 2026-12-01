@@ -4,6 +4,7 @@ import re
 import socket
 import ssl
 from contextlib import contextmanager
+from ipaddress import IPv4Address
 
 from kiosk.delivery.protocol import decode, encode, sha
 from kiosk.publication.exporter import PackageError
@@ -35,6 +36,20 @@ class TransportError(PackageError):
         super().__init__(code)
 
 
+def lan_address(value, *, allow_loopback=False):
+    """Only a canonical unicast IPv4 address may override the TCP route."""
+    if not isinstance(value, str):
+        return None
+    try:
+        address = IPv4Address(value)
+    except ValueError:
+        return None
+    if (address.is_loopback and not allow_loopback or address.is_multicast
+            or address.is_unspecified or address.is_reserved):
+        return None
+    return str(address)
+
+
 # The server's guarded errors are exactly ``{version:1,error:<fixed code>}``. Only
 # that fixed label is retained; arbitrary body text, paths or headers never become
 # a client reason. Anything else stays a generic transport refusal.
@@ -63,7 +78,11 @@ class Transport:
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.context.load_verify_locations(cadata=bootstrap['tls_ca_pem'])
         self.secret, self.audit, self.paths = secret, audit, tuple(paths)
-        self.route = route
+        # Explicit local diagnostic routes also use the verified transport.
+        # Learned and saved LAN hints still exclude loopback.
+        self.route = lan_address(route, allow_loopback=True)
+        if route is not None and self.route is None:
+            raise PackageError('invalid_native_route_address')
         # ``pin`` is the SPKI the client enforces; ``pin_kind`` selects leaf (legacy)
         # or issuer (intermediate) pinning. ``observed_pin``/``observed_issuer_pin``
         # are the SPKIs observed on the last handshake.

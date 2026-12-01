@@ -82,7 +82,9 @@ def create_lab(args):
                     maintenance_origin=args.maintenance_origin, group_id=args.group,
                     admin_user=args.admin, admin_password=args.admin_password,
                     maintenance_node=args.node, content_node=args.node,
-                    counterpart=args.counterpart, tls_material=tls)
+                    counterpart=args.counterpart, tls_material=tls,
+                    networks=getattr(args, 'lan_network', ()),
+                    lan_label=getattr(args, 'lan_label', 'Kiosk'))
     content = _read(created['content_config'])
     maintenance = _read(created['maintenance_config'])
 
@@ -603,6 +605,9 @@ def _main(argv=None):
     parser.add_argument('--mode', choices=('combined', 'separated'), default='combined')
     parser.add_argument('--content-origin')
     parser.add_argument('--maintenance-origin')
+    parser.add_argument('--lan-network', action='append', default=[],
+                        help='Allowed private IPv4 CIDR for explicit LAN HTTPS and discovery')
+    parser.add_argument('--lan-label', default='Kiosk', help='Public discovery label for LAN setup')
     parser.add_argument('--group')
     parser.add_argument('--admin', default='admin')
     parser.add_argument('--admin-password-env', default='KIOSK_MAINT_ADMIN_PASSWORD')
