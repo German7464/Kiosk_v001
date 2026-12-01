@@ -3,6 +3,7 @@ package org.kiosk.harness.admin;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
@@ -10,6 +11,7 @@ import android.net.http.SslError;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -31,6 +33,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebViewDatabase;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -43,6 +46,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.kiosk.harness.delivery.DeliveryClient;
+import org.kiosk.harness.publishing.DeviceAccessNative;
 import org.kiosk.harness.publishing.KeystorePublisherKey;
 import org.kiosk.harness.publishing.MaintenancePageReview;
 import org.kiosk.harness.publishing.MaintenanceNavigationPolicy;
@@ -69,6 +73,8 @@ public class AdminActivity extends Activity {
     private static final String ENTRY = "/admin/devices/pair";
     private static final String HOME = "/admin";
     private static final String MAINTENANCE_ENTRY = "/?kiosk_app=publication-v1";
+    private static final String DEVICE_ACCESS_SCAN = "kiosk://device-access/scan";
+    private static final int REQUEST_DEVICE_ACCESS_SCAN = 6091;
     private static final String REVIEW_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; "
         + "img-src 'none'; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; "
         + "object-src 'none'; base-uri 'none'; form-action 'self'";
@@ -92,8 +98,12 @@ public class AdminActivity extends Activity {
     private int logoutSubmits, blocked;
     private long generation;
     private String contentOrigin = "";
+    private String maintenanceCa = "";
+    private boolean loadingDeviceAccess;
     private boolean pageReady;
     private long pageEpoch, readyEpoch;
+    private long scanEpoch;
+    private String scanDocument;
     private FrameLayout contentArea;
     private WebView reviewView;
     private MaintenancePageReview pageReview;
@@ -179,13 +189,47 @@ public class AdminActivity extends Activity {
             return;
         }
         origin = maintenance;
+        maintenanceCa = ca;
         try {
             reviewAssets = ReviewAssets.load(getAssets());
         } catch (Exception unavailable) {
             reviewAssets = null;
         }
         buildUi();
-        load(MAINTENANCE_ENTRY);
+        loadWithDeviceAccess();
+    }
+
+    private void loadWithDeviceAccess() {
+        if (closing || loadingDeviceAccess) return;
+        if (delivery == null || !delivery.enrolled()) {
+            load(MAINTENANCE_ENTRY);
+            return;
+        }
+        loadingDeviceAccess = true;
+        final long epoch = pageEpoch;
+        worker.execute(() -> {
+            String next = null;
+            try {
+                var endpoint = new DeviceAccessNative(origin, maintenanceCa);
+                String voucher = delivery.deviceAccessVoucher(endpoint);
+                next = DeviceAccessNative.OPEN_PATH + "#voucher=" + voucher;
+            } catch (DeviceAccessNative.LegacyServer oldServer) {
+                next = MAINTENANCE_ENTRY;
+            } catch (Exception unavailable) {
+                // An enrolled device never switches to unbound web sign-in on an access refusal.
+            }
+            String path = next;
+            ui.post(() -> {
+                loadingDeviceAccess = false;
+                if (closing || pageEpoch != epoch) return;
+                if (path == null) {
+                    showError("Device sign-in refused. Check the trusted server, device time and access in Kiosk.");
+                } else {
+                    hideError();
+                    load(path);
+                }
+            });
+        });
     }
 
     private void buildUi() {
@@ -201,7 +245,7 @@ public class AdminActivity extends Activity {
         if (maintenanceMode()) {
             Button reload = new Button(this);
             reload.setText("Reload");
-            reload.setOnClickListener(view -> load(MAINTENANCE_ENTRY));
+            reload.setOnClickListener(view -> loadWithDeviceAccess());
             bar.addView(reload);
         } else {
             Button pageRelease = new Button(this);
@@ -278,6 +322,19 @@ public class AdminActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
         super.onActivityResult(request,result,data);
+        if (request == REQUEST_DEVICE_ACCESS_SCAN) {
+            long epoch = scanEpoch;
+            String document = scanDocument;
+            scanDocument = null;
+            if (!currentScanDocument(epoch, document)) return;
+            if (result == RESULT_OK && data != null
+                    && DeviceAccessNative.validScan(data.getStringExtra(DeviceAccessScannerActivity.SCAN_RESULT))) {
+                submitDeviceAccessScan(epoch, document, data.getStringExtra(DeviceAccessScannerActivity.SCAN_RESULT));
+            } else {
+                enterDeviceAccessCode(epoch, document);
+            }
+            return;
+        }
         if(caSetup!=null)caSetup.result(request,result,data);
     }
 
@@ -305,7 +362,7 @@ public class AdminActivity extends Activity {
         if (closing) return;
         if (maintenanceMode()) {
             hideError();
-            load(MAINTENANCE_ENTRY);
+            loadWithDeviceAccess();
             return;
         }
         final long current = ++generation;
@@ -392,6 +449,7 @@ public class AdminActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView parent, WebResourceRequest request) {
                 if (maintenanceMode() && request.isForMainFrame()
                         && "kiosk".equals(request.getUrl().getScheme())) {
+                    if (DEVICE_ACCESS_SCAN.equals(request.getUrl().toString())) return openDeviceAccessScanner(request);
                     if ("/editor".equals(request.getUrl().getPath())) {
                         return openPageEditor(request);
                     }
@@ -429,7 +487,7 @@ public class AdminActivity extends Activity {
                 pageReady = true;
                 readyEpoch = pageEpoch;
                 if (maintenanceMode()) {
-                    address.setText(url);
+                    address.setText(Uri.parse(url).buildUpon().fragment(null).build().toString());
                     notice.setText("Connected to the trusted Maintenance server.");
                     if (!errorShown) hideError();
                     return;
@@ -452,6 +510,12 @@ public class AdminActivity extends Activity {
             @Override public void onReceivedError(WebView parent, WebResourceRequest request, WebResourceError error) {
                 if (!closing && request.isForMainFrame()) {
                     showError("The trusted server is unavailable or the page could not be loaded.");
+                }
+            }
+            @Override public void onReceivedHttpError(WebView parent, WebResourceRequest request, WebResourceResponse error) {
+                if (!closing && maintenanceMode() && request.isForMainFrame()
+                        && DeviceAccessNative.OPEN_PATH.equals(policy.path(request.getUrl().toString()))) {
+                    showError("The trusted Maintenance server did not accept the device sign-in.");
                 }
             }
             @Override public void onReceivedSslError(WebView parent, SslErrorHandler handler, SslError error) {
@@ -484,6 +548,61 @@ public class AdminActivity extends Activity {
                 ? "Navigation outside the trusted Maintenance server was blocked."
                 : "Navigation outside the trusted server was blocked.");
         return true;
+    }
+
+    private boolean openDeviceAccessScanner(WebResourceRequest request) {
+        String document = browser.getUrl();
+        long epoch = pageEpoch;
+        if (!"GET".equals(request.getMethod()) || !request.hasGesture() || !currentScanDocument(epoch, document)) {
+            blocked++;
+            return true;
+        }
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            enterDeviceAccessCode(epoch, document);
+            return true;
+        }
+        scanEpoch = epoch;
+        scanDocument = document;
+        startActivityForResult(new Intent(this, DeviceAccessScannerActivity.class), REQUEST_DEVICE_ACCESS_SCAN);
+        return true;
+    }
+
+    private boolean currentScanDocument(long epoch, String document) {
+        return maintenanceMode() && !closing && !reviewActive && !errorShown && pageReady
+            && epoch == pageEpoch && readyEpoch == pageEpoch && browser != null && document != null
+            && document.equals(browser.getUrl()) && maintenancePolicy.deviceAccessScanSource(document);
+    }
+
+    private void enterDeviceAccessCode(long epoch, String document) {
+        EditText code = new EditText(this);
+        code.setSingleLine(true);
+        code.setHint("10 digits");
+        code.setInputType(InputType.TYPE_CLASS_NUMBER);
+        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(10)});
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Enter Kiosk device code").setView(code)
+            .setNegativeButton("Cancel", null).setPositiveButton("Use code", null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String payload = "kiosk-device-access:" + code.getText();
+            if (!DeviceAccessNative.validScan(payload)) {
+                code.setError("Enter exactly ten digits.");
+                return;
+            }
+            dialog.dismiss();
+            submitDeviceAccessScan(epoch, document, payload);
+        });
+    }
+
+    private void submitDeviceAccessScan(long epoch, String document, String payload) {
+        if (!currentScanDocument(epoch, document) || !DeviceAccessNative.validScan(payload)) return;
+        String script = "(() => { if (location.href !== " + org.json.JSONObject.quote(document)
+            + " || typeof window.kioskDeviceAccessScan !== 'function') return false;"
+            + " window.kioskDeviceAccessScan(" + org.json.JSONObject.quote(payload) + "); return true; })()";
+        browser.evaluateJavascript(script, result -> {
+            if (!"true".equals(result) && currentScanDocument(epoch, document)) {
+                flash("Device scanning is not available on this Maintenance page.");
+            }
+        });
     }
 
     private boolean openPageRelease(WebResourceRequest request) {

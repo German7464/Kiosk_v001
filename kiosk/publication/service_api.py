@@ -167,6 +167,28 @@ def software_device():
     return jsonify(version=1, device=devices[0])
 
 
+@service.post('/device-access')
+@guarded
+def device_access():
+    value, _ = body()
+    state = delivery()
+    configuration = state.configuration()
+    if configuration['group_id'] != store().group_id or configuration['origin'] != store().origin:
+        raise WorkspaceError('device_access_group_refused', 403)
+    if set(value) == {'credential'}:
+        device = state.authenticate(value['credential'])
+    else:
+        fields(value, 'device registration')
+        with state.connection(write=False) as db:
+            device = db.execute('SELECT * FROM devices WHERE device_id=? AND credential_id=? '
+                                'AND revoked=0 AND expires>?',
+                                (value['device'], value['registration'], int(state.clock()))).fetchone()
+        if device is None:
+            raise WorkspaceError('invalid_credential', 401)
+    return jsonify(version=1, device=device['device_id'], registration=device['credential_id'],
+                   group=configuration['group_id'])
+
+
 @service.post('/tls-authority')
 @guarded
 @serialized_authority

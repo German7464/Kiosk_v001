@@ -25,6 +25,12 @@
 <section id="login-panel">
   <h2 id="login-title">Sign in</h2>
   <p class="muted">Password authentication on this terminal. A trusted session may also approve a single-use QR or code.</p>
+  <section id="device-access-login" class="hidden" aria-label="Sign in with Kiosk">
+    <button id="device-access-start" type="button">Sign in with QR or code</button>
+    <div id="device-access-saved"></div>
+    <div id="device-access-offer"></div>
+    <label><input id="device-access-remember" type="checkbox"> Remember me on this device</label>
+  </section>
   <form id="login-form">
     <label>Account <input name="user" autocomplete="username" required></label>
     <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
@@ -105,6 +111,18 @@
     <article id="connections-article">
       <h2>Sessions and connections</h2>
       <ul id="sessions"></ul>
+      <section id="device-access-profile">
+        <h3>Sign-in approvals and saved access</h3>
+        <form id="device-access-review">
+          <label>Kiosk sign-in code <input name="code" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" autocomplete="off" required></label>
+          <button type="submit">Review Kiosk sign-in</button>
+        </form>
+        <a id="device-access-scan" class="hidden button-link" href="kiosk://device-access/scan">Scan QR in Kiosk</a>
+        <div id="device-access-decision"></div>
+        <button id="device-access-show-grants" type="button">Manage saved sign-ins</button>
+        <button id="device-access-forget" class="hidden" type="button">Forget sign-in on this device</button>
+        <ul id="device-access-grants"></ul>
+      </section>
       <h3>Approve a connection</h3>
       <p class="muted">Enter the manual code shown on the requesting browser, review what it is bound to,
         then approve it once.</p>
@@ -340,6 +358,7 @@
   </div>
 </section>
 <script src="/static/maintenance.js"></script>
+<script src="/static/device_access.js"></script>
 {% if config.MVP_FEED %}<script src="/static/mvp_feed_admin.js"></script>{% endif %}
 </body>
 </html>

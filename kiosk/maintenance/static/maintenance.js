@@ -832,6 +832,7 @@ async function refresh() {
   state.authenticated = data.authenticated === true;
   state.pagePublish = data.page_publish === true;
   state.pagesEditor = data.pages_editor === true;
+  if (typeof window.refreshDeviceAccess === 'function') window.refreshDeviceAccess(data);
   if (typeof window.refreshMvpFeed === 'function') window.refreshMvpFeed(data);
   setVisible('software-updates', data.software_update === true);
   if (!data.software_update) {
@@ -1019,9 +1020,19 @@ function showConnection(result, note) {
 el('login-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = new FormData(event.target);
+  const remember = el('device-access-remember');
+  const selected = remember.checked && !el('device-access-login').classList.contains('hidden');
   try {
     await api('/api/login', { user: form.get('user'), password: form.get('password') });
+    remember.checked = false;
     message('');
+    if (selected) {
+      try {
+        await api('/api/device-access/remember', {});
+      } catch (error) {
+        message(error.message);
+      }
+    }
     await refresh();
   } catch (error) { message(error.message); }
 });
@@ -1381,5 +1392,7 @@ el('enroll-form').addEventListener('submit', async (event) => {
   } catch (error) { message(error.message); }
 });
 
-refresh().catch((error) => message(error.message));
+document.addEventListener('DOMContentLoaded', () => {
+  refresh().catch((error) => message(error.message));
+}, { once: true });
 document.body.dataset.scriptReady = '1';

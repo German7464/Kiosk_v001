@@ -66,6 +66,8 @@ MESSAGES = {
     'maintenance_exit_storage': 'Обслуживание не запущено: профиль или хранилище недоступны.',
     'maintenance_exit_busy': 'Окно обслуживания уже использует этот профиль.',
     'maintenance_failed': 'Окно обслуживания завершилось с ошибкой.',
+    'device_access_unavailable': 'Не удалось подтвердить доступ с устройства. Проверьте связь и повторите.',
+    'device_access_refused': 'Доступ с устройства отклонён. Проверьте регистрацию, группу и состояние доступа.',
 }
 
 
@@ -224,16 +226,28 @@ class MaintenanceSession:
     def status_path(self):
         return self.root / PROFILE_NAME / 'admin-status.json'
 
-    def open(self, *, diagnostic=0):
+    def open(self, *, diagnostic=0, device_access=None):
         import subprocess
         if self.running:
             raise MaintenanceError('maintenance_already_open')
         self.process = None
         command = maintenance_command(self.shell, self.root, diagnostic=diagnostic)
+        options = {}
+        payload = None
+        if device_access is not None:
+            origin, voucher = device_access
+            if origin != command[3] or not isinstance(voucher, str) or re.fullmatch(r'[0-9a-f]{64}', voucher) is None:
+                raise MaintenanceError('device_access_unavailable')
+            payload = voucher.encode('ascii') + b'\n'
+            options['env'] = dict(os.environ, KIOSK_DEVICE_ACCESS_STDIN='1')
         try:
             self.process = self._popen(command, cwd=str(self.shell.parent),
-                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL, close_fds=True)
+                                       stdin=subprocess.PIPE if payload else subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                                       **options)
+            if payload:
+                with self.process.stdin as pipe:
+                    pipe.write(payload)
         except FileNotFoundError:
             raise MaintenanceError('maintenance_shell_missing') from None
         except OSError:

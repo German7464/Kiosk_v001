@@ -32,12 +32,17 @@ public final class MaintenanceNavigationPolicy {
 
     public boolean navigation(String url) {
         URI uri = parse(url);
-        if (uri == null || !exact(uri, maintenance) || uri.getRawUserInfo() != null
-                || uri.getRawFragment() != null) {
+        if (uri == null || !exact(uri, maintenance) || uri.getRawUserInfo() != null) {
             return false;
         }
         String path = uri.getRawPath();
         String query = uri.getRawQuery();
+        String fragment = uri.getRawFragment();
+        if (DeviceAccessNative.OPEN_PATH.equals(path)) {
+            return query == null && (fragment == null
+                || (fragment.startsWith("voucher=") && DeviceAccessNative.validVoucher(fragment.substring(8))));
+        }
+        if (fragment != null) return false;
         if ("/".equals(path)) {
             return query == null || "kiosk_app=publication-v1".equals(query);
         }
@@ -46,11 +51,19 @@ public final class MaintenanceNavigationPolicy {
         return false;
     }
 
+    /** Restrict the QR callback to the committed, exact-origin main shell pages. */
+    public boolean deviceAccessScanSource(String url) {
+        if (!navigation(url)) return false;
+        URI uri = parse(url);
+        return "/".equals(uri.getRawPath()) && "kiosk_app=publication-v1".equals(uri.getRawQuery());
+    }
+
     public boolean resource(String url) {
         URI uri = parse(url);
-        if (uri == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null) {
+        if (uri == null || uri.getRawUserInfo() != null) {
             return false;
         }
+        if (uri.getRawFragment() != null) return DeviceAccessNative.OPEN_PATH.equals(uri.getRawPath()) && navigation(url);
         if (exact(uri, maintenance)) return true;
         if (content == null || !exact(uri, content)) return false;
         String path = uri.getRawPath();

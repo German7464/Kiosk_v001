@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Kiosk</title>
+  <link rel="stylesheet" href="/static/maintenance.css">
+</head>
+<body data-csrf="{{ csrf }}">
+  <main><p id="device-access-status" role="status">Checking this Kiosk device…</p></main>
+  <script src="/static/device_access_open.js"></script>
+</body>
+</html>

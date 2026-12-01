@@ -530,3 +530,160 @@ class NativeClientTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(PackageError):
                 with transport.response(path):
                     pass
+
+class WindowsDeviceAccessTests(unittest.TestCase):
+    def setUp(self):
+        from kiosk.display import device_access
+        self.module = device_access
+        self.native = Mock()
+        self.native.now.return_value = 120
+        self.native.data = {
+            'bootstrap': {'origin': 'https://content.example:8443', 'group_id': 'group'},
+            'binding': {'device_id': 'desktop'},
+            'credential': {'state': 'approved', 'device_id': 'desktop', 'expires_at': 240},
+            'secret': 'a' * 64,
+        }
+        self.config = Mock(maintenance_origin='https://maintenance.example', ca_pem='configured-ca')
+        self.transport = Mock()
+        self.response = Mock(status=200)
+        self.response.getheader.return_value = 'application/json; charset=utf-8'
+        self.response.read.return_value = encode({'version': 1, 'voucher': 'b' * 64})
+
+        @contextmanager
+        def respond(*args, **kwargs):
+            yield self.response
+
+        self.transport.response.side_effect = respond
+        self.transport_constructor = Mock(return_value=self.transport)
+        scopes = self.native.data['bootstrap']
+        self.group = dict(scopes)
+        for attribute, value in {
+                'PrivateState': Mock(return_value=self.native),
+                'load_config': Mock(return_value=self.config),
+                'probe_publisher': Mock(return_value=(None, None, self.group)),
+                'Transport': self.transport_constructor}.items():
+            scope = patch.object(self.module, attribute, value)
+            scope.start()
+            self.addCleanup(scope.stop)
+
+    def test_device_secret_goes_only_to_fixed_verified_maintenance_endpoint(self):
+        self.assertEqual(self.module.native_voucher(Path('site')), (self.config.maintenance_origin, 'b' * 64))
+        self.transport_constructor.assert_called_once_with(
+            {'origin': 'https://maintenance.example:443', 'tls_ca_pem': self.config.ca_pem},
+            paths=('/api/device-access/native',))
+        self.transport.response.assert_called_once_with('/api/device-access/native',
+            body={'credential': self.native.data['secret']}, authenticated=False)
+        self.response.read.assert_called_once_with(self.module.VOUCHER_LIMIT + 1)
+
+    def test_legacy_is_available_only_without_enrollment_or_native_server_route(self):
+        credential = self.native.data['credential']
+        self.native.data['credential'] = None
+        self.assertIsNone(self.module.native_voucher(Path('site')))
+        self.transport_constructor.assert_not_called()
+        self.native.data['credential'] = credential
+        for status in (404, 405):
+            with self.subTest(status=status):
+                self.response.status = status
+                self.assertIsNone(self.module.native_voucher(Path('site')))
+
+    def test_revocation_expiry_and_other_group_fail_closed(self):
+        from kiosk.display.inapp_publisher import MaintenanceError
+        self.native.data['revoked'] = True
+        with self.assertRaisesRegex(MaintenanceError, '^device_access_refused$'):
+            self.module.native_voucher(Path('site'))
+        self.native.data.pop('revoked')
+        self.native.now.return_value = 241
+        with self.assertRaisesRegex(MaintenanceError, '^device_access_refused$'):
+            self.module.native_voucher(Path('site'))
+        self.native.now.return_value = 120
+        self.group['group_id'] = 'another-group'
+        with self.assertRaisesRegex(MaintenanceError, '^device_access_refused$'):
+            self.module.native_voucher(Path('site'))
+        self.transport_constructor.assert_not_called()
+        self.group['group_id'] = 'group'
+        for status in (401, 403):
+            with self.subTest(status=status):
+                self.response.status = status
+                with self.assertRaisesRegex(MaintenanceError, '^device_access_refused$'):
+                    self.module.native_voucher(Path('site'))
+
+    def test_malformed_redirected_or_reflected_response_fails_closed(self):
+        from kiosk.display.inapp_publisher import MaintenanceError
+        for raw in (
+                encode({'version': True, 'voucher': 'b' * 64}),
+                encode({'version': 1, 'voucher': self.native.data['secret']}),
+                encode({'version': 1, 'voucher': 'b' * 64, 'secret': 'unexpected'}),
+                b' ' * (self.module.VOUCHER_LIMIT + 1),
+                b'{"version":1,"version":1}'):
+            with self.subTest(length=len(raw)):
+                self.response.read.return_value = raw
+                with self.assertRaisesRegex(MaintenanceError, '^device_access_unavailable$'):
+                    self.module.native_voucher(Path('site'))
+        self.transport.response.side_effect = TransportError('redirect_refused', 302)
+        with self.assertRaisesRegex(MaintenanceError, '^device_access_unavailable$'):
+            self.module.native_voucher(Path('site'))
+
+    def test_webview_launch_uses_private_pipe_and_does_not_change_legacy_argv(self):
+        import subprocess
+        from kiosk.display.inapp_publisher import MaintenanceError, MaintenanceSession
+
+        class Pipe:
+            def __init__(self):
+                self.values = []
+                self.closed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.closed = True
+
+            def write(self, data):
+                self.values.append(data)
+
+        pipe = Pipe()
+        process = Mock(stdin=pipe)
+        spawn = Mock(return_value=process)
+        origin = self.config.maintenance_origin
+        command = ['shell.exe', '--admin', '--origin', origin, '--profile', 'known']
+        with patch('kiosk.display.inapp_publisher.maintenance_command', return_value=command):
+            session = MaintenanceSession(Path('shell.exe'), Path('site'), popen=spawn)
+            session.open(device_access=(origin, 'b' * 64))
+            args, kwargs = spawn.call_args
+            self.assertEqual(args, (command,))
+            self.assertEqual(kwargs['stdin'], subprocess.PIPE)
+            self.assertEqual(kwargs['env']['KIOSK_DEVICE_ACCESS_STDIN'], '1')
+            self.assertNotIn('b' * 64, kwargs['env'].values())
+            self.assertEqual(pipe.values, [b'b' * 64 + b'\n'])
+            self.assertTrue(pipe.closed)
+            session = MaintenanceSession(Path('shell.exe'), Path('site'), popen=spawn)
+            session.open()
+            self.assertEqual(spawn.call_args.args, (command,))
+            self.assertEqual(spawn.call_args.kwargs['stdin'], subprocess.DEVNULL)
+            self.assertNotIn('env', spawn.call_args.kwargs)
+            session = MaintenanceSession(Path('shell.exe'), Path('site'), popen=spawn)
+            with self.assertRaisesRegex(MaintenanceError, '^device_access_unavailable$'):
+                session.open(device_access=('https://other.example', 'b' * 64))
+            self.assertEqual(spawn.call_count, 2)
+
+    def test_loaded_bootstrap_keeps_exact_bytes_until_preview_is_edited(self):
+        from kiosk.display.connect_ui import Window
+        window = object.__new__(Window)
+        file_bytes = b'{\r\n"version": 1\r\n}\r\n'
+        preview = file_bytes.decode('utf-8').replace('\r\n', '\n')
+        window.public = Mock()
+        window.public.get.return_value = preview
+        window.file_payload = file_bytes, preview
+        self.assertEqual(window._public_bytes(), file_bytes)
+        window.public.get.return_value = '{"version": 2}'
+        self.assertEqual(window._public_bytes(), b'{"version": 2}')
+
+    def test_interactive_transport_preserves_routed_address(self):
+        import threading
+        from kiosk.display.connect import InteractiveClient
+        client = InteractiveClient.__new__(InteractiveClient)
+        client.stop = threading.Event()
+        transport = Mock()
+        with patch.object(Client, 'connect', return_value=transport) as connect:
+            self.assertIs(client.connect(route='192.0.2.19'), transport)
+        connect.assert_called_once_with(route='192.0.2.19')

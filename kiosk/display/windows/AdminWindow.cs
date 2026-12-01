@@ -253,6 +253,8 @@ public sealed class AdminWindow : Form {
     void Retry() {
         string target = lastUriPath.Length != 0 && lastWebError.Length != 0 ? origin.AbsoluteUri.TrimEnd('/') + lastUriPath
                                                                           : origin.AbsoluteUri + "admin/devices/pair";
+        if (maintenance && lastUriPath == "/device-access/open")
+            target = origin.AbsoluteUri + "?kiosk_app=publication-v1";
         banner.Visible = false; lastWebError = ""; state = "retrying"; Status();
         if (core != null) core.Navigate(target);
     }
@@ -286,8 +288,30 @@ public sealed class AdminWindow : Form {
         Status();
     }
 
+    async Task<string> ReadDeviceAccessVoucher() {
+        // Only the native Maintenance launcher signals a pipe. Drop the signal
+        // before making the browser environment and never copy the pipe into it.
+        bool requested = Environment.GetEnvironmentVariable("KIOSK_DEVICE_ACCESS_STDIN") == "1";
+        Environment.SetEnvironmentVariable("KIOSK_DEVICE_ACCESS_STDIN", null);
+        if (!requested || !maintenance) return "";
+        var work = Task.Run(() => {
+            try {
+                using (var input = Console.OpenStandardInput()) {
+                    byte[] data = new byte[65];
+                    int size = 0, count;
+                    while (size < data.Length && (count = input.Read(data, size, data.Length - size)) > 0) size += count;
+                    if (size != 65 || data[64] != (byte)'\n' || input.ReadByte() != -1) return "";
+                    string voucher = Encoding.ASCII.GetString(data, 0, 64);
+                    return System.Text.RegularExpressions.Regex.IsMatch(voucher, @"\A[0-9a-f]{64}\z") ? voucher : "";
+                }
+            } catch { return ""; }
+        });
+        return await Task.WhenAny(work, Task.Delay(1000)) == work ? await work : "";
+    }
+
     async Task<bool> StartCore() {
         try {
+            string voucher = await ReadDeviceAccessVoucher();
             var options = new CoreWebView2EnvironmentOptions();
             options.ExclusiveUserDataFolderAccess = true;
             // Diagnostic launch only (never passed by the control window): a
@@ -418,8 +442,9 @@ public sealed class AdminWindow : Form {
             };
             await ObserveSecurity();
             state = "navigating"; Status();
-            core.Navigate(maintenance ? origin.AbsoluteUri + "?kiosk_app=publication-v1"
-                                      : origin.AbsoluteUri + "admin/devices/pair");
+            core.Navigate(voucher.Length != 0 ? origin.AbsoluteUri + "device-access/open#voucher=" + voucher
+                    : maintenance ? origin.AbsoluteUri + "?kiosk_app=publication-v1"
+                                  : origin.AbsoluteUri + "admin/devices/pair");
             return true;
         } catch (InvalidDataException) { failure = "profile_or_runtime_refused"; return false; }
         catch { failure = "webview_startup_failed"; return false; }

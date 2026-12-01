@@ -105,6 +105,9 @@ class ContentClient:
         return self._request('POST', '/service/v1/software/device',
                              {'credential': credential})['device']
 
+    def device_access(self, **proof):
+        return self._request('POST', '/service/v1/device-access', proof)
+
     def drafts(self, secret):
         return self._request('GET', '/service/v1/drafts',
                              headers={'X-Kiosk-Content-Session': secret})

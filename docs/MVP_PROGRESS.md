@@ -1,11 +1,11 @@
 # MVP progress
 
-- Branch `MVP`; the published source and artifact candidate is `f78c399e00dadbf2752904d464c5c9a1a3c083cb`.
-- Git recovery `recovery/mvp-20261201` matches `5c9f955f153dc7960bafdfd515568b7a228cfb79`. The original checkout, specification and stage ledger are intact.
-- [Artifact index and launch/rollback](C:/Users/-/KioskDevelopment/mvp-feed-20261201/evidence/README.md).
-- Signed two-target release, isolated draft save, reactions, feedback retry and rejection of changed prepared media passed the automated journey. [Integrated results](C:/Users/-/KioskDevelopment/mvp-feed-20261201/evidence/integrated-source/results.json) and [final changed-scope checks](C:/Users/-/KioskDevelopment/mvp-feed-20261201/evidence/final-mvp-checks/results.json).
-- Windows 11 notebook WebView2 showed transcoded MP4 from the synthetic verified cache and advanced to the next post. [Capture](C:/Users/-/KioskDevelopment/mvp-feed-20261201/demo-cache-check/tv-cached-video.png).
-- PC4 served isolated Content and Maintenance over verified HTTPS on the integration build. PC4 native setup and PC5 SSH remain lab blockers. [HTTPS readiness](C:/Users/-/KioskDevelopment/mvp-feed-20261201/evidence/pc4-strict-https.json).
-- Moto Android 16 rehearsal package was paired and updated to `0.1.2-mvp` with state preserved. It is not the target television and has no visual release evidence.
-- Physical Windows 10 Pro touch kiosk and Xiaomi TV Max 85 2025 are unavailable at their site. Physical qualification remains blocked.
-- Next: use the artifact index to start the exact candidate on the target LAN, confirm the publisher root and publish a fresh marker in Kiosk. Capture both screens and a TV cache reopen. Reliable context telemetry is unavailable.
+- Branch `MVP` has the device-access worktree based on `9dda979396f2d05c548e1427e534d28ff116918e`. Local recovery ref `recovery/mvp-device-access-20261201` points to that base.
+- The previous [MVP feed candidate and recovery evidence](C:/Users/-/KioskDevelopment/mvp-feed-20261201/evidence/README.md), specification, and stage ledger remain intact.
+- Enrolled Windows and Android clients exchange the native credential for an expiring WebView voucher. The account flow provides QR and ten digits, explicit one-use consent, remember, forget and revocation.
+- Maintenance source checks and the signed-feed regression passed. The [evidence index](C:/Users/-/KioskDevelopment/mvp-device-access-20261201/evidence/README.md) includes the TLS loopback journey using simulated phone and target HTTP clients and the Windows package hashes.
+- The universal Android APK uses one phone/TV binary. A clean Leanback launch passed on the Android 17 emulator using the exact artifact. [Android build evidence](C:/Users/-/KioskDevelopment/mvp-device-access-20261201/evidence/android/current-android.json).
+- The standalone J-PAKE candidate confirmed a correct code and rejected a wrong code between .NET Framework and an Android 17 emulator. Application integration and physical TV qualification remain open.
+- First trust still uses independently verified bootstrap import. Smartphone-delivered trust, the combined Login/KIOSK/TV decision and live IP-change qualification remain open.
+- [Runtime and upgrade steps](MVP_DEVICE_ACCESS.md). Retained installations were preserved. Physical Xiaomi TV and Windows 10 touch checks remain open.
+- Next: integrate the mutually confirmed PAKE handoff and group-authorized mode choice, then exercise the complete flow on the named devices. Reliable context telemetry is unavailable.

@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import admin as admin_ui
 from . import inapp_publisher as publisher_ui
 from .connect import Connection, confirmed_time, public_input
+from .device_access import native_voucher
 from .qr_pairing import pairing_url, qr_image
 
 
@@ -44,6 +45,9 @@ class Window:
         self.root, self.connection, self.events = root, connection, events
         self.closing, self.saved, self.raw = False, False, None
         self.facts = {}
+        self.file_payload = None
+        self.maintenance_lookup = False
+        self.maintenance_events = queue.Queue()
         self.hints = []
         self.admin_session = None
         self.maintenance_session = None
@@ -164,24 +168,37 @@ class Window:
         self.details.set('Адрес выбран из непроверенной подсказки. Сверьте независимые публичные данные.')
         self.status.set('Заполнен только адрес. Подключение не начато; нужны независимые данные доверия.')
 
+    def _public_bytes(self):
+        displayed = self.public.get('1.0', 'end-1c')
+        if self.file_payload is not None and displayed == self.file_payload[1]:
+            return self.file_payload[0]
+        return displayed.encode('utf-8')
+
     def load(self):
-        name = self.file_name.get().strip()
-        if name:
-            try:
-                with open(name, 'rb') as stream:
-                    raw = stream.read(16385)
-                if len(raw) > 16384:
-                    raise ValueError()
-                self.public.delete('1.0', 'end'); self.public.insert('1.0', raw.decode('utf-8'))
-                self.review()
-            except (OSError, ValueError):
-                self.status.set('Не удалось прочитать публичный файл (предел 16 КиБ).')
-        else:
-            self.status.set('Укажите путь к публичному файлу или вставьте его содержимое выше.')
+        name = self.file_name.get().strip() or filedialog.askopenfilename(
+            parent=self.root, title='Выберите публичный bootstrap',
+            filetypes=(('JSON', '*.json'), ('Все файлы', '*.*')))
+        if not name:
+            return
+        try:
+            with open(name, 'rb') as stream:
+                raw = stream.read(16385)
+            if not 1 <= len(raw) <= 16384:
+                raise ValueError()
+            decoded = raw.decode('utf-8')
+            self.file_name.set(name)
+            self.public.delete('1.0', 'end')
+            self.public.insert('1.0', decoded)
+            self.file_payload = raw, self.public.get('1.0', 'end-1c')
+            self.review()
+        except (OSError, ValueError):
+            self.file_payload = self.raw = None
+            self.confirmed.set(False)
+            self.status.set('Не удалось прочитать публичный файл (предел 16 КиБ).')
 
     def review(self):
         try:
-            raw = self.public.get('1.0', 'end-1c').encode('utf-8')
+            raw = self._public_bytes()
             value = public_input(raw, self.address.get().strip())
             self.raw = raw
             self.confirmed.set(False)
@@ -200,7 +217,7 @@ class Window:
             if self.saved:
                 self.connection.start('enroll')
                 return
-            raw = self.public.get('1.0', 'end-1c').encode('utf-8')
+            raw = self._public_bytes()
             public_input(raw, self.address.get().strip(), confirmation=self.digest.get().strip(), confirmed=self.confirmed.get())
             utc = confirmed_time(self.clock.get(), self.clock_checked.get())
             self.connection.start('enroll', raw=raw, address=self.address.get().strip(),
@@ -238,14 +255,48 @@ class Window:
         self.status.set('Открыто встроенное администрирование с отдельным профилем. Пароль вводится только в серверной форме.')
 
     def maintenance(self):
-        # The Maintenance origin/CA and publisher grant come only from local
-        # independently provisioned files, never from the saved Content anchor,
-        # a web response or a page ticket.
         if self.maintenance_session is None:
             self.maintenance_session = publisher_ui.MaintenanceSession(
                 self.connection.shell, self.connection.root)
+        if not (self.connection.root / 'private' / 'native.dpapi').is_file():
+            self._open_maintenance(None)
+            return
+        if self.maintenance_lookup or self.maintenance_session.running:
+            self.status.set(publisher_ui.MESSAGES['maintenance_already_open'])
+            return
+        self.maintenance_lookup = True
+        self.status.set('Проверяем доступ с устройства.')
+        threading.Thread(target=self._lookup_maintenance_access, daemon=True).start()
+
+    def _lookup_maintenance_access(self):
+        # The short-lived voucher travels only through this private queue and
+        # the native subprocess pipe. The diagnostics queue never sees it.
         try:
-            self.maintenance_session.open()
+            self.maintenance_events.put((None, native_voucher(self.connection.root)))
+        except publisher_ui.MaintenanceError as error:
+            self.maintenance_events.put((str(error), None))
+        except (OSError, ValueError):
+            self.maintenance_events.put(('device_access_unavailable', None))
+
+    def _finish_maintenance_access(self):
+        try:
+            error, access = self.maintenance_events.get_nowait()
+        except queue.Empty:
+            return
+        self.maintenance_lookup = False
+        if self.closing:
+            return
+        if error:
+            self.status.set(publisher_ui.MESSAGES.get(error, publisher_ui.MESSAGES['maintenance_unavailable']))
+        else:
+            self._open_maintenance(access)
+
+    def _open_maintenance(self, access):
+        try:
+            if access is None:
+                self.maintenance_session.open()
+            else:
+                self.maintenance_session.open(device_access=access)
         except publisher_ui.MaintenanceError as error:
             self.status.set(publisher_ui.MESSAGES.get(str(error), publisher_ui.MESSAGES['maintenance_unavailable']))
             return
@@ -329,6 +380,7 @@ class Window:
         self.cancel()
 
     def tick(self):
+        self._finish_maintenance_access()
         try:
             while True:
                 value = self.connection.events.get_nowait()

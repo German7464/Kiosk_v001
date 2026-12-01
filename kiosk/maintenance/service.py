@@ -28,6 +28,7 @@ from kiosk.delivery.protocol import DeliveryError, decode, encode, fields, sha, 
 from kiosk.display.qr_pairing import qr_png_bytes
 from . import accounts, authority as authority_module, cycle, keystore, permissions, review as review_module, sessions
 from .content import ContentClient, ContentRefused
+from . import device_access
 from .store import MaintenanceError, MaintenanceStore
 from kiosk.publication import authority as publisher_authority
 
@@ -46,7 +47,7 @@ PAGE_ASSET_FILES = {
 EXEMPT_CSRF = {'service.page', 'service.health', 'service.relocate_redeem', 'service.tls_renew',
                'service.page_native_open', 'service.page_native_package',
                'service.page_native_approve', 'service.page_editor_open',
-               'service.software_offer', 'service.software_report'}
+               'service.software_offer', 'service.software_report', 'device_access.native'}
 NATIVE_TICKET_SECONDS = 5 * 60
 MAX_NATIVE_TICKETS = 64
 MAX_NATIVE_TICKETS_USER = 8
@@ -158,6 +159,7 @@ def session_row(*, touch=True):
         raise MaintenanceError('session_required', 401)
     with _store().connection() as db:
         row = sessions.lookup(_store(), db, secret, touch=touch)
+        device_access.check_session(db, row)
     g.session_row = row
     g.session_secret = secret
     return row
@@ -215,6 +217,7 @@ def _native_session(db, ticket, now):
             or sessions._invalid(db, row, now) is not None
             or not sessions._ancestors_valid(db, row, now)):
         raise MaintenanceError('native_session_required', 401)
+    device_access.check_session(db, row)
     if not row['trusted']:
         raise MaintenanceError('trusted_session_required', 403)
     permissions.require(db, ticket['user_id'], permissions.CONTENT_PUBLISH,
@@ -280,6 +283,7 @@ def _editor_session(db, ticket, now):
             or sessions._invalid(db, row, now) is not None
             or not sessions._ancestors_valid(db, row, now)):
         raise MaintenanceError('editor_session_required', 401)
+    device_access.check_session(db, row)
     if not row['trusted']:
         raise MaintenanceError('editor_trusted_session_required', 403)
     if permissions.CONTENT_EDIT not in permissions.permissions_for(
@@ -503,7 +507,7 @@ def create_maintenance_app(settings):
             response.status_code = 429
             response.headers['Retry-After'] = str(wait)
             return response
-        if request.endpoint not in {'service.software_offer', 'service.software_report',
+        if request.endpoint not in {'device_access.native', 'service.software_offer', 'service.software_report',
                                     'service.software_file'}:
             terminal_id()
         if request.method not in ('GET', 'HEAD', 'OPTIONS') and request.endpoint not in EXEMPT_CSRF:
@@ -537,6 +541,10 @@ def create_maintenance_app(settings):
         return jsonify(version=1, error='request_limit'), 413
 
     from .update_routes import register_update_routes
+    app.extensions['device_access_code_limiter'] = AuthenticationLimiter(
+        account_limit=10, source_limit=30, window=device_access.CODE_SECONDS)
+    device_access.register(app, store, guard=_guard, body=body, terminal_id=terminal_id,
+                           csrf_token=csrf_token, require=require, discard_editor=discard_editor)
     register_update_routes(app, lambda: _authority().group_id, require, _guard, body, _content)
 
     # -- page ---------------------------------------------------------------
@@ -607,10 +615,15 @@ def create_maintenance_app(settings):
     def login():
         value = body()
         fields(value, 'user password')
+        attached = device_access.browser(terminal_id())
         with store.connection() as db:
+            if attached and session.get('maintenance_secret'):
+                sessions.end(store, db, session['maintenance_secret'], 'account_switched')
             secret, row = sessions.start_password_session(
                 store, db, value['user'], value['password'], terminal_id(),
-                remote=request.remote_addr or '', agent=request.user_agent.string or '')
+                remote=request.remote_addr or '', agent=request.user_agent.string or '',
+                group_id=attached['group_id'] if attached else None)
+            device_access.bind(db, row, attached)
         session.clear()
         session['maintenance_secret'] = secret
         session['csrf_token'] = secrets.token_hex(32)
@@ -654,6 +667,7 @@ def create_maintenance_app(settings):
         value = body()
         fields(value, 'user password')
         current = session.get('maintenance_secret')
+        attached = device_access.browser(terminal_id())
         try:
             with store.connection() as db:
                 if isinstance(current, str):
@@ -666,6 +680,9 @@ def create_maintenance_app(settings):
                         store, db, terminal_id(), value['user'], value['password'],
                         remote=request.remote_addr or '',
                         agent=request.user_agent.string or '')
+                device_access.bind(db, row, attached)
+                device_access.check_session(db, db.execute(
+                    'SELECT * FROM sessions WHERE id=?', (row['id'],)).fetchone())
         except MaintenanceError:
             raise
         session['maintenance_secret'] = secret
@@ -870,6 +887,7 @@ def create_maintenance_app(settings):
         value = body()
         identity = _resolve_connection(value)
         browser = session.get('browser_binding', '')
+        attached = device_access.browser(terminal_id())
         with store.connection() as db:
             row = sessions.connection(store, db, identity)
             if row['kind'] == 'login':
@@ -879,6 +897,7 @@ def create_maintenance_app(settings):
                 if result is None:
                     return jsonify(version=1, state='pending'), 202
                 secret, created = result
+                device_access.bind(db, created, attached)
                 session.clear()
                 session['maintenance_secret'] = secret
                 session['csrf_token'] = secrets.token_hex(32)

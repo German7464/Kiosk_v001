@@ -3,6 +3,8 @@ def stage6GeneratedAssets = layout.buildDirectory.dir('generated/stage6Assets')
 def stage6ReviewGenerated = layout.buildDirectory.dir('generated/maintenanceReviewAssets')
 def softwareUpdateGenerated = layout.buildDirectory.dir('generated/campaignSoftwareUpdateAssets')
 def softwareUpdateConfig = providers.gradleProperty('kioskSoftwareUpdateConfig').orNull
+def campaignUniversal = providers.gradleProperty('kioskCampaignUniversal').map { it == 'true' }.getOrElse(false)
+def universalMainAssets = layout.buildDirectory.dir('generated/universalMainAssets')
 def stage6ReviewOverride = providers.gradleProperty('kioskReviewAssets').orNull
 def stage6ReviewCanonical = stage6ReviewOverride
         ? rootProject.file(stage6ReviewOverride)
@@ -41,7 +43,7 @@ android {
         sandbox { initWith debug; applicationIdSuffix = '.sandbox'; versionNameSuffix = '-sandbox'; signingConfig = signingConfigs.debug }
         // Task-owned disposable campaign identity. Kept separate from the retained
         // sandbox data so an existing display group is never silently replaced.
-        campaign { initWith debug; applicationIdSuffix = providers.gradleProperty('kioskCampaignSuffix').getOrElse('.campaign'); versionNameSuffix = '-campaign'; signingConfig = signingConfigs.debug }
+        campaign { initWith debug; applicationIdSuffix = providers.gradleProperty('kioskCampaignSuffix').getOrElse(campaignUniversal ? '.mvpfeed' : '.campaign'); versionNameSuffix = '-campaign'; signingConfig = signingConfigs.debug }
         // Disposable Stage 6 bundled-review APK identity; never replaces the retained app.
         stage6release { debuggable true; signingConfig = signingConfigs.debug; applicationIdSuffix = '.stage6release'; versionNameSuffix = '-stage6release' }
     }
@@ -217,7 +219,25 @@ android.sourceSets.campaign.assets.srcDir(softwareUpdateGenerated.get().asFile)
 tasks.configureEach {
     if (name == 'mergeCampaignAssets') dependsOn 'campaignSoftwareUpdateAssets'
 }
+if (campaignUniversal) {
+    if (softwareUpdateConfig != null) {
+        throw new GradleException('Universal campaign builds cannot contain a site software-update profile.')
+    }
+    tasks.register('universalMainAssets', Sync) {
+        into universalMainAssets
+        from('src/main/assets') { exclude 'delivery-bootstrap*.json' }
+    }
+    android.sourceSets.main.assets.setSrcDirs([
+        universalMainAssets.get().asFile, stage6GeneratedAssets.get().asFile, stage6ReviewGenerated.get().asFile
+    ])
+    // Exclude both local test overlays and previously generated software profiles.
+    android.sourceSets.campaign.assets.setSrcDirs([])
+    tasks.configureEach {
+        if (name ==~ /merge.*Assets/) dependsOn 'universalMainAssets'
+    }
+}
 dependencies {
+    implementation 'com.google.zxing:core:3.5.4'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }

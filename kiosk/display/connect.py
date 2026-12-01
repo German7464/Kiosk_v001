@@ -94,8 +94,8 @@ class InteractiveClient(Client):
         self.stop = stop
         super().__init__(*args, **kwargs)
 
-    def connect(self):
-        transport = super().connect()
+    def connect(self, *, route=None):
+        transport = super().connect(route=route)
         original = transport.response
 
         @contextmanager

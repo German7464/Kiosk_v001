@@ -23,6 +23,8 @@ import org.kiosk.harness.binding.CapturedCandidate;
 /** Separate explicit, closed-fixture private-publication experiment; not a delivery client. */
 public final class StoredHarnessActivity extends Activity {
     private static final int PICK_PUBLISHER_ROOT = 8417;
+    private static final int PICK_BOOTSTRAP = 8418;
+    private String pickedBootstrapOrigin;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicInteger assetReads=new AtomicInteger();
@@ -87,6 +89,10 @@ public final class StoredHarnessActivity extends Activity {
             connect.setOnClickListener(v->connectServer());sync.setOnClickListener(v->syncServer());
             Button renew=new Button(this);renew.setText("Renew bootstrap");nativeMore.addView(renew);
             renew.setOnClickListener(v->renewBootstrap());
+            if(!delivery.confirmed()){
+                Button bootstrap=new Button(this);bootstrap.setText("Import bootstrap");nativeMore.addView(bootstrap);
+                bootstrap.setOnClickListener(v->chooseBootstrap(null));
+            }
             Button showPairing=new Button(this);showPairing.setText("Show pairing code");nativeMore.addView(showPairing);
             showPairing.setOnClickListener(v->showPairing());
             Button publisherRoot=new Button(this);publisherRoot.setText("Publisher root");nativeMore.addView(publisherRoot);
@@ -215,6 +221,15 @@ public final class StoredHarnessActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_BOOTSTRAP){
+            String expected=pickedBootstrapOrigin;
+            pickedBootstrapOrigin=null;
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&delivery!=null&&!delivery.confirmed()){
+                Uri document=data.getData();
+                network.execute(()->readBootstrap(document,expected));
+            }
+            return;
+        }
         if(request!=PICK_PUBLISHER_ROOT||result!=RESULT_OK||data==null||data.getData()==null)return;
         try(InputStream in=getContentResolver().openInputStream(data.getData())){
             if(in==null)throw new IOException("publisher_public_missing");
@@ -240,13 +255,49 @@ public final class StoredHarnessActivity extends Activity {
         discovery=new org.kiosk.harness.discovery.DiscoveryDialog(this,this::confirmServer);
         discovery.show(delivery.trustedOrigin());
     }
+    private void chooseBootstrap(String expectedOrigin){
+        if(delivery==null||delivery.confirmed())return;
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/json");
+        try{
+            pickedBootstrapOrigin=expectedOrigin;
+            startActivityForResult(pick,PICK_BOOTSTRAP);
+        }catch(android.content.ActivityNotFoundException unavailable){
+            pickedBootstrapOrigin=null;
+            nativeStatus("No document picker is available. Open the public bootstrap with a document provider and retry.");
+        }
+    }
+
+    private void readBootstrap(Uri document,String expectedOrigin){
+        if(!"content".equals(document.getScheme())){
+            nativeStatus("Select the public bootstrap from the system file picker.");
+            return;
+        }
+        try(InputStream input=getContentResolver().openInputStream(document)){
+            if(input==null)throw new IOException("bootstrap_missing");
+            byte[] bytes=LocalView.readBounded(input,16384);
+            ui.post(()->inspectBootstrap(bytes,expectedOrigin));
+        }catch(Exception unavailable){
+            nativeStatus("Public bootstrap unavailable or too large.");
+        }
+    }
+
     private void confirmServer(String origin){
         if(delivery.confirmed()&&!delivery.trustedOrigin().equals(origin)){nativeStatus("Origin mismatch refused before connection. Saved registration and Events retained.");return;}
         if(delivery.confirmed()){network.execute(()->{try{if(!delivery.enrolled()){delivery.authorize();nativeStatus("Waiting for administrator approval. Code "+delivery.humanCode()+".");ui.post(()->{showPairing();scheduleDelivery(0);});}else nativeStatus("Enrolled; Sync Events is available.");}catch(Exception e){nativeStatus("Enrollment refused or server unavailable.");}});return;}
         try {
             byte[] bytes=org.kiosk.harness.core.LocalView.readBounded(getAssets().open(getString(R.string.delivery_bootstrap_asset)),16384);
+            inspectBootstrap(bytes,origin);
+        }catch(IOException unavailable){
+            chooseBootstrap(origin);
+        }
+    }
+
+    private void inspectBootstrap(byte[] bytes,String expectedOrigin){
+        if(closed||closing||delivery.confirmed())return;
+        try {
             var b=org.kiosk.harness.delivery.DeliveryProtocol.bootstrap(bytes,System.currentTimeMillis()/1000);
-            if(!b.origin().equals(origin)){nativeStatus("Origin differs from independent bootstrap; refused before connection.");return;}
+            if(expectedOrigin!=null&&!b.origin().equals(expectedOrigin)){nativeStatus("Origin differs from independent bootstrap; refused before connection.");return;}
             String caFp=b.caFingerprint(),inputDigest=org.kiosk.harness.delivery.DeliveryProtocol.bootstrapDigest(bytes);
             new android.app.AlertDialog.Builder(this).setTitle("Confirm independent bootstrap")
                 .setMessage("Server: "+b.origin()+"\nGroup: "+b.group()+"\nServer ID: "+b.server()

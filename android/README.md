@@ -91,6 +91,32 @@ The administration WebView instrumentation fixtures (`AdminTlsSandboxTest`) are 
 
 Existing phone updates require the ORIGINAL signer; `tools/build.ps1` refuses a missing signer. Preserve its private external keystore and compatible update path. Never generate a replacement, uninstall or clear application data to bypass mismatch. SDK/dependency caches, local settings, device state and private signing material are outside GitHub; [recovery](../docs/DEVELOPMENT_RECOVERY.md) is source recovery, not a full lab restore.
 
+### Universal MVP campaign build
+
+Select one APK for an Android phone or TV with the existing campaign signer.
+The universal option omits bundled site bootstrap and renewal JSON and refuses
+a site software-update profile. Ordinary campaign and sandbox fixture builds
+retain their existing overlays.
+
+```powershell
+& ./android/tools/build.ps1 -Mode gradle -Config '<build-config.json>' `
+    -Tasks ':app:assembleCampaign','-PkioskCampaignUniversal=true',`
+    '-PkioskCampaignVersionCode=<next-code>','-PkioskCampaignVersionName=<version>'
+```
+
+The universal package defaults to `org.kiosk.harness.mvpfeed`. Import the public
+bootstrap through the Android document picker. The discovery and manual address
+flows can also ask for that file. Compare the origin and fingerprints with the
+independently supplied values before confirming. The picker needs an Android
+document provider on the device.
+
+The Maintenance profile's **Scan QR in Kiosk** link opens the bundled native
+decoder when the device has a camera. The accepted format is
+`kiosk-device-access:` followed by exactly ten ASCII digits. Enter the ten
+digits manually when permission is declined or a camera is unavailable. The
+offline decoder uses [ZXing core 3.5.4](https://github.com/zxing/zxing/releases/tag/zxing-3.5.4)
+under [Apache License 2.0](https://github.com/zxing/zxing/blob/zxing-3.5.4/LICENSE).
+
 ## Evidence and history
 
 Use the [dated ledger](../docs/TZ_PROGRESS.md#dated-evidence) for current acceptance. Preserve the original installed app, its data and signer. For an unresolved device or build-provenance question, use the [archive index](../docs/archive/README.md#retired-tasks-and-lab-records).

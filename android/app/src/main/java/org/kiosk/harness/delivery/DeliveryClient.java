@@ -157,6 +157,15 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
     private byte[] body(JSONObject value){return value.toString().getBytes(StandardCharsets.UTF_8);}
     private String secret()throws Exception{return state.getString("secret");}
 
+    /** The enrolled credential never leaves the native call path or enters a WebView. */
+    public synchronized String deviceAccessVoucher(org.kiosk.harness.publishing.DeviceAccessNative endpoint)
+            throws Exception {
+        need(anchor != null && enrolled() && credentialRecovery().isEmpty());
+        long now = certainNow();
+        need(state.optLong("credential_expires", 0) > now);
+        return endpoint.issue(secret());
+    }
+
     /** The device bearer stays inside the native enrolled transport. */
     public SoftwareAccess softwareAccess(String group, String origin, String ca, String pin) throws Exception {
         return new SoftwareAccess(group, NativeTransport.software(origin, ca, NativeTransport.PeerPin.leaf(pin)));
