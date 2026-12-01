@@ -208,8 +208,107 @@ class Client:
             return substitute, status, candidate, True
         raise original_failure
 
+    def finish_onboarding(self, bundle, confirmed_utc, action):
+        """Persist the fresh protected device identity before the exact finish request."""
+        from .onboarding import _strict_origin
+        value = self.native.data
+        login = bundle['login']
+        if (value or int(time.time()) >= bundle['expires']
+                or action not in (*bundle['modes'], *(['login'] if login else []))):
+            raise PackageError('onboarding_refused')
+        anchor = bundle['bootstrap']
+        if abs(confirmed_utc - time.time()) > 50:
+            confirmed_utc = _strict_origin(anchor['origin'], anchor, None)
+        if int(time.time()) >= bundle['expires']:
+            raise PackageError('onboarding_expired')
+        secret = secrets.token_hex(32)
+        verifier = sha(bytes.fromhex(secret))
+        binding = {'version': 1, 'request_id': bundle['id'], 'device_id': bundle['device_id'],
+                   'group_id': bundle['group'], 'profile': PROFILE, 'origin': anchor['origin'],
+                   'nonce': secrets.token_hex(16), 'secret_verifier': verifier}
+        publisher = bundle['publisher_root']
+        pending = {
+            'action': action, 'expires': bundle['expires'],
+            'login_ticket': login['ticket'] if action == 'login' else None,
+            'finish': {'id': bundle['id'], 'ticket': bundle['ticket'],
+                       'action': action, 'secret_verifier': verifier},
+        }
+        value.update(bootstrap=anchor, secret=secret, binding=binding,
+                     site_profile={'group': bundle['group'], 'content_origin': anchor['origin'],
+                                   'maintenance_origin': bundle['maintenance_origin'],
+                                   'maintenance_ca': bundle['maintenance_ca']},
+                     publisher_anchor={'root_spki_base64': publisher['root_spki'], 'policy_floor': 0, 'heads': []},
+                     onboarding_pending=pending)
+        # One DPAPI write also anchors time confirmed by the strict Content connection.
+        self.native.confirm_time(confirmed_utc)
+        transport = self.connect()
+        try:
+            return self._post_onboarding(transport, pending)
+        except TransportError as error:
+            if error.status and error.status < 500:
+                raise
+            return self.resume_onboarding()
+
+    def _post_onboarding(self, transport, pending):
+        from .onboarding import FINISH
+        if int(time.time()) >= pending['expires']:
+            raise PackageError('onboarding_expired')
+        credential = transport.json(FINISH, body=pending['finish'], authenticated=False)
+        return self._onboarding_approved(credential)
+
+    @staticmethod
+    def _onboarding_status(transport):
+        from .onboarding import STATUS
+        try:
+            return transport.json(STATUS)
+        except TransportError as error:
+            if error.status == 401 and str(error) == 'invalid_credential':
+                return None
+            raise PackageError('onboarding_status_pending') from None
+
+    def resume_onboarding(self):
+        """Recover through the saved bearer before resending the identical, fresh finish."""
+        pending = self.native.data.get('onboarding_pending')
+        if not pending:
+            raise PackageError('onboarding_refused')
+        transport = self.connect()
+        credential = self._onboarding_status(transport)
+        if credential is not None:
+            return self._onboarding_approved(credential)
+        if int(time.time()) >= pending['expires']:
+            raise PackageError('onboarding_restart_required')
+        return self._post_onboarding(transport, pending)
+
+    def discard_expired_onboarding(self):
+        """Explicitly remove only a fresh, expired and unregistered setup record."""
+        value = self.native.data
+        pending = value.get('onboarding_pending')
+        if (not pending or int(time.time()) < pending['expires']
+                or set(value) != {'clock', 'bootstrap', 'secret', 'binding', 'site_profile',
+                                  'publisher_anchor', 'onboarding_pending'}
+                or self.active_publication() is not None):
+            raise PackageError('onboarding_refused')
+        if self._onboarding_status(self.connect()) is not None:
+            raise PackageError('onboarding_refused')
+        value.clear()
+        self.native.save()
+
+    def _onboarding_approved(self, credential):
+        self._credential(credential)
+        value = self.native.data
+        pending = value.pop('onboarding_pending')
+        action = pending['action']
+        if action in ('kiosk', 'tv'):
+            value['ui_mode'] = action
+        self.native.save()
+        login_ticket = pending['login_ticket'] if pending['expires'] > int(time.time()) else None
+        return action, login_ticket
+
     def enroll(self, bootstrap_path=None, confirmation=None, confirmed_utc=None):
         value = self.native.data
+        if value.get('onboarding_pending'):
+            self.resume_onboarding()
+            return {'result': 'approved', 'device_id': value['binding']['device_id']}
         # Both persisted deadlines are checked BEFORE any request, using only local
         # state, so a restart or an impatient click cannot reach the endpoints early.
         # A server-imposed retry prohibition (429/503) is distinct from the ordinary

@@ -10,6 +10,7 @@ import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLSocketFactory;
 import org.kiosk.harness.core.LocalView;
 import org.kiosk.harness.delivery.DeliveryJson;
+import org.kiosk.harness.delivery.JoinOnboarding;
 
 /** Uses the independently configured Maintenance origin and CA for a single native operation. */
 public final class DeviceAccessNative {
@@ -29,7 +30,8 @@ public final class DeviceAccessNative {
 
     /** QR version one is the ASCII prefix followed by exactly ten decimal digits. */
     public static boolean validScan(String text) {
-        return text != null && text.length() == 30 && CODE.matcher(text).matches();
+        return (text != null && text.length() == 30 && CODE.matcher(text).matches())
+            || JoinOnboarding.validScan(text);
     }
 
     public static boolean validVoucher(String text) {
@@ -56,8 +58,34 @@ public final class DeviceAccessNative {
 
     /** Only the native DeliveryClient calls this with its current enrolled credential. */
     public String issue(String credential) throws Exception {
+        return issue(credential,null);
+    }
+
+    /**
+     * Before consuming a one-use login ticket, check the normal Android app
+     * trust used by WebView. No private material enters this request.
+     */
+    public void verifyPlatformTls() throws Exception {
+        if (java.net.CookieHandler.getDefault()!=null) throw new IOException("device_access_platform_tls");
+        var target = URI.create(origin+"/api/health").toURL();
+        var connection=(HttpsURLConnection)target.openConnection(Proxy.NO_PROXY);
+        try {
+            connection.setInstanceFollowRedirects(false);
+            connection.setAllowUserInteraction(false);
+            connection.setUseCaches(false);
+            connection.setConnectTimeout(3500);
+            connection.setReadTimeout(3500);
+            connection.setRequestMethod("HEAD");
+            connection.getResponseCode();
+            if(connection.getServerCertificates().length==0)throw new IOException("device_access_platform_tls");
+        } finally { connection.disconnect(); }
+    }
+
+    public String issue(String credential, String loginTicket) throws Exception {
         if (!validVoucher(credential)) throw new IOException("device_access_credential_refused");
-        byte[] body = ("{\"credential\":\"" + credential + "\"}").getBytes(StandardCharsets.US_ASCII);
+        if (loginTicket != null && !validVoucher(loginTicket)) throw new IOException("device_access_ticket_refused");
+        byte[] body = ("{\"credential\":\"" + credential + "\""
+            + (loginTicket == null ? "" : ",\"login_ticket\":\"" + loginTicket + "\"") + "}").getBytes(StandardCharsets.US_ASCII);
         var target = URI.create(origin + ISSUE_PATH).toURL();
         HttpsURLConnection connection = (HttpsURLConnection) target.openConnection(Proxy.NO_PROXY);
         try {
@@ -81,6 +109,7 @@ public final class DeviceAccessNative {
             return parseVoucher(LocalView.readBounded(connection.getInputStream(), RESPONSE_LIMIT));
         } finally {
             connection.disconnect();
+            java.util.Arrays.fill(body,(byte)0);
         }
     }
 }

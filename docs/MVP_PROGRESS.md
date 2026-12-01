@@ -1,11 +1,10 @@
 # MVP progress
 
-- Branch `MVP` has the device-access worktree based on `9dda979396f2d05c548e1427e534d28ff116918e`. Local recovery ref `recovery/mvp-device-access-20261201` points to that base.
-- The previous [MVP feed candidate and recovery evidence](C:/Users/-/KioskDevelopment/mvp-feed-20261201/evidence/README.md), specification, and stage ledger remain intact.
-- Enrolled Windows and Android clients exchange the native credential for an expiring WebView voucher. The account flow provides QR and ten digits, explicit one-use consent, remember, forget and revocation.
-- Maintenance source checks and the signed-feed regression passed. The [evidence index](C:/Users/-/KioskDevelopment/mvp-device-access-20261201/evidence/README.md) includes the TLS loopback journey using simulated phone and target HTTP clients and the Windows package hashes.
-- The universal Android APK uses one phone/TV binary. A clean Leanback launch passed on the Android 17 emulator using the exact artifact. [Android build evidence](C:/Users/-/KioskDevelopment/mvp-device-access-20261201/evidence/android/current-android.json).
-- The standalone J-PAKE candidate confirmed a correct code and rejected a wrong code between .NET Framework and an Android 17 emulator. Application integration and physical TV qualification remain open.
-- First trust still uses independently verified bootstrap import. Smartphone-delivered trust, the combined Login/KIOSK/TV decision and live IP-change qualification remain open.
-- [Runtime and upgrade steps](MVP_DEVICE_ACCESS.md). Retained installations were preserved. Physical Xiaomi TV and Windows 10 touch checks remain open.
-- Next: integrate the mutually confirmed PAKE handoff and group-authorized mode choice, then exercise the complete flow on the named devices. Reliable context telemetry is unavailable.
+- Branch `MVP` has the J-PAKE candidate based on device-access commit `fdb1e82eb0c48a66592b0d3eb119a78fc9434f0c`. The Git recovery ref remains at `9dda979`.
+- First connection now generates a QR and fourteen digits on the new device. Group-authorized approval allows one J-PAKE attempt across connections. The verified site profile unlocks only the approved choices.
+- Repeat sign-in, explicit logout/forget and the independent bootstrap fallback remain available. Signed Events v1 now remains available to a Pages-capable probe when no page is assigned.
+- Windows native TLS confirmed all three actions with a simulated trusted phone. Notebook WebView2 reopened the same local TV view twice. Native delivery kept its device identity and HTTPS authority across a loopback listener address move.
+- The final universal APK v6 completed first setup and action selection on the Android 17 emulator. The signed Events TV marker survived a cold reopen with its Content route disconnected.
+- Moto g85 serial `ZY22KDWDNH` retained its encrypted registration and exact files across the update to v6. The physical phone was used for upgrade qualification.
+- [Artifacts, scoped evidence and hashes](C:/Users/-/KioskDevelopment/mvp-device-access-20261201/evidence/ONBOARDING.md) and [setup and upgrade](MVP_DEVICE_ACCESS.md). The specification and stage ledger remain intact.
+- Next: verify on the target LAN with the actual approving phone and Xiaomi TV. Confirm the QR camera path, Windows kiosk touch and live DHCP/discovery. Reliable context telemetry is unavailable.

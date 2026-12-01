@@ -112,6 +112,100 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
             .put("device",UUID.randomUUID().toString()).put("request",UUID.randomUUID().toString()).put("nonce",UUID.randomUUID().toString());
         byte[] secret=new byte[32];new SecureRandom().nextBytes(secret);initial.put("secret",hex(secret));disk.write(initial);state=initial;loadAnchor();
     }
+
+    public record JoinedMaintenance(String origin, String ca) {}
+
+    public synchronized JoinedMaintenance joinedMaintenance() {
+        var saved = state.optJSONObject("join_maintenance");
+        return saved == null ? null : new JoinedMaintenance(saved.optString("origin"), saved.optString("ca"));
+    }
+
+    public synchronized boolean joinPending() { return state.has("join_pending"); }
+
+    /**
+     * The unshared native bearer and the verified profile are durably prepared
+     * before the first finish POST. Neither the PAKE code nor its key is stored.
+     */
+    public synchronized String registerJoin(JoinOnboarding.Profile profile, String action) throws Exception {
+        need(anchor == null && profile.allows(action) && clock.now() < profile.expires);
+        long now = clock.now();
+        Bootstrap verified = bootstrap(profile.bootstrapText.getBytes(StandardCharsets.UTF_8), now);
+        need(verified.origin().equals(profile.contentOrigin) && verified.group().equals(profile.group));
+        DeliveryIO.Wire confirmed = wires.create(verified);
+        byte[] bearer = new byte[32];
+        new SecureRandom().nextBytes(bearer);
+        JSONObject initial;
+        try {
+            initial = new JSONObject().put("bootstrap",profile.bootstrapText).put("confirmed_at",now)
+                .put("highest_time",now).put("clock_boot",bootCount()).put("device",profile.device)
+                .put("request",profile.id).put("nonce",UUID.randomUUID().toString()).put("secret",hex(bearer))
+                .put("publisher_anchor",new JSONObject().put("root_spki",profile.rootSpki)
+                    .put("policy_floor",0).put("heads",new JSONArray()))
+                .put("join_maintenance",new JSONObject().put("origin",profile.maintenanceOrigin).put("ca",profile.maintenanceCa))
+                .put("join_pending",new JSONObject().put("id",profile.id).put("ticket",profile.finishTicket)
+                    .put("action",action).put("expires",profile.expires).put("verifier",LocalView.digest(bearer)));
+            if ("login".equals(action)) {
+                initial.put("join_login",new JSONObject().put("ticket",profile.loginTicket).put("expires",profile.expires));
+            }
+        } finally { Arrays.fill(bearer,(byte)0); }
+        disk.write(initial);
+        state=initial;
+        anchor=verified;
+        transport=confirmed;
+        return finishJoin(false);
+    }
+
+    /** Same native verifier, same request. A lost finish reply never creates a new enrollment. */
+    public synchronized String resumeJoin() throws Exception { return finishJoin(true); }
+
+    private String finishJoin(boolean recover) throws Exception {
+        JSONObject pending = state.getJSONObject("join_pending");
+        String action = pending.getString("action");
+        if (enrolled()) return closeJoin(action);
+        if (recover && recoverJoinCredential()) return closeJoin(action);
+        if (clock.now() >= pending.getLong("expires")) refuse("onboarding_expired");
+        byte[] payload = body(new JSONObject().put("id",pending.getString("id"))
+            .put("ticket",pending.getString("ticket")).put("action",action)
+            .put("secret_verifier",pending.getString("verifier")));
+        NativeTransport.Response response;
+        try {
+            response = transport.call(JoinOnboarding.FINISH,null,payload,8192,null);
+        } catch (IOException uncertain) {
+            if (recoverJoinCredential()) return closeJoin(action);
+            throw uncertain;
+        } finally { Arrays.fill(payload,(byte)0); }
+        if (response.status() == 200) {
+            acceptCredential(response.body());
+        } else if (!recoverJoinCredential()) {
+            refuse("onboarding_finish_refused");
+        }
+        return closeJoin(action);
+    }
+
+    private boolean recoverJoinCredential() throws Exception {
+        var status = transport.call("/api/v2/client/status",secret(),null,8192,null);
+        if (status.status() == 401) return false; // no newly prepared bearer has been admitted
+        need(status.status() == 200);
+        acceptCredential(status.body());
+        return true;
+    }
+
+    private String closeJoin(String action) throws Exception {
+        state.remove("join_pending");
+        save();
+        return action;
+    }
+
+    /** Clear only an expired unregistered first-trust attempt after its exact server confirms no credential. */
+    public synchronized String discardExpiredJoin() throws Exception {
+        var pending=state.getJSONObject("join_pending");
+        need(clock.now()>=pending.getLong("expires")&&!enrolled()&&state.optJSONObject("accepted")==null);
+        if(recoverJoinCredential())return closeJoin(pending.getString("action"));
+        JSONObject fresh=new JSONObject();
+        disk.write(fresh);
+        state=fresh;anchor=null;transport=null;
+        return "";
+    }
     /** Public facts for the operator confirmation step; contains no credential or secret. */
     public record Renewal(String bootstrapId,String origin,String group,String server,String keyId,
                           long issued,long expires,long deviceTime,boolean unchanged){}
@@ -163,7 +257,11 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         need(anchor != null && enrolled() && credentialRecovery().isEmpty());
         long now = certainNow();
         need(state.optLong("credential_expires", 0) > now);
-        return endpoint.issue(secret());
+        JSONObject login=state.optJSONObject("join_login");
+        String ticket=login!=null&&now<login.optLong("expires",0)?login.getString("ticket"):null;
+        String voucher=endpoint.issue(secret(),ticket);
+        if(login!=null){state.remove("join_login");save();}
+        return voucher;
     }
 
     /** The device bearer stays inside the native enrolled transport. */
@@ -303,7 +401,7 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         for(String key:List.of("credential","credential_expires","credential_recovery","credential_error","device_code","user_code","pair_expires","pair_blocked"))state.remove(key);save();
     }
     public synchronized void authorize()throws Exception {
-        need(anchor!=null);if(enrolled())return;
+        need(anchor!=null&&!joinPending());if(enrolled())return;
         byte[] raw=new byte[32];String secret=secret();for(int i=0;i<32;i++)raw[i]=(byte)Integer.parseInt(secret.substring(2*i,2*i+2),16);
         JSONObject binding=new JSONObject().put("version",1).put("request_id",state.getString("request")).put("device_id",state.getString("device"))
             .put("group_id",anchor.group()).put("profile",PROFILE).put("origin",anchor.origin()).put("nonce",state.getString("nonce")).put("secret_verifier",LocalView.digest(raw));

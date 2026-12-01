@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from kiosk.delivery.protocol import decode, fields
+from kiosk.publication import authority
 from kiosk.publication.exporter import PackageError
 from .delivery_authority import PrivateState
 from .delivery_transport import Transport
@@ -15,7 +16,7 @@ VOUCHER_LIMIT = 512
 HEX = re.compile(r'[0-9a-f]{64}')
 
 
-def native_voucher(root):
+def native_voucher(root, *, login_ticket=None):
     """Return (verified origin, voucher), or None when legacy login is needed."""
     # The display owner replaces DPAPI state atomically. Read a snapshot without
     # taking its long-lived display lease or changing the enrolled device.
@@ -38,19 +39,43 @@ def native_voucher(root):
     except (OSError, ValueError, KeyError, TypeError):
         raise MaintenanceError('device_access_refused') from None
 
-    config = load_config(root)
-    _, _, scope = probe_publisher(config)
-    if scope.get('origin') != anchor.get('origin') or scope.get('group_id') != anchor.get('group_id'):
+    site = data.get('site_profile')
+    if site is not None and (not isinstance(site, dict) or set(site) != {
+            'group', 'content_origin', 'maintenance_origin', 'maintenance_ca'}):
         raise MaintenanceError('device_access_refused')
+    device_only = bool(site)
+    body = {'credential': secret}
+    if login_ticket is not None:
+        if not site or not isinstance(login_ticket, str) or not HEX.fullmatch(login_ticket):
+            raise MaintenanceError('device_access_refused')
+        body['login_ticket'] = login_ticket
+    if site:
+        if (site.get('content_origin') != anchor.get('origin') or site.get('group') != anchor.get('group_id')):
+            raise MaintenanceError('device_access_refused')
+        origin, ca = site['maintenance_origin'], site['maintenance_ca']
+        # The authenticated site allows account access. If the owner later
+        # installs a matching local signer, the ordinary publishing gates apply.
+        try:
+            config = load_config(root)
+            if config.maintenance_origin == origin and config.ca_pem == ca:
+                _, _, scope = probe_publisher(config)
+                device_only = scope.get('origin') != anchor['origin'] or scope.get('group_id') != anchor['group_id']
+        except MaintenanceError:
+            pass
+    else:
+        config = load_config(root)
+        _, _, scope = probe_publisher(config)
+        if scope.get('origin') != anchor.get('origin') or scope.get('group_id') != anchor.get('group_id'):
+            raise MaintenanceError('device_access_refused')
+        origin, ca = config.maintenance_origin, config.ca_pem
 
-    origin = config.maintenance_origin
-    normalized = origin if urlsplit(origin).port is not None else origin + ':443'
     try:
-        transport = Transport({'origin': normalized, 'tls_ca_pem': config.ca_pem},
-                              paths=(VOUCHER_PATH,))
+        authority.origin(origin)
+        normalized = origin if urlsplit(origin).port is not None else origin + ':443'
+        transport = Transport({'origin': normalized, 'tls_ca_pem': ca}, paths=(VOUCHER_PATH,))
         # This fixed native call has no audit output, redirect, or browser credential.
-        with transport.response(VOUCHER_PATH, body={'credential': secret}, authenticated=False) as response:
-            if response.status in (404, 405):
+        with transport.response(VOUCHER_PATH, body=body, authenticated=False) as response:
+            if response.status in (404, 405) and not site:
                 return None
             if response.status in (401, 403):
                 raise MaintenanceError('device_access_refused')
@@ -64,8 +89,9 @@ def native_voucher(root):
             fields(value, 'version voucher')
             voucher = value['voucher']
             if (type(value['version']) is not int or value['version'] != 1
-                    or not isinstance(voucher, str) or not HEX.fullmatch(voucher) or voucher == secret):
+                    or not isinstance(voucher, str) or not HEX.fullmatch(voucher)
+                    or voucher in body.values()):
                 raise PackageError('device_access_response_refused')
-            return origin, voucher
+            return (origin, voucher, True) if device_only else (origin, voucher)
     except (OSError, ValueError, TypeError):
         raise MaintenanceError('device_access_unavailable') from None

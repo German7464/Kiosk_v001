@@ -4,9 +4,12 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import platform
 import queue
+import re
 import sys
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -37,6 +40,16 @@ MESSAGES = {
     'ready': 'Events открыты: нативное окно подтвердило готовность.',
     'connected': 'Events открыты; синхронизация и отправка подтверждений работают.',
     'display_closed': 'Нативный показ остановлен. Принятое содержимое сохранено.',
+    'onboarding_wait': 'Сканируйте QR смартфоном администратора или введите показанный код.',
+    'onboarding_peer_unavailable': 'Компонент подключения по коду недоступен. Можно открыть доверенный файл вручную.',
+    'onboarding_tls_refused': 'Сервер не прошёл проверку имени и TLS. Проверьте адрес и повторите.',
+    'onboarding_code_refused': 'Код или подтверждение не совпали. Начните новое подключение.',
+    'onboarding_refused': 'Подключение не подтверждено. Проверьте выбранный сервер.',
+    'onboarding_expired': 'Срок подключения истёк. Начните новое подключение.',
+    'onboarding_cancelled': 'Подключение отменено.',
+    'onboarding_status_pending': 'Ответ не получен. Нажмите «Подключить / продолжить», чтобы проверить тот же запрос.',
+    'onboarding_joined': 'Подключение подтверждено.',
+    'onboarding_restart_required': 'Срок запроса истёк, доступ не подтверждён. Можно проверить и начать новую настройку.',
 }
 
 
@@ -48,6 +61,10 @@ class Window:
         self.file_payload = None
         self.maintenance_lookup = False
         self.maintenance_events = queue.Queue()
+        self.join_actions = set()
+        self.join_expires = 0
+        self.after_join = None
+        self.restart_join = False
         self.hints = []
         self.admin_session = None
         self.maintenance_session = None
@@ -83,6 +100,10 @@ class Window:
         self.select_button = ttk.Button(row, text='Выбрать адрес', command=self.select)
         self.select_button.pack(side='left', padx=8)
         ttk.Label(box, text='Результаты не проверены: выбор заполняет только адрес.', wraplength=825).pack(anchor='w')
+        self.join_button = ttk.Button(row, text='Подключить по QR или коду', command=self.onboard)
+        has_onboarding = self.connection.onboarding_peer.is_file()
+        if has_onboarding:
+            self.join_button.pack(side='left', padx=8)
         self.results = tk.Listbox(box, height=3, exportselection=False)
         self.results.pack(fill='x')
         ttk.Label(box, text='HTTPS-адрес сервера с портом').pack(anchor='w', pady=(10, 0))
@@ -126,6 +147,15 @@ class Window:
         self.qr_label = ttk.Label(box, text='QR появится после запроса сопряжения.', anchor='w')
         self.qr_label.pack(anchor='w')
         self.qr_photo = None
+        choices = ttk.Frame(box)
+        if has_onboarding:
+            choices.pack(fill='x', pady=4)
+        self.join_buttons = {}
+        for choice, caption in (('login', 'Войти'), ('kiosk', 'KIOSK'), ('tv', 'TV')):
+            button = ttk.Button(choices, text=caption,
+                                command=lambda value=choice: self.finish_onboarding(value), state='disabled')
+            self.join_buttons[choice] = button
+            button.pack(side='left', padx=(0, 6))
         row = ttk.Frame(box); row.pack(fill='x', pady=8)
         self.mode_box = ttk.Combobox(row, textvariable=self.mode, values=('tv', 'kiosk'), width=9, state='readonly')
         self.mode_box.pack(side='left')
@@ -167,6 +197,28 @@ class Window:
         self.raw = None
         self.details.set('Адрес выбран из непроверенной подсказки. Сверьте независимые публичные данные.')
         self.status.set('Заполнен только адрес. Подключение не начато; нужны независимые данные доверия.')
+
+    def onboard(self):
+        if self.saved or self.connection.busy:
+            return
+        from .delivery_authority import origin
+        address = self.address.get().strip()
+        try:
+            origin(address)
+        except ValueError:
+            self.status.set('Выберите сервер в локальной сети или укажите точный HTTPS-адрес с портом.')
+            return
+        label = re.sub(r'[^A-Za-z0-9 ._-]', '-', platform.node())[:48].strip() or 'Windows'
+        self.join_actions.clear()
+        if self.connection.start('onboard', address=address, label=label):
+            self.status.set('Готовим одноразовый код подключения.')
+
+    def finish_onboarding(self, choice):
+        if choice not in self.join_actions or self.join_expires <= time.time():
+            return
+        if self.connection.start('onboard_finish', choice=choice):
+            self.join_actions.clear()
+            self.status.set('Сохраняем подтверждённое подключение.')
 
     def _public_bytes(self):
         displayed = self.public.get('1.0', 'end-1c')
@@ -234,6 +286,12 @@ class Window:
     def recover(self):
         if not self.saved or self.connection.busy:
             return
+        if self.restart_join:
+            if messagebox.askyesno('Новая настройка',
+                                   'Проверить и закрыть истёкший запрос, чтобы начать новую настройку?',
+                                   parent=self.root):
+                self.connection.start('onboard_discard')
+            return
         self.connection.start('recover')
         self.status.set('Запрошено повторное одобрение того же устройства. Принятое содержимое сохранено.')
 
@@ -254,7 +312,7 @@ class Window:
             return
         self.status.set('Открыто встроенное администрирование с отдельным профилем. Пароль вводится только в серверной форме.')
 
-    def maintenance(self):
+    def maintenance(self, *, login_ticket=None):
         if self.maintenance_session is None:
             self.maintenance_session = publisher_ui.MaintenanceSession(
                 self.connection.shell, self.connection.root)
@@ -266,13 +324,13 @@ class Window:
             return
         self.maintenance_lookup = True
         self.status.set('Проверяем доступ с устройства.')
-        threading.Thread(target=self._lookup_maintenance_access, daemon=True).start()
+        threading.Thread(target=self._lookup_maintenance_access, args=(login_ticket,), daemon=True).start()
 
-    def _lookup_maintenance_access(self):
+    def _lookup_maintenance_access(self, login_ticket=None):
         # The short-lived voucher travels only through this private queue and
         # the native subprocess pipe. The diagnostics queue never sees it.
         try:
-            self.maintenance_events.put((None, native_voucher(self.connection.root)))
+            self.maintenance_events.put((None, native_voucher(self.connection.root, login_ticket=login_ticket)))
         except publisher_ui.MaintenanceError as error:
             self.maintenance_events.put((str(error), None))
         except (OSError, ValueError):
@@ -315,6 +373,16 @@ class Window:
         except Exception:
             self.clear_qr()
 
+    def show_join_qr(self, code):
+        try:
+            from PIL import ImageTk
+            if re.fullmatch(r'[0-9]{14}', code) is None:
+                return
+            self.qr_photo = ImageTk.PhotoImage(qr_image('kiosk-device-join:' + code), master=self.root)
+            self.qr_label.configure(image=self.qr_photo, text='')
+        except Exception:
+            self.clear_qr()
+
     def clear_qr(self):
         self.qr_photo = None
         self.qr_label.configure(image='', text='QR появится после запроса сопряжения.')
@@ -323,6 +391,8 @@ class Window:
         self.connection.start('display', mode=self.mode.get(), online=online)
 
     def cancel(self):
+        self.join_actions.clear()
+        self.after_join = None
         self.connection.cancel()
         self.status.set('Остановка текущей операции; ожидание завершения ограниченного запроса…')
 
@@ -387,7 +457,7 @@ class Window:
                 if self.events:
                     with self.events.open('a', encoding='utf-8') as out:
                         # Active pairing codes never enter persistent diagnostics.
-                        recorded = {key: item for key, item in value.items() if key != 'code'}
+                        recorded = {key: item for key, item in value.items() if key not in ('code', 'login_name')}
                         out.write(json.dumps(recorded, ensure_ascii=False) + '\n')
                 state = value['state']
                 if state == 'discovered':
@@ -405,8 +475,12 @@ class Window:
                     self.status.set('Поиск остановлен. Можно ввести адрес вручную.')
                 elif state == 'discovery_failed':
                     self.status.set('Поиск недоступен. Введите HTTPS-адрес вручную; данные сохранены.')
+                if state == 'onboarding_restart_required':
+                    self.restart_join = True
                 if 'saved' in value:
                     self.facts = value
+                    if not value.get('onboarding_pending'):
+                        self.restart_join = False
                     self.saved = value['saved']
                     if self.saved:
                         self.hints = []
@@ -418,13 +492,29 @@ class Window:
                                           + (f"\nСостояние доступа: {value['recovery']} ({value['recovery_code']})" if value.get('recovery') else ''))
                         self.recover_button.configure(
                             state='normal' if value.get('recovery') in ('expired', 'revoked_or_replaced') else 'disabled')
-                if state == 'pending':
+                if state == 'onboarding_wait':
+                    code = value['code']
+                    self.code.set(code[:6] + ' ' + code[6:])
+                    self.show_join_qr(code)
+                elif state == 'onboarding_ready':
+                    self.code.set('—')
+                    self.clear_qr()
+                    self.join_actions = set(value['modes'])
+                    self.join_expires = value['expires']
+                    name = value['login_name']
+                    if name:
+                        self.join_actions.add('login')
+                    self.details.set(f"Группа: {value['group']}" + (f"\nВход: {name}" if name else ''))
+                    self.status.set('Смартфон подтвердил доверие. Выберите доступное действие.')
+                elif state == 'pending':
                     self.code.set(value['code'])
                     self.show_qr(value.get('origin', ''), value.get('code', ''))
                 elif state in ('approved', 'denied', 'expired', 'access_refused', 'authority_expired',
                                'cancelled', 'idle'):
                     self.code.set('—')
                     self.clear_qr()
+                if state == 'onboarding_joined':
+                    self.after_join = value['action']
                 if state in MESSAGES:
                     text = MESSAGES[state]
                     if state == 'saved' and value.get('saved'):
@@ -451,7 +541,27 @@ class Window:
             widget.configure(state='disabled' if busy else 'normal')
         self.mode_box.configure(state='disabled' if busy else 'readonly')
         self.time_button.configure(state='normal' if self.saved and not busy else 'disabled')
-        self.cancel_button.configure(state='normal' if busy else 'disabled')
+        if self.join_actions and self.join_expires <= time.time():
+            self.join_actions.clear()
+            self.status.set(MESSAGES['onboarding_expired'])
+        self.join_button.configure(state='disabled' if busy or self.saved else 'normal')
+        for action, button in self.join_buttons.items():
+            button.configure(state='normal' if not busy and action in self.join_actions else 'disabled')
+        if self.after_join and not busy and not self.closing:
+            action, self.after_join = self.after_join, None
+            if action == 'login':
+                ticket = self.connection.take_onboarding_login()
+                if ticket:
+                    self.maintenance(login_ticket=ticket)
+                else:
+                    self.status.set('Разовое подтверждение входа истекло. Откройте обслуживание для обычного входа.')
+            else:
+                self.mode.set(action)
+                self.run(True)
+        self.recover_button.configure(text='Начать новую настройку' if self.restart_join else 'Восстановить сопряжение',
+                                      state='normal' if not busy and (self.restart_join or self.facts.get('recovery')
+                                            in ('expired', 'revoked_or_replaced')) else 'disabled')
+        self.cancel_button.configure(state='normal' if busy or self.join_actions else 'disabled')
         if self.saved:
             for widget in (self.address_entry, self.public, self.file_entry, self.load_button, self.review_button,
                            self.digest_entry, self.confirm_box, self.search_button, self.select_button, self.results):

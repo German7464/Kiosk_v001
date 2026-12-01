@@ -19,6 +19,32 @@ final class CaSetup {
 
     CaSetup(Activity activity) { this.activity=activity; }
 
+    /** This root was authenticated by the completed PAKE. Android's trust decision remains explicit. */
+    void beginVerified(String publicPem,String origin) {
+        try {
+            X509Certificate cert=(X509Certificate)CertificateFactory.getInstance("X.509")
+                .generateCertificate(new ByteArrayInputStream(publicPem.getBytes(StandardCharsets.US_ASCII)));
+            if(cert.getBasicConstraints()<0)throw new IllegalArgumentException();
+            cert.checkValidity();
+            byte[] der=cert.getEncoded();
+            String fingerprint=org.kiosk.harness.core.LocalView.digest(der);
+            new AlertDialog.Builder(activity).setTitle("Trust verified site in Android")
+                .setMessage(origin+"\n\nCA SHA-256:\n"+fingerprint+"\n\nKiosk verified this root with the connection code. "
+                    +"Android installs the public certificate for this user. Other apps that accept user CAs may trust it too.")
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Save public certificate",(d,w)->{
+                    try{
+                        pending=der;
+                        Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("application/x-x509-ca-cert").putExtra(Intent.EXTRA_TITLE,"Kiosk-installation-ca.crt");
+                        activity.startActivityForResult(save,SAVE_CA);
+                    }catch(Exception unavailable){
+                        pending=null;error("No document provider is available. Use Android Settings with the verified public certificate.");
+                    }
+                }).show();
+        } catch(Exception failure) { error("The verified public CA is unavailable or invalid."); }
+    }
+
     void begin(String publicPem, String origin) {
         try {
             if(publicPem.length()>16384)throw new IllegalArgumentException();

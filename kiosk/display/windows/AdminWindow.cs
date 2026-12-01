@@ -34,6 +34,7 @@ public sealed class AdminWindow : Form {
     readonly bool maintenance;
     readonly string maintenanceRoot, publisherWorker;
     readonly MaintenanceSettings maintenanceSettings;
+    readonly bool deviceAccessOnly;
     readonly int diagnosticPort;
     readonly string diagnosticHostMap;
     readonly WebView2 browser = new WebView2 { Dock = DockStyle.Fill };
@@ -133,14 +134,19 @@ public sealed class AdminWindow : Form {
         origin = verifiedOrigin; profile = profileRoot; displayProfile = displayRoot;
         maintenance = String.Equals(Path.GetFileName(profileRoot.TrimEnd(Path.DirectorySeparatorChar,
             Path.AltDirectorySeparatorChar)), "maintenance-webview", StringComparison.OrdinalIgnoreCase);
+        deviceAccessOnly = maintenance && Environment.GetEnvironmentVariable("KIOSK_DEVICE_ACCESS_ONLY") == "1"
+            && Environment.GetEnvironmentVariable("KIOSK_DEVICE_ACCESS_STDIN") == "1";
+        Environment.SetEnvironmentVariable("KIOSK_DEVICE_ACCESS_ONLY", null);
         if (maintenance) {
             maintenanceRoot = Path.GetDirectoryName(profileRoot.TrimEnd(Path.DirectorySeparatorChar,
                 Path.AltDirectorySeparatorChar));
-            maintenanceSettings = MaintenanceSettings.Load(maintenanceRoot);
-            if (!SameOrigin(maintenanceSettings.Origin, origin.GetComponents(
-                    UriComponents.SchemeAndServer, UriFormat.UriEscaped)))
-                throw new InvalidDataException("maintenance_origin_refused");
-            publisherWorker = MaintenanceWorker.Find();
+            if (!deviceAccessOnly) {
+                maintenanceSettings = MaintenanceSettings.Load(maintenanceRoot);
+                if (!SameOrigin(maintenanceSettings.Origin, origin.GetComponents(
+                        UriComponents.SchemeAndServer, UriFormat.UriEscaped)))
+                    throw new InvalidDataException("maintenance_origin_refused");
+                publisherWorker = MaintenanceWorker.Find();
+            }
         }
         diagnosticPort = diagnosticPortValue; diagnosticHostMap = diagnosticHostMapValue ?? "";
         statusPath = Path.Combine(profile, "admin-status.json");
@@ -312,6 +318,7 @@ public sealed class AdminWindow : Form {
     async Task<bool> StartCore() {
         try {
             string voucher = await ReadDeviceAccessVoucher();
+            if (deviceAccessOnly && voucher.Length == 0) throw new InvalidDataException("device_access_voucher_required");
             var options = new CoreWebView2EnvironmentOptions();
             options.ExclusiveUserDataFolderAccess = true;
             // Diagnostic launch only (never passed by the control window): a
@@ -519,6 +526,7 @@ public sealed class AdminWindow : Form {
     }
 
     void TryBeginMaintenanceReview(string value) {
+        if (deviceAccessOnly) { blockedHandoffs++; state = "publisher_grant_required"; Status(); return; }
         if (!maintenance || inAppReviewOpen || editorOpening) return;
         MaintenanceHandoff handoff;
         if (!MaintenanceHandoff.TryParse(value, maintenanceSettings.Origin, out handoff)) {
@@ -542,6 +550,7 @@ public sealed class AdminWindow : Form {
     }
 
     void TryBeginMaintenanceEditor(string value) {
+        if (deviceAccessOnly) { blockedHandoffs++; state = "publisher_grant_required"; Status(); return; }
         if (!maintenance || inAppReviewOpen || editorOpening) return;
         MaintenanceHandoff handoff;
         if (!MaintenanceHandoff.TryParseEditor(value, maintenanceSettings.Origin, out handoff)) {

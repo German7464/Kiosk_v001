@@ -117,6 +117,24 @@ digits manually when permission is declined or a camera is unavailable. The
 offline decoder uses [ZXing core 3.5.4](https://github.com/zxing/zxing/releases/tag/zxing-3.5.4)
 under [Apache License 2.0](https://github.com/zxing/zxing/blob/zxing-3.5.4/LICENSE).
 
+For code setup, select an exact HTTPS Content server through LAN discovery or
+enter its address. Select **Show QR and code** on the device being connected.
+After the server accepts the request, that device shows a QR and fourteen digits.
+In the authenticated Kiosk Maintenance profile on your phone, scan
+`kiosk-device-join:` followed by the digits or enter those digits manually.
+The first six digits locate the request. The last eight authenticate
+one mutually confirmed J-PAKE exchange and are never transmitted or saved. The
+device verifies the received Content CA and hostname before registering. The
+verified group determines which of **Sign in**, **Kiosk** and **TV** are offered.
+The browser uses normal Android certificate trust. **CA setup** can export the
+authenticated public CA for explicit installation in Android Settings.
+
+The APK includes the pinned Bouncy Castle Java 1.83 provider and its license.
+For an offline build with an already verified local copy add
+`-PkioskJoinProviderJar=<path-to-bcprov-jdk18on-1.83.jar>` to the Gradle tasks.
+The build checks the same SHA-256 for the local copy and the Maven dependency.
+Manual public bootstrap import stays available.
+
 ## Evidence and history
 
 Use the [dated ledger](../docs/TZ_PROGRESS.md#dated-evidence) for current acceptance. Preserve the original installed app, its data and signer. For an unresolved device or build-provenance question, use the [archive index](../docs/archive/README.md#retired-tasks-and-lab-records).

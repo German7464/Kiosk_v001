@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONObject;
 import org.kiosk.harness.core.LocalView;
 import org.kiosk.harness.delivery.DeliveryClient;
+import org.kiosk.harness.delivery.JoinOnboarding;
+import org.kiosk.harness.pairing.QrCodeView;
 import org.kiosk.harness.update.SoftwareUpdateClient;
 import org.kiosk.harness.storage.*;
 import org.kiosk.harness.binding.CapturedCandidate;
@@ -25,6 +27,7 @@ public final class StoredHarnessActivity extends Activity {
     private static final int PICK_PUBLISHER_ROOT = 8417;
     private static final int PICK_BOOTSTRAP = 8418;
     private String pickedBootstrapOrigin;
+    private final AtomicInteger joinGeneration=new AtomicInteger();
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicInteger assetReads=new AtomicInteger();
@@ -251,6 +254,19 @@ public final class StoredHarnessActivity extends Activity {
     }
     private void nativeStatus(String text){ui.post(()->{if(!closed&&deliveryStatus!=null)deliveryStatus.setText(text);});}
     private void connectServer(){
+        if(delivery.joinPending()){
+            new android.app.AlertDialog.Builder(this).setTitle("Continue connecting")
+                .setMessage("Kiosk can check the same server for the approval. If that unused attempt has expired, you can start a fresh request.")
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Check", (d,w)->scheduleDelivery(0))
+                .setNeutralButton("Start fresh",(d,w)->network.execute(()->{
+                    try{
+                        String completed=delivery.discardExpiredJoin();
+                        ui.post(()->{if(!closed&&!closing){if(completed.isEmpty())connectServer();else joined(completed);}});
+                    }catch(Exception e){nativeStatus("The previous connection is still pending or its server cannot be verified. Use Check to recover it.");}
+                })).show();
+            return;
+        }
         if(discovery!=null)discovery.close();
         discovery=new org.kiosk.harness.discovery.DiscoveryDialog(this,this::confirmServer);
         discovery.show(delivery.trustedOrigin());
@@ -285,6 +301,128 @@ public final class StoredHarnessActivity extends Activity {
     private void confirmServer(String origin){
         if(delivery.confirmed()&&!delivery.trustedOrigin().equals(origin)){nativeStatus("Origin mismatch refused before connection. Saved registration and Events retained.");return;}
         if(delivery.confirmed()){network.execute(()->{try{if(!delivery.enrolled()){delivery.authorize();nativeStatus("Waiting for administrator approval. Code "+delivery.humanCode()+".");ui.post(()->{showPairing();scheduleDelivery(0);});}else nativeStatus("Enrolled; Sync Events is available.");}catch(Exception e){nativeStatus("Enrollment refused or server unavailable.");}});return;}
+        showJoinWizard(origin);
+    }
+
+    private void showJoinWizard(String origin){
+        if(closed||closing||delivery.confirmed())return;
+        new android.app.AlertDialog.Builder(this).setTitle("Connect this device")
+            .setMessage(origin+"\nShow a one-time connection code on this device. Approve it from Kiosk Maintenance on your phone.")
+            .setPositiveButton("Show QR and code",(d,w)->startJoin(origin))
+            .setNeutralButton("Public bootstrap",(d,w)->useLegacyBootstrap(origin))
+            .setNegativeButton("Cancel",null).show();
+    }
+
+    private void startJoin(String origin){
+        if(closed||closing||delivery.confirmed())return;
+        int attempt=joinGeneration.incrementAndGet();
+        float density=getResources().getDisplayMetrics().density;
+        int pad=Math.round(16*density), qrSize=Math.round(190*density);
+        LinearLayout content=new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(pad,pad,pad,pad);
+        TextView instructions=new TextView(this);
+        instructions.setText("Preparing one-time connection request…");
+        instructions.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        content.addView(instructions);
+        FrameLayout qrHost=new FrameLayout(this);
+        qrHost.setVisibility(View.GONE);
+        var qrLayout=new LinearLayout.LayoutParams(qrSize,qrSize);
+        qrLayout.gravity=Gravity.CENTER_HORIZONTAL;
+        content.addView(qrHost,qrLayout);
+        TextView digits=new TextView(this);
+        digits.setTextSize(25);
+        digits.setTypeface(android.graphics.Typeface.MONOSPACE);
+        digits.setGravity(Gravity.CENTER_HORIZONTAL);
+        digits.setSaveEnabled(false);
+        content.addView(digits);
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(content);
+        var progress=new android.app.AlertDialog.Builder(this).setTitle("Connect this device")
+            .setView(scroll)
+            .setNegativeButton("Cancel",(d,w)->joinGeneration.incrementAndGet()).create();
+        progress.setOnCancelListener(d->joinGeneration.incrementAndGet());
+        progress.setOnDismissListener(d->{
+            ui.removeCallbacksAndMessages(progress);
+            digits.setText("");
+            qrHost.removeAllViews();
+        });
+        progress.show();
+        String label=Build.MODEL.replaceAll("[^A-Za-z0-9 ._-]","_").trim();
+        if(label.length()>48)label=label.substring(0,48).trim();
+        String deviceLabel=label.isEmpty()?"Android display":label;
+        network.execute(()->{
+            try{
+                var profile=JoinOnboarding.connect(origin,deviceLabel,
+                    ()->closed||closing||joinGeneration.get()!=attempt,pending->ui.post(()->{
+                        long remaining=pending.expires*1000L-System.currentTimeMillis();
+                        if(closed||closing||joinGeneration.get()!=attempt||!progress.isShowing()||remaining<=0)return;
+                        instructions.setText("Scan this QR or enter the fourteen digits in Kiosk Maintenance on your phone. Review and approve the device there.");
+                        String code=pending.digits;
+                        digits.setText(code.substring(0,3)+" "+code.substring(3,6)+" "
+                            +code.substring(6,10)+" "+code.substring(10));
+                        try{
+                            QrCodeView qr=new QrCodeView(this,pending.qr);
+                            qr.setContentDescription("Connection QR. The fourteen digits are shown below.");
+                            qrHost.addView(qr,new FrameLayout.LayoutParams(-1,-1));
+                            qrHost.setVisibility(View.VISIBLE);
+                        }catch(RuntimeException unavailable){
+                            instructions.setText("Enter the fourteen digits in Kiosk Maintenance on your phone and approve the device there.");
+                        }
+                        ui.postDelayed(()->{
+                            digits.setText("");
+                            qrHost.removeAllViews();
+                            qrHost.setVisibility(View.GONE);
+                            instructions.setText("The connection code expired.");
+                        },progress,remaining);
+                    }));
+                ui.post(()->{
+                    if(!closed&&!closing&&joinGeneration.get()==attempt){
+                        progress.dismiss();
+                        chooseJoinAction(profile);
+                    }
+                });
+            }catch(Exception refusal){
+                ui.post(()->{
+                    if(!closed&&!closing&&joinGeneration.get()==attempt){
+                        progress.dismiss();
+                        nativeStatus("Connection refused or expired. Start a fresh request and use its new code.");
+                        showJoinWizard(origin);
+                    }
+                });
+            }
+        });
+    }
+
+    private void chooseJoinAction(JoinOnboarding.Profile profile){
+        List<String> actions=new ArrayList<>(),labels=new ArrayList<>();
+        if(profile.allows("login")){actions.add("login");labels.add("Sign in as "+profile.account);}
+        if(profile.allows("kiosk")){actions.add("kiosk");labels.add("Kiosk");}
+        if(profile.allows("tv")){actions.add("tv");labels.add("TV");}
+        new android.app.AlertDialog.Builder(this).setTitle("Verified group: "+profile.group)
+            .setItems(labels.toArray(new String[0]),(d,index)->network.execute(()->{
+                try{
+                    String action=delivery.registerJoin(profile,actions.get(index));
+                    ui.post(()->joined(action));
+                }catch(Exception unavailable){
+                    nativeStatus("Connection approval unavailable. Use Connect to check the saved request or get a new code.");
+                    if(delivery.joinPending())ui.post(()->scheduleDelivery(10000));
+                }
+            })).setNegativeButton("Cancel",null).show();
+    }
+
+    private void joined(String action){
+        if(closed||closing)return;
+        if("login".equals(action)){
+            startActivity(new Intent(this,org.kiosk.harness.admin.AdminActivity.Maintenance.class));
+        }else{
+            chooseMode(action);
+        }
+        nativeStatus("Connected to the verified group.");
+        scheduleDelivery(0);
+    }
+
+    private void useLegacyBootstrap(String origin){
         try {
             byte[] bytes=org.kiosk.harness.core.LocalView.readBounded(getAssets().open(getString(R.string.delivery_bootstrap_asset)),16384);
             inspectBootstrap(bytes,origin);
@@ -403,6 +541,11 @@ public final class StoredHarnessActivity extends Activity {
         String locallyComplete=active!=null?visible:null;
         network.execute(()->{try{
             if(!delivery.confirmed()){ui.post(()->finishDelivery(true));return;}
+            if(delivery.joinPending()){
+                String action=delivery.resumeJoin();
+                ui.post(()->{finishDelivery(true);joined(action);});
+                return;
+            }
             if(!delivery.enrolled()){
                 // The same persisted enrollment request recovers an authorize response lost before saving its code.
                 // A denied, expired or cancelled request waits for the explicit Re-enroll action instead of repeating.

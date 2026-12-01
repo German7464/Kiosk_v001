@@ -4,6 +4,10 @@ def stage6ReviewGenerated = layout.buildDirectory.dir('generated/maintenanceRevi
 def softwareUpdateGenerated = layout.buildDirectory.dir('generated/campaignSoftwareUpdateAssets')
 def softwareUpdateConfig = providers.gradleProperty('kioskSoftwareUpdateConfig').orNull
 def campaignUniversal = providers.gradleProperty('kioskCampaignUniversal').map { it == 'true' }.getOrElse(false)
+def joinProviderJar = providers.gradleProperty('kioskJoinProviderJar').map { rootProject.file(it) }.orNull
+def joinProviderModule = 'org.bouncycastle:bcprov-jdk18on:1.83'
+def joinProviderVerification = configurations.detachedConfiguration(dependencies.create(joinProviderModule))
+joinProviderVerification.transitive = false
 def universalMainAssets = layout.buildDirectory.dir('generated/universalMainAssets')
 def stage6ReviewOverride = providers.gradleProperty('kioskReviewAssets').orNull
 def stage6ReviewCanonical = stage6ReviewOverride
@@ -238,6 +242,27 @@ if (campaignUniversal) {
 }
 dependencies {
     implementation 'com.google.zxing:core:3.5.4'
+    if (joinProviderJar == null) {
+        implementation joinProviderModule
+    } else {
+        implementation files(joinProviderJar)
+    }
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }
+tasks.register('verifyJoinProvider') {
+    inputs.files(joinProviderJar == null ? joinProviderVerification : files(joinProviderJar))
+    doLast {
+        File jar = joinProviderJar == null ? joinProviderVerification.singleFile : joinProviderJar
+        def digest = java.security.MessageDigest.getInstance('SHA-256')
+        jar.withInputStream { stream ->
+            byte[] buffer = new byte[16384]
+            for (int count; (count = stream.read(buffer)) != -1;) digest.update(buffer, 0, count)
+        }
+        String actual = digest.digest().collect { String.format(Locale.ROOT, '%02x', it & 0xff) }.join()
+        if (actual != '82cf3a2af766c3bc874f6d36b9f20a8b99a8f09762dc776e8a227a45d8daaafb') {
+            throw new GradleException('Unexpected Bouncy Castle provider SHA-256 for device onboarding.')
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'verifyJoinProvider' }

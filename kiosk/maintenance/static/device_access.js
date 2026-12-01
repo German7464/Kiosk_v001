@@ -79,24 +79,38 @@ async function reviewAccess(code) {
   const box = el('device-access-decision');
   const revision = access.revision;
   box.replaceChildren();
-  const result = await api(accessPath + 'review', { code });
+  const joining = /^[0-9]{14}$/.test(code);
+  const prefix = accessPath + (joining ? 'onboarding/' : '');
+  const result = await api(prefix + 'review', { code });
   if (revision !== access.revision) return;
   const summary = document.createElement('p');
-  summary.textContent = 'Device ' + result.device + ' in group ' + result.group +
-    ' requested your account. Approve only if this is the device in front of you.';
-  const approve = accessButton('Allow one sign-in', async () => {
+  summary.textContent = joining
+    ? 'Connect ' + result.label + ' (' + result.device_id + ') to ' + result.group +
+      '. Display modes: ' + (result.modes.map(mode => mode.toUpperCase()).join(', ') || 'none') + '.'
+    : 'Device ' + result.device + ' in group ' + result.group +
+      ' requested your account. Approve only if this is the device in front of you.';
+  const allowLogin = document.createElement('input');
+  allowLogin.type = 'checkbox';
+  const login = document.createElement('label');
+  login.append(allowLogin, document.createTextNode(' Also allow one sign-in as me'));
+  const approve = accessButton(joining ? 'Connect this device' : 'Allow one sign-in', async () => {
     if (revision !== access.revision) return;
-    await api(accessPath + 'approve', { id: result.id, code });
+    const approval = { id: result.id, code };
+    if (joining) approval.allow_login = allowLogin.checked;
+    await api(prefix + 'approve', approval);
     box.replaceChildren();
-    message('One sign-in approved. Choose your name on the requesting device.');
+    message(joining ? 'Device approved. Continue on its setup screen.'
+      : 'One sign-in approved. Choose your name on the requesting device.');
   });
-  box.append(summary, approve, accessButton('Cancel', () => box.replaceChildren()));
+  box.append(summary);
+  if (joining) box.append(login);
+  box.append(approve, accessButton('Cancel', () => box.replaceChildren()));
 }
 
 window.kioskDeviceAccessScan = value => {
-  const match = /^kiosk-device-access:([0-9]{10})$/.exec(value);
+  const match = /^(?:kiosk-device-access:([0-9]{10})|kiosk-device-join:([0-9]{14}))$/.exec(value);
   if (!match || !access.owner) return;
-  reviewAccess(match[1]).catch(error => message(error.message));
+  reviewAccess(match[1] || match[2]).catch(error => message(error.message));
 };
 
 window.refreshDeviceAccess = async data => {

@@ -4,7 +4,22 @@
 
 Start the packaged Content and Maintenance services on the target LAN following
 the [host installation instructions](../kiosk/launcher/README.md#supported-packaged-installation-migration-and-https).
-Use the site's HTTPS origins and the independently provisioned public bootstrap.
+Use the site's HTTPS origins. In Content, create the permitted kiosk and TV
+display profiles, then add their IDs to the Content configuration before restart.
+
+```json
+{
+  "KIOSK_ONBOARDING_PROFILES": {
+    "kiosk": "site-kiosk-profile",
+    "tv": "site-tv-profile"
+  }
+}
+```
+
+Omit a mode when this site should not offer it. Set
+`ONBOARDING_MAINTENANCE_CA_FILE` in Maintenance when its public root differs
+from the Content CA. Use the pre-provisioned trusted Maintenance profile on
+the approving phone. Its account must have the group's device enrollment permission.
 Keep site secrets and publisher keys on their existing routes.
 
 On Windows, extract the portable package with its sibling `shell` directory and
@@ -16,12 +31,32 @@ to a writable state directory. Set up Microsoft WebView2 for that account.
 ```
 
 On Android or Android TV, install the same `org.kiosk.harness.mvpfeed` APK. The
-universal build has no site bootstrap asset. In Connect, discover the server or
-enter its HTTPS origin, choose the independently obtained bootstrap file,
-compare its SHA-256 and confirm the exact origin. Approve the existing device
-enrollment from Content and assign the display profile. Preserve the existing
-publisher-root confirmation for signed Pages. The Android TV app has a Leanback
-entry and operates without a camera. The scanner is on the signed-in phone.
+universal build has a Leanback entry and no bundled site bootstrap. The scanner
+is used on the signed-in phone.
+
+## First connection
+
+1. In Windows Connect or Android **Connect server**, discover the server or enter
+   its HTTPS origin. Ask the new device to show its QR and fourteen-digit code.
+2. Scan that QR in the signed-in Kiosk phone profile, or enter the fourteen
+   digits in the same profile. Check the device, group and offered modes, then
+   approve. **Also allow one sign-in as me** is optional.
+3. On the new device, choose the approved account, **Kiosk** or **TV**. The first
+   choice opens Maintenance with a separate personal session. Kiosk and TV close
+   that offer and wait for an authorized publication for the selected profile.
+4. If the OS WebView requires the site's public CA, approve that certificate in
+   the platform's trust UI using the verified site's CA. Android provides
+   **CA setup**. A failed TLS check blocks the WebView.
+
+Both approval inputs select the same five-minute request. One J-PAKE attempt
+is allowed per request across connections and addresses. A failed code needs a
+fresh request. The client verifies the authenticated profile and the exact HTTPS
+origin before establishing registration. The code only applies to this request.
+
+The alternative **Public bootstrap** option uses independently obtained
+bootstrap bytes. Compare the SHA-256 and exact origin, then use the existing
+Content approval and display-profile assignment. Keep the matching independent
+publisher-root confirmation for signed Pages on this route.
 
 Configure the exact Maintenance origin and CA using the existing trusted setup
 for the [Windows profile](../kiosk/display/README.md#in-app-administration-windows)
@@ -54,14 +89,14 @@ standalone reusable saved-login token is stored by this feature.
 Reuse the current Windows state root and WebView2 runtime with the new portable
 files. Retain the previous binaries as the recovery copy. Update only the
 matching Android package in place with a higher version code and the same signer.
-The development candidate is version code 4. Do not remove the old app or clear
+The development candidate is version code 6. Do not remove the old app or clear
 its data. Retain bootstrap, device enrollment, signed display cache and publisher
 trust. Do not downgrade Android by uninstalling it.
 
 ## Qualification boundary
 
-The initial enrollment still requires the separate verified import. Phone-to-device
-PAKE bootstrap transfer and the combined Login/KIOSK/TV choice after first
-approval are open. Address discovery and existing verified display reconnect
-remain in place. Reconnection of the personal WebView after a server IP change
-and physical display/cache preservation on the new builds remain to be verified.
+The [local evidence index](C:/Users/-/KioskDevelopment/mvp-device-access-20261201/evidence/ONBOARDING.md)
+records the tested devices, TLS fixture, source and artifact hashes. The
+logical HTTPS origin, group and certificate identity remain fixed when a native
+client changes its route. If a browser uses a literal old IP for Maintenance,
+reconnection of that WebView needs separate qualification.

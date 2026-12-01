@@ -114,8 +114,8 @@
       <section id="device-access-profile">
         <h3>Sign-in approvals and saved access</h3>
         <form id="device-access-review">
-          <label>Kiosk sign-in code <input name="code" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" autocomplete="off" required></label>
-          <button type="submit">Review Kiosk sign-in</button>
+          <label>Kiosk connection or sign-in code <input name="code" inputmode="numeric" pattern="[0-9]{10}|[0-9]{14}" maxlength="14" autocomplete="off" required></label>
+          <button type="submit">Review Kiosk request</button>
         </form>
         <a id="device-access-scan" class="hidden button-link" href="kiosk://device-access/scan">Scan QR in Kiosk</a>
         <div id="device-access-decision"></div>

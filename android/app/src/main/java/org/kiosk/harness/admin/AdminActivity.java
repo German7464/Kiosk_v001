@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.kiosk.harness.delivery.DeliveryClient;
+import org.kiosk.harness.delivery.JoinOnboarding;
 import org.kiosk.harness.publishing.DeviceAccessNative;
 import org.kiosk.harness.publishing.KeystorePublisherKey;
 import org.kiosk.harness.publishing.MaintenancePageReview;
@@ -100,6 +101,7 @@ public class AdminActivity extends Activity {
     private String contentOrigin = "";
     private String maintenanceCa = "";
     private boolean loadingDeviceAccess;
+    private boolean joinedProfile;
     private boolean pageReady;
     private long pageEpoch, readyEpoch;
     private long scanEpoch;
@@ -162,6 +164,12 @@ public class AdminActivity extends Activity {
             PublisherState state = new PublisherState(getFilesDir());
             maintenance = state.maintenanceOrigin();
             ca = state.maintenanceCa();
+            var joined = delivery == null ? null : delivery.joinedMaintenance();
+            if (joined != null) {
+                maintenance = joined.origin();
+                ca = joined.ca();
+                joinedProfile = true;
+            }
         } catch (Exception unavailable) {
             maintenance = "";
             ca = "";
@@ -190,6 +198,7 @@ public class AdminActivity extends Activity {
         }
         origin = maintenance;
         maintenanceCa = ca;
+        if(joinedProfile)caSetup=new CaSetup(this);
         try {
             reviewAssets = ReviewAssets.load(getAssets());
         } catch (Exception unavailable) {
@@ -211,6 +220,7 @@ public class AdminActivity extends Activity {
             String next = null;
             try {
                 var endpoint = new DeviceAccessNative(origin, maintenanceCa);
+                if(joinedProfile)endpoint.verifyPlatformTls();
                 String voucher = delivery.deviceAccessVoucher(endpoint);
                 next = DeviceAccessNative.OPEN_PATH + "#voucher=" + voucher;
             } catch (DeviceAccessNative.LegacyServer oldServer) {
@@ -223,7 +233,9 @@ public class AdminActivity extends Activity {
                 loadingDeviceAccess = false;
                 if (closing || pageEpoch != epoch) return;
                 if (path == null) {
-                    showError("Device sign-in refused. Check the trusted server, device time and access in Kiosk.");
+                    showError(joinedProfile
+                        ? "Device sign-in unavailable. If Android has not confirmed this site's certificate, use CA setup and then retry. Check access and device time."
+                        : "Device sign-in refused. Check the trusted server, device time and access in Kiosk.");
                 } else {
                     hideError();
                     load(path);
@@ -247,6 +259,12 @@ public class AdminActivity extends Activity {
             reload.setText("Reload");
             reload.setOnClickListener(view -> loadWithDeviceAccess());
             bar.addView(reload);
+            if(joinedProfile){
+                Button certificate=new Button(this);
+                certificate.setText("CA setup");
+                certificate.setOnClickListener(view->caSetup.beginVerified(maintenanceCa,origin));
+                bar.addView(certificate);
+            }
         } else {
             Button pageRelease = new Button(this);
             pageRelease.setText("Page release");
@@ -576,16 +594,17 @@ public class AdminActivity extends Activity {
     private void enterDeviceAccessCode(long epoch, String document) {
         EditText code = new EditText(this);
         code.setSingleLine(true);
-        code.setHint("10 digits");
+        code.setHint("10 or 14 digits");
         code.setInputType(InputType.TYPE_CLASS_NUMBER);
-        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(10)});
+        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(14)});
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Enter Kiosk device code").setView(code)
             .setNegativeButton("Cancel", null).setPositiveButton("Use code", null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String payload = "kiosk-device-access:" + code.getText();
+            String prefix=code.length()==14?JoinOnboarding.QR_PREFIX:"kiosk-device-access:";
+            String payload = prefix + code.getText();
             if (!DeviceAccessNative.validScan(payload)) {
-                code.setError("Enter exactly ten digits.");
+                code.setError("Enter exactly ten or fourteen digits.");
                 return;
             }
             dialog.dismiss();

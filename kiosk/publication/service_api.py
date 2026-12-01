@@ -175,7 +175,7 @@ def device_access():
     configuration = state.configuration()
     if configuration['group_id'] != store().group_id or configuration['origin'] != store().origin:
         raise WorkspaceError('device_access_group_refused', 403)
-    if set(value) == {'credential'}:
+    if set(value) in ({'credential'}, {'credential', 'onboarding'}):
         device = state.authenticate(value['credential'])
     else:
         fields(value, 'device registration')
@@ -185,8 +185,26 @@ def device_access():
                                 (value['device'], value['registration'], int(state.clock()))).fetchone()
         if device is None:
             raise WorkspaceError('invalid_credential', 401)
+    if 'onboarding' in value:
+        with state.connection(write=False) as db:
+            consumed = db.execute(
+                "SELECT 1 FROM device_onboarding WHERE id=? AND device_id=? AND action='login' "
+                "AND phase='consumed' AND expires>?", (value['onboarding'], device['device_id'],
+                                                       int(state.clock()))).fetchone()
+        if consumed is None:
+            raise WorkspaceError('onboarding_login_refused', 403)
     return jsonify(version=1, device=device['device_id'], registration=device['credential_id'],
                    group=configuration['group_id'])
+
+
+@service.post('/onboarding/<operation>')
+@guarded
+def device_onboarding(operation):
+    coordinator = current_app.extensions.get('device_onboarding')
+    if coordinator is None or operation not in ('review', 'approve'):
+        raise WorkspaceError('onboarding_unavailable', 404)
+    value, _ = body()
+    return jsonify(getattr(coordinator, operation)(value))
 
 
 @service.post('/tls-authority')

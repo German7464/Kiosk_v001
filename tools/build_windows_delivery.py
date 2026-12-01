@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kiosk.version import VERSION
 from kiosk.display import page_view
 from tools.build_offline_display import SDK_SHA256, SDK_VERSION, event_renderer_hashes, native_source_hashes
+from tools.build_onboarding_peer import read_candidate as read_onboarding_candidate
 
 
 REVIEW_ORIGIN = 'https://review.kiosk.invalid'
@@ -147,10 +148,13 @@ def main():
     parser.add_argument('--destination', required=True, type=Path)
     parser.add_argument('--shell-candidate', required=True, type=Path)
     parser.add_argument('--connect-ui', action='store_true', help='Build additive Tk connection window')
+    parser.add_argument('--onboarding-peer', type=Path, help='Validated J-PAKE peer candidate for Connect')
     parser.add_argument('--review-ui', type=Path, help='Explicit review asset source; defaults to the owner source')
     parser.add_argument('--review-fixture', action='store_true',
                         help='Mark the supplied review assets as a local, non-shippable fixture')
     args = parser.parse_args()
+    if args.onboarding_peer is not None and not args.connect_ui:
+        parser.error('--onboarding-peer requires --connect-ui')
     root = Path(__file__).resolve().parents[1]
     output = args.destination.absolute()
     name = 'KioskConnect' if args.connect_ui else 'KioskDelivery'
@@ -162,6 +166,7 @@ def main():
         native_before = native_source_hashes(root)
         expected, shell_files = read_shell_candidate(args.shell_candidate, native_before, pin,
                                                      event_renderer_hashes(root))
+        onboarding = read_onboarding_candidate(args.onboarding_peer) if args.onboarding_peer else None
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, json.dumps({'result': 'failed', 'status': 'FAIL', 'mode': 'build',
                                   'variant': name, 'check': 'native_preflight', 'reason': str(error),
@@ -196,7 +201,8 @@ def main():
     assets.append(root/'kiosk/publication/renderer.py')
     if args.connect_ui:
         sources += [root/'kiosk/display/connect.py', root/'kiosk/display/connect_ui.py',
-                    root/'kiosk/display/inapp_publisher.py',
+                    root/'kiosk/display/inapp_publisher.py', root/'kiosk/display/device_access.py',
+                    root/'kiosk/display/onboarding.py', root/'tools/build_onboarding_peer.py',
                     root/'kiosk/display/admin.py',
                     root/'kiosk/display/qr_pairing.py',
                     root/'kiosk/display/qrcodegen.py', root/'kiosk/display/qrcodegen.LICENSE.txt']
@@ -234,6 +240,13 @@ def main():
     candidate.mkdir()
     for filename, payload in shell_files.items():
         (candidate/filename).write_bytes(payload)
+    if onboarding:
+        directory = candidate / 'onboarding'
+        directory.mkdir()
+        for filename, payload in onboarding.items():
+            (directory / filename).write_bytes(payload)
+        if read_onboarding_candidate(directory) != onboarding:
+            raise RuntimeError('Copied onboarding candidate identity mismatch')
     # Compile the self-contained update helper for the client's self-update.
     subprocess.run([str(compiler), '/nologo', '/target:exe', '/platform:x64',
                     '/out:' + str(output/'KioskUpdateHelper.exe'), str(root/'tools/update_helper.cs')],
@@ -261,7 +274,8 @@ def main():
                  'python': sys.version, 'version': VERSION, 'variant': name,
                  'pyinstaller': distribution_version('PyInstaller'),
                  'compiler_sha256': hashlib.sha256(compiler.read_bytes()).hexdigest(),
-                 'native_build_reused': expected}
+                 'native_build_reused': expected,
+                 'onboarding': json.loads(onboarding['build.json']) if onboarding else None}
     identities = output/'identities.json'
     identities.write_text(json.dumps(inventory, indent=2), encoding='utf-8')
     print(json.dumps({'result': 'built', 'status': 'PASS', 'mode': 'build', 'variant': name,

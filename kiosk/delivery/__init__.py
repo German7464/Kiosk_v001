@@ -9,6 +9,11 @@ def configure_delivery(app):
     from .state import DeliveryState
     from .transfer import ArtifactTransfers
     app.extensions['device_delivery'] = DeliveryState(root)
+    if 'KIOSK_ONBOARDING_PROFILES' in app.config:
+        from .onboarding import Onboarding
+        app.extensions['device_onboarding'] = Onboarding(
+            app.extensions['device_delivery'], app.config['KIOSK_ONBOARDING_PROFILES'],
+            app.config.get('KIOSK_ONBOARDING_PEER'))
     app.extensions['device_delivery_transfers'] = ArtifactTransfers()
     app.register_blueprint(device_delivery)
     register_admin_routes(app)

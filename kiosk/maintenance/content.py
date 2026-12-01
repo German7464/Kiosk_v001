@@ -108,6 +108,11 @@ class ContentClient:
     def device_access(self, **proof):
         return self._request('POST', '/service/v1/device-access', proof)
 
+    def device_onboarding(self, operation, value):
+        if operation not in ('review', 'approve'):
+            raise ValueError('onboarding_operation_refused')
+        return self._request('POST', '/service/v1/onboarding/' + operation, value)
+
     def drafts(self, secret):
         return self._request('GET', '/service/v1/drafts',
                              headers={'X-Kiosk-Content-Session': secret})

@@ -26,6 +26,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--destination', required=True, type=Path)
     parser.add_argument('--caddy', required=True, type=Path)
+    parser.add_argument('--onboarding-peer', type=Path,
+                        help='Include the validated Windows J-PAKE peer directory')
     args = parser.parse_args()
     verify_caddy(args.caddy)
     output = args.destination.absolute()
@@ -40,7 +42,8 @@ def main():
     sources += [ROOT / 'kiosk/publication/authority.py'] + sorted((ROOT / 'kiosk/trust').glob('*.py'))
     sources += [ROOT / name for name in ('kiosk/discovery.py', 'kiosk/display/cache.py',
                                         'kiosk/display/delivery_authority.py', 'kiosk/display/delivery_capture.py',
-                                        'kiosk/delivery/state.py', 'kiosk/delivery/profiles.py',
+                                        'kiosk/delivery/__init__.py', 'kiosk/delivery/state.py',
+                                        'kiosk/delivery/profiles.py', 'kiosk/delivery/onboarding.py',
                                         'kiosk/delivery/publication.py', 'kiosk/delivery/routes.py')]
     sources += sorted((ROOT / 'kiosk/core').glob('update*.py')) + [ROOT / 'kiosk/version.py']
     before = {p.relative_to(ROOT).as_posix(): digest(p) for p in sources}
@@ -55,6 +58,19 @@ def main():
         path = ROOT / folder
         target = folder if path.is_dir() else str(Path(folder).parent)
         command += ['--add-data', str(path) + ';' + target]
+    peer_files = {}
+    if args.onboarding_peer is not None:
+        peer = args.onboarding_peer.absolute()
+        manifest_path = peer / 'build.json'
+        manifest = json.loads(manifest_path.read_bytes())
+        expected = {'KioskOnboardingPeer.exe', 'BouncyCastle.Cryptography.dll', 'BouncyCastle-LICENSE.md'}
+        if (set(manifest['files']) != expected
+                or manifest['source_sha256'] != digest(ROOT / 'kiosk/display/windows/OnboardingPeer.cs')
+                or manifest['sdk_sha256'] != '623936fb1fd171579c706390390711282898cf2c759a5167852e5ab82208f8cb'):
+            raise SystemExit('Onboarding helper manifest does not match the reviewed source and dependency.')
+        peer_files = dict(manifest['files'], **{'build.json': digest(manifest_path)})
+        if any(digest(peer / name) != checksum for name, checksum in peer_files.items()):
+            raise SystemExit('Onboarding helper files do not match their manifest.')
     command.append(str(entry))
     with (output / 'build.log').open('wb') as log:
         result = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
@@ -64,6 +80,14 @@ def main():
     (bundle / 'caddy').mkdir()
     shutil.copy2(args.caddy, bundle / 'caddy' / 'caddy.exe')
     verify_caddy(bundle / 'caddy' / 'caddy.exe')
+    if peer_files:
+        installed = bundle / '_internal' / 'onboarding'
+        installed.mkdir()
+        for name, checksum in peer_files.items():
+            path = installed / name
+            shutil.copy2(peer / name, path)
+            if digest(path) != checksum:
+                raise SystemExit('Onboarding helper changed during packaging.')
     package = dict(product='kiosk-maintenance-host', version=VERSION, core_api=1,
                    data_schema=DATA_SCHEMA_VERSION,
                    modules={'events': {'version': FEATURE_VERSION, 'data_version': DATA_VERSION}})

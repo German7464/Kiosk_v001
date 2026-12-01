@@ -7,6 +7,7 @@ pending login, and never authenticate a TLS peer or unlock any credential.
 from functools import wraps
 import hashlib
 import hmac
+from pathlib import Path
 import re
 import secrets
 
@@ -26,6 +27,8 @@ REMEMBER_SECONDS = 30 * 86400
 MAX_PENDING = 256
 TOKEN = re.compile(r'[0-9a-f]{64}')
 CODE = re.compile(r'[0-9]{10}')
+JOIN_ID = re.compile(r'[0-9a-f]{32}')
+JOIN_CODE = re.compile(r'[0-9]{14}')
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS access_vouchers (
     digest TEXT PRIMARY KEY, device TEXT NOT NULL, registration TEXT NOT NULL,
@@ -49,6 +52,14 @@ CREATE TABLE IF NOT EXISTS access_remembered (
     group_id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     epoch INTEGER NOT NULL, trusted INTEGER NOT NULL, expires INTEGER NOT NULL,
     PRIMARY KEY (device, registration, user_id)
+);
+CREATE TABLE IF NOT EXISTS access_join_offers (
+    digest TEXT PRIMARY KEY, request_id TEXT NOT NULL, device TEXT NOT NULL,
+    group_id TEXT NOT NULL, approved_by TEXT NOT NULL, expires INTEGER NOT NULL,
+    consumed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS access_join_vouchers (
+    digest TEXT PRIMARY KEY, offer TEXT NOT NULL
 );
 """
 
@@ -201,19 +212,39 @@ def register(app, store, *, guard, body, terminal_id, csrf_token, require, disca
 
     @route('native')
     def native():
-        value = json_body('credential')
+        value = body(2048)
+        if not isinstance(value, dict) or set(value) not in (
+                {'credential'}, {'credential', 'login_ticket'}):
+            raise MaintenanceError('device_access_binding_required', 403)
         if request.headers.get('Cookie') or request.headers.get('Origin'):
             raise MaintenanceError('device_access_native_required', 403)
-        found = _identity({'credential': _token(value['credential'])})
         now = store.now()
+        proof = {'credential': _token(value['credential'])}
+        offer = None
+        if 'login_ticket' in value:
+            secret = _digest(_token(value['login_ticket']))
+            with store.connection(write=False) as db:
+                offer = db.execute('SELECT * FROM access_join_offers WHERE digest=? AND expires>? '
+                                   'AND consumed=0', (secret, now)).fetchone()
+                if offer is None:
+                    raise MaintenanceError('onboarding_login_refused', 403)
+                _approval(db, offer['approved_by'], now)
+            proof['onboarding'] = offer['request_id']
+        found = _identity(proof)
+        if offer is not None and (found['device'] != offer['device'] or found['group'] != offer['group_id']):
+            raise MaintenanceError('onboarding_login_refused', 403)
         voucher = secrets.token_hex(32)
         with store.connection() as db:
             db.execute('DELETE FROM access_vouchers WHERE expires<=?', (now,))
+            db.execute('DELETE FROM access_join_vouchers WHERE digest NOT IN (SELECT digest FROM access_vouchers)')
             if db.execute('SELECT COUNT(*) FROM access_vouchers').fetchone()[0] >= MAX_PENDING:
                 raise MaintenanceError('device_access_capacity', 429)
             db.execute('INSERT INTO access_vouchers VALUES (?,?,?,?,?)',
                        (_digest(voucher), found['device'], found['registration'],
                         found['group'], now + VOUCHER_SECONDS))
+            if offer is not None:
+                db.execute('INSERT INTO access_join_vouchers VALUES (?,?)',
+                           (_digest(voucher), offer['digest']))
         return jsonify(version=1, voucher=voucher)
 
     @app.get('/device-access/open', endpoint='device_access.open')
@@ -232,6 +263,7 @@ def register(app, store, *, guard, body, terminal_id, csrf_token, require, disca
         _verify(found)
         key = secrets.token_hex(32)
         old_id = None
+        personal = None
         with store.connection() as db:
             if not db.execute('DELETE FROM access_vouchers WHERE digest=? AND expires>?',
                               (voucher, now)).rowcount:
@@ -254,9 +286,27 @@ def register(app, store, *, guard, body, terminal_id, csrf_token, require, disca
             db.execute('INSERT INTO access_browsers VALUES (?,?,?,?,?,?,?)',
                        (_digest(key), terminal_id(), found['device'], found['registration'],
                         found['group_id'], now + BROWSER_SECONDS, now + VOUCHER_SECONDS))
+            linked = db.execute('SELECT offer FROM access_join_vouchers WHERE digest=?', (voucher,)).fetchone()
+            if linked is not None:
+                db.execute('DELETE FROM access_join_vouchers WHERE digest=?', (voucher,))
+                offer = db.execute('SELECT * FROM access_join_offers WHERE digest=? '
+                                   'AND expires>? AND consumed=0', (linked['offer'], now)).fetchone()
+                if (offer is None or offer['device'] != found['device']
+                        or offer['group_id'] != found['group_id']):
+                    raise MaintenanceError('onboarding_login_refused', 403)
+                parent = _approval(db, offer['approved_by'], now)
+                user = _active_user(db, parent['user_id'], found['group_id'])
+                lifetime = min(sessions.TEMPORARY_SECONDS, parent['expires'] - now)
+                personal = sign_in(db, user, found, 'approved', trusted=True,
+                                   parent=parent['id'], lifetime=lifetime)
+                db.execute('UPDATE access_join_offers SET consumed=1 WHERE digest=?',
+                           (offer['digest'],))
         if old_id is not None:
             discard_editor(old_id)
             session.clear()
+        if personal is not None:
+            session.clear()
+            session['maintenance_secret'] = personal
         response = jsonify(version=1, csrf=csrf_token())
         response.set_cookie(COOKIE, key, secure=True, httponly=True, samesite='Strict')
         return response
@@ -327,6 +377,70 @@ def register(app, store, *, guard, body, terminal_id, csrf_token, require, disca
         limiter = app.extensions['device_access_code_limiter']
         if limiter.reserve(request.remote_addr or 'unknown', approver['user_id']):
             raise MaintenanceError('device_access_attempt_limit', 429)
+
+    def phone_join(code, approver):
+        if not isinstance(code, str) or not JOIN_CODE.fullmatch(code):
+            raise MaintenanceError('onboarding_code_refused', 403)
+        content = current_app.extensions['maintenance_content']
+        exact = content.device_onboarding('review', {'locator': code[:6]})
+        if exact['group'] != current_app.extensions['maintenance_authority'].group_id:
+            raise MaintenanceError('device_access_group_refused', 403)
+        with store.connection(write=False) as db:
+            permissions.require(db, approver['user_id'], permissions.DEVICE_ENROLL, exact['group'])
+        return exact
+
+    @route('onboarding/review')
+    def join_review():
+        authority = current_app.extensions['maintenance_authority']
+        approver = require(permissions.DEVICE_ENROLL, group=authority.group_id)
+        limited(approver)
+        return jsonify(phone_join(json_body('code')['code'], approver))
+
+    @route('onboarding/approve')
+    def join_approve():
+        value = json_body('code id allow_login')
+        if (type(value['allow_login']) is not bool or not isinstance(value['id'], str)
+                or not JOIN_ID.fullmatch(value['id'])):
+            raise MaintenanceError('onboarding_input_refused')
+        authority = current_app.extensions['maintenance_authority']
+        approver = require(permissions.DEVICE_ENROLL, group=authority.group_id)
+        limited(approver)
+        exact = phone_join(value['code'], approver)
+        if not hmac.compare_digest(exact['id'], value['id']):
+            raise MaintenanceError('device_access_binding_refused', 403)
+        ca_path = Path(app.config.get('ONBOARDING_MAINTENANCE_CA_FILE') or app.config['CONTENT_CA_FILE'])
+        ca = ca_path.read_text(encoding='ascii')
+        if len(ca) > 8192 or ca.count('-----BEGIN CERTIFICATE-----') != 1:
+            raise MaintenanceError('onboarding_site_refused', 503)
+        site = dict(maintenance_origin=app.config['MAINTENANCE_ORIGIN'], maintenance_ca=ca,
+                    publisher_root=authority.public)
+        ticket = None
+        now = store.now()
+        login = None
+        if value['allow_login']:
+            with store.connection() as db:
+                parent = _approval(db, approver['id'], now)
+                user = _active_user(db, parent['user_id'], exact['group'])
+                ticket = secrets.token_hex(32)
+                login = dict(name=(user['display_name'] or user['id'])[:80], ticket=ticket)
+                db.execute('DELETE FROM access_join_offers WHERE expires<=?', (now,))
+                if db.execute('SELECT COUNT(*) FROM access_join_offers').fetchone()[0] >= MAX_PENDING:
+                    raise MaintenanceError('device_access_capacity', 429)
+                db.execute('INSERT INTO access_join_offers VALUES (?,?,?,?,?,?,0)', (
+                    _digest(ticket), exact['id'], exact['device_id'], exact['group'],
+                    parent['id'], exact['expires']))
+        try:
+            content = current_app.extensions['maintenance_content']
+            result = content.device_onboarding('approve', dict(id=exact['id'], code=value['code'],
+                                                               site=site, login=login))
+        except ContentRefused as error:
+            if ticket is not None and 400 <= error.status < 500:
+                with store.connection() as db:
+                    db.execute('DELETE FROM access_join_offers WHERE digest=?', (_digest(ticket),))
+            raise
+        with store.connection() as db:
+            store.audit(db, 'device_join_confirmed', approver['user_id'], exact['device_id'])
+        return jsonify(result)
 
     @route('review')
     def review():

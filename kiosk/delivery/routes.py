@@ -93,6 +93,19 @@ def token():
     return jsonify(result), 202 if result['state'] == 'pending' else 200
 
 
+@device_delivery.post('/onboarding/<operation>')
+@guarded
+def onboarding(operation):
+    service = current_app.extensions.get('device_onboarding')
+    if service is None or operation not in ('start', 'poll', 'exchange', 'finish'):
+        raise DeliveryError('onboarding_unavailable', 404)
+    if request.host_url.rstrip('/') != state().configuration()['origin']:
+        raise DeliveryError('onboarding_origin_refused', 403)
+    if request.headers.get('Cookie') or request.headers.get('Origin'):
+        raise DeliveryError('onboarding_native_required', 403)
+    return jsonify(getattr(service, operation)(body()))
+
+
 @device_delivery.post('/client/capabilities')
 @guarded
 def capabilities():
@@ -168,14 +181,19 @@ def trust():
 @guarded
 def assignment():
     owner = device()
-    page = state().page_assignment(owner, request.args.get('display_protocol'),
+    display_protocol = request.args.get('display_protocol')
+    page = state().page_assignment(owner, display_protocol,
                                    request.args.get('pages_renderer'),
                                    request.args.get('resource_profile'))
     if page is not None:
         return jsonify(page)
+    if display_protocol == 'display-profile-v2':
+        # A Pages-capable caller can still render the signed Events display
+        # envelope. Keep the existing Events renderer/profile and signature gates.
+        display_protocol = 'display-profile-v1'
     return jsonify(state().assignment(owner, request.args.get('renderer'),
                                       request.args.get('resource_profile'),
-                                      request.args.get('display_protocol')))
+                                      display_protocol))
 
 
 @device_delivery.get('/client/progress')

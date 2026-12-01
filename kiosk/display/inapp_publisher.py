@@ -190,10 +190,17 @@ def _overlap(first, second):
     return common in (str(first), str(second))
 
 
-def maintenance_command(shell, root, *, diagnostic=0, now=None):
+def maintenance_command(shell, root, *, diagnostic=0, now=None, access_origin=None):
     """Fixed native argv for the isolated Maintenance profile; no credentials."""
-    config = load_config(root)
-    probe_publisher(config, now)
+    if access_origin is None:
+        config = load_config(root)
+        probe_publisher(config, now)
+        access_origin = config.maintenance_origin
+    else:
+        try:
+            access_origin = check_origin(access_origin)
+        except (TypeError, ValueError):
+            raise MaintenanceError('device_access_refused') from None
     root = Path(os.path.abspath(root))
     profile = root / PROFILE_NAME
     display = root / DISPLAY_PROFILE
@@ -202,7 +209,7 @@ def maintenance_command(shell, root, *, diagnostic=0, now=None):
     if type(diagnostic) is not int or diagnostic and not 1024 <= diagnostic <= 65535:
         raise MaintenanceError('maintenance_exit_policy')
     command = [str(Path(shell).absolute()), '--admin', '--origin',
-               config.maintenance_origin, '--profile', str(profile),
+               access_origin, '--profile', str(profile),
                '--display-profile', str(display)]
     if diagnostic:
         command += ['--diagnostic-port', str(int(diagnostic))]
@@ -231,15 +238,18 @@ class MaintenanceSession:
         if self.running:
             raise MaintenanceError('maintenance_already_open')
         self.process = None
-        command = maintenance_command(self.shell, self.root, diagnostic=diagnostic)
+        device_only = bool(device_access and len(device_access) == 3 and device_access[2] is True)
+        command = (maintenance_command(self.shell, self.root, diagnostic=diagnostic, access_origin=device_access[0])
+                   if device_only else maintenance_command(self.shell, self.root, diagnostic=diagnostic))
         options = {}
         payload = None
         if device_access is not None:
-            origin, voucher = device_access
+            origin, voucher = device_access[:2]
             if origin != command[3] or not isinstance(voucher, str) or re.fullmatch(r'[0-9a-f]{64}', voucher) is None:
                 raise MaintenanceError('device_access_unavailable')
             payload = voucher.encode('ascii') + b'\n'
-            options['env'] = dict(os.environ, KIOSK_DEVICE_ACCESS_STDIN='1')
+            options['env'] = dict(os.environ, KIOSK_DEVICE_ACCESS_STDIN='1',
+                                  KIOSK_DEVICE_ACCESS_ONLY='1' if device_only else '0')
         try:
             self.process = self._popen(command, cwd=str(self.shell.parent),
                                        stdin=subprocess.PIPE if payload else subprocess.DEVNULL,

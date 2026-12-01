@@ -52,6 +52,10 @@ def error_status(error):
     """Only fixed labels cross the worker/UI boundary, never arbitrary exception text."""
     status = getattr(error, 'status', 0)
     code = str(error)
+    if code in ('onboarding_peer_unavailable', 'onboarding_tls_refused', 'onboarding_code_refused',
+                'onboarding_status_pending', 'onboarding_refused', 'onboarding_expired',
+                'onboarding_cancelled', 'onboarding_restart_required'):
+        return code
     if code in ('time_confirmation_required', 'uncertain_time', 'time_confirmation_refused'):
         return 'time_required'
     # The server's own fixed refusal label decides the meaning; the HTTP status is
@@ -120,6 +124,16 @@ class Connection:
         self.stop = threading.Event()
         self.thread = None
         self._guard = threading.Lock()
+        self._joining = None
+        self._login_ticket = None
+
+    @property
+    def onboarding_peer(self):
+        return self.shell.parent / 'onboarding' / 'KioskOnboardingPeer.exe'
+
+    def take_onboarding_login(self):
+        ticket, self._login_ticket = self._login_ticket, None
+        return ticket
 
     @property
     def busy(self):
@@ -130,6 +144,8 @@ class Connection:
 
     def cancel(self):
         self.stop.set()
+        self._joining = None
+        self._login_ticket = None
 
     def start(self, action, **options):
         with self._guard:
@@ -154,7 +170,7 @@ class Connection:
                     approved=bool(credential), revoked=bool(data.get('revoked')),
                     recovery=recovery.get('state', ''), recovery_code=recovery.get('code', ''),
                     credential_expires=credential['expires_at'] if credential else None,
-                    mode=data.get('ui_mode', 'tv'),
+                    mode=data.get('ui_mode', 'tv'), onboarding_pending=bool(data.get('onboarding_pending')),
                     content=active.name if active else None)
 
     def _work(self, action, options):
@@ -181,7 +197,33 @@ class Connection:
                 if raw is not None and client.native.data:
                     if client.native.data.get('bootstrap') != anchor:
                         raise PackageError('saved_connection_preserved')
-                if action == 'inspect':
+                if action == 'onboard':
+                    from .onboarding import join
+                    if client.native.data:
+                        raise PackageError('saved_connection_preserved')
+                    self._joining = None
+                    bundle, confirmed = join(options['address'], options['label'], self.onboarding_peer, self.stop,
+                                            lambda code: self.emit('onboarding_wait', code=code))
+                    if self.stop.is_set():
+                        raise Cancelled()
+                    self._joining = bundle, confirmed
+                    self.emit('onboarding_ready', modes=bundle['modes'], expires=bundle['expires'],
+                              group=bundle['group'], login_name=bundle['login']['name'] if bundle['login'] else None)
+                elif action == 'onboard_finish':
+                    candidate, self._joining = self._joining, None
+                    if candidate is None:
+                        raise PackageError('onboarding_refused')
+                    try:
+                        result = client.finish_onboarding(*candidate, options['choice'])
+                    except (PackageError, OSError, ValueError):
+                        if client.native.data.get('onboarding_pending'):
+                            self.emit('saved', **self._facts(client))
+                        raise
+                    self._onboarding_ready(client, result)
+                elif action == 'onboard_discard':
+                    client.discard_expired_onboarding()
+                    self.emit('saved', **self._facts(client))
+                elif action == 'inspect':
                     self.emit('saved', **self._facts(client))
                 elif action == 'time':
                     if not client.native.data.get('bootstrap'):
@@ -189,6 +231,9 @@ class Connection:
                     client.native.confirm_time(options['utc'])
                     self.emit('time_confirmed', **self._facts(client))
                 elif action == 'enroll':
+                    if client.native.data.get('onboarding_pending'):
+                        self._onboarding_ready(client, client.resume_onboarding())
+                        return
                     path = self.root / 'control' / 'confirmed-bootstrap.json'
                     if raw is not None and not client.native.data:
                         _atomic_write(path, raw)
@@ -212,6 +257,10 @@ class Connection:
             self.emit('discovery_failed' if action == 'discover' else error_status(error), http=getattr(error, 'status', 0))
         finally:
             self.emit('idle')
+
+    def _onboarding_ready(self, client, result):
+        action, self._login_ticket = result
+        self.emit('onboarding_joined', action=action, **self._facts(client))
 
     def _enroll(self, client, path, options):
         while not self.stop.is_set():
