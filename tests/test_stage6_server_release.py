@@ -115,7 +115,7 @@ class InProcessContent:
                           session=secret).get_json()
 
 
-class Stage6ServerReleaseTests(unittest.TestCase):
+class Stage6ServerReleaseFixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name) / 'lab'
@@ -344,7 +344,8 @@ class Stage6ServerReleaseTests(unittest.TestCase):
         self.authority.clock = lambda: value
         self.maintenance.extensions['maintenance_clock'] = lambda: value
 
-    # -- tests --------------------------------------------------------------
+
+class Stage6ServerReleaseTests(Stage6ServerReleaseFixture):
     def test_two_target_trusted_release_and_activation(self):
         secrets_map = self._devices()
         self._graph()

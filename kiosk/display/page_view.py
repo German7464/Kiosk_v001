@@ -21,11 +21,14 @@ PAGE_RENDERER_NAME = 'pages-v1'
 PAGE_BOOTSTRAP = 'page_bootstrap.js'
 # Canonical cross-platform LF bytes. A CRLF checkout must fail closed instead of
 # deriving a different renderer identity from platform-dependent line endings.
-PAGE_JS_SHA256 = '1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d'
+PAGE_JS_SHA256 = '72f3425ef1dba90feb45acc3ec334ab697e60a9422a2824ce37b6edc5c1628bb'
 PAGE_CSS_SHA256 = '0ca6ba0516200fe629fefff12036b07955dac11734afcaa3bbcb49ce0a77c763'
 LEGACY_RENDERER = ('3528358ae2bb2f8a85d2c5f58fed6ba8b1c98ea37d842931460657e6f063e20d',
                    'd3fd8af903cacb3e5e5d33df69663002bfb3a9157f432997e448c8d8266a54cf')
-ALLOWED_CACHE_RENDERERS = {(PAGE_JS_SHA256, PAGE_CSS_SHA256), LEGACY_RENDERER}
+PREVIOUS_FEED_RENDERER = ('1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d',
+                          '0ca6ba0516200fe629fefff12036b07955dac11734afcaa3bbcb49ce0a77c763')
+ALLOWED_FEED_CACHE_RENDERERS = {(PAGE_JS_SHA256, PAGE_CSS_SHA256), PREVIOUS_FEED_RENDERER}
+ALLOWED_CACHE_RENDERERS = ALLOWED_FEED_CACHE_RENDERERS | {LEGACY_RENDERER}
 PAGE_ASSETS = Path(__file__).resolve().parents[1] / 'static'
 PAGE_JS = PAGE_ASSETS / 'js/page_display.js'
 PAGE_CSS = PAGE_ASSETS / 'css/page_display.css'
@@ -291,7 +294,7 @@ def verify_page_view(root, *, package_identity, mode, expected_renderer=None, re
             raise PackageError('cached_renderer_mismatch')
         if 'feed_version' in descriptor and (
                 type(descriptor['feed_version']) is not int or descriptor['feed_version'] != 1
-                or pair != (PAGE_JS_SHA256, PAGE_CSS_SHA256)):
+                or pair not in ALLOWED_FEED_CACHE_RENDERERS):
             raise PackageError('invalid_cached_view')
         actual = set()
         for parent, directories, filenames in os.walk(root, followlinks=False):

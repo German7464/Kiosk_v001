@@ -7,7 +7,7 @@ from tests import test_stage6_server_release as fixture
 PATH = '/api/device-access/'
 
 
-class DeviceAccessTests(fixture.Stage6ServerReleaseTests):
+class DeviceAccessTests(fixture.Stage6ServerReleaseFixture):
     def setUp(self):
         super().setUp()
         self.creds = self._devices()

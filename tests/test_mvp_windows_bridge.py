@@ -178,3 +178,6 @@ class WindowsRendererCompatibilityTests(unittest.TestCase):
                 (root / 'view.json').write_bytes(encode(descriptor))
                 with self.assertRaisesRegex(PackageError, 'invalid_cached_view'):
                     page_view.verify_page_view(root, package_identity=package, mode='kiosk')
+                with patch.object(page_view, 'ALLOWED_FEED_CACHE_RENDERERS', {pair, current}):
+                    self.assertEqual(page_view.verify_page_view(root, package_identity=package,
+                        mode='kiosk', expected_renderer=build, return_build=True), build)

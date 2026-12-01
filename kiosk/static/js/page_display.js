@@ -1109,10 +1109,10 @@
             if (event.button !== 0 || mode === "tv" || dialog || manual) {
                 return;
             }
-            activity();
             if (event.target?.closest?.("button, input, textarea, .kfeed__description[data-expanded='true']")) {
                 return;
             }
+            activity();
             pointer = {id: event.pointerId, x: event.clientX, y: event.clientY};
         });
         on(content, "pointercancel", () => { pointer = null; });

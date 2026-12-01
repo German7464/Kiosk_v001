@@ -174,6 +174,37 @@ test("touch reading, horizontal and vertical swipe, pinned frame and release rep
     assert.deepEqual(view.controller.snapshot(), {postId: "2", pinned: false, frame: 0});
 });
 
+test("pressing a feed control leaves the toolbar stable until its click", async () => {
+    const reactions = [];
+    const view = prepare({events: [videoPost, textPost], visitor: {
+        react(payload) {
+            reactions.push(payload);
+            return Promise.resolve({liked: payload.liked});
+        },
+    }});
+    const area = view.byClass("kfeed__content");
+    const resume = view.button("Продолжить показ");
+    const press = (label) => {
+        const control = view.button(label);
+        assert.equal(resume.hasAttribute("hidden"), true);
+        area.emit("pointerdown", {button: 0, pointerId: 7, target: {closest: () => control}});
+        assert.equal(resume.hasAttribute("hidden"), true);
+        area.emit("pointerup", {pointerId: 7});
+        control.emit("click");
+    };
+
+    press("Сердечко");
+    await Promise.resolve();
+    assert.equal(reactions.length, 1);
+    assert.equal(reactions[0].post_id, "3");
+    assert.equal(resume.hasAttribute("hidden"), false);
+    view.click("Продолжить показ");
+
+    press("Смотреть видео");
+    assert.equal(view.controller.canReplace(), false);
+    view.controller.destroy();
+});
+
 test("manual play, seek, volume, fullscreen, pause and completion have independent timers", () => {
     const view = prepare({events: [videoPost, textPost]});
     const video = view.video();

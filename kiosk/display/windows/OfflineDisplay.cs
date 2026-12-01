@@ -114,7 +114,10 @@ public sealed class LocalView {
             bool current = js == "@PAGE_RENDERER_JS_SHA256@" && css == "@PAGE_RENDERER_CSS_SHA256@";
             bool previous = js == "3528358ae2bb2f8a85d2c5f58fed6ba8b1c98ea37d842931460657e6f063e20d" &&
                             css == "d3fd8af903cacb3e5e5d33df69663002bfb3a9157f432997e448c8d8266a54cf";
-            if ((!current && !previous) || (view.feed_version != 0 && (view.feed_version != 1 || !current)))
+            bool previousFeed = js == "1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d" &&
+                                css == "0ca6ba0516200fe629fefff12036b07955dac11734afcaa3bbcb49ce0a77c763";
+            if ((!current && !previous && !previousFeed) ||
+                (view.feed_version != 0 && (view.feed_version != 1 || (!current && !previousFeed))))
                 throw new InvalidDataException("renderer_mismatch");
             Feed = view.feed_version == 1;
         } else if (!Files.ContainsKey("index.html") || !Files.ContainsKey("events.js") ||

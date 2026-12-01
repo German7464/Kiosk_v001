@@ -21,7 +21,7 @@ PEER = os.environ.get('KIOSK_FIXTURE_ONBOARDING_PEER')
 
 @skipUnless(PEER and Path(PEER).is_file(),
             'Local Windows qualification needs the built Bouncy Castle peer.')
-class OnboardingTests(fixture.Stage6ServerReleaseTests):
+class OnboardingTests(fixture.Stage6ServerReleaseFixture):
     def setUp(self):
         super().setUp()
         self.device_secrets = self._devices()

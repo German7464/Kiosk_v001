@@ -218,7 +218,7 @@ class PageViewTests(unittest.TestCase):
     def test_pinned_lf_renderer_bytes_are_enforced(self):
         pin = page_view.renderer_pin()
         self.assertEqual(pin['js_sha256'],
-                         '1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d')
+                         '72f3425ef1dba90feb45acc3ec334ab697e60a9422a2824ce37b6edc5c1628bb')
         self.assertEqual(pin['css_sha256'],
                          '0ca6ba0516200fe629fefff12036b07955dac11734afcaa3bbcb49ce0a77c763')
         with patch.object(page_view, 'PAGE_JS_SHA256', '0' * 64):

@@ -13,7 +13,7 @@ from kiosk.delivery.feed_visitors import FeedVisitors
 from tests import test_stage6_server_release as fixture
 
 
-class MvpFeedJourney(fixture.Stage6ServerReleaseTests):
+class MvpFeedJourney(fixture.Stage6ServerReleaseFixture):
     def test_feed_from_draft_through_signed_delivery(self):
         secrets_map = self._devices()
         self.workspace.mvp_feed = True
