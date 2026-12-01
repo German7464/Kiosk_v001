@@ -23,6 +23,7 @@ from kiosk.maintenance.content import ContentRefused
 from kiosk.maintenance import review as review_module
 from kiosk.maintenance.setup import create_lab
 from kiosk.publication import authority as publisher_authority, page_materialize
+from kiosk.publication.workspace import IDLE_SECONDS, WorkspaceError
 from kiosk.trust.crypto import generate_private_key, key_id, spki_der
 from tools.publisher_authority import load as load_authority
 from tools.kiosk_maintenance_lab import content_application, maintenance_application
@@ -346,6 +347,21 @@ class Stage6ServerReleaseFixture(unittest.TestCase):
 
 
 class Stage6ServerReleaseTests(Stage6ServerReleaseFixture):
+    def test_idle_service_sessions_release_capacity(self):
+        self._set_clock(self.now)
+        chain = self._chain()
+        slots = [self.workspace.create_service_session(ADMIN, chain) for _ in range(32)]
+        with self.assertRaisesRegex(WorkspaceError, '^user_session_capacity$'):
+            self.workspace.create_service_session(ADMIN, chain)
+        self._set_clock(self.now + IDLE_SECONDS - 1)
+        self.workspace.authenticate(slots[-1])
+        self._set_clock(self.now + IDLE_SECONDS)
+        new_session = self.workspace.create_service_session(ADMIN, chain)
+        self.assertEqual(self.workspace.authenticate(slots[-1])['user_id'], ADMIN)
+        with self.assertRaisesRegex(WorkspaceError, '^session_expired$'):
+            self.workspace.authenticate(slots[0])
+        self.assertEqual(len(self.workspace.sessions(new_session)), 2)
+
     def test_two_target_trusted_release_and_activation(self):
         secrets_map = self._devices()
         self._graph()

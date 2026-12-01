@@ -306,7 +306,7 @@ class Workspace:
             device, _ = self._device(db, accepted['chain'])
             session_secret = secrets.token_hex(32)
             now = self.now()
-            db.execute('DELETE FROM sessions WHERE issued<=?',(now-SESSION_SECONDS,))
+            self._remove_expired_sessions(db, now)
             if db.execute('SELECT COUNT(*) FROM sessions').fetchone()[0]>=4096:
                 raise WorkspaceError('session_capacity',429)
             if db.execute('SELECT COUNT(*) FROM sessions WHERE user_id=? AND revoked=0',(device['user_id'],)).fetchone()[0]>=32:
@@ -315,6 +315,11 @@ class Workspace:
             db.execute('INSERT INTO sessions VALUES (?,?,?,?,?,0)',
                        (sha(session_secret.encode()), device['user_id'], encode({'chain':accepted['chain']}), now, now))
             return session_secret, device
+
+    @staticmethod
+    def _remove_expired_sessions(db, now):
+        db.execute('DELETE FROM sessions WHERE issued<=? OR touched<=?',
+                   (now - SESSION_SECONDS, now - IDLE_SECONDS))
 
     def _session(self, db, secret):
         if not isinstance(secret, str) or len(secret) != 64:
@@ -1016,7 +1021,7 @@ class Workspace:
             if device['user_id'] != user_id:
                 raise WorkspaceError('publisher_scope_refused', 403)
             now = self.now()
-            db.execute('DELETE FROM sessions WHERE issued<=?',(now-SESSION_SECONDS,))
+            self._remove_expired_sessions(db, now)
             if db.execute('SELECT COUNT(*) FROM sessions').fetchone()[0]>=4096:
                 raise WorkspaceError('session_capacity',429)
             if db.execute('SELECT COUNT(*) FROM sessions WHERE user_id=? AND revoked=0',

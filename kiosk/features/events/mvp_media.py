@@ -172,6 +172,32 @@ def _mp4_header(path, size):
         raise MediaError("video_format")
 
 
+def _fast_start(path, size):
+    """Check that MP4 metadata precedes media data without reading box bodies."""
+    offset = 0
+    movie_header = False
+    with path.open("rb") as media:
+        for _ in range(512):
+            if size - offset < 8:
+                break
+            media.seek(offset)
+            header = media.read(8)
+            length = int.from_bytes(header[:4], "big")
+            header_size = 8
+            if length == 1:
+                length = int.from_bytes(media.read(8), "big")
+                header_size = 16
+            elif length == 0:
+                length = size - offset
+            if not header_size <= length <= size - offset:
+                break
+            if header[4:] == b"mdat":
+                return movie_header
+            movie_header = movie_header or header[4:] == b"moov"
+            offset += length
+    return False
+
+
 def _tool(path, args, *, timeout, code, probe=False):
     if not path or not Path(path).is_absolute():
         raise MediaError("media_tools_unavailable")
@@ -255,6 +281,8 @@ def _prepared(path, ffprobe):
 
 def _inspect_output(path, source, ffprobe):
     result = _prepared(path, ffprobe)
+    if not _fast_start(path, path.stat().st_size):
+        raise MediaError("video_output_profile")
     if ((result.audio is None) != (source.audio is None)
             or abs(result.duration - source.duration) > 0.25
             or abs(float(result.ratio / source.ratio) - 1) > 0.02):
@@ -324,7 +352,7 @@ def prepare_video(input_path, output_path, *, ffprobe, ffmpeg) -> str:
             temp = Path(directory) / "prepared.mp4"
             result = None
             if (source.plain and source.video_compatible and source.audio_compatible
-                    and initial.st_size <= MAX_VIDEO_OUTPUT):
+                    and initial.st_size <= MAX_VIDEO_OUTPUT and _fast_start(source_path, initial.st_size)):
                 with source_path.open("rb") as input_stream, temp.open("xb") as output:
                     _copy_bounded(input_stream, output, MAX_VIDEO_OUTPUT, "video_output_size")
                 mode = "copy"

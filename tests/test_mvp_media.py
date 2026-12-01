@@ -104,12 +104,13 @@ class RealVideoPreparationTests(unittest.TestCase):
             check=True, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
 
-    def generate(self, *, size="320x180", sound=True, duration="1.2"):
+    def generate(self, *, size="320x180", sound=True, duration="1.2", fast_start=True):
         audio = ("-f", "lavfi", "-i", "sine=frequency=440", "-c:a", "aac") if sound else ()
+        order = ("-movflags", "+faststart") if fast_start else ()
         self.ffmpeg_run(
             "-f", "lavfi", "-i", f"color=navy:size={size}:rate=24", *audio,
             "-t", duration, "-c:v", "libx264", "-threads", "2", "-pix_fmt", "yuv420p",
-            self.source,
+            *order, self.source,
         )
 
     def prepare(self, source=None):
@@ -121,6 +122,22 @@ class RealVideoPreparationTests(unittest.TestCase):
         self.assertEqual(self.prepare(), "copy")
         self.assertEqual(self.output.read_bytes(), self.source.read_bytes())
         mvp_media.verify_video(self.output, ffprobe=self.ffprobe)
+
+    def test_tail_metadata_moves_before_media_without_reencoding(self):
+        def packet_hashes(path, stream):
+            return subprocess.check_output([
+                str(self.ffprobe), "-v", "error", "-select_streams", stream,
+                "-show_packets", "-show_data_hash", "sha256", "-show_entries",
+                "packet=data_hash", "-of", "csv=p=0", str(path),
+            ], timeout=15)
+
+        self.generate(size="180x320", fast_start=False)
+        self.assertFalse(mvp_media._fast_start(self.source, self.source.stat().st_size))
+        mvp_media.verify_video(self.source, ffprobe=self.ffprobe)
+        self.assertEqual(self.prepare(), "remux")
+        self.assertTrue(mvp_media._fast_start(self.output, self.output.stat().st_size))
+        for stream in ("v:0", "a:0"):
+            self.assertEqual(packet_hashes(self.source, stream), packet_hashes(self.output, stream))
 
     def test_remux_discards_an_unneeded_subtitle_without_reencoding_video(self):
         self.generate()

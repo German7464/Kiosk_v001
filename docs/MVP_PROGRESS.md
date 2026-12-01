@@ -1,5 +1,15 @@
 # MVP progress
 
+## Final qualification checkpoint
+
+- Branch `MVP`, checkpoint `36246ddd967585ed31c580ada618baa68cd18c4b` includes the controls patch and its focused tests. The prior candidate kit and source patch matched their recorded SHA-256 digests.
+- [Acceptance matrix](C:/Users/-/KioskDevelopment/mvp-final-20261201/evidence/ACCEPTANCE-RU.md) distinguishes managed DNS from ordinary DHCP and release approval from display activation.
+- Pinned SSH verified PC4 and PC5. The existing display registration and retained port 18443 profile are preserved. PC5 is saved while the Android AVD is active to free RAM.
+- The disposable PC4 HTTPS pair restarted with the verified candidate. The existing discovery listener on PC4 owns UDP 47751, so the HTTPS-only restart leaves it in place.
+- The original Bunny again showed a still play placeholder on Android v9. It has `moov` after `mdat`. The playable portrait pattern has `moov` first. [Installed AVD observations](C:/Users/-/KioskDevelopment/mvp-final-20261201/evidence/fresh-android/closure-bunny-baseline.json).
+- Content returned `user_session_capacity` during repeat testing. Idle sessions that were already unusable remained counted until the absolute limit. Address this and prepare new non-fast-start uploads without re-encoding compatible streams.
+- Next: verify focused server checks, build and run the fixed host, submit the original Bunny and capture moving frames, then restore PC5 and collect its heart and installed approval results. DHCP-only qualification remains separate. Reliable context telemetry is unavailable.
+
 ## Fixed builds and display patterns verified on PC5 and AVD
 
 - MVP base 2182419, [source diff](C:/Users/-/KioskDevelopment/mvp-final-20261201/evidence/pointer-source.patch) SHA-256 4fe0453b9f5d700f70fd4bffd7b21fb4f2bfc71918f3062801fb4cb9001c998b. Pointer-down no longer changes the toolbar on interactive controls. Chromium measured 82.5 px movement before the fix and 0 after it.
