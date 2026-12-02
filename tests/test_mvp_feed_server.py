@@ -14,6 +14,50 @@ from tests import test_stage6_server_release as fixture
 
 
 class MvpFeedJourney(fixture.Stage6ServerReleaseFixture):
+    def test_signed_feed_keeps_published_post_while_an_edit_is_pending(self):
+        devices = self._devices()
+        self.workspace.mvp_feed = True
+        self.secret = self.workspace.create_service_session(fixture.ADMIN, self._chain())
+        workspace, secret = self.workspace, self.secret
+
+        def save(identity, version, title, order):
+            payload = dict(fixture.event_payload(title, order), gallery=[], video=None)
+            return workspace.save_feed(secret, identity, version, payload, 'Test')
+
+        def approve(candidate):
+            document = candidate['document']
+            signed, receipt = self._sign(document, candidate['targets'])
+            return self._approve(document, signed, receipt)
+
+        workspace.configure_feed(secret, list(devices))
+        workspace.feed_ready(secret, '1', save('1', 0, 'Published A', 1))
+        self.assertEqual(approve(self._prepare()).status_code, 200)
+        save('1', 1, 'Working A', 1)
+        workspace.feed_ready(secret, '2', save('2', 0, 'Ready B', 2))
+        plan = workspace.page_plan(secret)
+        self.assertIn(page_release.FEED_DATASET, {item['id'] for item in plan['included']})
+
+        # Reconfiguring targets must use the same event pins as marking ready.
+        workspace.configure_feed(secret, list(devices))
+        before_edit = self._prepare()
+        save('1', 2, 'Updated working A', 1)
+        refused = approve(before_edit)
+        self.assertEqual(refused.status_code, 409)
+        self.assertEqual(refused.get_json()['error'], 'prepared_revision_changed')
+
+        next_release = self._prepare()
+        document = next_release['document']
+        for value in self._files(document).values():
+            payload = decode(value['package'][page_release.PAGE_ENTRYPOINT])
+            self.assertEqual([item['title'] for item in payload['events']], ['Published A', 'Ready B'])
+        result = approve(next_release)
+        self.assertEqual(result.status_code, 200, result.get_data(as_text=True))
+        self.assertEqual(result.get_json()['distribution']['generation'], 2)
+        drafts = {item['id']: item for item in workspace.objects(secret)}
+        self.assertEqual(drafts['1']['payload']['title'], 'Updated working A')
+        self.assertEqual(drafts['1']['published_version'], 1)
+        self.assertFalse(drafts['1']['ready'])
+
     def test_feed_from_draft_through_signed_delivery(self):
         secrets_map = self._devices()
         self.workspace.mvp_feed = True

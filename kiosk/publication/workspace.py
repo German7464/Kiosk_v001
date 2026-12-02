@@ -450,7 +450,7 @@ class Workspace:
             self._capacity(len(encode(payload))*2+16384)
             if db.execute('SELECT COUNT(*) FROM revisions').fetchone()[0]>=10000:
                 raise WorkspaceError('revision_capacity',507)
-            old=db.execute('SELECT version FROM objects WHERE id=?',(identity,)).fetchone()
+            old=db.execute('SELECT version,published_version FROM objects WHERE id=?',(identity,)).fetchone()
             if (old['version'] if old else 0)!=expected_version:
                 raise WorkspaceError('draft_version_conflict',409)
             if not page and ('author_name' in payload or creator is not None):
@@ -484,7 +484,11 @@ class Workspace:
                 (identity,version,raw,device['user_id'],refs))
             dependants = {}
             for row in db.execute('SELECT id,dependencies FROM objects'):
-                for dependency in decode(row['dependencies']):
+                for dependency, pinned_version in decode(row['dependencies']).items():
+                    # Editing a post does not change the feed's exact approved revision of it.
+                    if (self.mvp_feed and not page and row['id'] == page_release.FEED_DATASET
+                            and dependency == identity and old and pinned_version == old['published_version']):
+                        continue
                     dependants.setdefault(dependency, []).append(row['id'])
             invalidated = {identity}
             pending = deque([identity])
@@ -503,6 +507,17 @@ class Workspace:
             raise WorkspaceError('invalid_object_identity')
         return self._save(secret, identity, expected_version, dict(payload, author_name=None),
                           {}, page=False, creator=public_name)
+
+    @staticmethod
+    def _feed_event_pins(db):
+        refs = {}
+        for item in db.execute('SELECT id,version,ready,published_version FROM objects ORDER BY id'):
+            if pages.IDENTITY.fullmatch(item['id']):
+                continue
+            selected = item['version'] if item['ready'] else item['published_version']
+            if selected:
+                refs[item['id']] = selected
+        return refs
 
     def configure_feed(self, secret, target_ids):
         """Create the one-feed graph for the exact eligible installation targets."""
@@ -529,9 +544,7 @@ class Workspace:
                 if assigned['device'] in assignments and assignments[assigned['device']] != row['id']:
                     raise WorkspaceError('feed_target_already_assigned', 409)
             author = device['user_id']
-            refs = {row['id']: row['version'] for row in db.execute(
-                'SELECT id,version FROM objects WHERE ready=1 OR version=published_version ORDER BY id')
-                    if not pages.IDENTITY.fullmatch(row['id'])}
+            refs = self._feed_event_pins(db)
             versions = {}
 
             def put(identity, **payload):
@@ -579,13 +592,7 @@ class Workspace:
             if dataset not in graph:
                 raise WorkspaceError('feed_targets_not_configured', 409)
             db.execute('UPDATE objects SET ready=1 WHERE id=?', (identity,))
-            refs = {}
-            for item in db.execute('SELECT * FROM objects ORDER BY id'):
-                if pages.IDENTITY.fullmatch(item['id']):
-                    continue
-                selected = item['version'] if item['ready'] else item['published_version']
-                if selected:
-                    refs[item['id']] = selected
+            refs = self._feed_event_pins(db)
             if len(refs) > 100:
                 raise WorkspaceError('feed_post_limit', 413)
             old = graph.pop(dataset)
@@ -624,15 +631,25 @@ class Workspace:
     def _ready(self, db, row, visiting=None, verified=None):
         visiting = set() if visiting is None else visiting
         verified = set() if verified is None else verified
-        if row['id'] in verified:
+        revision = (row['id'], row['version'])
+        if revision in verified:
             return
-        if row['id'] in visiting:
+        if revision in visiting:
             raise WorkspaceError('dependency_cycle',409)
-        visiting.add(row['id'])
+        visiting.add(revision)
         dependencies = {}
         for identity,version in decode(row['dependencies']).items():
-            dep=db.execute('SELECT * FROM objects WHERE id=?',(identity,)).fetchone()
-            if dep is None or dep['version']!=version or (not dep['ready'] and dep['published_version']!=version):
+            current = db.execute('SELECT * FROM objects WHERE id=?', (identity,)).fetchone()
+            dep = None
+            if current is not None:
+                if current['version'] == version and (current['ready'] or current['published_version'] == version):
+                    dep = current
+                elif (self.mvp_feed and row['id'] == page_release.FEED_DATASET
+                      and not pages.IDENTITY.fullmatch(identity) and current['published_version'] == version):
+                    # The feed keeps displaying the last approved post while its newer draft is still being edited.
+                    dep = db.execute('SELECT * FROM revisions WHERE id=? AND version=?',
+                                     (identity, version)).fetchone()
+            if dep is None:
                 raise WorkspaceError('dependency_not_ready',409)
             self._ready(db, dep, visiting, verified)
             dependencies[identity] = decode(dep['payload'])
@@ -641,8 +658,8 @@ class Workspace:
                 pages.validate_layout_targets(decode(row['payload']), dependencies)
             except pages.PageError as error:
                 raise WorkspaceError(str(error), 409) from None
-        visiting.remove(row['id'])
-        verified.add(row['id'])
+        visiting.remove(revision)
+        verified.add(revision)
 
     def ready(self, secret, identity, version):
         return self._mark_ready(secret, identity, version, page=False)
@@ -1191,12 +1208,10 @@ class Workspace:
         plan_now, snapshot_now = self._page_plan(db, granted.get('scope'))
         if dict(plan=plan_now, objects=snapshot_now) != document['revision']:
             raise WorkspaceError('prepared_revision_changed', 409)
-        # Recheck every active snapshot row against the newest working row in
-        # this same commit transaction. An older published revision is valid
-        # only while it is still the newest row; a newer excluded draft of that
-        # object invalidates the review even when the draft stays out of the
-        # candidate. Historical rows are checked against their exact retained
-        # revision, and ``_ready`` is invoked only for newly included versions.
+        # Recheck the retained revisions in this same commit transaction. The
+        # feed can keep a previously approved post pin; the exact plan check
+        # above still rejects drafts edited after the candidate was prepared.
+        feed_pins = snapshot_now.get(page_release.FEED_DATASET, {}).get('dependencies', {}) if self.mvp_feed else {}
         included = {entry['id'] for entry in plan_now['included']}
         for identity, obj in document['revision']['objects'].items():
             actual = db.execute('SELECT * FROM objects WHERE id=?',
@@ -1205,18 +1220,18 @@ class Workspace:
                 'SELECT * FROM revisions WHERE id=? AND version=?',
                 (identity, obj['version'])).fetchone()
             if (actual is None or historical is None
-                    or actual['version'] != obj['version']
                     or decode(historical['payload']) != obj['payload']
                     or decode(historical['dependencies']) != obj['dependencies']
                     or historical['author'] != obj['author']):
                 raise WorkspaceError('prepared_revision_changed', 409)
             if identity in included:
-                if (not actual['ready']
+                if (actual['version'] != obj['version'] or not actual['ready']
                         or decode(actual['payload']) != obj['payload']
                         or decode(actual['dependencies']) != obj['dependencies']):
                     raise WorkspaceError('prepared_revision_changed', 409)
                 self._ready(db, actual)
-            elif actual['published_version'] != obj['version']:
+            elif (actual['published_version'] != obj['version']
+                  or (actual['version'] != obj['version'] and feed_pins.get(identity) != obj['version'])):
                 raise WorkspaceError('prepared_revision_changed', 409)
         db.execute('UPDATE plans SET approval=? WHERE id=?', (proof, plan['id']))
         db.execute('DELETE FROM heads')
