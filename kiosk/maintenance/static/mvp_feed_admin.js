@@ -7,7 +7,9 @@
   const media = el("feed-media");
   const ready = el("feed-ready");
   const list = el("feed-posts");
-  let editing = null, mediaPaths = [], busy = false, account = null, epoch = 0;
+  const configure = el("feed-configure");
+  const confirmation = el("feed-configure-confirmation");
+  let editing = null, mediaPaths = [], busy = false, canReady = false, account = null, epoch = 0;
   const errors = {
     draft_version_conflict: "Черновик изменился. Текст в форме сохранён. Откройте свежую версию в списке.",
     native_session_required: "Войдите на доверенном устройстве.",
@@ -19,6 +21,20 @@
   const checkSession = owner => { if (owner !== epoch) throw new Error("session_changed"); };
   const refused = error => note(errors[error.message] || `Операция не выполнена (${error.message}).`);
   const video = path => path.endsWith(".mp4");
+  function updateControls() {
+    for (const control of form.elements) control.disabled = busy || (control === ready && !canReady);
+    for (const control of list.querySelectorAll("button")) control.disabled = busy;
+    for (const id of ["feed-configure", "feed-configure-apply", "feed-configure-cancel",
+      "feed-load", "feed-preview-targets"]) el(id).disabled = busy;
+  }
+  function setBusy(value) {
+    busy = value;
+    updateControls();
+  }
+  function setReady(value) {
+    canReady = value;
+    updateControls();
+  }
   const button = (label, action) => {
     const element = document.createElement("button");
     element.type = "button";
@@ -39,16 +55,17 @@
       row.append(view);
       if (index > 0) row.append(button("Раньше", () => {
         [mediaPaths[index - 1], mediaPaths[index]] = [mediaPaths[index], mediaPaths[index - 1]];
-        ready.disabled = true;
+        setReady(false);
         showMedia();
       }));
       row.append(button("Удалить", () => {
         mediaPaths.splice(index, 1);
-        ready.disabled = true;
+        setReady(false);
         showMedia();
       }));
       media.append(row);
     });
+    updateControls();
   }
 
   function edit(item) {
@@ -58,7 +75,7 @@
     form.elements.order.value = item.payload.sort_order;
     form.elements.tags.value = item.payload.tags.join(", ");
     mediaPaths = item.payload.video ? [item.payload.video] : (item.payload.gallery || []).slice();
-    ready.disabled = item.ready;
+    setReady(!item.ready);
     showMedia();
     form.elements.title.focus();
   }
@@ -73,7 +90,16 @@
       if (item.ready) node.append(document.createTextNode(" · Готов"));
       list.append(node);
     });
+    updateControls();
     return data.objects;
+  }
+
+  async function reloadAfterAction(owner, success) {
+    note(success);
+    try { await load(owner); }
+    catch {
+      if (owner === epoch) note(success + " Не удалось обновить список. Нажмите «Показать черновики».");
+    }
   }
 
   async function upload(file, owner) {
@@ -112,40 +138,33 @@
       note("Выберите до трёх изображений или одно видео.");
       return;
     }
-    busy = true;
+    setBusy(true);
     const owner = epoch;
-    const prior = ready.disabled;
-    ready.disabled = true;
-    form.querySelector('button[type="submit"]').disabled = true;
-    form.elements.media.disabled = true;
     try {
       for (const file of files) {
         const path = await upload(file, owner);
         mediaPaths.push(path);
+        setReady(false);
         showMedia();
       }
       note("Медиа готово. Сохраните черновик.");
-    } catch (error) { if (owner === epoch) { refused(error); if (!mediaPaths.length) ready.disabled = prior; } }
-    finally {
-      busy = false;
-      form.elements.media.disabled = false;
-      form.querySelector('button[type="submit"]').disabled = false;
-    }
+    } catch (error) { if (owner === epoch) refused(error); }
+    finally { setBusy(false); }
   });
 
   form.addEventListener("reset", event => {
     if (busy) { event.preventDefault(); return; }
     editing = null;
     mediaPaths = [];
-    ready.disabled = true;
+    setReady(false);
     showMedia();
     note("");
   });
-  form.addEventListener("input", () => { ready.disabled = true; });
+  form.addEventListener("input", () => { setReady(false); });
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (busy) return;
-    busy = true;
+    setBusy(true);
     const owner = epoch;
     try {
       let id = editing && editing.id;
@@ -165,22 +184,23 @@
       const result = await api("/api/feed/draft", {identity: id, expected_version: editing ? editing.version : 0, payload});
       checkSession(owner);
       editing = {id, version: result.version_number, payload, ready: false};
-      ready.disabled = false;
-      note("Черновик сохранён.");
-      await load(owner);
+      setReady(true);
+      await reloadAfterAction(owner, "Черновик сохранён.");
     } catch (error) { if (owner === epoch) refused(error); }
-    finally { busy = false; }
+    finally { setBusy(false); }
   });
   ready.addEventListener("click", async () => {
-    if (busy || !editing) return;
+    if (busy || !editing || !canReady) return;
+    setBusy(true);
     const owner = epoch;
     try {
       await api("/api/feed/ready", {identity: editing.id, version: editing.version});
       checkSession(owner);
-      ready.disabled = true;
-      note("Можно публиковать.");
-      await load(owner);
+      editing.ready = true;
+      setReady(false);
+      await reloadAfterAction(owner, "Можно публиковать.");
     } catch (error) { if (owner === epoch) refused(error); }
+    finally { setBusy(false); }
   });
   el("feed-load").addEventListener("click", () => load().catch(refused));
   el("feed-preview-targets").addEventListener("click", async () => {
@@ -212,10 +232,28 @@
       lines(el("feed-inbox-list"), inbox.messages.map(item => item.text));
     } catch (error) { refused(error); }
   });
-  el("feed-configure").addEventListener("click", async () => {
-    if (!window.confirm("Назначить одну ленту подходящим экранам? Показ изменится только после подтверждения выпуска.")) return;
-    try { note(`Настроено экранов: ${(await api("/api/feed/configure", {})).targets}`); }
-    catch (error) { refused(error); }
+  configure.addEventListener("click", () => {
+    confirmation.hidden = false;
+    el("feed-configure-cancel").focus();
+  });
+  el("feed-configure-cancel").addEventListener("click", () => {
+    confirmation.hidden = true;
+    configure.focus();
+  });
+  el("feed-configure-apply").addEventListener("click", async () => {
+    if (busy || confirmation.hidden || !account) return;
+    const owner = epoch;
+    setBusy(true);
+    try {
+      const result = await api("/api/feed/configure", {});
+      checkSession(owner);
+      confirmation.hidden = true;
+      note(`Настроено экранов: ${result.targets}`);
+    } catch (error) { if (owner === epoch) refused(error); }
+    finally {
+      setBusy(false);
+      if (owner === epoch) (confirmation.hidden ? configure : el("feed-configure-apply")).focus();
+    }
   });
   window.refreshMvpFeed = data => {
     const next = data.authenticated && data.state === "active" && data.trusted && data.user ? data.user.id : null;
@@ -227,7 +265,8 @@
       el("feed-inbox-list").replaceChildren();
       editing = null;
       mediaPaths = [];
-      ready.disabled = true;
+      setReady(false);
+      confirmation.hidden = true;
       form.elements.title.value = "";
       form.elements.description.value = "";
       form.elements.tags.value = "";
@@ -238,6 +277,7 @@
     }
     setVisible("feed-article", Boolean(next && data.pages_editor));
     setVisible("feed-configure", Boolean(next && data.admin));
+    if (!next || !data.admin) confirmation.hidden = true;
     setVisible("feed-inbox", Boolean(next && data.admin));
   };
 })();
