@@ -2,7 +2,7 @@
 
 Kiosk MVP is a local system for preparing posts and showing a signed feed on Windows kiosks and Android kiosks or TVs. Each enrolled display retains its last verified feed for use offline.
 
-Start with the [MVP documentation index](docs/README.md) and [MVP guide](docs/MVP_GUIDE.md). For a packaged installation, use `START-RU.md` and `SHA256.json` from the exact candidate kit. The [MVP progress ledger](docs/MVP_PROGRESS.md) records the current candidate, test evidence and open checks. Wider project documents and the archive are references for specific gaps or conflicts in the MVP material.
+The notebook uses branch `MVP` in `C:/Users/-/PycharmProjects/Kiosk_v001`. Start with the [MVP documentation index](docs/README.md) and [MVP guide](docs/MVP_GUIDE.md). For a packaged installation, use `START-RU.md` and `SHA256.json` from the exact candidate kit. The [MVP progress ledger](docs/MVP_PROGRESS.md) records the current candidate, test evidence and open checks. Wider project documents and the archive are references for specific gaps or conflicts in the MVP material.
 
 The commands below cover source development and the legacy standalone server. The current install kit uses the packaged Content and Maintenance host, Windows Connect and the universal Android APK described in the [MVP guide](docs/MVP_GUIDE.md).
 

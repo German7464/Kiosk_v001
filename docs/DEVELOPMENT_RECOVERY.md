@@ -1,6 +1,6 @@
 # Development recovery
 
-Inspect branch, index, worktree and destination before restoring. Use a separate empty location and verify the baseline. Preserve live data, retained installations, credentials and existing edits. See [workstation roles](TWO_PC_WORKFLOW.md#ownership-and-working-copy) and [source/installed startup](../README.md#running-locally).
+Inspect the branch, index and worktree before restoring source. The active MVP checkout is `C:/Users/-/PycharmProjects/Kiosk_v001`. Inspect checkpoints with `git show` and `git diff`. Use `git revert` for an authorized rollback. Creating a recovery checkout requires the owner's explicit approval. Preserve live data, retained installations, credentials and existing edits. See [workstation roles](TWO_PC_WORKFLOW.md#ownership-and-working-copy) and [source/installed startup](../README.md#running-locally).
 
 ## Unified source checkpoint - 2026-11-24
 
@@ -9,7 +9,7 @@ Owner authorized a commit and normal push of the accumulated notebook working tr
 To inspect the saved source without changing an existing checkout:
 
 ```powershell
-git clone --branch checkpoint-notebook-2026-11-24 https://github.com/German7464/Kiosk_v001.git Kiosk_checkpoint_20261124
+git show checkpoint-notebook-2026-11-24:README.md
 ```
 
 Keep private data, signing keys, local configuration, toolchains, accepted binaries and ignored evidence separately. Git recovery restores source, not the installed laboratory or device-bound secrets.

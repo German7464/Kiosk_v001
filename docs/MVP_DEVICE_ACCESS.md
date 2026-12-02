@@ -188,7 +188,7 @@ trust. Do not downgrade Android by uninstalling it.
 ## Qualification boundary
 
 See [MVP progress](MVP_PROGRESS.md) for the current candidate evidence and open
-checks. The [short-code evidence index](C:/Users/-/KioskDevelopment/mvp-short-code-20261201/evidence/ONBOARDING.md)
+checks. The [short-code evidence index](C:/Users/-/KioskDevelopment/logs/archive/workspace/mvp-short-code-20261201/evidence/ONBOARDING.md)
 records the earlier onboarding fixture and artifact hashes. The logical HTTPS
 origin, group and certificate identity remain fixed when a native client changes
 its route. A browser using a literal old IP for Maintenance needs separate

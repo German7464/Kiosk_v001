@@ -6,7 +6,7 @@ If the owner selects Stage 6 interface work separately, follow the [WebView requ
 
 ## Authority
 
-Work on the owner-selected task and stage. ChatGPT Work coordinates scope, common documentation and formal acceptance. Primary Codex owns execution, evidence review and any explicitly authorized Git publication. Use the active checkout at `C:/Users/-/KioskDevelopment` and one writer per file. The [workstation workflow](docs/TWO_PC_WORKFLOW.md#ownership-and-working-copy) identifies recovery and lab roles. Requirements, source behavior, test evidence and release authorization have separate authorities.
+Work on the owner-selected task and stage. ChatGPT Work coordinates scope, common documentation and formal acceptance. Primary Codex owns execution, evidence review and any explicitly authorized Git publication. Use `C:/Users/-/PycharmProjects/Kiosk_v001` on branch `MVP` as the sole active checkout and keep one writer per file. Creating, moving or switching the active checkout to another directory requires the owner's explicit approval. The [workstation workflow](docs/TWO_PC_WORKFLOW.md#ownership-and-working-copy) identifies recovery and lab roles. Requirements, source behavior, test evidence and release authorization have separate authorities.
 
 ## Execute and verify
 

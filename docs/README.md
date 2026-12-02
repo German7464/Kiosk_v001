@@ -20,9 +20,9 @@ This index is the starting point for the active MVP. Use the guide for scope and
 | `tools/`, `tests/` | Build and verification entry points |
 | `docs/` | Current MVP documentation and reference material |
 | `docs/archive/` | Historical documentation and retired helpers |
-| `logs/` | Local builds, test evidence and the workspace archive at `logs/archive/workspace/` |
+| `logs/` | Local builds and test evidence |
 
-Use `C:/Users/-/KioskDevelopment` as the active checkout for this notebook. Use Git commits and tags for source checkpoints. Local builds, credentials, device state and detailed evidence have separate storage.
+Use branch `MVP` in `C:/Users/-/PycharmProjects/Kiosk_v001` as the sole active checkout for this notebook. Use Git commits and tags for source checkpoints. Local builds, credentials, device state and detailed evidence have separate storage.
 
 ## References for specific questions
 
