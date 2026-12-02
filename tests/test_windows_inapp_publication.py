@@ -612,6 +612,24 @@ class ReviewAssetTests(unittest.TestCase):
 
 
 class NativeSourceTests(unittest.TestCase):
+    def test_native_status_exposes_the_existing_review_trace_and_handoff_count(self):
+        source = (ROOT / 'kiosk/display/windows/AdminWindow.cs').read_text(encoding='utf-8')
+        report = source[source.index('void Report('):source.index('void Status()')]
+        self.assertIn('blocked_handoffs = blockedHandoffs', report)
+        self.assertIn('review_operation_id = reviewDiagnosticOperation.HasValue ? reviewDiagnosticOperation.Value.ToString("N") : null',
+                      report)
+        failure = source[source.index('void PublisherStatus('):source.index('void ShowBanner(')]
+        self.assertIn('operation_id = diagnosticOperation.HasValue ? diagnosticOperation.Value.ToString("N") : null',
+                      failure)
+        self.assertIn('diagnosticOperation);', failure)
+
+    def test_native_retry_restores_the_exact_publication_profile(self):
+        source = (ROOT / 'kiosk/display/windows/AdminWindow.cs').read_text(encoding='utf-8')
+        retry = source[source.index('static string RetryTarget('):source.index('static string FailureMessage(')]
+        self.assertIn('path == "/" || path == "/device-access/open"', retry)
+        self.assertIn('return origin.AbsoluteUri + "?kiosk_app=publication-v1";', retry)
+        self.assertIn('RetryTarget(origin, maintenance, lastUriPath, lastWebError.Length != 0)', retry)
+
     def test_installed_worker_and_cancelled_handoff_keep_native_review(self):
         source = (ROOT / 'kiosk/display/windows/AdminWindow.cs').read_text(encoding='utf-8')
         worker = source[source.index('static class MaintenanceWorker'):

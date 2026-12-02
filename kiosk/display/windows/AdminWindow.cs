@@ -239,6 +239,7 @@ public sealed class AdminWindow : Form {
                 diagnostic_port = diagnosticPort, diagnostic_host_map = diagnosticHostMap,
                 blocked_navigation = blockedNavigation, blocked_requests = blockedRequests,
                 blocked_frames = blockedFrames, blocked_new_windows = blockedNewWindows,
+                blocked_handoffs = blockedHandoffs,
                 blocked_downloads = blockedDownloads, denied_permissions = deniedPermissions,
                 tls_errors = tlsErrors, last_tls_error = lastTlsError, last_tls_path = lastTlsPath,
                 certificate_failed = certificateFailed,
@@ -250,6 +251,7 @@ public sealed class AdminWindow : Form {
                 process_id = Process.GetCurrentProcess().Id, browser_process_id = browserProcessId,
                 started_at = startedAt, closed_at = closing ? DateTime.UtcNow.ToString("o") : "",
                 cleanup = cleanup, failure = failure, review_state = reviewState,
+                review_operation_id = reviewDiagnosticOperation.HasValue ? reviewDiagnosticOperation.Value.ToString("N") : null,
                 publisher_operation = publisherOperation, publisher_phase = publisherPhase, publisher_error = publisherError,
                 last_publisher_failure = lastPublisherFailure,
                 main_process_failure = mainProcessFailure, review_process_failure = reviewProcessFailure,
@@ -269,11 +271,14 @@ public sealed class AdminWindow : Form {
     void PublisherStatus(string operation, string phase, string error = "") {
         publisherOperation = operation; publisherPhase = phase; publisherError = error;
         if (error.Length != 0) {
-            lastPublisherFailure = new { operation = operation, phase = phase, error = error, utc = DateTime.UtcNow.ToString("o") };
+            Guid? diagnosticOperation = operation == "open-editor" ? null : reviewDiagnosticOperation;
+            lastPublisherFailure = new { operation = operation, phase = phase, error = error,
+                operation_id = diagnosticOperation.HasValue ? diagnosticOperation.Value.ToString("N") : null,
+                utc = DateTime.UtcNow.ToString("o") };
             string code = operation == "publish" || operation == "retry" ? "approval_failed" :
                 operation == "review" && phase != "launch" && phase != "handshake" ? "review_failed" : "worker_failed";
             NativeDiagnostics.Record("windows_publisher", code, "warning", NativeDiagnostics.PublisherReason(error),
-                operation == "open-editor" ? null : reviewDiagnosticOperation);
+                diagnosticOperation);
         }
         Status();
     }
@@ -284,11 +289,15 @@ public sealed class AdminWindow : Form {
         banner.Visible = true;
     }
 
+    static string RetryTarget(Uri origin, bool maintenance, string path, bool failed) {
+        if (maintenance && (!failed || path.Length == 0 || path == "/" || path == "/device-access/open"))
+            return origin.AbsoluteUri + "?kiosk_app=publication-v1";
+        return failed && path.Length != 0 ? origin.AbsoluteUri.TrimEnd('/') + path
+                                         : origin.AbsoluteUri + "admin/devices/pair";
+    }
+
     void Retry() {
-        string target = lastUriPath.Length != 0 && lastWebError.Length != 0 ? origin.AbsoluteUri.TrimEnd('/') + lastUriPath
-                                                                          : origin.AbsoluteUri + "admin/devices/pair";
-        if (maintenance && lastUriPath == "/device-access/open")
-            target = origin.AbsoluteUri + "?kiosk_app=publication-v1";
+        string target = RetryTarget(origin, maintenance, lastUriPath, lastWebError.Length != 0);
         banner.Visible = false; lastWebError = ""; state = "retrying"; Status();
         if (core != null) core.Navigate(target);
     }

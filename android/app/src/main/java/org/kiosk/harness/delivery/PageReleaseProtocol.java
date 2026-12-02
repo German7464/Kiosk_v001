@@ -609,7 +609,9 @@ public final class PageReleaseProtocol {
         Map<String,Object> objects=obj(revision,"objects");
         Map<String,Object> page=project(objects,device,projection);
         Set<String> eventIds=new TreeSet<>();
-        for(Object item:obj(page,"datasets").values())eventIds.addAll(arr(map(item),"events").stream().map(PageReleaseProtocol::uncheckedText).toList());
+        for(Object dataset:obj(page,"datasets").values()){
+            for(Object eventId:arr(map(dataset),"events"))eventIds.add(uncheckedText(eventId));
+        }
         Map<String,Object> publicData=publicData(objects,eventIds);
         Map<String,Object> content=new LinkedHashMap<>();
         content.put("page",page);content.put("events",publicData.get("events"));content.put("tags",publicData.get("tags"));
