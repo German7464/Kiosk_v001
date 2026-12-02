@@ -57,6 +57,8 @@ MESSAGES = {
 
 
 class Window:
+    locale = 'ru'
+
     def __init__(self, root, connection, *, events=None):
         self.root, self.connection, self.events = root, connection, events
         self.closing, self.saved, self.raw = False, False, None
@@ -72,6 +74,7 @@ class Window:
         self.admin_session = None
         self.maintenance_session = None
         self.updating = False
+        self.language_widgets = []
         self.locale = load_language(connection.root)
         os.environ['KIOSK_INTERFACE_LANGUAGE'] = self.locale
         root.title(self._text('Kiosk — подключение Windows'))
@@ -100,60 +103,60 @@ class Window:
         root.bind('<MouseWheel>', lambda event: canvas.yview_scroll(-int(event.delta / 120), 'units'))
         language_bar = ttk.Frame(box)
         language_bar.pack(fill='x', pady=(0, 6))
-        ttk.Button(language_bar, text='Русский', command=lambda: self._set_language('ru')).pack(side='left')
-        ttk.Button(language_bar, text='English', command=lambda: self._set_language('en')).pack(side='left', padx=6)
-        ttk.Label(box, text='Подключение к серверу Events', font=('Segoe UI', 16)).pack(anchor='w')
+        self._widget(ttk.Button, language_bar, text='Русский', command=lambda: self._set_language('ru')).pack(side='left')
+        self._widget(ttk.Button, language_bar, text='English', command=lambda: self._set_language('en')).pack(side='left', padx=6)
+        self._widget(ttk.Label, box, text='Подключение к серверу Events', font=('Segoe UI', 16)).pack(anchor='w')
         row = ttk.Frame(box); row.pack(fill='x', pady=5)
-        self.search_button = ttk.Button(row, text='Найти сервер в LAN', command=self.search)
+        self.search_button = self._widget(ttk.Button, row, text='Найти сервер в LAN', command=self.search)
         self.search_button.pack(side='left')
-        self.select_button = ttk.Button(row, text='Выбрать адрес', command=self.select)
+        self.select_button = self._widget(ttk.Button, row, text='Выбрать адрес', command=self.select)
         self.select_button.pack(side='left', padx=8)
-        ttk.Label(box, text='Результаты не проверены: выбор заполняет только адрес.', wraplength=825).pack(anchor='w')
-        self.join_button = ttk.Button(row, text='Подключить по QR или коду', command=self.onboard)
+        self._widget(ttk.Label, box, text='Результаты не проверены: выбор заполняет только адрес.', wraplength=825).pack(anchor='w')
+        self.join_button = self._widget(ttk.Button, row, text='Подключить по QR или коду', command=self.onboard)
         has_onboarding = self.connection.onboarding_peer.is_file()
         if has_onboarding:
             self.join_button.pack(side='left', padx=8)
         self.results = tk.Listbox(box, height=3, exportselection=False)
         self.results.pack(fill='x')
-        ttk.Label(box, text='HTTPS-адрес сервера с портом').pack(anchor='w', pady=(10, 0))
+        self._widget(ttk.Label, box, text='HTTPS-адрес сервера с портом').pack(anchor='w', pady=(10, 0))
         self.address_entry = ttk.Entry(box, textvariable=self.address)
         self.address_entry.pack(fill='x')
-        ttk.Label(box, text='Публичный bootstrap из уже доверенного канала: файл или вставка').pack(anchor='w', pady=(8, 0))
+        self._widget(ttk.Label, box, text='Публичный bootstrap из уже доверенного канала: файл или вставка').pack(anchor='w', pady=(8, 0))
         self.public = tk.Text(box, height=3, wrap='word')
         self.public.pack(fill='x')
-        ttk.Label(box, text='Или путь к полученному публичному файлу bootstrap').pack(anchor='w')
+        self._widget(ttk.Label, box, text='Или путь к полученному публичному файлу bootstrap').pack(anchor='w')
         self.file_entry = ttk.Entry(box, textvariable=self.file_name)
         self.file_entry.pack(fill='x')
         row = ttk.Frame(box); row.pack(fill='x', pady=5)
-        self.load_button = ttk.Button(row, text='Открыть публичный файл', command=self.load)
+        self.load_button = self._widget(ttk.Button, row, text='Открыть публичный файл', command=self.load)
         self.load_button.pack(side='left')
-        self.review_button = ttk.Button(row, text='Проверить данные', command=self.review)
+        self.review_button = self._widget(ttk.Button, row, text='Проверить данные', command=self.review)
         self.review_button.pack(side='left', padx=8)
-        ttk.Label(box, textvariable=self.details, wraplength=825, justify='left').pack(anchor='w', pady=5)
-        ttk.Label(box, text='SHA256 из независимого доверенного источника').pack(anchor='w')
+        self._widget(ttk.Label, box, textvariable=self.details.variable, wraplength=825, justify='left').pack(anchor='w', pady=5)
+        self._widget(ttk.Label, box, text='SHA256 из независимого доверенного источника').pack(anchor='w')
         self.digest_entry = ttk.Entry(box, textvariable=self.digest); self.digest_entry.pack(fill='x')
-        self.confirm_box = ttk.Checkbutton(box, text='Сверены адрес, группа, сервер, ключ и независимый SHA256', variable=self.confirmed)
+        self.confirm_box = self._widget(ttk.Checkbutton, box, text='Сверены адрес, группа, сервер, ключ и независимый SHA256', variable=self.confirmed)
         self.confirm_box.pack(anchor='w')
-        ttk.Label(box, text='Независимо проверенное время UTC (например 2026-11-06T00:00:00Z)').pack(anchor='w', pady=(6, 0))
+        self._widget(ttk.Label, box, text='Независимо проверенное время UTC (например 2026-11-06T00:00:00Z)').pack(anchor='w', pady=(6, 0))
         self.clock_entry = ttk.Entry(box, textvariable=self.clock); self.clock_entry.pack(fill='x')
-        self.clock_box = ttk.Checkbutton(box, text='Время проверено независимо; разрешаю явное подтверждение', variable=self.clock_checked)
+        self.clock_box = self._widget(ttk.Checkbutton, box, text='Время проверено независимо; разрешаю явное подтверждение', variable=self.clock_checked)
         self.clock_box.pack(anchor='w')
         row = ttk.Frame(box); row.pack(fill='x', pady=6)
-        self.enroll_button = ttk.Button(row, text='Подключить / продолжить', command=self.enroll)
+        self.enroll_button = self._widget(ttk.Button, row, text='Подключить / продолжить', command=self.enroll)
         self.enroll_button.pack(side='left')
-        self.time_button = ttk.Button(row, text='Подтвердить время', command=self.time)
+        self.time_button = self._widget(ttk.Button, row, text='Подтвердить время', command=self.time)
         self.time_button.pack(side='left', padx=6)
-        self.recover_button = ttk.Button(row, text='Восстановить сопряжение', command=self.recover,
+        self.recover_button = self._widget(ttk.Button, row, text='Восстановить сопряжение', command=self.recover,
                                         state='disabled')
         self.recover_button.pack(side='left', padx=6)
-        self.admin_button = ttk.Button(row, text='Администрирование', command=self.admin)
+        self.admin_button = self._widget(ttk.Button, row, text='Администрирование', command=self.admin)
         self.admin_button.pack(side='left')
-        self.maintenance_button = ttk.Button(row, text='Публикация страниц', command=self.maintenance)
+        self.maintenance_button = self._widget(ttk.Button, row, text='Публикация страниц', command=self.maintenance)
         self.maintenance_button.pack(side='left', padx=(8, 0))
-        ttk.Label(box, text='Код сопряжения (действует не более 10 минут)').pack(anchor='w')
-        ttk.Label(box, textvariable=self.code, font=('Consolas', 22, 'bold')).pack(anchor='w')
-        ttk.Label(box, text='QR для сопряжения со смартфона (тот же код, генерируется локально)').pack(anchor='w')
-        self.qr_label = ttk.Label(box, text='QR появится после запроса сопряжения.', anchor='w')
+        self._widget(ttk.Label, box, text='Код сопряжения (действует не более 10 минут)').pack(anchor='w')
+        self._widget(ttk.Label, box, textvariable=self.code, font=('Consolas', 22, 'bold')).pack(anchor='w')
+        self._widget(ttk.Label, box, text='QR для сопряжения со смартфона (тот же код, генерируется локально)').pack(anchor='w')
+        self.qr_label = self._widget(ttk.Label, box, text='QR появится после запроса сопряжения.', anchor='w')
         self.qr_label.pack(anchor='w')
         self.qr_photo = None
         choices = ttk.Frame(box)
@@ -161,41 +164,38 @@ class Window:
             choices.pack(fill='x', pady=4)
         self.join_buttons = {}
         for choice, caption in (('login', 'Войти'), ('kiosk', 'KIOSK'), ('tv', 'TV')):
-            button = ttk.Button(choices, text=caption,
+            button = self._widget(ttk.Button, choices, text=caption,
                                 command=lambda value=choice: self.finish_onboarding(value), state='disabled')
             self.join_buttons[choice] = button
             button.pack(side='left', padx=(0, 6))
         row = ttk.Frame(box); row.pack(fill='x', pady=8)
         self.mode_box = ttk.Combobox(row, textvariable=self.mode, values=('tv', 'kiosk'), width=9, state='readonly')
         self.mode_box.pack(side='left')
-        self.run_button = ttk.Button(row, text='Запустить с синхронизацией', command=lambda: self.run(True))
+        self.run_button = self._widget(ttk.Button, row, text='Запустить с синхронизацией', command=lambda: self.run(True))
         self.run_button.pack(side='left', padx=7)
-        self.offline_button = ttk.Button(row, text='Открыть сохранённое без сети', command=lambda: self.run(False))
+        self.offline_button = self._widget(ttk.Button, row, text='Открыть сохранённое без сети', command=lambda: self.run(False))
         self.offline_button.pack(side='left')
-        self.cancel_button = ttk.Button(row, text='Остановить / назад', command=self.cancel)
+        self.cancel_button = self._widget(ttk.Button, row, text='Остановить / назад', command=self.cancel)
         self.cancel_button.pack(side='left', padx=7)
-        ttk.Label(box, textvariable=self.status, wraplength=825, justify='left', font=('Segoe UI', 10)).pack(anchor='w', pady=7)
-        ttk.Label(box, text='Поиск LAN — только подсказка. Доверие и сопряжение проверяются отдельно.', wraplength=825).pack(anchor='w')
-        self.update_button = ttk.Button(box, text='Обновление из файла', command=self.update_from_file)
+        self._widget(ttk.Label, box, textvariable=self.status.variable, wraplength=825, justify='left', font=('Segoe UI', 10)).pack(anchor='w', pady=7)
+        self._widget(ttk.Label, box, text='Поиск LAN — только подсказка. Доверие и сопряжение проверяются отдельно.', wraplength=825).pack(anchor='w')
+        self.update_button = self._widget(ttk.Button, box, text='Обновление из файла', command=self.update_from_file)
         self.update_button.pack(anchor='w', pady=(6, 0))
         self.editables = [self.address_entry, self.public, self.file_entry, self.load_button, self.review_button,
                           self.digest_entry, self.confirm_box, self.clock_entry, self.clock_box,
                           self.enroll_button, self.time_button, self.recover_button, self.run_button,
                           self.offline_button,
                           self.search_button, self.select_button, self.results, self.update_button]
-        self.language_widgets = tuple(
-            (widget, widget.cget('text')) for widget in self._widgets(box)
-            if isinstance(widget, (ttk.Label, ttk.Button, ttk.Checkbutton)) and widget.cget('text')
-        )
         self._refresh_language()
         connection.start('inspect')
         root.after(100, self.tick)
 
-    @staticmethod
-    def _widgets(parent):
-        for child in parent.winfo_children():
-            yield child
-            yield from Window._widgets(child)
+    def _widget(self, factory, parent, **options):
+        label = options.get('text')
+        widget = factory(parent, **options)
+        if label:
+            self.language_widgets.append((widget, label))
+        return widget
 
     def _text(self, value):
         return windows_text(self.locale, value)

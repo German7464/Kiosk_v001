@@ -15,7 +15,7 @@ def load_language(root):
         path = _plain_path(Path(root).absolute(), _SETTING)
         with path.open('rb') as stream:
             return 'en' if stream.read(3) == b'en' else 'ru'
-    except (OSError, PackageError):
+    except (OSError, TypeError, PackageError):
         return 'ru'
 
 
@@ -117,10 +117,10 @@ def windows_text(language, value):
     return _ENGLISH.get(value, value) if language == 'en' else value
 
 
-class LocalizedText(tk.StringVar):
+class LocalizedText:
     def __init__(self, translate, value):
         self.translate = translate
-        super().__init__(value=translate(value))
+        self.variable = tk.StringVar(value=translate(value))
         self.original = value
 
     def set(self, value):
@@ -128,4 +128,7 @@ class LocalizedText(tk.StringVar):
         self.retranslate()
 
     def retranslate(self):
-        super().set(self.translate(self.original))
+        self.variable.set(self.translate(self.original))
+
+    def get(self):
+        return self.variable.get()

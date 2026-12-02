@@ -1,5 +1,5 @@
 <!doctype html>
-{% macro ui(en, ru) -%}<span data-mvp-en="{{ en }}" data-mvp-ru="{{ ru }}">{{ ru if config.MVP_FEED else en }}</span>{%- endmacro %}
+{% macro ui(en, ru) -%}{% if config.MVP_FEED %}<span data-mvp-en="{{ en }}" data-mvp-ru="{{ ru }}">{{ ru }}</span>{% else %}{{ en }}{% endif %}{%- endmacro %}
 <html lang="{{ 'ru' if config.MVP_FEED else 'en' }}">
 <head>
 <meta charset="utf-8">
@@ -29,53 +29,53 @@
 {% endif %}
 
 <section id="login-panel">
-  <h2 id="login-title">{{ ui("Sign in", "Войти") }} </h2>
-  <p class="muted">{{ ui("Password authentication on this terminal. A trusted session may also approve a single-use QR or code.", "Войдите с паролем. На доверенном устройстве также можно подтвердить вход по QR или коду.") }} </p>
+  <h2 id="login-title">{{ ui("Sign in", "Войти") }}</h2>
+  <p class="muted">{{ ui("Password authentication on this terminal. A trusted session may also approve a single-use QR or code.", "Войдите с паролем. На доверенном устройстве также можно подтвердить вход по QR или коду.") }}</p>
   <section id="device-access-login" class="hidden" aria-label="Sign in with Kiosk">
-    <button id="device-access-start" type="button">{{ ui("Sign in with QR or code", "Войти по QR или коду") }} </button>
+    <button id="device-access-start" type="button">{{ ui("Sign in with QR or code", "Войти по QR или коду") }}</button>
     <div id="device-access-saved"></div>
     <div id="device-access-offer"></div>
-    <label><input id="device-access-remember" type="checkbox"> {{ ui("Remember me on this device", "Запомнить меня на этом устройстве") }} </label>
+    <label><input id="device-access-remember" type="checkbox"> {{ ui("Remember me on this device", "Запомнить меня на этом устройстве") }}</label>
   </section>
   <form id="login-form">
     <label>{{ ui("Account", "Учётная запись") }} <input name="user" autocomplete="username" required></label>
     <label>{{ ui("Password", "Пароль") }} <input name="password" type="password" autocomplete="current-password" required></label>
-    <button type="submit">{{ ui("Sign in", "Войти") }} </button>
+    <button type="submit">{{ ui("Sign in", "Войти") }}</button>
   </form>
   <div id="suspended-box" class="hidden">
-    <h3>{{ ui("Suspended workspaces on this terminal", "Приостановленные сеансы на устройстве") }} </h3>
+    <h3>{{ ui("Suspended workspaces on this terminal", "Приостановленные сеансы на устройстве") }}</h3>
     <p class="muted">Returning to a suspended workspace requires that account's password. Nothing reopens automatically.</p>
     <ul id="suspended"></ul>
   </div>
   <form id="return-form" class="hidden">
-    <h3>{{ ui("Return to a suspended workspace", "Вернуться к приостановленному сеансу") }} </h3>
+    <h3>{{ ui("Return to a suspended workspace", "Вернуться к приостановленному сеансу") }}</h3>
     <label>{{ ui("Account", "Учётная запись") }} <input name="user" autocomplete="username" required></label>
     <label>{{ ui("Password", "Пароль") }} <input name="password" type="password" autocomplete="current-password" required></label>
-    <button type="submit">{{ ui("Return", "Вернуться") }} </button>
+    <button type="submit">{{ ui("Return", "Вернуться") }}</button>
   </form>
 </section>
 
 <section id="lock-panel" class="hidden">
-  <h2>{{ ui("Workspace locked", "Рабочая область заблокирована") }} </h2>
+  <h2>{{ ui("Workspace locked", "Рабочая область заблокирована") }}</h2>
   <p class="muted">The workspace is hidden. Enter the same account's password to continue; a locked
     administrator session is never reopened by someone else.</p>
   <form id="resume-form">
     <label>{{ ui("Account", "Учётная запись") }} <input name="user" autocomplete="username" required></label>
     <label>{{ ui("Password", "Пароль") }} <input name="password" type="password" autocomplete="current-password" required></label>
-    <button type="submit">{{ ui("Unlock", "Разблокировать") }} </button>
+    <button type="submit">{{ ui("Unlock", "Разблокировать") }}</button>
   </form>
-  <button id="lock-switch">{{ ui("Switch user instead", "Сменить пользователя") }} </button>
-  <button id="lock-logout">{{ ui("Sign out", "Выйти") }} </button>
+  <button id="lock-switch">{{ ui("Switch user instead", "Сменить пользователя") }}</button>
+  <button id="lock-logout">{{ ui("Sign out", "Выйти") }}</button>
 </section>
 
 <section id="workspace" class="hidden">
   <nav class="row">
     <strong id="who"></strong>
-    <button id="lock">{{ ui("Lock", "Заблокировать") }} </button>
-    <button id="switch">{{ ui("Switch user", "Сменить пользователя") }} </button>
-    <button id="rotate">{{ ui("Rotate session secret", "Обновить ключ сеанса") }} </button>
-    <button id="logout">{{ ui("Sign out", "Выйти") }} </button>
-    <button id="terminate-all">{{ ui("Terminate my sessions on this terminal", "Завершить мои сеансы на устройстве") }} </button>
+    <button id="lock">{{ ui("Lock", "Заблокировать") }}</button>
+    <button id="switch">{{ ui("Switch user", "Сменить пользователя") }}</button>
+    <button id="rotate">{{ ui("Rotate session secret", "Обновить ключ сеанса") }}</button>
+    <button id="logout">{{ ui("Sign out", "Выйти") }}</button>
+    <button id="terminate-all">{{ ui("Terminate my sessions on this terminal", "Завершить мои сеансы на устройстве") }}</button>
   </nav>
   <p id="trust" class="muted"></p>
   <p id="rights" class="muted"></p>
@@ -199,14 +199,14 @@
 
     {% if config.MVP_FEED %}
     <article id="feed-article" class="hidden">
-      <h2>{{ ui("Feed", "Лента") }} </h2>
-      <button id="feed-configure" class="hidden" type="button">{{ ui("Connect screens to the feed", "Подключить экраны к ленте") }} </button>
+      <h2>{{ ui("Feed", "Лента") }}</h2>
+      <button id="feed-configure" class="hidden" type="button">{{ ui("Connect screens to the feed", "Подключить экраны к ленте") }}</button>
       <div id="feed-configure-confirmation" hidden>
-        <p>{{ ui("Assign the feed to eligible screens? The display changes after you confirm a release.", "Назначить одну ленту подходящим экранам? Показ изменится только после подтверждения выпуска.") }} </p>
-        <button id="feed-configure-apply" type="button">{{ ui("Connect", "Подключить") }} </button>
-        <button id="feed-configure-cancel" type="button">{{ ui("Cancel", "Отмена") }} </button>
+        <p>{{ ui("Assign the feed to eligible screens? The display changes after you confirm a release.", "Назначить одну ленту подходящим экранам? Показ изменится только после подтверждения выпуска.") }}</p>
+        <button id="feed-configure-apply" type="button">{{ ui("Connect", "Подключить") }}</button>
+        <button id="feed-configure-cancel" type="button">{{ ui("Cancel", "Отмена") }}</button>
       </div>
-      <button id="feed-load" type="button">{{ ui("Show drafts", "Показать черновики") }} </button>
+      <button id="feed-load" type="button">{{ ui("Show drafts", "Показать черновики") }}</button>
       <ol id="feed-posts"></ol>
       <form id="feed-draft">
         <label>{{ ui("Title", "Заголовок") }} <input name="title" maxlength="300" required></label>
@@ -217,18 +217,18 @@
         </label>
         <div id="feed-media"></div>
         <div class="row">
-          <button type="submit">{{ ui("Save draft", "Сохранить черновик") }} </button>
-          <button id="feed-ready" type="button" disabled>{{ ui("Mark ready", "Отметить готовым") }} </button>
-          <button id="feed-new" type="reset">{{ ui("New post", "Новый пост") }} </button>
+          <button type="submit">{{ ui("Save draft", "Сохранить черновик") }}</button>
+          <button id="feed-ready" type="button" disabled>{{ ui("Mark ready", "Отметить готовым") }}</button>
+          <button id="feed-new" type="reset">{{ ui("New post", "Новый пост") }}</button>
         </div>
       </form>
       <p id="feed-state" role="status"></p>
-      <button id="feed-preview-targets" type="button">{{ ui("Preview screens", "Предпросмотр экранов") }} </button>
+      <button id="feed-preview-targets" type="button">{{ ui("Preview screens", "Предпросмотр экранов") }}</button>
       <ul id="feed-targets"></ul>
     </article>
     <article id="feed-inbox" class="hidden">
-      <h2>{{ ui("Visitor messages", "Сообщения посетителей") }} </h2>
-      <button id="feed-inbox-load" type="button">{{ ui("Show messages", "Показать сообщения") }} </button>
+      <h2>{{ ui("Visitor messages", "Сообщения посетителей") }}</h2>
+      <button id="feed-inbox-load" type="button">{{ ui("Show messages", "Показать сообщения") }}</button>
       <ul id="feed-inbox-list"></ul>
     </article>
     {% endif %}
@@ -241,56 +241,56 @@
         <code>content.publish</code>. This browser never signs.</p>
       <p id="page-release-status" class="muted" role="status"></p>
       <div class="release-actions">
-        <button id="page-review" type="button" disabled>{{ ui("Review exact page release", "Проверить выпуск") }} </button>
+        <button id="page-review" type="button" disabled>{{ ui("Review exact page release", "Проверить выпуск") }}</button>
       </div>
       <div id="page-review-view"></div>
       <div id="page-native-box" class="hidden">
-        <h3>{{ ui("Native review", "Проверка в приложении") }} </h3>
+        <h3>{{ ui("Native review", "Проверка в приложении") }}</h3>
         <p class="muted">Prepare the exact handoff, then click its link yourself. Nothing is signed
           here and the page never opens the native reviewer automatically.</p>
-        <button id="page-native-ticket" type="button" disabled>{{ ui("Prepare native review", "Подготовить проверку") }} </button>
+        <button id="page-native-ticket" type="button" disabled>{{ ui("Prepare native review", "Подготовить проверку") }}</button>
         <div id="native-ticket-view"></div>
       </div>
       <section id="page-distribution" class="hidden" aria-labelledby="page-distribution-title">
-        <h3 id="page-distribution-title">{{ ui("My latest page release delivery", "Доставка моего последнего выпуска") }} </h3>
-        <button id="page-distribution-refresh" type="button">{{ ui("Refresh delivery status", "Обновить состояние доставки") }} </button>
+        <h3 id="page-distribution-title">{{ ui("My latest page release delivery", "Доставка моего последнего выпуска") }}</h3>
+        <button id="page-distribution-refresh" type="button">{{ ui("Refresh delivery status", "Обновить состояние доставки") }}</button>
         <p id="page-distribution-status" role="status"></p>
         <ul id="page-distribution-targets"></ul>
       </section>
     </article>
 
     <article id="maintenance-article">
-      <h2>{{ ui("Maintenance cycle", "Обслуживание") }} </h2>
+      <h2>{{ ui("Maintenance cycle", "Обслуживание") }}</h2>
       <div id="maintenance"></div>
-      <button id="record-maintenance" class="hidden">{{ ui("Record 90-day maintenance", "Отметить обслуживание на 90 дней") }} </button>
-      <button id="export-authority-request" class="hidden">{{ ui("Export my Maintenance recovery request", "Экспортировать запрос на восстановление") }} </button>
+      <button id="record-maintenance" class="hidden">{{ ui("Record 90-day maintenance", "Отметить обслуживание на 90 дней") }}</button>
+      <button id="export-authority-request" class="hidden">{{ ui("Export my Maintenance recovery request", "Экспортировать запрос на восстановление") }}</button>
       <form id="recover-authority-form" class="hidden">
         <label>Signed recovery package (public JSON) <input name="package" type="file" accept="application/json,.json" required></label>
         <label>Independently checked publisher root SHA256 <input name="root_pin" required minlength="64" maxlength="64" autocomplete="off"></label>
         <label><input name="confirm" type="checkbox" required> Recover the existing Maintenance publisher key</label>
-        <button type="submit">{{ ui("Import recovered authority", "Импортировать восстановленный ключ") }} </button>
+        <button type="submit">{{ ui("Import recovered authority", "Импортировать восстановленный ключ") }}</button>
       </form>
-      <h3>{{ ui("Trusted placement", "Расположение служб") }} </h3>
+      <h3>{{ ui("Trusted placement", "Расположение служб") }}</h3>
       <div id="relocation"></div>
-      <button id="refresh-state">{{ ui("Refresh", "Обновить") }} </button>
+      <button id="refresh-state">{{ ui("Refresh", "Обновить") }}</button>
     </article>
 
     <article id="admin-article">
-      <h2>{{ ui("People and scoped permissions", "Пользователи и права") }} </h2>
+      <h2>{{ ui("People and scoped permissions", "Пользователи и права") }}</h2>
       <p class="muted">A delegated administrator can only grant, block, moderate or enroll inside the
         exact bundles and groups it already holds.</p>
       <div id="admin-disabled" class="restricted hidden">
-        <h3>{{ ui("Administrative actions", "Действия администратора") }} </h3>
+        <h3>{{ ui("Administrative actions", "Действия администратора") }}</h3>
         <p class="muted">Disabled: this account does not hold <code>account.grant</code> in this group.</p>
         <div class="disabled-actions">
-          <button type="button" disabled>{{ ui("Create account", "Создать учётную запись") }} </button>
-          <button type="button" disabled>{{ ui("Block or unblock account", "Разблокировать или заблокировать учётную запись") }} </button>
-          <button type="button" disabled>{{ ui("Assign grant", "Назначить права") }} </button>
-          <button type="button" disabled>{{ ui("Show grants", "Показать права") }} </button>
-          <button type="button" disabled>{{ ui("Create team", "Создать команду") }} </button>
-          <button type="button" disabled>{{ ui("Add or remove team member", "Добавить или удалить участника") }} </button>
-          <button type="button" disabled>{{ ui("Approve this terminal", "Подтвердить это устройство") }} </button>
-          <button type="button" disabled>{{ ui("Request signing-device enrollment", "Запросить допуск ключа издателя") }} </button>
+          <button type="button" disabled>{{ ui("Create account", "Создать учётную запись") }}</button>
+          <button type="button" disabled>{{ ui("Block or unblock account", "Разблокировать или заблокировать учётную запись") }}</button>
+          <button type="button" disabled>{{ ui("Assign grant", "Назначить права") }}</button>
+          <button type="button" disabled>{{ ui("Show grants", "Показать права") }}</button>
+          <button type="button" disabled>{{ ui("Create team", "Создать команду") }}</button>
+          <button type="button" disabled>{{ ui("Add or remove team member", "Добавить или удалить участника") }}</button>
+          <button type="button" disabled>{{ ui("Approve this terminal", "Подтвердить это устройство") }}</button>
+          <button type="button" disabled>{{ ui("Request signing-device enrollment", "Запросить допуск ключа издателя") }}</button>
         </div>
       </div>
       <div id="admin-controls" class="hidden">
@@ -300,9 +300,9 @@
         <label>{{ ui("Password", "Пароль") }} <input name="password" type="password" required></label>
         <label>{{ ui("Role", "Роль") }} <select name="role"><option value="user">user</option></select>
         </label>
-        <button type="submit">{{ ui("Create account", "Создать учётную запись") }} </button>
+        <button type="submit">{{ ui("Create account", "Создать учётную запись") }}</button>
       </form>
-      <h3>{{ ui("Grants", "Права") }} </h3>
+      <h3>{{ ui("Grants", "Права") }}</h3>
       <form id="grant-form">
         <label>{{ ui("Subject", "Кому назначить") }} <input name="subject" required></label>
         <label>{{ ui("Type", "Тип") }} <select name="subject_type"><option value="user">user</option><option value="team">team</option></select>
@@ -316,37 +316,37 @@
           </select>
         </label>
         <label>{{ ui("Groups, comma separated", "Группы через запятую") }} <input name="groups" required></label>
-        <button type="submit">{{ ui("Assign grant", "Назначить права") }} </button>
+        <button type="submit">{{ ui("Assign grant", "Назначить права") }}</button>
       </form>
       <form id="grant-view-form">
         <label>{{ ui("Show grants for", "Чьи права показать") }} <input name="subject" required></label>
         <label>{{ ui("Type", "Тип") }} <select name="subject_type"><option value="user">user</option><option value="team">team</option></select>
         </label>
-        <button type="submit">{{ ui("Show grants", "Показать права") }} </button>
+        <button type="submit">{{ ui("Show grants", "Показать права") }}</button>
       </form>
       <ul id="grants"></ul>
-      <h3>{{ ui("Teams", "Команды") }} </h3>
+      <h3>{{ ui("Teams", "Команды") }}</h3>
       <form id="team-form">
         <label>{{ ui("Team id", "Идентификатор команды") }} <input name="team" required></label>
         <label>{{ ui("Name", "Имя") }} <input name="name" required></label>
-        <button type="submit">{{ ui("Create team", "Создать команду") }} </button>
+        <button type="submit">{{ ui("Create team", "Создать команду") }}</button>
       </form>
       <form id="membership-form">
         <label>{{ ui("Team id", "Идентификатор команды") }} <input name="team" required></label>
         <label>{{ ui("Account", "Учётная запись") }} <input name="user" required></label>
-        <button type="submit">{{ ui("Add member", "Добавить участника") }} </button>
-        <button type="submit" id="membership-remove" formnovalidate>{{ ui("Remove member", "Удалить участника") }} </button>
+        <button type="submit">{{ ui("Add member", "Добавить участника") }}</button>
+        <button type="submit" id="membership-remove" formnovalidate>{{ ui("Remove member", "Удалить участника") }}</button>
       </form>
       <div id="teams"></div>
-      <h3>{{ ui("Retained terminals", "Доверенные устройства") }} </h3>
+      <h3>{{ ui("Retained terminals", "Доверенные устройства") }}</h3>
       <ul id="terminals"></ul>
       <form id="terminal-form">
         <label>{{ ui("Terminal name", "Имя устройства") }} <input name="name" value="Shared maintenance terminal" required></label>
         <label>{{ ui("Allowed accounts, comma separated", "Разрешённые учётные записи через запятую") }} <input name="users" required></label>
         <label>{{ ui("Groups, comma separated", "Группы через запятую") }} <input name="groups" required></label>
-        <button type="submit">{{ ui("Approve this terminal", "Подтвердить это устройство") }} </button>
+        <button type="submit">{{ ui("Approve this terminal", "Подтвердить это устройство") }}</button>
       </form>
-      <h3>{{ ui("Enroll an account's signing device", "Допуск ключа издателя") }} </h3>
+      <h3>{{ ui("Enroll an account's signing device", "Допуск ключа издателя") }}</h3>
       <p class="muted">Creates one root-signed, non-delegating child grant with a signed group/target
         scope. The account's reviewer key stays at this endpoint.</p>
       <form id="enroll-form">
@@ -355,7 +355,7 @@
         <label>{{ ui("Display target ids, comma separated", "Идентификаторы экранов через запятую") }} <input name="targets" required></label>
         <label>{{ ui("Role", "Роль") }} <select name="role"><option value="user">user</option><option value="administrator">administrator</option></select>
         </label>
-        <button type="submit">{{ ui("Request enrollment", "Запросить допуск") }} </button>
+        <button type="submit">{{ ui("Request enrollment", "Запросить допуск") }}</button>
       </form>
       <div id="enroll-review"></div>
       </div>
