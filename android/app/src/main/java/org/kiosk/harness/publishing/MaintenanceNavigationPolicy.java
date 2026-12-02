@@ -96,7 +96,7 @@ public final class MaintenanceNavigationPolicy {
 
     private static String decode(String value) {
         try {
-            String decoded = URLDecoder.decode(value, StandardCharsets.UTF_8);
+            String decoded = URLDecoder.decode(value, StandardCharsets.UTF_8.name());
             for (int index = 0; index < decoded.length(); index++) {
                 char character = decoded.charAt(index);
                 if (character < 0x20 || character == 0x7f) return null;

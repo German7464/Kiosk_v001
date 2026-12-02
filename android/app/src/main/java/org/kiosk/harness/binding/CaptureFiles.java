@@ -17,7 +17,7 @@ final class CaptureFiles {
         return new LocalView.Source(){
             @Override public Set<String> files()throws IOException{
                 check.run();Set<String> actual=new HashSet<>(),dirs=new HashSet<>(Set.of(""));
-                for(String name:pins.keySet())for(Path p=Path.of(name).getParent();p!=null;p=p.getParent())dirs.add(p.toString().replace('\\','/'));
+                for(String name:pins.keySet())for(Path p=Paths.get(name).getParent();p!=null;p=p.getParent())dirs.add(p.toString().replace('\\','/'));
                 try(var walk=Files.walk(root)){
                     var it=walk.iterator();int count=0;
                     while(it.hasNext()){

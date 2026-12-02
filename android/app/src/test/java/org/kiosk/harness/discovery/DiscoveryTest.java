@@ -61,6 +61,19 @@ public class DiscoveryTest {
     @Test public void floodStopsAt256AndReleases()throws Exception{
         FakeSocket socket=new FakeSocket(true);var result=new DiscoverySearch().run(()->socket);assertEquals(256,result.inputs());assertEquals(256,socket.receives);assertEquals(1,result.sent());assertTrue(result.millis()<3000);assertTrue(socket.released);assertTrue(result.hints().isEmpty());
     }
+    @Test public void matchesIpv4PrefixesWithoutWideningTheLanRoute() throws Exception {
+        var source = (Inet4Address) InetAddress.getByName("192.168.10.32");
+        var pair = (Inet4Address) InetAddress.getByName("192.168.10.33");
+        var sameSubnet = (Inet4Address) InetAddress.getByName("192.168.10.99");
+        var otherSubnet = (Inet4Address) InetAddress.getByName("192.168.11.33");
+        assertTrue(AndroidLanDiscovery.samePrefix(source, otherSubnet, 0));
+        assertTrue(AndroidLanDiscovery.samePrefix(source, sameSubnet, 24));
+        assertFalse(AndroidLanDiscovery.samePrefix(source, otherSubnet, 24));
+        assertTrue(AndroidLanDiscovery.samePrefix(source, pair, 31));
+        assertFalse(AndroidLanDiscovery.samePrefix(source, sameSubnet, 31));
+        assertTrue(AndroidLanDiscovery.samePrefix(source, source, 32));
+        assertFalse(AndroidLanDiscovery.samePrefix(source, pair, 32));
+    }
     @Test public void reconnectFiltersOriginNonceSourceAndCapsDistinctAddresses() throws Exception {
         String original = "https://192.168.1.165:9443";
         FakeSocket socket = new FakeSocket(false) {

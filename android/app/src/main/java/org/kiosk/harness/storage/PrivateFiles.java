@@ -70,7 +70,7 @@ final class PrivateFiles {
         }
         @Override public Set<String> files() throws IOException {
             plain(root);Set<String> directories=new HashSet<>();directories.add("");
-            for(String name:pins.keySet())for(Path p=Path.of(name).getParent();p!=null;p=p.getParent())directories.add(p.toString().replace('\\','/'));
+            for(String name:pins.keySet())for(Path p=Paths.get(name).getParent();p!=null;p=p.getParent())directories.add(p.toString().replace('\\','/'));
             Set<String> actual=new HashSet<>();int count=0,limit=pins.size()+directories.size();
             try(var paths=Files.walk(root)){
                 var iterator=paths.iterator();
