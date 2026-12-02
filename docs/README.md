@@ -10,6 +10,20 @@ This index is the starting point for the active MVP. Use the guide for scope and
 | Find evidence, known blockers and the next open check | [MVP progress](MVP_PROGRESS.md) and its local acceptance matrix |
 | Run source checks and qualify a candidate | [MVP verification](MVP_GUIDE.md#verify-a-candidate) and [repository instructions](../AGENTS.md) |
 
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `kiosk/` | Windows client integration, server, web interface and signed delivery |
+| `android/` | Android application and build instructions |
+| `contracts/` | Shared Windows, server and Android protocols |
+| `tools/`, `tests/` | Build and verification entry points |
+| `docs/` | Current MVP documentation and reference material |
+| `docs/archive/` | Historical documentation and retired helpers |
+| `logs/` | Local builds, test evidence and the workspace archive at `logs/archive/workspace/` |
+
+Use `C:/Users/-/KioskDevelopment` as the active checkout for this notebook. Use Git commits and tags for source checkpoints. Local builds, credentials, device state and detailed evidence have separate storage.
+
 ## References for specific questions
 
 Use these when the MVP material leaves a gap. The wider project specification describes future or separately qualified stages. Use the original Russian requirements through the [requirement map](REQUIREMENT_MAP.md) if wording matters.

@@ -15,4 +15,4 @@
 - Owner authorized preserving the accumulated notebook server, Windows and Android source, tests and documentation in the existing GitHub branch.
 - Recovery marker: `checkpoint-notebook-2026-11-24`. This is a development snapshot; existing acceptance limits remain unchanged. Private data, keys, local evidence, build outputs and conversation exports remain outside Git.
 
-Earlier entries are indexed under [Design and benchmarks](archive/README.md#design-and-benchmarks). Use the [ledger](TZ_PROGRESS.md#current-checkpoint) for present acceptance.
+Earlier entries are indexed under [Design and benchmarks](README.md#design-and-benchmarks). See the [MVP ledger](../MVP_PROGRESS.md) for present status.

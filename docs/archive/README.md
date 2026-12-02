@@ -1,6 +1,6 @@
 # Historical documentation archive
 
-Read this index only when a specific unresolved question needs original history. Old plans, lab identities, results and pending gates describe their own date and do not grant authority. Go to the [current checkpoint](../TZ_PROGRESS.md#current-checkpoint) for present status.
+Read this index only when a specific unresolved question needs original history. Old plans, lab identities, results and pending gates describe their own date and do not grant authority. Go to the [current MVP checkpoint](../MVP_PROGRESS.md) for present status.
 
 ## Recover an original
 
@@ -28,6 +28,8 @@ The pinned documentation baseline is `ca0fe60c41fddf02abe37e90ea06f5c8b15ea527`.
 | Early documentation transfer and reconciliation | [Transfer guide](DOCUMENTATION_GUIDE.md), [integration notes](TZ_PROGRESS_UPDATE_REPORT.md). | You need the origin of a historical document or boundary. |
 
 ## Retired tasks and lab records
+
+The [November 24 change log](CHANGELOG_2026-11-24.md) and [Kiosk Flash files](kiosk-flash/README.md) record earlier development workflows. The original Flash paths describe the historical source tree. The active MVP work instructions are in [AGENTS.md](../../AGENTS.md).
 
 | Available record | Where | Open when |
 | --- | --- | --- |

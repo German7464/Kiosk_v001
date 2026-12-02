@@ -16,7 +16,7 @@ Keep private data, signing keys, local configuration, toolchains, accepted binar
 
 ## Restore the notebook development environment
 
-Use the local `KioskDevelopment/enter-development.ps1` and notebook Android configuration `pcnotebook-android.json`. Use the existing verified Python 3.14 environment, Node, PowerShell 7, the prepared Caddy binary and the existing Android SDK/API 35, JDK, offline Gradle dependencies and original signer. See the [root dependency steps](../README.md#verified-dependency-installation), [Android build steps](../android/README.md#build-prerequisites-and-commands) and [Kiosk Flash profile restoration](../tools/kiosk-flash/README.md#restore-kiosk-flash). The migration manifests and local evidence location are in the [dated ledger](TZ_PROGRESS.md#dated-evidence).
+Use the local `KioskDevelopment/enter-development.ps1` and notebook Android configuration `pcnotebook-android.json`. Use the existing verified Python 3.14 environment, Node, PowerShell 7, the prepared Caddy binary and the existing Android SDK/API 35, JDK, offline Gradle dependencies and original signer. See the [root dependency steps](../README.md#verified-dependency-installation) and [Android build steps](../android/README.md#build-prerequisites-and-commands). The migration manifests and local evidence location are in the [dated ledger](TZ_PROGRESS.md#dated-evidence).
 
 ## Runtime data and identity
 
