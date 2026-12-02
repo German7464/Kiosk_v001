@@ -1,5 +1,7 @@
 package org.kiosk.harness.admin;
 
+import org.kiosk.harness.R;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -28,21 +30,20 @@ final class CaSetup {
             cert.checkValidity();
             byte[] der=cert.getEncoded();
             String fingerprint=org.kiosk.harness.core.LocalView.digest(der);
-            new AlertDialog.Builder(activity).setTitle("Trust verified site in Android")
-                .setMessage(origin+"\n\nCA SHA-256:\n"+fingerprint+"\n\nKiosk verified this root with the connection code. "
-                    +"Android installs the public certificate for this user. Other apps that accept user CAs may trust it too.")
-                .setNegativeButton("Cancel",null)
-                .setPositiveButton("Save public certificate",(d,w)->{
+            new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.mvp_trust_verified_site))
+                .setMessage(activity.getString(R.string.mvp_ca_verified_help, origin, fingerprint))
+                .setNegativeButton(activity.getString(R.string.mvp_cancel),null)
+                .setPositiveButton(activity.getString(R.string.mvp_save_public_certificate),(d,w)->{
                     try{
                         pending=der;
                         Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                             .setType("application/x-x509-ca-cert").putExtra(Intent.EXTRA_TITLE,"Kiosk-installation-ca.crt");
                         activity.startActivityForResult(save,SAVE_CA);
                     }catch(Exception unavailable){
-                        pending=null;error("No document provider is available. Use Android Settings with the verified public certificate.");
+                        pending=null;error(activity.getString(R.string.mvp_no_certificate_picker));
                     }
                 }).show();
-        } catch(Exception failure) { error("The verified public CA is unavailable or invalid."); }
+        } catch(Exception failure) { error(activity.getString(R.string.mvp_verified_certificate_unavailable)); }
     }
 
     void begin(String publicPem, String origin) {
@@ -58,25 +59,23 @@ final class CaSetup {
             String fingerprint=hex.toString();
             EditText expected=new EditText(activity);
             expected.setSingleLine(true);
-            expected.setHint("SHA256 from the administrator, 64 hex characters");
-            new AlertDialog.Builder(activity).setTitle("Authenticate this installation CA")
-                .setMessage(origin+"\n\nCA SHA256:\n"+fingerprint+"\n\nCompare with the administrator through an independent trusted channel. "
-                    +"Enter that independently obtained fingerprint below. A server download alone is not authentication. "
-                    +"Android will trust this CA at user scope; apps opting into user CAs may also trust it.")
-                .setView(expected).setNegativeButton("Cancel",null)
-                .setPositiveButton("Install with Android",(d,w)->{
+            expected.setHint(activity.getString(R.string.mvp_fingerprint_hint));
+            new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.mvp_authenticate_ca))
+                .setMessage(activity.getString(R.string.mvp_ca_independent_help, origin, fingerprint))
+                .setView(expected).setNegativeButton(activity.getString(R.string.mvp_cancel),null)
+                .setPositiveButton(activity.getString(R.string.mvp_install_with_android),(d,w)->{
                     String value=expected.getText().toString().replace(":","").replace(" ","").trim().toLowerCase(java.util.Locale.ROOT);
-                    if(!value.equals(fingerprint)){error("Fingerprint does not match. Nothing was installed.");return;}
+                    if(!value.equals(fingerprint)){error(activity.getString(R.string.mvp_fingerprint_mismatch));return;}
                     try {
                         Intent install=android.security.KeyChain.createInstallIntent();
                         install.putExtra(android.security.KeyChain.EXTRA_CERTIFICATE,der);
                         install.putExtra(android.security.KeyChain.EXTRA_NAME,"Kiosk campaign CA");
                         activity.startActivity(install);
                     } catch(Exception failure) {
-                        error("Android certificate installer is unavailable. Existing trust was not changed.");
+                        error(activity.getString(R.string.mvp_certificate_installer_unavailable));
                     }
                 }).show();
-        } catch(Exception failure) { error("Confirmed public CA is unavailable or invalid. Existing trust was not changed."); }
+        } catch(Exception failure) { error(activity.getString(R.string.mvp_confirmed_certificate_unavailable)); }
     }
 
     boolean result(int request, int result, Intent data) {
@@ -86,13 +85,10 @@ final class CaSetup {
         try(java.io.OutputStream out=activity.getContentResolver().openOutputStream(data.getData(),"wt")){
             if(out==null)throw new java.io.IOException();
             out.write(certificate);out.flush();
-        }catch(Exception failure){error("Could not save the public certificate. Nothing was installed.");return true;}
-        new AlertDialog.Builder(activity).setTitle("Install through Android Settings")
-            .setMessage("Only a public certificate was saved. In Settings choose Security → More security settings → "
-                +"Encryption & credentials → Install a certificate → CA certificate. Menu names may vary. "
-                +"Select Kiosk-installation-ca.crt and confirm the system warning yourself. "
-                +"Return here and retry. Credentials remain protected by a real WebView HTTPS connection; an error is never bypassed.")
-            .setNegativeButton("Later",null).setPositiveButton("Open Settings",(d,w)->
+        }catch(Exception failure){error(activity.getString(R.string.mvp_certificate_save_failed));return true;}
+        new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.mvp_install_through_settings))
+            .setMessage(R.string.mvp_ca_settings_help)
+            .setNegativeButton(activity.getString(R.string.mvp_later),null).setPositiveButton(activity.getString(R.string.mvp_open_settings),(d,w)->
                 activity.startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS))).show();
         return true;
     }

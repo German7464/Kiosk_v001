@@ -15,6 +15,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONObject;
 import org.kiosk.harness.core.LocalView;
+import org.kiosk.harness.core.MvpLanguage;
 import org.kiosk.harness.delivery.DeliveryClient;
 import org.kiosk.harness.delivery.JoinOnboarding;
 import org.kiosk.harness.pairing.QrCodeView;
@@ -74,7 +75,31 @@ public final class StoredHarnessActivity extends Activity {
     }
     void configureRoot(java.nio.file.Path root){if(created)throw new IllegalStateException("activity_already_created");configuredRoot=root;}
     void configureAdmission(PreparedAdmission.VerifierProvider verifiers){if(created)throw new IllegalStateException("activity_already_created");admissionVerifiers=verifiers;}
-    private boolean mvpProfile(){return getPackageName().endsWith(".mvpfeed");}
+    private boolean mvpProfile(){return MvpLanguage.enabled(this);}
+
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(MvpLanguage.localized(base));
+    }
+
+    private void chooseLanguage() {
+        String current = MvpLanguage.read(this);
+        new android.app.AlertDialog.Builder(this).setTitle(R.string.mvp_choose_language)
+            .setSingleChoiceItems(new String[]{"Русский", "English"}, "en".equals(current) ? 1 : 0,
+                (dialog, selected) -> {
+                    dialog.dismiss();
+                    String language = selected == 1 ? "en" : "ru";
+                    if (current.equals(language)) return;
+                    try {
+                        MvpLanguage.save(this, language);
+                        recreate();
+                    } catch (IOException unavailable) {
+                        new android.app.AlertDialog.Builder(this)
+                            .setMessage(R.string.mvp_language_save_failed)
+                            .setPositiveButton(android.R.string.ok, null).show();
+                    }
+                })
+            .setNegativeButton(R.string.mvp_cancel, null).show();
+    }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);created=true;
         if(admissionVerifiers==PreparedAdmission.UNAVAILABLE)try{
@@ -84,21 +109,28 @@ public final class StoredHarnessActivity extends Activity {
         }catch(Exception refused){Log.w("StoredHarness","delivery_state_unavailable");}
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         status=new TextView(this);root.addView(status);
+        if (mvpProfile()) {
+            Button language = new Button(this);
+            language.setText(R.string.mvp_choose_language);
+            language.setAllCaps(false);
+            language.setOnClickListener(v -> chooseLanguage());
+            root.addView(language);
+        }
         if(delivery!=null){
             deliveryStatus=new TextView(this);root.addView(deliveryStatus);
             LinearLayout nativeControls=new LinearLayout(this);Button connect=new Button(this),sync=new Button(this),reenroll=new Button(this);
-            connect.setText("Connect server");sync.setText("Sync Events");reenroll.setText("Re-enroll");nativeControls.addView(connect);nativeControls.addView(sync);nativeControls.addView(reenroll);root.addView(nativeControls);
+            connect.setText(getString(R.string.mvp_connect));sync.setText(getString(R.string.mvp_sync));reenroll.setText(getString(R.string.mvp_reenroll));nativeControls.addView(connect);nativeControls.addView(sync);nativeControls.addView(reenroll);root.addView(nativeControls);
             LinearLayout nativeMore=new LinearLayout(this);root.addView(nativeMore);
             connect.setOnClickListener(v->connectServer());sync.setOnClickListener(v->syncServer());
-            Button renew=new Button(this);renew.setText("Renew bootstrap");nativeMore.addView(renew);
+            Button renew=new Button(this);renew.setText(getString(R.string.mvp_renew_bootstrap));nativeMore.addView(renew);
             renew.setOnClickListener(v->renewBootstrap());
             if(!delivery.confirmed()){
-                Button bootstrap=new Button(this);bootstrap.setText("Import bootstrap");nativeMore.addView(bootstrap);
+                Button bootstrap=new Button(this);bootstrap.setText(getString(R.string.mvp_import_bootstrap));nativeMore.addView(bootstrap);
                 bootstrap.setOnClickListener(v->chooseBootstrap(null));
             }
-            Button showPairing=new Button(this);showPairing.setText("Show pairing code");nativeMore.addView(showPairing);
+            Button showPairing=new Button(this);showPairing.setText(getString(R.string.mvp_show_pairing));nativeMore.addView(showPairing);
             showPairing.setOnClickListener(v->showPairing());
-            Button publisherRoot=new Button(this);publisherRoot.setText("Publisher root");nativeMore.addView(publisherRoot);
+            Button publisherRoot=new Button(this);publisherRoot.setText(getString(R.string.mvp_publisher_root));nativeMore.addView(publisherRoot);
             publisherRoot.setOnClickListener(v->choosePublisherRoot());
             LinearLayout adminRow=new LinearLayout(this);root.addView(adminRow);
             try {
@@ -109,17 +141,19 @@ public final class StoredHarnessActivity extends Activity {
                     softwareButton.setOnClickListener(v->showSoftware());
                 }
             }catch(Exception refused){Log.w("StoredHarness","software_configuration_refused");}
-            Button administration=new Button(this);administration.setText("Administration");adminRow.addView(administration);
+            Button administration=new Button(this);administration.setText(getString(R.string.mvp_administration));adminRow.addView(administration);
             administration.setOnClickListener(v->startActivity(new android.content.Intent(this,org.kiosk.harness.admin.AdminActivity.class)));
-            Button resync=new Button(this);resync.setText("Full resync");root.addView(resync);
-            resync.setOnClickListener(v->{if(!busy)network.execute(()->{try{delivery.fullResync();nativeStatus("Incomplete capture discarded; checking Events.");ui.post(()->scheduleDelivery(0));}catch(Exception unavailable){nativeStatus("Capture is busy; retry full resync later.");}});});
-            Button confirmTime=new Button(this);confirmTime.setText("Confirm device time");root.addView(confirmTime);
-            confirmTime.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Confirm device date and time")
-                .setMessage("Check the device date and time against an independent trusted clock. Resume updates with the existing enrollment only if they are correct.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Confirm",(d,w)->network.execute(()->{try{delivery.confirmClock();nativeStatus("Time confirmed; checking Events.");ui.post(()->scheduleDelivery(0));}catch(Exception e){nativeStatus("Time refused; saved Events retained.");}})).show());
-            reenroll.setOnClickListener(v->{if(delivery.confirmed())new android.app.AlertDialog.Builder(this).setTitle("Explicit re-enrollment")
-                .setMessage("Confirm current automatic device time is correct. Replace this device credential through external PC1 approval; retain saved offline Events and the same trust anchor.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Confirm",(d,w)->network.execute(()->{try{delivery.reenroll();delivery.authorize();nativeStatus("Waiting for administrator approval. Code "+delivery.humanCode()+".");ui.post(()->{showPairing();scheduleDelivery(0);});}catch(Exception e){nativeStatus("Re-enrollment refused; check trusted time and bootstrap expiry.");}})).show();});
+            Button resync=new Button(this);resync.setText(getString(R.string.mvp_resync));root.addView(resync);
+            resync.setOnClickListener(v->{if(!busy)network.execute(()->{try{delivery.fullResync();nativeStatus(getString(R.string.mvp_capture_discarded));ui.post(()->scheduleDelivery(0));}catch(Exception unavailable){nativeStatus(getString(R.string.mvp_capture_busy));}});});
+            Button confirmTime=new Button(this);confirmTime.setText(getString(R.string.mvp_confirm_time));root.addView(confirmTime);
+            confirmTime.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle(getString(R.string.mvp_confirm_time_title))
+                .setMessage(getString(R.string.mvp_confirm_time_help))
+                .setNegativeButton(getString(R.string.mvp_cancel),null).setPositiveButton(getString(R.string.mvp_confirm),(d,w)->network.execute(()->{try{delivery.confirmClock();nativeStatus(getString(R.string.mvp_confirm_time_ok));ui.post(()->scheduleDelivery(0));}catch(Exception e){nativeStatus(getString(R.string.mvp_confirm_time_error));}})).show());
+            reenroll.setOnClickListener(v->{if(delivery.confirmed())new android.app.AlertDialog.Builder(this).setTitle(getString(R.string.mvp_explicit_reenrollment))
+                .setMessage(getString(R.string.mvp_reenroll_help))
+                .setNegativeButton(getString(R.string.mvp_cancel),null).setPositiveButton(getString(R.string.mvp_confirm),(d,w)->network.execute(()->{try{delivery.reenroll();delivery.authorize();nativeStatus(getString(R.string.mvp_waiting_approval_code, delivery.humanCode()));ui.post(()->{showPairing();scheduleDelivery(0);});}catch(Exception e){nativeStatus(getString(R.string.mvp_reenroll_refused));}})).show();});
+            if (mvpProfile()) arrangeMvpActions(nativeControls, nativeMore, adminRow,
+                reenroll, administration, resync, confirmTime);
         }
         LinearLayout controls=new LinearLayout(this);installA=new Button(this);installB=new Button(this);
         installA.setText("Install / resume A");installB.setText("Install / resume B");controls.addView(installA);controls.addView(installB);
@@ -129,13 +163,60 @@ public final class StoredHarnessActivity extends Activity {
         frame=new FrameLayout(this);message=new TextView(this);message.setGravity(Gravity.CENTER);frame.addView(message,new FrameLayout.LayoutParams(-1,-1));root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         try{store=new FixturePublicationStore(configuredRoot==null?getFilesDir().getCanonicalFile().toPath().resolve("fixture-publications"):configuredRoot,faults,admissionVerifiers);}
-        catch(IOException unavailable){state="failed";message.setText("Private offline storage unavailable.");controls(false);update();return;}
+        catch(IOException unavailable){state="failed";message.setText(getString(R.string.mvp_offline_storage_unavailable));controls(false);update();return;}
         root.setOnApplyWindowInsetsListener((v,insets)->{var b=insets.getInsets(WindowInsets.Type.systemBars());v.setPadding(b.left,b.top,b.right,b.bottom);return insets;});
         installA.setOnClickListener(v->install("A"));installB.setOnClickListener(v->install("B"));
         kiosk.setOnClickListener(v->chooseMode("kiosk"));tv.setOnClickListener(v->chooseMode("tv"));
         startup();
         if(delivery!=null){deliveryRetry=this::syncServer;scheduleDelivery(0);}
         scheduleSoftware(0);
+    }
+
+    private void arrangeMvpActions(LinearLayout controls, LinearLayout more, LinearLayout admin,
+            Button reenroll, Button administration, Button resync, Button confirmTime) {
+        int position = root.indexOfChild(controls);
+        root.removeView(controls);
+        root.removeView(more);
+        root.removeView(admin);
+        root.removeView(resync);
+        root.removeView(confirmTime);
+        controls.removeView(reenroll);
+        admin.removeView(administration);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        more.setOrientation(LinearLayout.VERTICAL);
+        controls.addView(administration);
+        more.addView(reenroll);
+        more.addView(resync);
+        more.addView(confirmTime);
+        Button advanced = new Button(this);
+        advanced.setText(R.string.mvp_advanced_show);
+        advanced.setOnClickListener(v -> {
+            boolean show = more.getVisibility() != View.VISIBLE;
+            more.setVisibility(show ? View.VISIBLE : View.GONE);
+            advanced.setText(show ? R.string.mvp_advanced_hide : R.string.mvp_advanced_show);
+        });
+        controls.addView(advanced);
+        controls.addView(more);
+        more.setVisibility(View.GONE);
+        for (LinearLayout group : new LinearLayout[]{controls, more}) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (group.getChildAt(i) instanceof Button) {
+                    Button button = (Button) group.getChildAt(i);
+                    button.setAllCaps(false);
+                    button.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+                }
+            }
+        }
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this) {
+            @Override protected void onMeasure(int width, int height) {
+                int limit = getResources().getDisplayMetrics().heightPixels * 55 / 100;
+                int available = MeasureSpec.getSize(height);
+                if (MeasureSpec.getMode(height) != MeasureSpec.UNSPECIFIED) limit = Math.min(limit, available);
+                super.onMeasure(width, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.addView(controls);
+        root.addView(scroll, position, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private String retainedSoftwareMarker(){
@@ -184,7 +265,7 @@ public final class StoredHarnessActivity extends Activity {
                 catch(Exception refused){nativeStatus("Software cancellation unavailable.");}
             },250));
         }else{
-            dialog.setPositiveButton("Check",(d,w)->scheduleSoftware(0));
+            dialog.setPositiveButton(getString(R.string.mvp_check),(d,w)->scheduleSoftware(0));
         }
         dialog.show();
     }
@@ -218,7 +299,7 @@ public final class StoredHarnessActivity extends Activity {
         });
     }
     private void choosePublisherRoot(){
-        if(delivery==null||!delivery.confirmed()){nativeStatus("Connect and confirm the server before setting the publisher root.");return;}
+        if(delivery==null||!delivery.confirmed()){nativeStatus(getString(R.string.mvp_publisher_needs_site));return;}
         Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");
         startActivityForResult(pick,PICK_PUBLISHER_ROOT);
     }
@@ -240,30 +321,30 @@ public final class StoredHarnessActivity extends Activity {
             String spki=value.getString("root_spki"),fingerprint=value.getString("root_sha256");
             android.widget.EditText typed=new android.widget.EditText(this);typed.setSingleLine(true);
             typed.setHint("64 hex publisher root SHA-256");
-            new android.app.AlertDialog.Builder(this).setTitle("Set display publisher root")
-                .setMessage("Type the publisher root SHA-256 received through an independent trusted channel. A file alone authenticates nothing. This is the one-time local setup that lets this display verify signed publications.")
-                .setView(typed).setNegativeButton("Cancel",null)
-                .setPositiveButton("Confirm",(d,w)->network.execute(()->{
+            new android.app.AlertDialog.Builder(this).setTitle(getString(R.string.mvp_publisher_set_root))
+                .setMessage(getString(R.string.mvp_publisher_confirm_root))
+                .setView(typed).setNegativeButton(getString(R.string.mvp_cancel),null)
+                .setPositiveButton(getString(R.string.mvp_confirm),(d,w)->network.execute(()->{
                     try{
                         String supplied=typed.getText().toString().replace(":","").replace(" ","").trim().toLowerCase(Locale.ROOT);
                         delivery.confirmPublisherRoot(spki,supplied);
-                        nativeStatus("Display publisher root confirmed; signed publications can be verified.");
-                    }catch(Exception e){nativeStatus("Publisher root refused: "+e.getMessage());}
+                        nativeStatus(getString(R.string.mvp_publisher_root_ok));
+                    }catch(Exception e){nativeStatus(getString(R.string.mvp_publisher_root_refused, e.getMessage()));}
                 })).show();
-        }catch(Exception e){nativeStatus("Publisher root file refused.");}
+        }catch(Exception e){nativeStatus(getString(R.string.mvp_publisher_file_refused));}
     }
     private void nativeStatus(String text){ui.post(()->{if(!closed&&deliveryStatus!=null)deliveryStatus.setText(text);});}
     private void connectServer(){
         if(delivery.joinPending()){
-            new android.app.AlertDialog.Builder(this).setTitle("Continue connecting")
-                .setMessage("Kiosk can check the same server for the approval. If that unused attempt has expired, you can start a fresh request.")
-                .setNegativeButton("Cancel",null)
-                .setPositiveButton("Check", (d,w)->scheduleDelivery(0))
-                .setNeutralButton("Start fresh",(d,w)->network.execute(()->{
+            new android.app.AlertDialog.Builder(this).setTitle(getString(R.string.mvp_continue_connecting))
+                .setMessage(getString(R.string.mvp_connect_pending_help))
+                .setNegativeButton(getString(R.string.mvp_cancel),null)
+                .setPositiveButton(getString(R.string.mvp_check), (d,w)->scheduleDelivery(0))
+                .setNeutralButton(getString(R.string.mvp_start_fresh),(d,w)->network.execute(()->{
                     try{
                         String completed=delivery.discardExpiredJoin();
                         ui.post(()->{if(!closed&&!closing){if(completed.isEmpty())connectServer();else joined(completed);}});
-                    }catch(Exception e){nativeStatus("The previous connection is still pending or its server cannot be verified. Use Check to recover it.");}
+                    }catch(Exception e){nativeStatus(getString(R.string.mvp_pending_unavailable));}
                 })).show();
             return;
         }
@@ -280,13 +361,13 @@ public final class StoredHarnessActivity extends Activity {
             startActivityForResult(pick,PICK_BOOTSTRAP);
         }catch(android.content.ActivityNotFoundException unavailable){
             pickedBootstrapOrigin=null;
-            nativeStatus("No document picker is available. Open the public bootstrap with a document provider and retry.");
+            nativeStatus(getString(R.string.mvp_no_document_picker));
         }
     }
 
     private void readBootstrap(Uri document,String expectedOrigin){
         if(!"content".equals(document.getScheme())){
-            nativeStatus("Select the public bootstrap from the system file picker.");
+            nativeStatus(getString(R.string.mvp_pick_bootstrap));
             return;
         }
         try(InputStream input=getContentResolver().openInputStream(document)){
@@ -294,13 +375,13 @@ public final class StoredHarnessActivity extends Activity {
             byte[] bytes=LocalView.readBounded(input,16384);
             ui.post(()->inspectBootstrap(bytes,expectedOrigin));
         }catch(Exception unavailable){
-            nativeStatus("Public bootstrap unavailable or too large.");
+            nativeStatus(getString(R.string.mvp_bad_bootstrap_file));
         }
     }
 
     private void confirmServer(String origin){
-        if(delivery.confirmed()&&!delivery.trustedOrigin().equals(origin)){nativeStatus("Origin mismatch refused before connection. Saved registration and Events retained.");return;}
-        if(delivery.confirmed()){network.execute(()->{try{if(!delivery.enrolled()){delivery.authorize();nativeStatus("Waiting for administrator approval. Code "+delivery.humanCode()+".");ui.post(()->{showPairing();scheduleDelivery(0);});}else nativeStatus("Enrolled; Sync Events is available.");}catch(Exception e){nativeStatus("Enrollment refused or server unavailable.");}});return;}
+        if(delivery.confirmed()&&!delivery.trustedOrigin().equals(origin)){nativeStatus(getString(R.string.mvp_origin_mismatch));return;}
+        if(delivery.confirmed()){network.execute(()->{try{if(!delivery.enrolled()){delivery.authorize();nativeStatus(getString(R.string.mvp_waiting_approval_code, delivery.humanCode()));ui.post(()->{showPairing();scheduleDelivery(0);});}else nativeStatus(getString(R.string.mvp_already_enrolled));}catch(Exception e){nativeStatus(getString(R.string.mvp_enrollment_unavailable));}});return;}
         showJoinWizard(origin);
     }
 
@@ -310,11 +391,11 @@ public final class StoredHarnessActivity extends Activity {
 
     private void showJoinWizard(String origin,String notice){
         if(closed||closing||delivery.confirmed())return;
-        new android.app.AlertDialog.Builder(this).setTitle("Connect this device")
-            .setMessage(origin+"\n"+notice+"Show a one-time connection code on this device. Approve it from Kiosk Maintenance on your phone.")
-            .setPositiveButton("Show QR and code",(d,w)->startJoin(origin))
-            .setNeutralButton("Public bootstrap",(d,w)->useLegacyBootstrap(origin))
-            .setNegativeButton("Cancel",null).show();
+        new android.app.AlertDialog.Builder(this).setTitle(getString(R.string.mvp_connect_device))
+            .setMessage(origin+"\n"+notice+getString(R.string.mvp_join_help))
+            .setPositiveButton(getString(R.string.mvp_show_qr_code),(d,w)->startJoin(origin))
+            .setNeutralButton(getString(R.string.mvp_public_bootstrap),(d,w)->useLegacyBootstrap(origin))
+            .setNegativeButton(getString(R.string.mvp_cancel),null).show();
     }
 
     private void startJoin(String origin){
@@ -326,7 +407,7 @@ public final class StoredHarnessActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(pad,pad,pad,pad);
         TextView instructions=new TextView(this);
-        instructions.setText("Preparing one-time connection request…");
+        instructions.setText(getString(R.string.mvp_preparing_join));
         instructions.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         content.addView(instructions);
         FrameLayout qrHost=new FrameLayout(this);
@@ -342,9 +423,9 @@ public final class StoredHarnessActivity extends Activity {
         content.addView(digits);
         ScrollView scroll=new ScrollView(this);
         scroll.addView(content);
-        var progress=new android.app.AlertDialog.Builder(this).setTitle("Connect this device")
+        var progress=new android.app.AlertDialog.Builder(this).setTitle(getString(R.string.mvp_connect_device))
             .setView(scroll)
-            .setNegativeButton("Cancel",(d,w)->joinGeneration.incrementAndGet()).create();
+            .setNegativeButton(getString(R.string.mvp_cancel),(d,w)->joinGeneration.incrementAndGet()).create();
         progress.setOnCancelListener(d->joinGeneration.incrementAndGet());
         progress.setOnDismissListener(d->{
             ui.removeCallbacksAndMessages(progress);
@@ -361,21 +442,21 @@ public final class StoredHarnessActivity extends Activity {
                     ()->closed||closing||joinGeneration.get()!=attempt,pending->ui.post(()->{
                         long remaining=pending.expires*1000L-System.currentTimeMillis();
                         if(closed||closing||joinGeneration.get()!=attempt||!progress.isShowing()||remaining<=0)return;
-                        instructions.setText("Scan this QR or enter the six-character code in Kiosk Maintenance on your phone. Review and approve the device there.");
+                        instructions.setText(getString(R.string.mvp_scan_or_enter_join));
                         digits.setText(pending.displayCode);
                         try{
                             QrCodeView qr=new QrCodeView(this,pending.qr);
-                            qr.setContentDescription("Connection QR. The six-character code is shown below.");
+                            qr.setContentDescription(getString(R.string.mvp_join_qr_accessible));
                             qrHost.addView(qr,new FrameLayout.LayoutParams(-1,-1));
                             qrHost.setVisibility(View.VISIBLE);
                         }catch(RuntimeException unavailable){
-                            instructions.setText("Enter the six-character code in Kiosk Maintenance on your phone and approve the device there.");
+                            instructions.setText(getString(R.string.mvp_enter_join));
                         }
                         ui.postDelayed(()->{
                             digits.setText("");
                             qrHost.removeAllViews();
                             qrHost.setVisibility(View.GONE);
-                            instructions.setText("The connection code expired.");
+                            instructions.setText(getString(R.string.mvp_join_expired));
                         },progress,remaining);
                     }));
                 ui.post(()->{
@@ -389,8 +470,8 @@ public final class StoredHarnessActivity extends Activity {
                     if(!closed&&!closing&&joinGeneration.get()==attempt){
                         progress.dismiss();
                         String reason=JoinOnboarding.SLOTS_FULL.equals(refusal.getMessage())
-                            ? "All 100 connection numbers in this group are in use. Wait for a request to expire, then try again."
-                            : "Connection refused or expired. Start a fresh request and use its new code.";
+                            ? getString(R.string.mvp_join_slots_full)
+                            : getString(R.string.mvp_join_refused);
                         showJoinWizard(origin,reason+"\n\n");
                     }
                 });
@@ -400,19 +481,19 @@ public final class StoredHarnessActivity extends Activity {
 
     private void chooseJoinAction(JoinOnboarding.Profile profile){
         List<String> actions=new ArrayList<>(),labels=new ArrayList<>();
-        if(profile.allows("login")){actions.add("login");labels.add("Sign in as "+profile.account);}
-        if(profile.allows("kiosk")){actions.add("kiosk");labels.add("Kiosk");}
-        if(profile.allows("tv")){actions.add("tv");labels.add("TV");}
-        new android.app.AlertDialog.Builder(this).setTitle("Verified group: "+profile.group)
+        if(profile.allows("login")){actions.add("login");labels.add(getString(R.string.mvp_join_signin_as, profile.account));}
+        if(profile.allows("kiosk")){actions.add("kiosk");labels.add(getString(R.string.mvp_join_kiosk));}
+        if(profile.allows("tv")){actions.add("tv");labels.add(getString(R.string.mvp_join_tv));}
+        new android.app.AlertDialog.Builder(this).setTitle(getString(R.string.mvp_verified_group, profile.group))
             .setItems(labels.toArray(new String[0]),(d,index)->network.execute(()->{
                 try{
                     String action=delivery.registerJoin(profile,actions.get(index));
                     ui.post(()->joined(action));
                 }catch(Exception unavailable){
-                    nativeStatus("Connection approval unavailable. Use Connect to check the saved request or get a new code.");
+                    nativeStatus(getString(R.string.mvp_join_approval_unavailable));
                     if(delivery.joinPending())ui.post(()->scheduleDelivery(10000));
                 }
-            })).setNegativeButton("Cancel",null).show();
+            })).setNegativeButton(getString(R.string.mvp_cancel),null).show();
     }
 
     private void joined(String action){
@@ -422,7 +503,7 @@ public final class StoredHarnessActivity extends Activity {
         }else{
             chooseMode(action);
         }
-        nativeStatus("Connected to the verified group.");
+        nativeStatus(getString(R.string.mvp_joined));
         scheduleDelivery(0);
     }
 
@@ -439,16 +520,16 @@ public final class StoredHarnessActivity extends Activity {
         if(closed||closing||delivery.confirmed())return;
         try {
             var b=org.kiosk.harness.delivery.DeliveryProtocol.bootstrap(bytes,System.currentTimeMillis()/1000);
-            if(expectedOrigin!=null&&!b.origin().equals(expectedOrigin)){nativeStatus("Origin differs from independent bootstrap; refused before connection.");return;}
+            if(expectedOrigin!=null&&!b.origin().equals(expectedOrigin)){nativeStatus(getString(R.string.mvp_bootstrap_mismatch));return;}
             String caFp=b.caFingerprint(),inputDigest=org.kiosk.harness.delivery.DeliveryProtocol.bootstrapDigest(bytes);
-            new android.app.AlertDialog.Builder(this).setTitle("Confirm independent bootstrap")
+            new android.app.AlertDialog.Builder(this).setTitle(getString(R.string.mvp_confirm_bootstrap))
                 .setMessage("Server: "+b.origin()+"\nGroup: "+b.group()+"\nServer ID: "+b.server()
                     +"\nGroup key SHA256:\n"+b.keyId()+"\nTLS root CA SHA256:\n"+caFp
                     +"\nBootstrap file SHA256:\n"+inputDigest
                     +"\n\nCompare the bootstrap file SHA256 (or at least both fingerprints) with the value supplied through a separate trusted channel. A value shown only on this screen authenticates nothing."
                     +"\n\nThis pilot trust is a one-time local enrollment, not a general trust-installation mechanism.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Confirm",(dialog,which)->network.execute(()->{try{delivery.confirm(bytes);delivery.authorize();nativeStatus("Waiting for administrator approval. Code "+delivery.humanCode()+".");ui.post(()->{showPairing();scheduleDelivery(0);});}catch(Exception e){nativeStatus("Bootstrap/enrollment refused.");}})).show();
-        }catch(Exception e){nativeStatus("Independent bootstrap unavailable or expired.");}
+                .setNegativeButton(getString(R.string.mvp_cancel),null).setPositiveButton(getString(R.string.mvp_confirm),(dialog,which)->network.execute(()->{try{delivery.confirm(bytes);delivery.authorize();nativeStatus(getString(R.string.mvp_waiting_approval_code, delivery.humanCode()));ui.post(()->{showPairing();scheduleDelivery(0);});}catch(Exception e){nativeStatus(getString(R.string.mvp_bootstrap_refused));}})).show();
+        }catch(Exception e){nativeStatus(getString(R.string.mvp_bootstrap_unavailable));}
     }
     /** Manual same-anchor renewal of locally delivered public configuration; never a trust or time shortcut. */
     private void renewBootstrap(){
@@ -467,28 +548,28 @@ public final class StoredHarnessActivity extends Activity {
                         +"\nDevice time: "+java.time.Instant.ofEpochSecond(facts.deviceTime())
                         +(facts.unchanged()?"\n\nThis exact input is already accepted; confirming makes no change.":"")
                         +"\n\nConfirm the device date and time against an independent trusted clock before renewing. This does not confirm uncertain-boot time; use Confirm device time separately before network use.";
-                    new android.app.AlertDialog.Builder(this).setTitle("Renew saved server bootstrap")
-                        .setMessage(message).setNegativeButton("Cancel",null)
-                        .setPositiveButton("Renew",(dialog,which)->network.execute(()->{
+                    new android.app.AlertDialog.Builder(this).setTitle(getString(R.string.mvp_renew_title))
+                        .setMessage(message).setNegativeButton(getString(R.string.mvp_cancel),null)
+                        .setPositiveButton(getString(R.string.mvp_renew),(dialog,which)->network.execute(()->{
                             try{var saved=delivery.renew(bytes,true);
-                                nativeStatus(saved.unchanged()?"Renewal input already accepted; registration retained.":"Bootstrap renewed; registration and Events retained. Confirm device time if the device rebooted.");
+                                nativeStatus(saved.unchanged()?getString(R.string.mvp_renew_no_change):getString(R.string.mvp_renew_ok));
                                 ui.post(()->scheduleDelivery(0));
-                            }catch(Exception refused){nativeStatus("Renewal refused; saved registration and Events retained.");}
+                            }catch(Exception refused){nativeStatus(getString(R.string.mvp_renew_refused));}
                         })).show();
                 });
-            }catch(Exception refused){nativeStatus("Renewal input unavailable, expired, or not the saved anchor; registration retained.");}
+            }catch(Exception refused){nativeStatus(getString(R.string.mvp_renew_unavailable));}
         });
     }
     private String pollEnrollment()throws Exception {
         String result=delivery.poll();
         if("approved".equals(result)){
-            nativeStatus("Approved. Checking Events automatically.");
+            nativeStatus(getString(R.string.mvp_approved_sync));
             ui.post(()->{updatePairing();scheduleDelivery(0);});
         }else if("pending".equals(result)){
-            nativeStatus("Waiting for administrator approval. Code "+delivery.humanCode()+".");
+            nativeStatus(getString(R.string.mvp_waiting_approval_code, delivery.humanCode()));
             ui.post(this::showPairing);
         }else{
-            nativeStatus("denied".equals(result)?"Pairing denied. Use Re-enroll to start a new request.":"Pairing request expired. Use Re-enroll to request a new code.");
+            nativeStatus("denied".equals(result)?getString(R.string.mvp_pairing_denied):getString(R.string.mvp_pairing_expired));
             ui.post(this::updatePairing);
         }
         return result;
@@ -505,7 +586,7 @@ public final class StoredHarnessActivity extends Activity {
             @Override public void cancelRequest(){
                 network.execute(()->{
                     try{delivery.cancelPending();}
-                    catch(Exception refused){nativeStatus("Pairing cancellation refused; saved state retained.");}
+                    catch(Exception refused){nativeStatus(getString(R.string.mvp_pairing_cancel_refused));}
                     ui.post(()->{updatePairing();if(!closed&&!closing&&!delivery.enrolled())scheduleDelivery(60000);});
                 });
             }
@@ -519,21 +600,21 @@ public final class StoredHarnessActivity extends Activity {
         if(pairing==null)return;
         if(closed||closing||delivery==null||pairing.closed()){closePairing();return;}
         try{
-            if(delivery.enrolled()){pairing.setStatus("Approved; credential saved.");closePairing();return;}
+            if(delivery.enrolled()){pairing.setStatus(getString(R.string.mvp_approved_credential_saved));closePairing();return;}
             String payload=delivery.pairingPayload();
             if(payload.isEmpty()){
                 String reason=delivery.pairingState();
-                if("denied".equals(reason))nativeStatus("Pairing denied. Use Re-enroll to start a new request.");
-                else if("expired".equals(reason))nativeStatus("Pairing code expired. Use Re-enroll to request a new code.");
-                else if("cancelled".equals(reason))nativeStatus("Local pairing wait cancelled; the server request stays pending until its code expires.");
-                else nativeStatus("No displayable pending pairing request. Use Re-enroll for a new code.");
+                if("denied".equals(reason))nativeStatus(getString(R.string.mvp_pairing_denied));
+                else if("expired".equals(reason))nativeStatus(getString(R.string.mvp_pairing_code_expired));
+                else if("cancelled".equals(reason))nativeStatus(getString(R.string.mvp_pairing_cancelled));
+                else nativeStatus(getString(R.string.mvp_pairing_absent));
                 closePairing();return;
             }
             if(!pairing.update(payload,delivery.pendingExpiresAt(),System.currentTimeMillis()/1000)){
-                nativeStatus("Pairing code expired. Use Re-enroll to request a new code.");
+                nativeStatus(getString(R.string.mvp_pairing_code_expired));
                 closePairing();return;
             }
-            pairing.setStatus("Pending review. This screen does not approve the device.");
+            pairing.setStatus(getString(R.string.mvp_pairing_pending));
         }catch(Exception unavailable){closePairing();}
     }
     private void closePairing(){ui.removeCallbacks(pairingTick);if(pairing!=null){pairing.close();pairing=null;}}
@@ -559,45 +640,45 @@ public final class StoredHarnessActivity extends Activity {
                 if(!delivery.enrolled()){boolean waiting="pending".equals(result);
                     ui.post(()->{deliverySchedule.finish(waiting);scheduleDelivery(waiting?10000:60000);});return;}
             }
-            try{delivery.flush();}catch(Exception pending){nativeStatus("Ready receipts retained for retry.");}
+            try{delivery.flush();}catch(Exception pending){nativeStatus(getString(R.string.mvp_ready_deferred));}
             var page=delivery.downloadPage(locallyComplete);
             if(page!=null){
                 if(page.admission()==null){
                     String mode=delivery.assignedMode(locallyComplete,visibleMode==null?"tv":visibleMode);
                     ui.post(()->{if(!mode.equals(visibleMode))chooseMode(mode);
-                        else if(hadReady&&active!=null)network.execute(()->{try{delivery.queueReady(locallyComplete,mode,session);delivery.flush();}catch(Exception pending){nativeStatus("Ready receipt retained for retry.");}});
+                        else if(hadReady&&active!=null)network.execute(()->{try{delivery.queueReady(locallyComplete,mode,session);delivery.flush();}catch(Exception pending){nativeStatus(getString(R.string.mvp_ready_receipt_retained));}});
                         finishDelivery(true);});
-                    nativeStatus("Page release is current.");return;
+                    nativeStatus(getString(R.string.mvp_release_current));return;
                 }
                 final var pageResult=page;
                 ui.post(()->{if(closed||closing||!installPage(pageResult)){finishDelivery(false);}});
-                nativeStatus("Page release captured; native admission pending.");return;
+                nativeStatus(getString(R.string.mvp_release_checking));return;
             }
             var downloaded=delivery.download(locallyComplete);
             if(downloaded==null){String mode=delivery.assignedMode(locallyComplete,visibleMode==null?"tv":visibleMode);
                 ui.post(()->{if(!mode.equals(visibleMode))chooseMode(mode);
-                    else if(hadReady&&active!=null)network.execute(()->{try{delivery.queueReady(locallyComplete,mode,session);delivery.flush();}catch(Exception pending){nativeStatus("Ready receipt retained for retry.");}});
-                    finishDelivery(true);});nativeStatus("Events are current; published display profile accepted.");return;}
+                    else if(hadReady&&active!=null)network.execute(()->{try{delivery.queueReady(locallyComplete,mode,session);delivery.flush();}catch(Exception pending){nativeStatus(getString(R.string.mvp_ready_receipt_retained));}});
+                    finishDelivery(true);});nativeStatus(getString(R.string.mvp_content_current));return;}
             ui.post(()->{if(closed||closing||!installPrepared(downloaded.capture(),downloaded.request())){try{downloaded.capture().close();}catch(Exception ignored){}finishDelivery(false);}});
-            nativeStatus("Candidate captured; native admission pending.");
+            nativeStatus(getString(R.string.mvp_candidate_checking));
         }catch(Exception e){
             String reason=String.valueOf(e.getMessage());
             Log.w("StoredHarness","sync:"+reason);
             String recovery=delivery.credentialRecovery();
             if("authority_expired".equals(recovery)||"authority_expired".equals(reason)||"authority_window_refused".equals(reason))
-                nativeStatus("Signed group authority for this server has expired. An administrator must renew the group trust; saved Events stay available offline.");
+                nativeStatus(getString(R.string.mvp_authority_expired));
             else if("credential_revoked".equals(recovery)||"invalid_credential".equals(reason))
-                nativeStatus("Access was revoked or replaced by the server. Use Re-enroll for administrator re-approval; saved Events stay available offline.");
+                nativeStatus(getString(R.string.mvp_access_revoked));
             else if("credential_expired".equals(recovery)||"credential_expired".equals(reason))
-                nativeStatus("Device access expired. Use Re-enroll for administrator re-approval; saved Events stay available offline.");
-            else if(Set.of("unsupported_display_profile","display_assignment_refused").contains(reason))nativeStatus("Display assignment refused. Check profile compatibility, update client if needed, and publish again. Saved display retained.");
-            else if("display_profile_conflict".equals(reason))nativeStatus("Published configuration conflict. Publish a new generation; saved display retained.");
-            else nativeStatus("Update pending: check connection, credential and device time. Saved display retained.");
+                nativeStatus(getString(R.string.mvp_access_expired));
+            else if(Set.of("unsupported_display_profile","display_assignment_refused").contains(reason))nativeStatus(getString(R.string.mvp_profile_refused));
+            else if("display_profile_conflict".equals(reason))nativeStatus(getString(R.string.mvp_profile_conflict));
+            else nativeStatus(getString(R.string.mvp_update_pending));
             ui.post(()->finishDelivery(false));}});
     }
     private long begin(){
         busy=true;long current=++token;state="loading";controls(false);
-        message.setText("Verifying saved offline publication…");if(active==null)message.setVisibility(View.VISIBLE);
+        message.setText(getString(R.string.mvp_verify_offline));if(active==null)message.setVisibility(View.VISIBLE);
         arm(current);update();return current;
     }
     private void arm(long current){
@@ -788,7 +869,7 @@ public final class StoredHarnessActivity extends Activity {
                     update();
                     worker.execute(()->{
                         boolean saved=false;
-                        if(delivery!=null&&delivery.confirmed())try{delivery.queueReady(selection.id(),selection.view().mode,session);network.execute(()->{try{delivery.flush();nativeStatus("Ready receipt delivered.");}catch(Exception pending){nativeStatus("Ready receipt queued for reconnect.");}});}catch(Exception queueFailure){nativeStatus("Ready receipt queue unavailable.");}
+                        if(delivery!=null&&delivery.confirmed())try{delivery.queueReady(selection.id(),selection.view().mode,session);network.execute(()->{try{delivery.flush();nativeStatus(getString(R.string.mvp_ready_delivered));}catch(Exception pending){nativeStatus(getString(R.string.mvp_ready_queued));}});}catch(Exception queueFailure){nativeStatus(getString(R.string.mvp_ready_queue_unavailable));}
                         try{if(alive(current)){store.saveReady(selection.id(),selection.view().mode,point->{if(!alive(current))throw new IOException("cancelled");});saved=true;}}catch(Exception e){Log.w("StoredHarness","receipt_pending");}
                         boolean confirmed=saved;
                         ui.post(()->{if(alive(current)){state=confirmed?"ready":"ready_receipt_pending";done();}});
@@ -822,14 +903,20 @@ public final class StoredHarnessActivity extends Activity {
         if(watchdog!=null)ui.removeCallbacks(watchdog);
         state=active==null?"failed":"ready_previous_retained";
         if(active==null){setDisplayOnly(false);visible=null;visibleMode=null;message.setText(mvpProfile()
-            ? "Нет сохранённого выпуска. Подключите устройство и синхронизируйте ленту."
+            ? getString(R.string.mvp_no_saved_release)
             : "No usable saved offline publication. Use a fixed fixture button or close and explicitly relaunch.");message.setVisibility(View.VISIBLE);}
         Log.w("StoredHarness",code);done();
     }
     private void controls(boolean enabled){installA.setEnabled(enabled);installB.setEnabled(enabled);kiosk.setEnabled(enabled);tv.setEnabled(enabled);}
     private void done(){busy=false;controls(true);update();snapshot();if("ready".equals(state))scheduleSoftware(0);}
-    private void update(){status.setText((mvpProfile()?"Kiosk · Лента":"DEVELOPMENT playback; admission unverified")
-        +"\nstate="+state+" selected="+selectedMode+"\nvisible="+(visible==null?"none":visible)+" mode="+visibleMode);}
+    private void update() {
+        if (mvpProfile()) {
+            status.setText(R.string.mvp_feed_title);
+            return;
+        }
+        status.setText("DEVELOPMENT playback; admission unverified\nstate="+state+" selected="+selectedMode
+            +"\nvisible="+(visible==null?"none":visible)+" mode="+visibleMode);
+    }
     private void snapshot(){
         String actualVisible=visible,actualState=state,actualMode=visibleMode;
         worker.execute(()->{

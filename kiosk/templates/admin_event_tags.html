@@ -1,8 +1,8 @@
-{% extends "base.html" %}
+{% extends "admin_base.html" %}
 
 {% block title %}{{ t("admin.tags") }}{% endblock %}
 
-{% block content %}
+{% block admin_content %}
 <section class="admin-panel admin-panel-wide">
     <p class="label">{{ t("admin.tags") }}</p>
     <h1>{{ event.title }}</h1>
@@ -34,6 +34,6 @@
 </section>
 {% endblock %}
 
-{% block scripts %}
+{% block admin_scripts %}
 <script src="{{ url_for('static', filename='js/admin_event_tags.js') }}"></script>
 {% endblock %}

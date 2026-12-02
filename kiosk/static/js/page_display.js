@@ -213,7 +213,52 @@
         ended: 15000, stalled: 8000, formWarning: 75000, formExpiry: 90000,
     });
 
-    function feedEntries(options, mode) {
+    const FEED_EN = Object.freeze({
+      "Без заголовка": "Untitled",
+      "Автор не указан": "Author not specified",
+      "Лента публикаций": "Feed",
+      "Управление лентой": "Feed controls",
+      "Обратная связь": "Feedback",
+      "Свернуть текст": "Collapse text",
+      "Читать текст": "Read more",
+      "Снять фиксацию": "Unpin",
+      "Зафиксировать": "Pin",
+      "Пауза": "Pause",
+      "Повторить": "Retry",
+      "Пуск": "Play",
+      "Без звука": "Mute",
+      "Вернуть звук": "Unmute",
+      "Видео недоступно. Нажмите «Повторить».": "Video unavailable. Select Retry.",
+      "Видео недоступно": "Video unavailable",
+      "Изображение недоступно": "Image unavailable",
+      "Публикаций пока нет": "No posts yet",
+      "Реакция недоступна без связи с сервером.": "Reactions require a server connection.",
+      "Реакция не подтверждена. Проверьте связь и попробуйте ещё раз.": "Reaction not confirmed. Check your connection and try again.",
+      "Через 15 секунд форма очистится.": "This form will clear in 15 seconds.",
+      "Сервер недоступен. Сообщение не отправлено.": "Server unavailable. Message not sent.",
+      "Сообщение отправлено.": "Message sent.",
+      "Сообщение не отправлено. Попробуйте ещё раз.": "Message not sent. Try again.",
+      "Продолжить показ": "Resume slideshow",
+      "Предыдущий пост": "Previous post",
+      "Следующий пост": "Next post",
+      "Сердечко": "Like",
+      "Смотреть видео": "Watch video",
+      "Уменьшить громкость": "Lower volume",
+      "Увеличить громкость": "Raise volume",
+      "Позиция видео": "Video position",
+      "Предыдущее изображение": "Previous image",
+      "Следующее изображение": "Next image",
+      "Полный экран": "Full screen",
+      "Закрыть видео": "Close video",
+      "Сообщение": "Message",
+      "Отправить": "Send",
+      "Закрыть": "Close",
+      "Вернуться к сообщению": "Keep editing",
+      "Удалить сообщение": "Discard message",
+      "Удалить набранное сообщение?": "Discard this message?"
+    });
+
+    function feedEntries(options, mode, t) {
         const labels = new Map((Array.isArray(options.tags) ? options.tags : [])
             .filter(isRecord).map((tag) => [eventIdentifier(tag.id), asText(tag.name)]));
         const seen = new Set();
@@ -243,8 +288,8 @@
             const short = asText(event.short_description);
             const full = asText(event.text) || asText(event.full_description) || asText(event.description) || short;
             return [{
-                id, title: asText(event.title, "Без заголовка"),
-                author: asText(event.author_name).trim() || "Автор не указан",
+                id, title: asText(event.title, t("Без заголовка")),
+                author: asText(event.author_name).trim() || t("Автор не указан"),
                 short: short || full, full, gallery: gallery.length ? gallery : (legacy ? [legacy.path] : []),
                 video, missingVideo: Boolean(event.video && !video),
                 tags: (Array.isArray(event.tag_ids) ? event.tag_ids.map((value) => labels.get(eventIdentifier(value)))
@@ -255,7 +300,10 @@
 
     function mountFeed(container, initial, documentObject) {
         const windowObject = documentObject.defaultView;
+        const locale = initial.locale === "en" ? "en" : "ru";
+        const t = (label) => locale === "en" ? (FEED_EN[label] || label) : label;
         const root = create(documentObject, "section", "kpd kfeed");
+        root.setAttribute("lang", locale);
         const content = create(documentObject, "div", "kfeed__content");
         const card = create(documentObject, "article", "kfeed__card");
         const title = create(documentObject, "h1", "kfeed__title");
@@ -295,13 +343,13 @@
         let failure = false;
         let suspended = false;
 
-        root.setAttribute("aria-label", "Лента публикаций");
-        footer.setAttribute("aria-label", "Управление лентой");
+        root.setAttribute("aria-label", t("Лента публикаций"));
+        footer.setAttribute("aria-label", t("Управление лентой"));
         description.setAttribute("tabindex", "0");
         status.setAttribute("role", "status");
         modal.setAttribute("role", "dialog");
         modal.setAttribute("aria-modal", "true");
-        modal.setAttribute("aria-label", "Обратная связь");
+        modal.setAttribute("aria-label", t("Обратная связь"));
 
         function listen(node, type, callback, options) {
             node.addEventListener(type, callback, options);
@@ -407,7 +455,7 @@
             description.textContent = entry ? (expandedText ? entry.full : entry.short) : "";
             description.setAttribute("data-expanded", String(expandedText));
             moreButton.setAttribute("aria-expanded", String(expandedText));
-            moreButton.textContent = expandedText ? "Свернуть текст" : "Читать текст";
+            moreButton.textContent = expandedText ? t("Свернуть текст") : t("Читать текст");
             setHidden(moreButton, !entry || mode === "tv" || (!expandedText && !entry.full));
             setHidden(description, !description.textContent);
         }
@@ -418,7 +466,7 @@
             const busy = Boolean(dialog || playing);
             previousButton.disabled = busy || entries.length < 2;
             nextButton.disabled = busy || entries.length < 2;
-            pinButton.textContent = pinned ? "Снять фиксацию" : "Зафиксировать";
+            pinButton.textContent = pinned ? t("Снять фиксацию") : t("Зафиксировать");
             pinButton.setAttribute("aria-pressed", String(pinned));
             likeButton.setAttribute("aria-pressed", String(Boolean(entry && likes.get(entry.id))));
             likeButton.textContent = entry && likes.get(entry.id) ? "♥" : "♡";
@@ -430,8 +478,8 @@
             setHidden(galleryControls, mode === "tv" || !entry || entry.gallery.length < 2);
             galleryCount.textContent = entry?.gallery.length ? (frame + 1) + " / " + entry.gallery.length : "";
             setHidden(controls, !manual);
-            playButton.textContent = playing ? "Пауза" : (manual?.phase === "error" ? "Повторить" : "Пуск");
-            muteButton.textContent = volume ? "Без звука" : "Вернуть звук";
+            playButton.textContent = playing ? t("Пауза") : (manual?.phase === "error" ? t("Повторить") : t("Пуск"));
+            muteButton.textContent = volume ? t("Без звука") : t("Вернуть звук");
             muteButton.setAttribute("aria-pressed", String(volume === 0));
             volumeText.textContent = volume + "%";
         }
@@ -606,12 +654,12 @@
             if (manual) {
                 manual.phase = "error";
                 manualPosition = Number(active.node.currentTime) || 0;
-                note("Видео недоступно. Нажмите «Повторить».");
+                note(t("Видео недоступно. Нажмите «Повторить»."));
                 refreshControls();
                 schedule();
             } else if (dialog || reading || pinned || inactive() || entries.length === 1) {
                 clearPlayer();
-                asset.replaceChildren(create(documentObject, "span", "kfeed__missing", "Видео недоступно"));
+                asset.replaceChildren(create(documentObject, "span", "kfeed__missing", t("Видео недоступно")));
                 schedule();
             } else {
                 showPost(index + 1);
@@ -677,7 +725,7 @@
                 asset.appendChild(node);
                 syncPlayback();
             } else if (entry?.missingVideo) {
-                asset.appendChild(create(documentObject, "span", "kfeed__missing", "Видео недоступно"));
+                asset.appendChild(create(documentObject, "span", "kfeed__missing", t("Видео недоступно")));
             } else if (entry?.gallery.length) {
                 const image = entry.gallery[frame] ? create(documentObject, "img", "kfeed__picture") : null;
                 if (image) {
@@ -686,12 +734,12 @@
                     image.setAttribute("src", entry.gallery[frame]);
                     image.addEventListener("error", () => {
                         if (image.parentNode === asset) {
-                            asset.replaceChildren(create(documentObject, "span", "kfeed__missing", "Изображение недоступно"));
+                            asset.replaceChildren(create(documentObject, "span", "kfeed__missing", t("Изображение недоступно")));
                         }
                     }, {once: true});
                     asset.appendChild(image);
                 } else {
-                    asset.appendChild(create(documentObject, "span", "kfeed__missing", "Изображение недоступно"));
+                    asset.appendChild(create(documentObject, "span", "kfeed__missing", t("Изображение недоступно")));
                 }
             }
             setHidden(stage, !entry || !entry.video && !entry.missingVideo && !entry.gallery.length);
@@ -711,7 +759,7 @@
         function renderPost() {
             const entry = current();
             card.setAttribute("data-post-id", entry?.id || "");
-            title.textContent = entry?.title || "Публикаций пока нет";
+            title.textContent = entry?.title || t("Публикаций пока нет");
             author.textContent = entry?.author || "";
             setHidden(author, !entry);
             tags.replaceChildren(...(entry?.tags || []).map((name) => create(documentObject, "li", "", name)));
@@ -829,7 +877,7 @@
             }
             activity();
             if (typeof options.visitor?.react !== "function") {
-                note("Реакция недоступна без связи с сервером.");
+                note(t("Реакция недоступна без связи с сервером."));
                 return;
             }
             let request;
@@ -857,7 +905,7 @@
                 note("");
             } catch (_) {
                 if (!destroyed && (!activeSession || activeSession === session)) {
-                    note("Реакция не подтверждена. Проверьте связь и попробуйте ещё раз.");
+                    note(t("Реакция не подтверждена. Проверьте связь и попробуйте ещё раз."));
                 }
             } finally {
                 if (request) {
@@ -875,7 +923,7 @@
             }
             formWarning.textContent = "";
             later("formWarn", FEED_TIMING.formWarning, () => {
-                formWarning.textContent = "Через 15 секунд форма очистится.";
+                formWarning.textContent = t("Через 15 секунд форма очистится.");
             });
             later("formExpire", FEED_TIMING.formExpiry, () => closeForm(true));
         }
@@ -931,7 +979,7 @@
             }
             warnForm();
             if (typeof options.visitor?.feedback !== "function") {
-                formStatus.textContent = "Сервер недоступен. Сообщение не отправлено.";
+                formStatus.textContent = t("Сервер недоступен. Сообщение не отправлено.");
                 return;
             }
             try {
@@ -951,11 +999,11 @@
                 if (formInput.value.trim() === value) {
                     formInput.value = "";
                 }
-                formStatus.textContent = "Сообщение отправлено.";
+                formStatus.textContent = t("Сообщение отправлено.");
                 box.request = null;
             } catch (_) {
                 if (!destroyed && dialog === box) {
-                    formStatus.textContent = "Сообщение не отправлено. Попробуйте ещё раз.";
+                    formStatus.textContent = t("Сообщение не отправлено. Попробуйте ещё раз.");
                 }
             } finally {
                 if (!destroyed && dialog === box) {
@@ -972,7 +1020,7 @@
         function apply(next, state) {
             options = isRecord(next) ? next : {};
             mode = normalizeMode(options.mode, options.page?.target);
-            entries = feedEntries(options, mode);
+            entries = feedEntries(options, mode, t);
             const selected = entries.findIndex((entry) => entry.id === state?.postId);
             index = Math.max(0, selected);
             pinned = mode === "kiosk" && selected >= 0 && state.pinned === true;
@@ -1020,32 +1068,32 @@
             }
         }
 
-        const moreButton = button("Читать текст", () => {
+        const moreButton = button(t("Читать текст"), () => {
             expandedText = !expandedText;
             displayDescription();
             activity();
         });
-        const pinButton = button("Зафиксировать", () => {
+        const pinButton = button(t("Зафиксировать"), () => {
             pinned = !pinned;
             activity();
         });
-        const continueButton = button("Продолжить показ", resumeCycle);
-        const previousButton = button("Предыдущий пост", () => showPost(index - 1, true));
-        const nextButton = button("Следующий пост", () => showPost(index + 1, true));
-        const likeButton = button("♡", react, "Сердечко");
-        const feedbackButton = button("Обратная связь", openForm);
-        const watchButton = button("Смотреть видео", manualPlay);
-        const playButton = button("Пуск", manualPlay);
-        const muteButton = button("Без звука", () => setVolume(volume ? 0 : lastVolume));
-        const volumeDown = button("−", () => setVolume(volume - 10), "Уменьшить громкость");
-        const volumeUp = button("+", () => setVolume(volume + 10), "Увеличить громкость");
+        const continueButton = button(t("Продолжить показ"), resumeCycle);
+        const previousButton = button(t("Предыдущий пост"), () => showPost(index - 1, true));
+        const nextButton = button(t("Следующий пост"), () => showPost(index + 1, true));
+        const likeButton = button("♡", react, t("Сердечко"));
+        const feedbackButton = button(t("Обратная связь"), openForm);
+        const watchButton = button(t("Смотреть видео"), manualPlay);
+        const playButton = button(t("Пуск"), manualPlay);
+        const muteButton = button(t("Без звука"), () => setVolume(volume ? 0 : lastVolume));
+        const volumeDown = button("−", () => setVolume(volume - 10), t("Уменьшить громкость"));
+        const volumeUp = button("+", () => setVolume(volume + 10), t("Увеличить громкость"));
         const volumeText = create(documentObject, "output", "kfeed__volume");
         const videoTime = create(documentObject, "output", "kfeed__time");
         const seek = create(documentObject, "input", "kfeed__seek");
         seek.type = "range";
         seek.min = "0";
         seek.step = "0.1";
-        seek.setAttribute("aria-label", "Позиция видео");
+        seek.setAttribute("aria-label", t("Позиция видео"));
         on(seek, "input", () => {
             if (player && manual && !seek.disabled) {
                 player.node.currentTime = Number(seek.value);
@@ -1059,10 +1107,10 @@
             activity();
             showFrame(frame + distance);
         };
-        append(galleryControls, button("←", () => stepImage(-1), "Предыдущее изображение"),
-            galleryCount, button("→", () => stepImage(1), "Следующее изображение"));
+        append(galleryControls, button("←", () => stepImage(-1), t("Предыдущее изображение")),
+            galleryCount, button("→", () => stepImage(1), t("Следующее изображение")));
         append(controls, playButton, seek, videoTime, muteButton, volumeDown, volumeText, volumeUp,
-            button("Полный экран", toggleFullscreen), button("Закрыть видео", closeVideo));
+            button(t("Полный экран"), toggleFullscreen), button(t("Закрыть видео"), closeVideo));
         append(stage, asset, galleryControls, controls);
         const copy = create(documentObject, "div", "kfeed__copy");
         append(copy, author, title, description, moreButton, tags);
@@ -1072,25 +1120,25 @@
 
         const formInput = create(documentObject, "textarea", "kfeed__form-input");
         formInput.maxLength = 1000;
-        formInput.setAttribute("aria-label", "Сообщение");
+        formInput.setAttribute("aria-label", t("Сообщение"));
         const formStatus = create(documentObject, "p", "", "");
         formStatus.setAttribute("role", "status");
         const formWarning = create(documentObject, "p", "", "");
         formWarning.setAttribute("role", "status");
         const formActions = create(documentObject, "div", "kfeed__form-actions");
-        const formSend = button("Отправить", sendFeedback);
-        const formClose = button("Закрыть", () => closeForm(false));
+        const formSend = button(t("Отправить"), sendFeedback);
+        const formClose = button(t("Закрыть"), () => closeForm(false));
         append(formActions, formSend, formClose);
         const discard = create(documentObject, "div", "kfeed__discard");
-        const discardKeep = button("Вернуться к сообщению", () => {
+        const discardKeep = button(t("Вернуться к сообщению"), () => {
             setHidden(discard, true);
             formInput.focus();
         });
-        const discardDrop = button("Удалить сообщение", () => closeForm(true));
-        append(discard, create(documentObject, "p", "", "Удалить набранное сообщение?"),
+        const discardDrop = button(t("Удалить сообщение"), () => closeForm(true));
+        append(discard, create(documentObject, "p", "", t("Удалить набранное сообщение?")),
             discardKeep, discardDrop);
         const formPanel = create(documentObject, "div", "kfeed__form");
-        append(formPanel, create(documentObject, "h2", "", "Обратная связь"),
+        append(formPanel, create(documentObject, "h2", "", t("Обратная связь")),
             formInput, formWarning, formStatus, formActions, discard);
         append(modal, formPanel);
         setHidden(modal, true);

@@ -22,7 +22,8 @@
             }
         }
         const target = data.page && typeof data.page.target === "string" ? data.page.target : "";
-        function mount(state, paused) {
+        function mount(state, paused, language) {
+            if (data.feed_version === 1) document.documentElement.lang = language === "en" ? "en" : "ru";
             window.kioskPage = window.KioskPageDisplay.mount(surface, {
                 page: data.page,
                 events: data.events,
@@ -30,15 +31,16 @@
                 mode: target.startsWith("tv-") ? "tv" : "kiosk",
                 media,
                 feed_version: data.feed_version,
-                feed_state: state
+                feed_state: state,
+                locale: document.documentElement.lang
             });
             if (paused) window.kioskPage.suspend();
             return Boolean(window.kioskPage);
         }
         if (data.feed_version === 1) {
-            window.startKioskFeed = (state, paused) => {
+            window.startKioskFeed = (state, paused, language) => {
                 delete window.startKioskFeed;
-                return mount(state, paused);
+                return mount(state, paused, language);
             };
         } else {
             mount(null, false);

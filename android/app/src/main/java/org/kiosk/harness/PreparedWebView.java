@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.json.JSONObject;
 import org.kiosk.harness.core.LocalView;
+import org.kiosk.harness.core.MvpLanguage;
 import org.kiosk.harness.core.OriginPolicy;
 
 /** One immutable view and one generation. No publication switching or page/native bridge. */
@@ -49,6 +50,7 @@ final class PreparedWebView {
     private final LocalView view;
     private final Completion completion;
     private final long generation;
+    private final String language;
     private boolean disposed, finished, probing, paused, frozen;
     private String feedState = "null";
     private final Runnable timeout = this::fail;
@@ -61,6 +63,7 @@ final class PreparedWebView {
         this.view = view;
         this.generation = generation;
         this.completion = completion;
+        language = MvpLanguage.enabled(activity) ? MvpLanguage.read(activity) : "ru";
         policy = new OriginPolicy(view);
         WebView.setWebContentsDebuggingEnabled(false);
         browser = factory.create(activity);
@@ -143,7 +146,8 @@ final class PreparedWebView {
                 if (disposed || finished || probing || !policy.navigate(url, "GET", true)) return;
                 probing = true;
                 String probe = view.feed
-                    ? "typeof window.startKioskFeed === 'function' && window.startKioskFeed(" + feedState + "," + paused + ")"
+                    ? "typeof window.startKioskFeed === 'function' && window.startKioskFeed("
+                        + feedState + "," + paused + "," + JSONObject.quote(language) + ")"
                     : DOM_PROBE;
                 browser.evaluateJavascript(probe, result -> {
                     if (disposed || finished) return;

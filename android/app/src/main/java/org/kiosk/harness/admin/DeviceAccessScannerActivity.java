@@ -1,5 +1,7 @@
 package org.kiosk.harness.admin;
 
+import org.kiosk.harness.R;
+
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
@@ -22,6 +24,7 @@ import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.QRCodeReader;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.kiosk.harness.publishing.DeviceAccessNative;
+import org.kiosk.harness.core.MvpLanguage;
 
 /** QR-only native preview. No browser camera, external scanner or network lookup. */
 @SuppressWarnings("deprecation") // Camera preview keeps the scanner independent of AndroidX and services.
@@ -38,6 +41,10 @@ public final class DeviceAccessScannerActivity extends Activity implements Surfa
     private Camera camera;
     private boolean foreground;
 
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(MvpLanguage.localized(base));
+    }
+
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         setResult(RESULT_CANCELED);
@@ -51,13 +58,13 @@ public final class DeviceAccessScannerActivity extends Activity implements Surfa
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         status = new TextView(this);
-        status.setText("Point the camera at the Kiosk device QR.");
+        status.setText(getString(R.string.mvp_point_camera));
         root.addView(status);
         SurfaceView preview = new SurfaceView(this);
         preview.getHolder().addCallback(this);
         root.addView(preview, new LinearLayout.LayoutParams(-1, 0, 1));
         Button cancel = new Button(this);
-        cancel.setText("Use manual entry");
+        cancel.setText(getString(R.string.mvp_manual_entry));
         cancel.setOnClickListener(v -> finish());
         root.addView(cancel);
         setContentView(root);

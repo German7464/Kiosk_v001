@@ -1,5 +1,7 @@
 package org.kiosk.harness.pairing;
 
+import org.kiosk.harness.R;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Typeface;
@@ -39,11 +41,11 @@ public final class PairingDialog implements AutoCloseable {
         qrHost=new FrameLayout(activity);root.addView(qrHost,new LinearLayout.LayoutParams(qrSize,qrSize));
         status=new TextView(activity);status.setAccessibilityLiveRegion(ViewGroup.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(status);
         TextView hint=new TextView(activity);
-        hint.setText("Scan with the phone camera, or open the server's /admin/devices/pair page and enter the code. Reviewing, signing in or looking up the code does not approve this device.");
+        hint.setText(activity.getString(R.string.mvp_pairing_hint));
         root.addView(hint);
         ScrollView scroll=new ScrollView(activity);scroll.addView(root);
-        dialog=new AlertDialog.Builder(activity).setTitle("Pair this device").setView(scroll)
-            .setNegativeButton("Close",null).setNeutralButton("Cancel request",null).setPositiveButton("Refresh",null).create();
+        dialog=new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.mvp_pair_device)).setView(scroll)
+            .setNegativeButton(activity.getString(R.string.mvp_close),null).setNeutralButton(activity.getString(R.string.mvp_cancel_request),null).setPositiveButton(activity.getString(R.string.mvp_refresh),null).create();
     }
     public void show(){
         dialog.setOnDismissListener(d->closed=true);
@@ -61,12 +63,12 @@ public final class PairingDialog implements AutoCloseable {
             String origin=payload.substring(0,payload.indexOf(PairingPayload.PATH));
             String visible=payload.substring(payload.indexOf("code=")+5);
             code.setText(visible);
-            code.setContentDescription("Manual pairing code "+visible);
-            facts.setText("Server: "+origin+"\nCode expires: "+TIME.format(Instant.ofEpochSecond(expiresAt)));
+            code.setContentDescription(dialog.getContext().getString(R.string.mvp_pairing_accessible_code, visible));
+            facts.setText(dialog.getContext().getString(R.string.mvp_pairing_code_facts, origin, TIME.format(Instant.ofEpochSecond(expiresAt))));
             if(changed){
                 qrHost.removeAllViews();
                 try{qrHost.addView(new QrCodeView(dialog.getContext(),payload),new FrameLayout.LayoutParams(-1,-1));}
-                catch(Exception refused){TextView fallback=new TextView(dialog.getContext());fallback.setText("QR unavailable; use the manual code.");qrHost.addView(fallback,new FrameLayout.LayoutParams(-1,-1));}
+                catch(Exception refused){TextView fallback=new TextView(dialog.getContext());fallback.setText(dialog.getContext().getString(R.string.mvp_pairing_qr_unavailable));qrHost.addView(fallback,new FrameLayout.LayoutParams(-1,-1));}
             }
         }
         return true;

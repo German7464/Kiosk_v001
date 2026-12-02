@@ -116,6 +116,15 @@ function prepare(options = {}) {
         byClass: (name) => find((node) => node.className?.split(" ").includes(name))};
 }
 
+test("offline feed language defaults to Russian and English leaves post text intact", () => {
+    const ru = prepare({locale: "unsupported"});
+    assert.ok(ru.button("Читать текст"));
+    const en = prepare({locale: "en", events: [{...textPost, title: "Обратная связь"}]});
+    assert.ok(en.button("Read more"));
+    assert.equal(en.find((node) => node.tagName === "h1").textContent, "Обратная связь");
+    assert.equal(en.find((node) => node.tagName === "section").getAttribute("lang"), "en");
+});
+
 test("TV advances through a timed gallery and the end of one muted video", () => {
     const view = prepare({mode: "tv"});
     assert.equal(view.post(), "1");

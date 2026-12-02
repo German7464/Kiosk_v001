@@ -19,6 +19,7 @@ from .connect import Connection, confirmed_time, public_input
 from .device_access import native_voucher
 from .onboarding import join_qr_text
 from .qr_pairing import pairing_url, qr_image
+from .language import LocalizedText, load_language, save_language, windows_text
 
 
 MESSAGES = {
@@ -71,7 +72,9 @@ class Window:
         self.admin_session = None
         self.maintenance_session = None
         self.updating = False
-        root.title('Kiosk — подключение Windows')
+        self.locale = load_language(connection.root)
+        os.environ['KIOSK_INTERFACE_LANGUAGE'] = self.locale
+        root.title(self._text('Kiosk — подключение Windows'))
         root.geometry(f'900x{min(850, root.winfo_screenheight() - 100)}')
         root.minsize(780, 550)
         root.protocol('WM_DELETE_WINDOW', self.close)
@@ -82,9 +85,9 @@ class Window:
         self.clock_checked = tk.BooleanVar()
         self.clock = tk.StringVar(value=datetime.now(timezone.utc).isoformat(timespec='seconds'))
         self.mode = tk.StringVar(value='tv')
-        self.status = tk.StringVar(value='Введите адрес и публичные данные от доверенного администратора.')
+        self.status = LocalizedText(self._text, 'Введите адрес и публичные данные от доверенного администратора.')
         self.code = tk.StringVar(value='—')
-        self.details = tk.StringVar(value='Публичные данные ещё не проверены.')
+        self.details = LocalizedText(self._text, 'Публичные данные ещё не проверены.')
         canvas = tk.Canvas(root, highlightthickness=0)
         scrollbar = ttk.Scrollbar(root, orient='vertical', command=canvas.yview)
         canvas.configure(yscrollcommand=scrollbar.set)
@@ -95,6 +98,10 @@ class Window:
         box.bind('<Configure>', lambda event: canvas.configure(scrollregion=canvas.bbox('all')))
         canvas.bind('<Configure>', lambda event: canvas.itemconfigure(content, width=event.width))
         root.bind('<MouseWheel>', lambda event: canvas.yview_scroll(-int(event.delta / 120), 'units'))
+        language_bar = ttk.Frame(box)
+        language_bar.pack(fill='x', pady=(0, 6))
+        ttk.Button(language_bar, text='Русский', command=lambda: self._set_language('ru')).pack(side='left')
+        ttk.Button(language_bar, text='English', command=lambda: self._set_language('en')).pack(side='left', padx=6)
         ttk.Label(box, text='Подключение к серверу Events', font=('Segoe UI', 16)).pack(anchor='w')
         row = ttk.Frame(box); row.pack(fill='x', pady=5)
         self.search_button = ttk.Button(row, text='Найти сервер в LAN', command=self.search)
@@ -176,8 +183,39 @@ class Window:
                           self.enroll_button, self.time_button, self.recover_button, self.run_button,
                           self.offline_button,
                           self.search_button, self.select_button, self.results, self.update_button]
+        self.language_widgets = tuple(
+            (widget, widget.cget('text')) for widget in self._widgets(box)
+            if isinstance(widget, (ttk.Label, ttk.Button, ttk.Checkbutton)) and widget.cget('text')
+        )
+        self._refresh_language()
         connection.start('inspect')
         root.after(100, self.tick)
+
+    @staticmethod
+    def _widgets(parent):
+        for child in parent.winfo_children():
+            yield child
+            yield from Window._widgets(child)
+
+    def _text(self, value):
+        return windows_text(self.locale, value)
+
+    def _refresh_language(self):
+        self.root.title(self._text('Kiosk — подключение Windows'))
+        for widget, label in self.language_widgets:
+            widget.configure(text=self._text(label))
+        self.status.retranslate()
+        self.details.retranslate()
+
+    def _set_language(self, language):
+        if self.locale == language:
+            return
+        if not save_language(self.connection.root, language):
+            self.status.set('Не удалось сохранить язык. Проверьте доступ к папке приложения.')
+            return
+        self.locale = language
+        os.environ['KIOSK_INTERFACE_LANGUAGE'] = language
+        self._refresh_language()
 
     def search(self):
         if self.saved or self.connection.busy:
@@ -559,7 +597,7 @@ class Window:
             else:
                 self.mode.set(action)
                 self.run(True)
-        self.recover_button.configure(text='Начать новую настройку' if self.restart_join else 'Восстановить сопряжение',
+        self.recover_button.configure(text=self._text('Начать новую настройку' if self.restart_join else 'Восстановить сопряжение'),
                                       state='normal' if not busy and (self.restart_join or self.facts.get('recovery')
                                             in ('expired', 'revoked_or_replaced')) else 'disabled')
         self.cancel_button.configure(state='normal' if busy or self.join_actions else 'disabled')

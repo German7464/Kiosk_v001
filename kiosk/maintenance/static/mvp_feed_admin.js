@@ -1,6 +1,7 @@
 "use strict";
 
 (() => {
+  const t = (ru, en) => window.mvpText?.(en, ru) ?? ru;
   const form = el("feed-draft");
   if (!form) return;
   const status = el("feed-state");
@@ -11,15 +12,15 @@
   const confirmation = el("feed-configure-confirmation");
   let editing = null, mediaPaths = [], busy = false, canReady = false, account = null, epoch = 0;
   const errors = {
-    draft_version_conflict: "Черновик изменился. Текст в форме сохранён. Откройте свежую версию в списке.",
-    native_session_required: "Войдите на доверенном устройстве.",
-    feed_targets_not_configured: "Подключите экраны к ленте из профиля администратора.",
-    video_tools_unavailable: "Инструменты подготовки видео не настроены на сервере.",
-    media_queue_full: "Очередь подготовки медиа заполнена. Повторите позже.",
+    draft_version_conflict: () => t("Черновик изменился. Текст в форме сохранён. Откройте свежую версию в списке.", "The draft changed. Your text remains in the form. Open the latest version in the list."),
+    native_session_required: () => t("Войдите на доверенном устройстве.", "Sign in on a trusted device."),
+    feed_targets_not_configured: () => t("Подключите экраны к ленте из профиля администратора.", "Connect screens to the feed using an administrator account."),
+    video_tools_unavailable: () => t("Инструменты подготовки видео не настроены на сервере.", "Video tools are not configured on the server."),
+    media_queue_full: () => t("Очередь подготовки медиа заполнена. Повторите позже.", "The media queue is full. Try again later."),
   };
   const note = value => { status.textContent = value; };
   const checkSession = owner => { if (owner !== epoch) throw new Error("session_changed"); };
-  const refused = error => note(errors[error.message] || `Операция не выполнена (${error.message}).`);
+  const refused = error => note(Object.hasOwn(errors, error.message) ? errors[error.message]() : `${t("Операция не выполнена", "Action failed")} (${error.message}).`);
   const video = path => path.endsWith(".mp4");
   function updateControls() {
     for (const control of form.elements) control.disabled = busy || (control === ready && !canReady);
@@ -51,14 +52,14 @@
       const view = document.createElement(video(path) ? "video" : "img");
       view.src = "/api/feed/preview/" + encodeURIComponent(path.split("/").pop());
       if (video(path)) { view.controls = true; view.preload = "metadata"; }
-      else view.alt = `Изображение ${index + 1}`;
+      else view.alt = `${t("Изображение ", "Image ")}${index + 1}`;
       row.append(view);
-      if (index > 0) row.append(button("Раньше", () => {
+      if (index > 0) row.append(button(t("Раньше", "Move earlier"), () => {
         [mediaPaths[index - 1], mediaPaths[index]] = [mediaPaths[index], mediaPaths[index - 1]];
         setReady(false);
         showMedia();
       }));
-      row.append(button("Удалить", () => {
+      row.append(button(t("Удалить", "Remove"), () => {
         mediaPaths.splice(index, 1);
         setReady(false);
         showMedia();
@@ -87,7 +88,7 @@
     data.objects.forEach(item => {
       const node = document.createElement("li");
       node.append(button(item.payload.title, () => { if (!busy) edit(item); }));
-      if (item.ready) node.append(document.createTextNode(" · Готов"));
+      if (item.ready) node.append(document.createTextNode(t(" · Готов", " · Ready")));
       list.append(node);
     });
     updateControls();
@@ -98,7 +99,7 @@
     note(success);
     try { await load(owner); }
     catch {
-      if (owner === epoch) note(success + " Не удалось обновить список. Нажмите «Показать черновики».");
+      if (owner === epoch) note(success + t(" Не удалось обновить список. Нажмите «Показать черновики».", " Could not refresh the list. Select Show drafts."));
     }
   }
 
@@ -109,16 +110,16 @@
     const route = "/api/feed/uploads/" + encodeURIComponent(setup.id);
     for (let offset = 0; offset < file.size;) {
       const bytes = file.slice(offset, offset + setup.chunk_bytes);
-      const result = await api(route, bytes, "POST", offset, () => note("Ожидаем продолжение загрузки"));
+      const result = await api(route, bytes, "POST", offset, () => note(t("Ожидаем продолжение загрузки", "Waiting to resume upload")));
       checkSession(owner);
       if (result.received !== offset + bytes.size) throw new Error("media_chunk_position");
       offset = result.received;
-      note(`Загружено ${Math.floor(100 * offset / file.size)}%`);
+      note(`${t("Загружено ", "Uploaded ")}${Math.floor(100 * offset / file.size)}%`);
     }
     let result = await api(route + "/finish", {});
     checkSession(owner);
     while (result.state === "processing") {
-      note(isVideo ? "Готовим видео" : "Готовим изображение");
+      note(isVideo ? t("Готовим видео", "Preparing video") : t("Готовим изображение", "Preparing image"));
       await new Promise(finish => setTimeout(finish, 1800));
       checkSession(owner);
       result = await api(route);
@@ -135,7 +136,7 @@
     const uploadsVideo = files.some(file => /\.mp4$/i.test(file.name));
     if ((uploadsVideo && (files.length !== 1 || mediaPaths.length))
         || (!uploadsVideo && (mediaPaths.some(video) || mediaPaths.length + files.length > 3))) {
-      note("Выберите до трёх изображений или одно видео.");
+      note(t("Выберите до трёх изображений или одно видео.", "Choose up to three images or one video."));
       return;
     }
     setBusy(true);
@@ -147,7 +148,7 @@
         setReady(false);
         showMedia();
       }
-      note("Медиа готово. Сохраните черновик.");
+      note(t("Медиа готово. Сохраните черновик.", "Media is ready. Save the draft."));
     } catch (error) { if (owner === epoch) refused(error); }
     finally { setBusy(false); }
   });
@@ -185,7 +186,7 @@
       checkSession(owner);
       editing = {id, version: result.version_number, payload, ready: false};
       setReady(true);
-      await reloadAfterAction(owner, "Черновик сохранён.");
+      await reloadAfterAction(owner, t("Черновик сохранён.", "Draft saved."));
     } catch (error) { if (owner === epoch) refused(error); }
     finally { setBusy(false); }
   });
@@ -198,7 +199,7 @@
       checkSession(owner);
       editing.ready = true;
       setReady(false);
-      await reloadAfterAction(owner, "Можно публиковать.");
+      await reloadAfterAction(owner, t("Можно публиковать.", "Ready to publish."));
     } catch (error) { if (owner === epoch) refused(error); }
     finally { setBusy(false); }
   });
@@ -217,11 +218,11 @@
         link.href = "/editor/pages/target-preview?" + new URLSearchParams({
           device: target.device_id, target: target.projection, revision_sha256: result.plan.revision_sha256,
         });
-        link.textContent = `${target.mode === "tv" ? "ТВ" : "Киоск"} · ${target.profile_id} · ${target.device_id}`;
+        link.textContent = `${target.mode === "tv" ? t("ТВ", "TV") : t("Киоск", "Kiosk")} · ${target.profile_id} · ${target.device_id}`;
         node.append(link);
         targets.append(node);
       }
-      if (!result.targets.length) note("Подключите экраны с версией MVP.");
+      if (!result.targets.length) note(t("Подключите экраны с версией MVP.", "Connect screens running the MVP."));
     } catch (error) { refused(error); }
   });
   el("feed-inbox-load").addEventListener("click", async () => {
@@ -248,7 +249,7 @@
       const result = await api("/api/feed/configure", {});
       checkSession(owner);
       confirmation.hidden = true;
-      note(`Настроено экранов: ${result.targets}`);
+      note(`${t("Настроено экранов: ", "Screens connected: ")}${result.targets}`);
     } catch (error) { if (owner === epoch) refused(error); }
     finally {
       setBusy(false);

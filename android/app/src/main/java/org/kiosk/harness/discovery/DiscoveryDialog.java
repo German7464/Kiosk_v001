@@ -1,5 +1,7 @@
 package org.kiosk.harness.discovery;
 
+import org.kiosk.harness.R;
+
 import android.app.*;
 import android.os.*;
 import android.widget.*;
@@ -28,27 +30,27 @@ public final class DiscoveryDialog implements AutoCloseable {
     public void show(String savedOrigin){
         LinearLayout root=new LinearLayout(activity);root.setOrientation(LinearLayout.VERTICAL);
         address=new EditText(activity);address.setSingleLine(true);address.setHint("https://server:port");address.setText(savedOrigin);root.addView(address);
-        status=new TextView(activity);status.setText("LAN results are untrusted hints. Enter an address manually or search.");root.addView(status);
-        find=new Button(activity);find.setText("Search LAN");root.addView(find);find.setOnClickListener(v->start());
-        Button cancel=new Button(activity);cancel.setText("Cancel search");root.addView(cancel);cancel.setOnClickListener(v->{cancelSearch();results.removeAllViews();status.setText("Search cancelled. Enter address manually or search again.");});
+        status=new TextView(activity);status.setText(activity.getString(R.string.mvp_search_help));root.addView(status);
+        find=new Button(activity);find.setText(activity.getString(R.string.mvp_search_lan));root.addView(find);find.setOnClickListener(v->start());
+        Button cancel=new Button(activity);cancel.setText(activity.getString(R.string.mvp_cancel_search));root.addView(cancel);cancel.setOnClickListener(v->{cancelSearch();results.removeAllViews();status.setText(activity.getString(R.string.mvp_search_cancelled));});
         results=new LinearLayout(activity);results.setOrientation(LinearLayout.VERTICAL);ScrollView scroll=new ScrollView(activity);scroll.addView(results);root.addView(scroll,new LinearLayout.LayoutParams(-1,300));
-        dialog=new AlertDialog.Builder(activity).setTitle("Server address / LAN search").setView(root).setNegativeButton("Close",null).setPositiveButton("Use address",null).create();
+        dialog=new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.mvp_server_address_search)).setView(root).setNegativeButton(activity.getString(R.string.mvp_close),null).setPositiveButton(activity.getString(R.string.mvp_use_address),null).create();
         dialog.setOnDismissListener(d->close());dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{String exact=DiscoveryProtocol.origin(address.getText().toString());close();selected.accept(exact);}catch(Exception refused){status.setText("Enter an exact HTTPS origin with explicit port.");}});
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{String exact=DiscoveryProtocol.origin(address.getText().toString());close();selected.accept(exact);}catch(Exception refused){status.setText(activity.getString(R.string.mvp_exact_https));}});
     }
     private void cancelSearch(){generation++;if(search!=null){search.close();search=null;}if(find!=null)find.setEnabled(true);}
     private void start(){
-        if(closed||search!=null)return;results.removeAllViews();long current=++generation;search=new DiscoverySearch();DiscoverySearch owned=search;find.setEnabled(false);status.setText("Searching active LAN…");
+        if(closed||search!=null)return;results.removeAllViews();long current=++generation;search=new DiscoverySearch();DiscoverySearch owned=search;find.setEnabled(false);status.setText(activity.getString(R.string.mvp_searching));
         worker.execute(()->{try{
             var outcome=backend.run(owned);var found=outcome.result();
             ui.post(()->{if(closed||generation!=current)return;search=null;find.setEnabled(true);
-                status.setText(outcome.network()+"\n"+found.hints().size()+" untrusted results; queries="+found.sent()+" inputs="+found.inputs()+" duration="+found.millis()+"ms. Select explicitly or enter address manually.");
+                status.setText(activity.getString(R.string.mvp_search_results, outcome.network(), found.hints().size()));
                 android.util.Log.i("KioskDiscovery","network="+outcome.network()+" queries="+found.sent()+" inputs="+found.inputs()+" results="+found.hints().size()+" millis="+found.millis());
                 android.util.Log.i("KioskDiscovery","query_base64="+found.queryBase64());
                 for(var packet:found.received())android.util.Log.i("KioskDiscovery","reply_source="+packet.source()+":"+packet.port()+" reply_base64="+packet.base64());
-                for(var hint:found.hints()){Button row=new Button(activity);row.setAllCaps(false);row.setText(hint.label()+"\n"+hint.origin());results.addView(row);row.setOnClickListener(v->{cancelSearch();address.setText(hint.origin());status.setText("Untrusted address selected. Use address to check independent authority; saved registration is retained.");});}
+                for(var hint:found.hints()){Button row=new Button(activity);row.setAllCaps(false);row.setText(hint.label()+"\n"+hint.origin());results.addView(row);row.setOnClickListener(v->{cancelSearch();address.setText(hint.origin());status.setText(activity.getString(R.string.mvp_untrusted_selected));});}
             });
-        }catch(Exception failure){ui.post(()->{if(closed||generation!=current)return;search=null;find.setEnabled(true);status.setText("LAN unavailable: "+(failure instanceof SecurityException?"network permission denied":"check active Wi-Fi/Ethernet IPv4 and broadcast policy")+". Enter address manually.");});}});
+        }catch(Exception failure){ui.post(()->{if(closed||generation!=current)return;search=null;find.setEnabled(true);status.setText(activity.getString(R.string.mvp_lan_unavailable, activity.getString(failure instanceof SecurityException ? R.string.mvp_permission_denied : R.string.mvp_network_check)));});}});
     }
     public void close(){if(closed)return;closed=true;cancelSearch();worker.shutdownNow();if(dialog!=null)dialog.dismiss();}
 }

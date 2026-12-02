@@ -1,7 +1,7 @@
-{% extends "base.html" %}
+{% extends "admin_base.html" %}
 {% macro tr(en, ru, de) -%}{{ ru if active_language == 'ru' else de if active_language == 'de' else en }}{%- endmacro %}
 {% block title %}{{ tr('Pair a device', 'Сопряжение устройства', 'Gerät koppeln') }}{% endblock %}
-{% block content %}
+{% block admin_content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_delivery.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_pair.css') }}">
 <section class="admin-panel pair-panel" id="pair-panel">
@@ -76,4 +76,4 @@
 } %}
 <script type="application/json" id="pair-messages">{{ pair_messages|tojson }}</script>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/admin_pair.js') }}"></script>{% endblock %}
+{% block admin_scripts %}<script src="{{ url_for('static', filename='js/admin_pair.js') }}"></script>{% endblock %}

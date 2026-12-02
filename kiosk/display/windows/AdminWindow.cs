@@ -32,6 +32,7 @@ public sealed class AdminWindow : Form {
     readonly Uri origin;
     readonly string profile, browserDirectory, displayProfile, statusPath;
     readonly bool maintenance;
+    readonly string locale = Environment.GetEnvironmentVariable("KIOSK_INTERFACE_LANGUAGE") == "en" ? "en" : "ru";
     readonly string maintenanceRoot, publisherWorker;
     readonly MaintenanceSettings maintenanceSettings;
     readonly bool deviceAccessOnly;
@@ -168,7 +169,12 @@ public sealed class AdminWindow : Form {
                 cleanup = "profile_data_deleted_on_start";
             } catch { cleanup = "profile_data_cleanup_pending"; }
         }
-        Text = maintenance ? "Kiosk — обслуживание страниц" : "Kiosk — администрирование";
+        Text = maintenance ? Localized("Kiosk — publishing", "Kiosk — публикация") :
+            Localized("Kiosk — administration", "Kiosk — администрирование");
+        retryButton.Text = Localized("Retry", "Повторить");
+        backButton.Text = Localized("Back", "Назад");
+        reloadButton.Text = Localized("Reload", "Обновить");
+        homeButton.Text = Localized("Home", "Главная");
         Width = 1180; Height = 820;
         MinimumSize = new System.Drawing.Size(760, 520);
         StartPosition = FormStartPosition.CenterScreen;
@@ -211,6 +217,8 @@ public sealed class AdminWindow : Form {
         if (!Uri.TryCreate(value, UriKind.Absolute, out uri)) return "";
         return uri.AbsolutePath;
     }
+
+    string Localized(string en, string ru) { return locale == "en" ? en : ru; }
 
     void Report(string stateValue) {
         string temporary = Path.Combine(profile, ".admin-status-" + Guid.NewGuid().ToString("N"));
@@ -447,6 +455,11 @@ public sealed class AdminWindow : Form {
                 ShowBanner("Встроенный просмотр остановился. Закройте и откройте администрирование снова.", false);
                 Status();
             };
+            var json = new JavaScriptSerializer();
+            string webOrigin = json.Serialize(origin.GetLeftPart(UriPartial.Authority));
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "if (window === window.top && location.origin === " + webOrigin + ") " +
+                "Object.defineProperty(window, '__kioskInterfaceLanguage', {value:'" + locale + "'});");
             await ObserveSecurity();
             state = "navigating"; Status();
             core.Navigate(voucher.Length != 0 ? origin.AbsoluteUri + "device-access/open#voucher=" + voucher
@@ -956,7 +969,7 @@ public sealed class AdminWindow : Form {
         Dictionary<string, object> body;
         if (reviewProjection == null || terminal) {
             body = new Dictionary<string, object>();
-            body["version"] = 1; body["state"] = reviewState; body["locale"] = "en";
+            body["version"] = 1; body["state"] = reviewState;
             body["plan"] = null; body["targets"] = new object[0]; body["included"] = new object[0];
             body["excluded"] = new object[0]; body["package_files"] = new object[0];
             body["counts"] = new Dictionary<string, object> {
@@ -966,6 +979,7 @@ public sealed class AdminWindow : Form {
             body = new Dictionary<string, object>(reviewProjection.Body);
             body["state"] = reviewState;
         }
+        body["locale"] = locale;
         body["result"] = ResultBody();
         var serializer = new JavaScriptSerializer { MaxJsonLength = 3 * 1024 * 1024, RecursionLimit = 32 };
         return Encoding.UTF8.GetBytes(serializer.Serialize(body));

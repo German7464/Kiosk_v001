@@ -1,5 +1,7 @@
 package org.kiosk.harness.admin;
 
+import org.kiosk.harness.R;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -46,6 +48,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.kiosk.harness.delivery.DeliveryClient;
+import org.kiosk.harness.core.MvpLanguage;
 import org.kiosk.harness.delivery.JoinOnboarding;
 import org.kiosk.harness.publishing.DeviceAccessNative;
 import org.kiosk.harness.publishing.KeystorePublisherKey;
@@ -113,12 +116,17 @@ public class AdminActivity extends Activity {
     private byte[] projectionBytes;
     private boolean reviewActive, reviewBusy;
     private boolean reviewEntryStarted, reviewEntryCommitted;
-    private final String reviewLocale = "en";
+    private String reviewLocale;
 
     protected boolean maintenanceMode() { return false; }
 
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(MvpLanguage.localized(base));
+    }
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        reviewLocale = MvpLanguage.read(this);
         // Required before any other android.webkit call in this process.
         try {
             WebView.setDataDirectorySuffix(maintenanceMode() ? "maintenance" : "admin");
@@ -143,7 +151,7 @@ public class AdminActivity extends Activity {
         try {
             policy = new AdminNavigationPolicy(origin);
         } catch (IllegalArgumentException unsafe) {
-            blockedScreen("The saved server origin is not a safe administration origin.");
+            blockedScreen(getString(R.string.mvp_unsafe_admin_origin));
             return;
         }
         buildUi();
@@ -187,13 +195,13 @@ public class AdminActivity extends Activity {
         try {
             policy = new AdminNavigationPolicy(maintenance);
         } catch (IllegalArgumentException unsafe) {
-            blockedScreen("The saved Maintenance origin is not a safe exact HTTPS origin.");
+            blockedScreen(getString(R.string.mvp_unsafe_maintenance_origin));
             return;
         }
         try {
             maintenancePolicy = new MaintenanceNavigationPolicy(maintenance, contentOrigin);
         } catch (IllegalArgumentException unsafe) {
-            blockedScreen("The saved Maintenance origin is not a safe exact HTTPS origin.");
+            blockedScreen(getString(R.string.mvp_unsafe_maintenance_origin));
             return;
         }
         origin = maintenance;
@@ -251,39 +259,39 @@ public class AdminActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText(maintenanceMode() ? "Maintenance" : "Administration");
+        title.setText(maintenanceMode() ? getString(R.string.mvp_maintenance) : getString(R.string.mvp_administration));
         title.setTextSize(18);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (maintenanceMode()) {
             Button reload = new Button(this);
-            reload.setText("Reload");
+            reload.setText(getString(R.string.mvp_reload));
             reload.setOnClickListener(view -> loadWithDeviceAccess());
             bar.addView(reload);
             if(joinedProfile){
                 Button certificate=new Button(this);
-                certificate.setText("CA setup");
+                certificate.setText(getString(R.string.mvp_ca_setup));
                 certificate.setOnClickListener(view->caSetup.beginVerified(maintenanceCa,origin));
                 bar.addView(certificate);
             }
         } else {
             Button pageRelease = new Button(this);
-            pageRelease.setText("Page release");
+            pageRelease.setText(getString(R.string.mvp_page_release));
             pageRelease.setOnClickListener(view -> startActivity(new Intent(this, Maintenance.class)));
             bar.addView(pageRelease);
             Button pairing = new Button(this);
-            pairing.setText("Pairing");
+            pairing.setText(getString(R.string.mvp_pairing));
             pairing.setOnClickListener(view -> load(ENTRY));
             bar.addView(pairing);
             Button certificate = new Button(this);
-            certificate.setText("CA setup");
+            certificate.setText(getString(R.string.mvp_ca_setup));
             certificate.setOnClickListener(view -> caSetup.begin(delivery.confirmedPublicCa(), origin));
             bar.addView(certificate);
             signOut = new Button(this);
-            signOut.setText("Sign out");
+            signOut.setText(getString(R.string.mvp_sign_out));
             bar.addView(signOut);
         }
         Button close = new Button(this);
-        close.setText("Close");
+        close.setText(getString(R.string.mvp_close));
         bar.addView(close);
         root.addView(bar);
 
@@ -294,8 +302,8 @@ public class AdminActivity extends Activity {
 
         notice = new TextView(this);
         notice.setText(maintenanceMode()
-                ? "Checking the trusted Maintenance server and certificate..."
-                : "Checking the trusted server and certificate...");
+                ? getString(R.string.mvp_check_maintenance)
+                : getString(R.string.mvp_check_server));
         root.addView(notice);
 
         FrameLayout content = new FrameLayout(this);
@@ -312,10 +320,10 @@ public class AdminActivity extends Activity {
         errorText.setGravity(Gravity.CENTER);
         panel.addView(errorText, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         Button retry = new Button(this);
-        retry.setText("Retry");
+        retry.setText(getString(R.string.mvp_retry));
         panel.addView(retry);
         Button exit = new Button(this);
-        exit.setText(maintenanceMode() ? "Exit Maintenance" : "Exit administration");
+        exit.setText(maintenanceMode() ? getString(R.string.mvp_exit_maintenance) : getString(R.string.mvp_exit_administration));
         panel.addView(exit);
         errorPanel = panel;
         errorPanel.setVisibility(View.GONE);
@@ -370,7 +378,7 @@ public class AdminActivity extends Activity {
         message.setGravity(Gravity.CENTER);
         root.addView(message, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         Button close = new Button(this);
-        close.setText("Close");
+        close.setText(getString(R.string.mvp_close));
         close.setOnClickListener(view -> finish());
         root.addView(close);
         setContentView(root);
@@ -384,13 +392,13 @@ public class AdminActivity extends Activity {
             return;
         }
         final long current = ++generation;
-        notice.setText("Checking the trusted server and certificate...");
+        notice.setText(getString(R.string.mvp_check_server));
         worker.execute(() -> {
             String failure = null;
             try {
                 delivery.checkAdminAvailability();
             } catch (Exception rejected) {
-                failure = "The trusted server, certificate chain, hostname or device clock could not be validated.";
+                failure = getString(R.string.mvp_cannot_validate_server);
             }
             final String result = failure;
             ui.post(() -> {
@@ -497,16 +505,23 @@ public class AdminActivity extends Activity {
                     : policy != null && policy.navigation(url);
                 if (!allowed) {
                     parent.stopLoading();
-                    flash("Navigation outside the trusted server was blocked.");
+                    flash(getString(R.string.mvp_navigation_refused));
                 }
             }
             @Override public void onPageFinished(WebView parent, String url) {
                 if (closing) return;
+                boolean allowed = maintenanceMode()
+                    ? maintenancePolicy != null && maintenancePolicy.navigation(url)
+                    : policy != null && policy.navigation(url);
+                if (allowed && url.equals(parent.getUrl()) && MvpLanguage.enabled(AdminActivity.this)) {
+                    parent.evaluateJavascript("window.dispatchEvent(new CustomEvent('kiosk:mvp-language', {detail:"
+                        + org.json.JSONObject.quote(reviewLocale) + "}))", null);
+                }
                 pageReady = true;
                 readyEpoch = pageEpoch;
                 if (maintenanceMode()) {
                     address.setText(Uri.parse(url).buildUpon().fragment(null).build().toString());
-                    notice.setText("Connected to the trusted Maintenance server.");
+                    notice.setText(getString(R.string.mvp_connected_maintenance));
                     if (!errorShown) hideError();
                     return;
                 }
@@ -522,12 +537,12 @@ public class AdminActivity extends Activity {
                     return;
                 }
                 address.setText(url);
-                notice.setText(policy.isLogin(url) ? "Server sign-in is required." : "Connected to the trusted server.");
+                notice.setText(policy.isLogin(url) ? getString(R.string.mvp_server_signin_required) : getString(R.string.mvp_connected_server));
                 if (!errorShown) hideError();
             }
             @Override public void onReceivedError(WebView parent, WebResourceRequest request, WebResourceError error) {
                 if (!closing && request.isForMainFrame()) {
-                    showError("The trusted server is unavailable or the page could not be loaded.");
+                    showError(getString(R.string.mvp_server_unavailable));
                 }
             }
             @Override public void onReceivedHttpError(WebView parent, WebResourceRequest request, WebResourceResponse error) {
@@ -564,7 +579,7 @@ public class AdminActivity extends Activity {
         blocked++;
         if (mainFrame) flash(maintenanceMode()
                 ? "Navigation outside the trusted Maintenance server was blocked."
-                : "Navigation outside the trusted server was blocked.");
+                : getString(R.string.mvp_navigation_refused));
         return true;
     }
 
@@ -599,8 +614,8 @@ public class AdminActivity extends Activity {
             | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         code.setSaveEnabled(false);
         code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(14)});
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Enter Kiosk device code").setView(code)
-            .setNegativeButton("Cancel", null).setPositiveButton("Use code", null).create();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(getString(R.string.mvp_enter_device_code)).setView(code)
+            .setNegativeButton(getString(R.string.mvp_cancel), null).setPositiveButton("Use code", null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String entered = code.getText().toString();
@@ -650,7 +665,7 @@ public class AdminActivity extends Activity {
             PageHandoffPolicy.Accepted accepted = PageHandoffPolicy.accept(current,
                     request.isForMainFrame(), request.hasGesture(), request.getUrl().toString(),
                     contentOrigin, origin, System.currentTimeMillis() / 1000L);
-            notice.setText("Opening the exact bundled page review...");
+            notice.setText(getString(R.string.mvp_exact_review_opening));
             worker.execute(() -> startLocalReview(accepted.uri()));
         } catch (Exception refusal) {
             blocked++;
@@ -686,11 +701,11 @@ public class AdminActivity extends Activity {
             PageHandoffPolicy.Accepted accepted = PageHandoffPolicy.acceptEditor(current,
                     request.isForMainFrame(), request.hasGesture(), request.getUrl().toString(),
                     contentOrigin, origin, System.currentTimeMillis() / 1000L);
-            notice.setText("Opening the trusted page editor...");
+            notice.setText(getString(R.string.mvp_trusted_editor_opening));
             worker.execute(() -> startEditorOpen(accepted.uri()));
         } catch (Exception refusal) {
             blocked++;
-            notice.setText("Page editor link refused by the local page, origin or gesture check.");
+            notice.setText(getString(R.string.mvp_editor_refused));
         }
         return true;
     }
@@ -701,7 +716,7 @@ public class AdminActivity extends Activity {
             pageReview.openEditor(handoff, System.currentTimeMillis() / 1000L);
             runOnUiThread(() -> {
                 if (closing) return;
-                notice.setText("Page editor admission opened. Loading the shared Pages view.");
+                notice.setText(getString(R.string.mvp_editor_admitted));
                 load("/pages");
             });
         } catch (Exception failure) {
@@ -728,7 +743,7 @@ public class AdminActivity extends Activity {
     private void showReview(byte[] projection) {
         if (closing) return;
         if (reviewAssets == null || projection == null) {
-            notice.setText("The bundled review assets are unavailable. Nothing can be confirmed.");
+            notice.setText(getString(R.string.mvp_review_assets_missing));
             return;
         }
         projectionBytes = projection;
@@ -743,7 +758,7 @@ public class AdminActivity extends Activity {
         if (errorPanel != null) errorPanel.setVisibility(View.GONE);
         reviewView.setVisibility(View.VISIBLE);
         address.setText(ReviewNavigation.INDEX);
-        notice.setText("Exact local review. Nothing is signed until you confirm here.");
+        notice.setText(getString(R.string.mvp_review_confirm_here));
         reviewView.loadUrl(ReviewNavigation.INDEX);
     }
 
@@ -773,7 +788,7 @@ public class AdminActivity extends Activity {
         settings.setSaveFormData(false);
         view.setBackgroundColor(Color.WHITE);
         view.setDownloadListener((url, userAgent, disposition, mime, length) ->
-            notice.setText("Downloads are blocked in the local review."));
+            notice.setText(getString(R.string.mvp_review_download_blocked)));
         view.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest request) { request.deny(); }
             @Override public boolean onCreateWindow(WebView parent, boolean dialog, boolean gesture,
@@ -813,7 +828,7 @@ public class AdminActivity extends Activity {
             @Override public void onReceivedSslError(WebView parent, SslErrorHandler handler,
                     SslError error) {
                 handler.cancel();
-                notice.setText("Local review TLS refused; nothing was signed.");
+                notice.setText(getString(R.string.mvp_review_tls_refused));
             }
             @Override public void onReceivedHttpAuthRequest(WebView parent, HttpAuthHandler handler,
                     String host, String realm) { handler.cancel(); }
@@ -821,7 +836,7 @@ public class AdminActivity extends Activity {
                     ClientCertRequest request) { request.cancel(); }
             @Override public boolean onRenderProcessGone(WebView parent,
                     RenderProcessGoneDetail detail) {
-                notice.setText("The local review process stopped. Nothing extra was signed.");
+                notice.setText(getString(R.string.mvp_review_stopped));
                 return true;
             }
         });
@@ -856,7 +871,7 @@ public class AdminActivity extends Activity {
                 return true;
             default:
                 blocked++;
-                notice.setText("Blocked a navigation outside the bundled local review.");
+                notice.setText(getString(R.string.mvp_review_navigation_blocked));
                 return true;
         }
     }
@@ -1005,7 +1020,7 @@ public class AdminActivity extends Activity {
             reviewView = null;
         }
         if (browser != null) browser.setVisibility(View.VISIBLE);
-        notice.setText("Returned to Maintenance. The server session is preserved.");
+        notice.setText(getString(R.string.mvp_back_to_maintenance));
         load(MAINTENANCE_ENTRY);
     }
 
@@ -1021,10 +1036,10 @@ public class AdminActivity extends Activity {
     private void confirmLogout() {
         if (logoutPending || closing) return;
         new AlertDialog.Builder(this)
-            .setTitle("Sign out of administration")
+            .setTitle(getString(R.string.mvp_sign_out_title))
             .setMessage("End the server administration session and clear the local WebView cookies and page history?")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Sign out", (dialog, which) -> beginLogout())
+            .setNegativeButton(getString(R.string.mvp_cancel), null)
+            .setPositiveButton(getString(R.string.mvp_sign_out), (dialog, which) -> beginLogout())
             .show();
     }
 
@@ -1034,7 +1049,7 @@ public class AdminActivity extends Activity {
         logoutPending = true;
         logoutSubmits = 0;
         signOut.setEnabled(false);
-        notice.setText("Signing out...");
+        notice.setText(getString(R.string.mvp_sign_out_progress));
         hideError();
         String current = browser == null ? "" : browser.getUrl();
         if (policy.isLogin(current)) {
@@ -1068,7 +1083,7 @@ public class AdminActivity extends Activity {
     private void completeLogout() {
         if (closing) return;
         closing = true;
-        notice.setText("Signed out. Cookies, form data and WebView history cleared.");
+        notice.setText(getString(R.string.mvp_signed_out));
         CookieManager cookies = CookieManager.getInstance();
         cookies.removeAllCookies(value -> ui.post(this::finishSafely));
         cookies.flush();

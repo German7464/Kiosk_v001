@@ -11,10 +11,18 @@ const setVisible = (node, visible) => {
   if (target) target.classList.toggle('hidden', !visible);
 };
 const text = (value) => document.createTextNode(String(value == null ? '' : value));
+const uiText = (en, ru) => window.mvpText?.(en, ru) ?? en;
 
 function message(value) {
   const box = el('message');
-  box.textContent = value || '';
+  const errors = {
+    invalid_credentials: ['Check your account and password.', 'Проверьте учётную запись и пароль.'],
+    auth_rate_limited: ['Too many attempts. Wait and try again.', 'Слишком много попыток. Подождите и повторите.'],
+    invalid_response: ['The server returned an unexpected response.', 'Сервер вернул неожиданный ответ.'],
+    session_expired: ['Your session expired. Sign in again.', 'Срок сеанса истёк. Войдите снова.'],
+    request_limit: ['The server is busy. Try again shortly.', 'Сервер занят. Повторите чуть позже.'],
+  };
+  box.textContent = window.mvpText && Object.hasOwn(errors, value) ? uiText(...errors[value]) : value || '';
   box.classList.toggle('hidden', !value);
 }
 
@@ -70,7 +78,7 @@ async function api(path, payload, method, offset, onThrottled) {
 }
 
 function date(value) {
-  return value ? new Date(value * 1000).toLocaleString() : '';
+  return value ? new Date(value * 1000).toLocaleString(window.mvpText ? document.documentElement.lang : undefined) : '';
 }
 
 function has(permission) {
@@ -882,8 +890,10 @@ async function refresh() {
   }
   el('who').textContent = `${data.user.id} (${data.user.role})`;
   el('trust').textContent = data.trusted ?
-    'Trusted session: exact review, Publish and retained enrollment are available.' :
-    'Temporary session: publish and retained enrollment need approval from a trusted session.';
+    uiText('Trusted session: exact review, Publish and retained enrollment are available.',
+      'Доверенный сеанс. Доступные действия зависят от прав вашей учётной записи.') :
+    uiText('Temporary session: publish and retained enrollment need approval from a trusted session.',
+      'Временный сеанс. Для публикации и регистрации нужно доверенное устройство.');
   el('rights').textContent = 'Permissions: ' + (state.permissions.join(', ') || 'none') +
     ' — groups: ' + ((data.groups || []).join(', ') || 'none') +
     ' — terminal admin scope: ' + ((data.admin_scope || []).join(', ') || 'none');
@@ -1019,11 +1029,15 @@ function showConnection(result, note) {
 
 el('login-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const form = new FormData(event.target);
+  const submit = event.currentTarget.querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  const form = new FormData(event.currentTarget);
   const remember = el('device-access-remember');
   const selected = remember.checked && !el('device-access-login').classList.contains('hidden');
+  submit.disabled = true;
   try {
     await api('/api/login', { user: form.get('user'), password: form.get('password') });
+    el('login-form').elements.password.value = '';
     remember.checked = false;
     message('');
     if (selected) {
@@ -1034,7 +1048,12 @@ el('login-form').addEventListener('submit', async (event) => {
       }
     }
     await refresh();
+    if (!state.authenticated) {
+      message(uiText('This window could not open the signed-in workspace. Refresh and check your connection.',
+        'В этом окне не удалось открыть рабочую область. Обновите страницу и проверьте подключение.'));
+    }
   } catch (error) { message(error.message); }
+  finally { submit.disabled = false; }
 });
 
 el('return-form').addEventListener('submit', async (event) => {

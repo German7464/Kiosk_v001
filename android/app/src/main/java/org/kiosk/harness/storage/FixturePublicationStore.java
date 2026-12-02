@@ -386,7 +386,8 @@ public final class FixturePublicationStore {
             &&PageReleaseProtocol.SHIPPED_CSS_SHA256.equals(page.css());
         boolean retainedStage6="3528358ae2bb2f8a85d2c5f58fed6ba8b1c98ea37d842931460657e6f063e20d".equals(page.js())
             &&"d3fd8af903cacb3e5e5d33df69663002bfb3a9157f432997e448c8d8266a54cf".equals(page.css());
-        boolean retainedFeed="1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d".equals(page.js())
+        boolean retainedFeed=("1229727835b7380de56380bc8f007dabb7c51deccc96382b52903d8fa017e95d".equals(page.js())
+            ||"72f3425ef1dba90feb45acc3ec334ab697e60a9422a2824ce37b6edc5c1628bb".equals(page.js()))
             &&"0ca6ba0516200fe629fefff12036b07955dac11734afcaa3bbcb49ce0a77c763".equals(page.css());
         if(!"android-pages-v1".equals(page.destination())
             ||!(shipped||retainedStage6||retainedFeed)

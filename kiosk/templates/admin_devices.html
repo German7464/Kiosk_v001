@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "admin_base.html" %}
 {% macro tr(en, ru, de) -%}{{ ru if active_language == 'ru' else de if active_language == 'de' else en }}{%- endmacro %}
 {% macro pager(model) -%}
 {% if model.device_pages > 1 %}
@@ -18,7 +18,7 @@
 </label>
 {%- endmacro %}
 {% block title %}{{ tr('Devices and pairing', 'Устройства и сопряжение', 'Geräte und Kopplung') }}{% endblock %}
-{% block content %}
+{% block admin_content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_delivery.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_devices.css') }}">
 <section class="admin-panel delivery-panel">

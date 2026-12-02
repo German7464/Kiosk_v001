@@ -89,6 +89,8 @@ public sealed class PreparedView : IDisposable {
                 string script = "Object.defineProperties(window, {" +
                     "__kioskFeedHost: {value:" + (VisitorEnabled ? "true" : "false") + "}," +
                     "__kioskFeedState: {value:" + feedState + "}," +
+                    "__kioskInterfaceLanguage: {value:'" +
+                    (Environment.GetEnvironmentVariable("KIOSK_INTERFACE_LANGUAGE") == "en" ? "en" : "ru") + "'}," +
                     "__kioskFeedSuspended: {value:" + (suspend ? "true" : "false") + "}});";
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
                 if (VisitorEnabled) core.WebMessageReceived += (sender, message) => {

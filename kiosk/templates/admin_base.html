@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block content %}
+        {% if mvp_language and request.endpoint != 'tv' %}
+        <p id="mvp-language-control">
+            <label for="mvp-content-language">{{ 'Language' if active_language == 'en' else 'Язык' }}</label>
+            <select id="mvp-content-language" aria-describedby="mvp-language-status">
+                <option value="ru" {% if active_language == 'ru' %}selected{% endif %}>Русский</option>
+                <option value="en" {% if active_language == 'en' %}selected{% endif %}>English</option>
+            </select>
+            <span id="mvp-language-status" role="status"></span>
+        </p>
+        {% endif %}
+    {% block admin_content %}{% endblock %}
+{% endblock %}
+
+{% block scripts %}
+    {% if mvp_language and request.endpoint != 'tv' %}
+    <script defer src="{{ url_for('static', filename='js/mvp_content_language.js') }}"></script>
+    {% endif %}
+    {% block admin_scripts %}{% endblock %}
+{% endblock %}

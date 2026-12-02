@@ -14,6 +14,22 @@ from tests import test_stage6_server_release as fixture
 
 
 class MvpFeedJourney(fixture.Stage6ServerReleaseFixture):
+    def test_browser_languages_are_local_and_russian_is_the_default(self):
+        self.workspace.mvp_feed = True
+        self.maintenance.config['MVP_FEED'] = True
+        first = self.content.test_client()
+        second = self.content.test_client()
+        path = '/admin/login'
+        self.assertIn(b'<html lang="ru">', first.get(path).data)
+        first.set_cookie('kiosk_mvp_language', 'en')
+        self.assertIn(b'<html lang="en">', first.get(path).data)
+        self.assertIn(b'<html lang="ru">', second.get(path).data)
+        first.set_cookie('kiosk_mvp_language', 'de')
+        self.assertIn(b'<html lang="ru">', first.get(path).data)
+        maintenance = self.maintenance.test_client().get('/', base_url=fixture.MAINTENANCE_ORIGIN)
+        self.assertIn(b'<html lang="ru">', maintenance.data)
+        self.assertIn(b'/static/mvp_language.js', maintenance.data)
+
     def test_signed_feed_keeps_published_post_while_an_edit_is_pending(self):
         devices = self._devices()
         self.workspace.mvp_feed = True

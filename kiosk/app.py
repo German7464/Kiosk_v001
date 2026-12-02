@@ -1,4 +1,4 @@
-from flask import Flask, abort, render_template, send_from_directory
+from flask import Flask, abort, render_template, request, send_from_directory
 
 from kiosk.config import Config
 from kiosk.core.i18n import translate
@@ -80,11 +80,15 @@ def create_app(config_overrides=None):
     def i18n_context():
         settings = system_settings()
         language = settings["interface_language"]
+        workspace = app.extensions.get("roaming_workspace")
+        mvp_language = bool(workspace and workspace.mvp_feed)
+        if mvp_language:
+            language = "en" if request.cookies.get("kiosk_mvp_language") == "en" else "ru"
 
         def t(key):
             return translate(key, language)
 
-        return {"t": t, "active_language": language}
+        return {"t": t, "active_language": language, "mvp_language": mvp_language}
 
     @app.get("/kiosk")
     def kiosk_home():
