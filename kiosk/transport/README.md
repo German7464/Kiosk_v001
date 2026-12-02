@@ -1,10 +1,10 @@
 # Managed HTTPS Transport
 
-Use the [current checkpoint](../../docs/TZ_PROGRESS.md#current-checkpoint) for platform acceptance and the [Launcher](../launcher/README.md#supported-packaged-installation-migration-and-https) for installed provisioning.
+Use the [MVP progress](../../docs/MVP_PROGRESS.md) for current network qualification and the [Launcher](../launcher/README.md#supported-packaged-installation-migration-and-https) for installed provisioning. The [project checkpoint](../../docs/TZ_PROGRESS.md#current-checkpoint) records wider stage acceptance.
 
 ## Purpose
 
-Provide opt-in Windows source startup with a supervised Caddy TLS proxy, loopback-only Waitress, explicit certificate trust, and bounded cleanup. Existing HTTP startup remains separate. Stage 3 [Launcher](../launcher/README.md) adds an explicit managed temporary-directory option and installed-data provisioning integration. Selected packaged service and real service-identity checks passed as recorded in the current checklist above; Android and broader deployment acceptance remain pending.
+Provide opt-in Windows source startup with a supervised Caddy TLS proxy, loopback-only Waitress, explicit certificate trust, and bounded cleanup. Existing HTTP startup remains separate. Stage 3 [Launcher](../launcher/README.md) adds an explicit managed temporary-directory option and installed-data provisioning integration. The project checkpoint records the Windows service checks from that stage. See MVP progress for the separate Android and network runs.
 
 ## Related Files
 

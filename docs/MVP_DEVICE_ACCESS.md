@@ -1,5 +1,7 @@
 # MVP device access
 
+Start with the [MVP guide](MVP_GUIDE.md) and [MVP progress](MVP_PROGRESS.md). For an installation, use `START-RU.md` from the exact candidate kit. The component references below provide detail when the MVP instructions need clarification.
+
 ## Set up a test site
 
 Start the packaged Content and Maintenance services on the target LAN following
@@ -178,14 +180,16 @@ standalone reusable saved-login token is stored by this feature.
 Reuse the current Windows state root and WebView2 runtime with the new portable
 files. Retain the previous binaries as the recovery copy. Update only the
 matching Android package in place with a higher version code and the same signer.
-The development candidate is version code 7. Do not remove the old app or clear
-its data. Retain bootstrap, device enrollment, signed display cache and publisher
+The retained `032caa9` candidate uses version code 9. Verify the current version
+and signer in the matching kit and ledger. Keep the installed app and its data,
+including bootstrap, device enrollment, signed display cache and publisher
 trust. Do not downgrade Android by uninstalling it.
 
 ## Qualification boundary
 
-The [local evidence index](C:/Users/-/KioskDevelopment/mvp-short-code-20261201/evidence/ONBOARDING.md)
-records the tested devices, TLS fixture, source and artifact hashes. The
-logical HTTPS origin, group and certificate identity remain fixed when a native
-client changes its route. If a browser uses a literal old IP for Maintenance,
-reconnection of that WebView needs separate qualification.
+See [MVP progress](MVP_PROGRESS.md) for the current candidate evidence and open
+checks. The [short-code evidence index](C:/Users/-/KioskDevelopment/mvp-short-code-20261201/evidence/ONBOARDING.md)
+records the earlier onboarding fixture and artifact hashes. The logical HTTPS
+origin, group and certificate identity remain fixed when a native client changes
+its route. A browser using a literal old IP for Maintenance needs separate
+qualification for WebView reconnection.

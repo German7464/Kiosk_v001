@@ -1,12 +1,14 @@
-# Kiosk_v001
+# Kiosk MVP
 
-Kiosk_v001 is a diploma project for a local client-server kiosk system that displays event cards on kiosks, Smart TV screens, preview screens, and an admin panel.
+Kiosk MVP is a local system for preparing posts and showing a signed feed on Windows kiosks and Android kiosks or TVs. Each enrolled display retains its last verified feed for use offline.
 
-Start with the [task index](docs/README.md) for requirements, module interfaces and operations. The [current checkpoint](docs/TZ_PROGRESS.md#current-checkpoint) records stage scope and acceptance.
+Start with the [MVP documentation index](docs/README.md) and [MVP guide](docs/MVP_GUIDE.md). For a packaged installation, use `START-RU.md` and `SHA256.json` from the exact candidate kit. The [MVP progress ledger](docs/MVP_PROGRESS.md) records the current candidate, test evidence and open checks. Wider project documents and the archive are references for specific gaps or conflicts in the MVP material.
+
+The commands below cover source development and the legacy standalone server. The current install kit uses the packaged Content and Maintenance host, Windows Connect and the universal Android APK described in the [MVP guide](docs/MVP_GUIDE.md).
 
 ## Verified Dependency Installation
 
-The pinned dependency baseline is Windows x64, CPython 3.14.5, and pip 26.1.1. `requirements.txt` pins all 16 runtime and build packages, including transitive dependencies; pip is a separate bootstrap tool. Other Python versions, operating systems, and architectures are not verified by this checkpoint.
+The pinned dependency baseline is Windows x64, CPython 3.14.5, and pip 26.1.1. Use the runtime and build pins in `requirements.txt`, including transitive dependencies. Pip is a separate bootstrap tool. Other Python versions, operating systems, and architectures are outside that checkpoint.
 
 Create a new environment with an installed CPython 3.14.5 interpreter. Use a different environment directory if `.venv` already contains your working installation:
 
@@ -70,7 +72,7 @@ python serve.py --host 0.0.0.0 --port 5000 --open-kiosk
 
 If a local server is already running on `http://127.0.0.1:<port>/api/version`, the launcher reuses it instead of starting a duplicate server.
 
-The HTTP commands below serve plaintext, including administrative credentials and sessions when used over LAN. Use loopback for local development. An opt-in [managed HTTPS profile](docs/LAN_TRANSPORT.md#managed-https-startup) starts Caddy and loopback Waitress with prepared certificates. See the [ledger](docs/TZ_PROGRESS.md#dated-evidence) for measured acceptance.
+The standalone HTTP commands serve plaintext. Use loopback for local development. The optional [source HTTPS profile](docs/LAN_TRANSPORT.md#managed-https-startup) starts Caddy and loopback Waitress using prepared certificates. See the [MVP ledger](docs/MVP_PROGRESS.md) for packaged HTTPS qualification.
 
 ```powershell
 .\.venv\Scripts\python.exe serve.py --https-config instance/https.json --no-client
@@ -93,7 +95,7 @@ An administrator prepares certificates during setup and renews them before expir
 
 The two routine commands are `python -m tools.certificates request` and `python -m tools.certificates sign`; use `--help` for their required options. [Certificate workflow examples](docs/LAN_TRANSPORT.md#operator-flow) and [HTTPS profile configuration](docs/LAN_TRANSPORT.md#managed-https-startup) provide the complete commands. Daily server startup uses `python serve.py --https-config instance/https.json --no-client` after that profile is prepared. The CA/USB files retained from development are labelled test material, not a production installation.
 
-LAN startup for phones, tablets, kiosks, and Smart TV browsers:
+Legacy standalone HTTP startup for a disposable LAN fixture. Use the candidate kit's HTTPS setup for MVP clients:
 
 ```bash
 python serve.py --host 0.0.0.0
@@ -145,13 +147,13 @@ The reset command requires a local interactive terminal, asks for a new password
 
 Existing `admin / admin` credentials are blocked for login, administrative actions, and kiosk fullscreen unlock until replaced locally. Startup does not replace existing hashes. Other existing credentials remain unchanged. Sessions from earlier releases require a new login; changing or resetting a password invalidates all previous sessions for that account. A valid session survives server restart when credentials and the installation key remain unchanged. Browser password changes return to login.
 
-These commands remain the local setup path for source/MVP operation; installed setup uses the [Launcher operator flow](kiosk/launcher/README.md#operator-flow). They require OS access to the installation and do not provide a web recovery endpoint. Administrative forms require a session CSRF token, and password checks share per-source limits (10 per username and 40 total in 60 seconds). Errors return 403 or 429; reload stale forms or wait for the Retry-After interval. Counters reset on restart and are scoped to one server process. See the admin feature README for limits. The [managed HTTPS profile](docs/LAN_TRANSPORT.md#managed-https-startup) adds opt-in protected startup. See the [ledger](docs/TZ_PROGRESS.md#dated-evidence) for browser acceptance.
+These commands set up source development and the legacy standalone server. They require OS access to the installation. Administrative forms require a session CSRF token, and password checks share per-source limits (10 per username and 40 total in 60 seconds). Errors return 403 or 429. Reload stale forms or wait for the Retry-After interval. Counters reset on restart and are scoped to one server process. The [MVP guide](docs/MVP_GUIDE.md) directs packaged installations to the host setup in the matching kit.
 
 To launch the packaged kiosk client automatically, place `ClientKiosk.exe` next to `Kiosk_v001.exe`. If it is not present, the launcher falls back to the default browser. If both launch attempts fail, the server still starts and prints the manual URLs.
 
 ## Building The Windows EXE
 
-Build the local Waitress server executable with PyInstaller:
+Build the legacy standalone Waitress server executable with PyInstaller:
 
 ```bash
 python -m PyInstaller --clean --noconfirm Kiosk_v001.spec
@@ -207,7 +209,7 @@ Image safety defaults: 20 MiB per request, 16 MiB per file, 25 million pixels; s
 
 ## Local MVP Baseline Measurement
 
-On Windows, with the pinned dependencies installed:
+Measure the legacy standalone HTTP baseline on Windows with the pinned dependencies installed:
 
 ```powershell
 .\.venv\Scripts\python.exe -m tools.measure_mvp_baseline

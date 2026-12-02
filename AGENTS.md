@@ -1,8 +1,8 @@
 # Kiosk_v001 agent instructions
 
-Start with the [task index](docs/README.md), [current checkpoint](docs/TZ_PROGRESS.md#current-checkpoint) and relevant [requirements](docs/TZ_RECONCILED.md). Check branch, HEAD, index and worktree. Preserve existing edits, data, accepted behavior and evidence. Read the [archive index](docs/archive/README.md) only for an unresolved question that needs original history.
+MVP is the active scope. Start with the [MVP documentation index](docs/README.md), [MVP guide](docs/MVP_GUIDE.md) and [current MVP checkpoint](docs/MVP_PROGRESS.md). Check branch, HEAD, index and worktree. Preserve existing edits, data, accepted behavior and evidence. Consult the wider specification, stage ledger or archives only to resolve a specific question the MVP documents cannot answer.
 
-For Stage 6 interface work, follow the [WebView requirements](docs/TZ_RECONCILED.md#171-layout-profiles-and-webview), the [stage boundary](docs/TZ_RECONCILED.md#22-development-order-and-stage-boundaries) and the [common local review contract](docs/STAGE6_PAGE_RELEASE_CONTRACT.md#common-local-review-assets-implemented).
+If the owner selects Stage 6 interface work separately, follow the [WebView requirements](docs/TZ_RECONCILED.md#171-layout-profiles-and-webview), the [stage boundary](docs/TZ_RECONCILED.md#22-development-order-and-stage-boundaries) and the [common local review contract](docs/STAGE6_PAGE_RELEASE_CONTRACT.md#common-local-review-assets-implemented).
 
 ## Authority
 
@@ -10,12 +10,12 @@ Work on the owner-selected task and stage. ChatGPT Work coordinates scope, commo
 
 ## Execute and verify
 
-- Primary Codex runs on OpenAI and assigns independent outcomes to built-in Codex subagents. Stage 6 uses OpenAI Codex exclusively. Do not start or resume external-model workers for this stage.
+- Primary Codex runs on OpenAI and assigns independent outcomes to built-in Codex subagents. MVP work uses OpenAI Codex exclusively. Do not start or resume external-model workers or kiosk-flash for MVP.
 - Keep one writer per file and one operator per shared lab resource. Check for duplicate outcomes, overlapping writes and unfinished dependencies. Parallel edits use separate worktrees from a reviewed baseline. Define each assignment's outcome, readable and writable paths, required checks and local evidence directory. Primary Codex owns integration, the matrix and shared lab operations.
 - Each subagent returns a 5–10 line summary with results, changed paths, check statuses, blockers and evidence links. Keep corrections with the assigned subagent. Before taking over or reassigning stalled work, confirm the subagent has stopped. Keep full logs and private data local. Review access control, signing and migration changes, and open detailed output for failures, disagreements and missing evidence.
 - Preserve Python/Flask/SQLite, HTML/CSS/JavaScript, Pillow, Waitress and PyInstaller. Reuse existing implementation and check [reviewed candidates](docs/ARCHITECTURE.md#reuse-candidates--reviewed-2026-11-07) before substantial new design. Preserve Events, Tags, images, routes, translations, polling, service behavior and trust custody within scope.
 - Follow [lab policy](docs/TEST_LAB_POLICY.md#boundaries), strict TLS and SSH host-key checks. Use the [Windows GUI harness](docs/WINDOWS_GUI_HARNESS.md#setup-and-checks) and Chrome for applicable Windows acceptance. Use assigned fixtures and exact device identities. Preserve retained installations and original phone apps. Deployment, production and destructive operations need concrete authority.
-- For documentation, verify references, facts and diffs. For source, run affected checks on the required platforms. Reuse matching evidence and distinguish synthetic receipts, native ready, physical display and reboot. Record limitations and blockers. ChatGPT Work records formal acceptance in the ledger.
+- For documentation, verify references, facts and diffs. For source, run affected checks on the required platforms. Reuse matching evidence and distinguish synthetic receipts, native ready, physical display and reboot. Record limitations and blockers in the [MVP ledger](docs/MVP_PROGRESS.md). ChatGPT Work records formal acceptance.
 - Use the [development check entry point](docs/TWO_PC_WORKFLOW.md#focused-development-checks) for a selected change and the read-only preflight before an assigned lab run.
 
 ## Git and reporting

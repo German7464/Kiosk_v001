@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Installed storage, explicit MVP import, local device setup, the Windows service host and desktop controller. Use the [current checkpoint](../../docs/TZ_PROGRESS.md#current-checkpoint) for accepted versions and scope.
+Installed storage, explicit MVP import, local device setup, the Windows service host and desktop controller. Start with the [MVP guide](../../docs/MVP_GUIDE.md) and [MVP progress](../../docs/MVP_PROGRESS.md) for the current kit and its qualification. The [project checkpoint](../../docs/TZ_PROGRESS.md#current-checkpoint) covers earlier stage decisions.
 
 Disk availability probes in Launcher, diagnostic export and service logging query the installation volume root. A limited user may read public status while Windows denies `GetDiskFreeSpaceExW` on the protected installation directory. A failed disk probe leaves the readable service status visible and reports disk availability separately; private directory permissions are not relaxed. This was reproduced with the limited Work token in the dedicated VM and covered by status-preservation and resource-probe regression checks.
 
