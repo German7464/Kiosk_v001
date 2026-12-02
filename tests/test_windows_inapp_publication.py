@@ -562,6 +562,18 @@ class ReviewAssetTests(unittest.TestCase):
 
 
 class NativeSourceTests(unittest.TestCase):
+    def test_installed_worker_and_cancelled_handoff_keep_native_review(self):
+        source = (ROOT / 'kiosk/display/windows/AdminWindow.cs').read_text(encoding='utf-8')
+        worker = source[source.index('static class MaintenanceWorker'):
+                        source.index('sealed class MaintenanceHandoff')]
+        self.assertIn('Path.Combine(directory, "..", "KioskConnect.exe")', worker)
+        self.assertIn('FileAttributes.ReparsePoint', worker)
+        navigation = source[source.index('core.NavigationStarting +='):
+                            source.index('core.LaunchingExternalUriScheme +=')]
+        self.assertIn('cancelledHandoffNavigationId = e.NavigationId;', navigation)
+        self.assertIn('e.NavigationId == cancelledHandoffNavigationId', navigation)
+        self.assertIn('e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;', navigation)
+
     def test_main_area_webview_and_strict_local_contract(self):
         source = (ROOT / 'kiosk/display/windows/AdminWindow.cs').read_text(encoding='utf-8')
         self.assertIn('const string ReviewOrigin = "https://review.kiosk.invalid";', source)

@@ -57,7 +57,7 @@ public sealed class AdminWindow : Form {
     string failure = "", cleanup = "not_attempted";
     bool logoutPosted, logoutSeen, logoutCleared;
     bool navigationPending, inAppReviewOpen, editorOpening;
-    ulong pendingMainNavigationId, committedNavigationId;
+    ulong pendingMainNavigationId, committedNavigationId, cancelledHandoffNavigationId;
     string committedTopUri = "";
     int blockedHandoffs;
     long browserProcessId;
@@ -146,7 +146,7 @@ public sealed class AdminWindow : Form {
                 if (!SameOrigin(maintenanceSettings.Origin, origin.GetComponents(
                         UriComponents.SchemeAndServer, UriFormat.UriEscaped)))
                     throw new InvalidDataException("maintenance_origin_refused");
-                publisherWorker = MaintenanceWorker.Find();
+                publisherWorker = MaintenanceWorker.Find(AppDomain.CurrentDomain.BaseDirectory);
             }
         }
         diagnosticPort = diagnosticPortValue; diagnosticHostMap = diagnosticHostMapValue ?? "";
@@ -369,6 +369,7 @@ public sealed class AdminWindow : Form {
                     // The unknown scheme is always cancelled inside this process. A
                     // strict, current-page, user-initiated link may only open the
                     // native reviewer; it never signs from this navigation event.
+                    cancelledHandoffNavigationId = e.NavigationId;
                     e.Cancel = true; blockedNavigation++;
                     if (e.IsUserInitiated && !e.IsRedirected) {
                         if (MaintenanceHandoff.IsEditor(e.Uri)) TryBeginMaintenanceEditor(e.Uri);
@@ -391,6 +392,10 @@ public sealed class AdminWindow : Form {
                 if (!Internal(e.Uri) && !SameOrigin(origin, e.Uri)) { e.Cancel = true; blockedFrames++; Status(); }
             };
             core.NavigationCompleted += (s, e) => {
+                if (cancelledHandoffNavigationId != 0 && e.NavigationId == cancelledHandoffNavigationId) {
+                    cancelledHandoffNavigationId = 0;
+                    if (!e.IsSuccess && e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+                }
                 if (maintenance && e.NavigationId == pendingMainNavigationId) {
                     navigationPending = false; pendingMainNavigationId = 0;
                     if (e.IsSuccess && SameOrigin(origin, core.Source) && ExactMaintenancePage(core.Source)) {
@@ -1180,9 +1185,9 @@ sealed class MaintenanceSettings {
 }
 
 static class MaintenanceWorker {
-    public static string Find() {
-        string directory = AppDomain.CurrentDomain.BaseDirectory;
+    public static string Find(string directory) {
         string[] candidates = new string[] {
+            Path.Combine(directory, "..", "KioskConnect.exe"),
             Path.Combine(directory, "..", "dist", "KioskConnect", "KioskConnect.exe"),
             Path.Combine(directory, "KioskConnect.exe"),
             Path.Combine(directory, "..", "KioskConnect", "KioskConnect.exe"),
