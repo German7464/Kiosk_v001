@@ -106,6 +106,32 @@ class Transport:
         issuer = sha(certificate_spki(chain[1])) if len(chain) > 1 else None
         return leaf, issuer
 
+    def open_https(self, *, timeout=None):
+        """Open a TLS socket for the canonical origin and verify its current pin."""
+        connection = http.client.HTTPSConnection(self.host, self.port, context=self.context,
+                                                 timeout=timeout if timeout is not None else (3 if self.route else 15))
+        if self.route:
+            if not self.pin:
+                raise PackageError('trusted_route_requires_pin')
+            # Override TCP only. HTTPSConnection retains the signed hostname
+            # for certificate validation and the HTTP Host header.
+            connection._create_connection = lambda _, deadline, source_address: socket.create_connection(
+                (self.route, self.port), deadline, source_address)
+        try:
+            connection.connect()
+            observed_leaf, observed_issuer = self._peer_spkis(connection)
+            self.observed_pin, self.observed_issuer_pin = observed_leaf, observed_issuer
+            if self.pin is not None:
+                expected = observed_leaf if self.pin_kind == 'leaf' else observed_issuer
+                if expected is None or expected != self.pin:
+                    raise PackageError('tls_publisher_pin_refused')
+            if self.route:
+                connection.sock.settimeout(15 if timeout is None else timeout)
+            return connection
+        except BaseException:
+            connection.close()
+            raise
+
     @contextmanager
     def response(self, path, *, body=None, headers=None, authenticated=True, timeout=None):
         if not any(path.startswith(prefix) for prefix in self.paths) or '\r' in path or '\n' in path:
@@ -121,34 +147,17 @@ class Transport:
         payload = None if body is None else encode(body)
         if payload is not None:
             request_headers['Content-Type'] = 'application/json'
-        connection = http.client.HTTPSConnection(self.host, self.port, context=self.context,
-                                                 timeout=timeout if timeout is not None else (3 if self.route else 15))
-        if self.route:
-            if not self.pin:
-                raise PackageError('trusted_route_requires_pin')
-            # Override TCP only. HTTPSConnection retains the signed hostname
-            # for certificate validation and the HTTP Host header.
-            connection._create_connection = lambda _, timeout, source_address: socket.create_connection(
-                (self.route, self.port), timeout, source_address)
-        response = None
+        connection, response = None, None
         try:
-            connection.connect()
-            observed_leaf, observed_issuer = self._peer_spkis(connection)
-            self.observed_pin, self.observed_issuer_pin = observed_leaf, observed_issuer
-            if self.pin is not None:
-                expected = observed_leaf if self.pin_kind == 'leaf' else observed_issuer
-                if expected is None or expected != self.pin:
-                    raise PackageError('tls_publisher_pin_refused')
-            if self.route:
-                connection.sock.settimeout(15 if timeout is None else timeout)
+            connection = self.open_https(timeout=timeout)
             connection.request('GET' if body is None else 'POST', path, body=payload, headers=request_headers)
             response = connection.getresponse()
             if self.audit:
                 self.audit({'method': 'GET' if body is None else 'POST', 'path': path,
                             'status': response.status, 'range': request_headers.get('Range'),
                             'etag': response.getheader('ETag'), 'content_range': response.getheader('Content-Range'),
-                            'length': response.getheader('Content-Length'), 'tls_spki_sha256': observed_leaf,
-                            'tls_issuer_spki_sha256': observed_issuer})
+                            'length': response.getheader('Content-Length'), 'tls_spki_sha256': self.observed_pin,
+                            'tls_issuer_spki_sha256': self.observed_issuer_pin})
             if 300 <= response.status < 400:
                 raise TransportError('redirect_refused', response.status)
             if response.getheader('Content-Encoding', 'identity') != 'identity':
@@ -162,7 +171,8 @@ class Transport:
         finally:
             if response:
                 response.close()
-            connection.close()
+            if connection:
+                connection.close()
 
     def json(self, path, *, body=None, authenticated=True, allowed=(200,)):
         with self.response(path, body=body, authenticated=authenticated) as response:

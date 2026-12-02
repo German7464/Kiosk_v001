@@ -10,6 +10,13 @@
 
 - The owner approved PC4 and PC5 for current Windows testing after updating their resources. VirtualBox reported both running with 4 GiB RAM and four vCPUs each. Use the existing read-only readiness check to confirm identity, time and the selected fixture before each run. [VM configuration](../logs/publisher-channel/vm-capacity.json).
 
+## Automatic local-network recovery qualification
+
+- The release gate covers ordinary DHCP and relocation to a second LAN for fresh Content and both installed Maintenance windows. Keep DNS and client settings unchanged after the initial enrollment. The approved specification and the owner's clarification govern this gate. [Procedure](MVP_DEVICE_ACCESS.md#changes-after-initial-setup).
+- The `4ffd114` checkpoint retains the initial local changes, diagnostics and the Android 11 compatibility fix. PC4 passed clean HTTPS startup. PC5 and the Samsung enrolled in KIOSK and TV respectively. The Samsung sent real diagnostic records to PC4. The first signed release and physical playback remain open. [Baseline matrix](../logs/mvp-completion/ACCEPTANCE-RU.md).
+- Windows 3.0.18 uses a same-origin WebView2 bridge restricted to enrolled co-hosted Maintenance. The real browser probe carried POST, secure cookies and a byte range. The routed TLS fixture refused the wrong CA before sending application data. Android v13 uses AndroidX WebKit's process-scoped proxy and passed 273 JVM tests, including wrong SAN and issuer refusal. [Windows browser](../logs/mvp-completion/windows-lan-native/run-final/result.json) · [Windows TLS route](../logs/mvp-completion/windows-source/webview-route-probe/broker-result.json) · [Android build](../logs/mvp-completion/android-lan-route/universal-v13/verified.json).
+- The packaged Windows host verified a clean `--lan-auto` startup on a connected private IPv4 subnet with strict Content and Maintenance HTTPS. It refreshes subnet admission from active Windows adapters. Both live DHCP transitions with the exact installed builds and a new signed marker are still required. [Clean host](../logs/mvp-completion/notebook-lan-auto/result.json) · [Source checks](../logs/mvp-completion/lan-source/results.json).
+
 ## Integrated technical diagnostics
 
 - Windows uses Serilog, Android uses ACRA Core and the server uses Python `logging` with a separate bounded SQLite journal. Enrolled clients use their verified Content route, and Maintenance forwards its outbox on the signed service route. The trusted administrator can filter, inspect and export the journal. [Operator instructions](MVP_GUIDE.md#use-diagnostics) · [Storage and build details](../kiosk/maintenance/README.md#technical-diagnostics).
@@ -180,7 +187,7 @@
 - Isolated named and IP profiles passed strict TLS on PC4. Incorrect DNS, IP identity and issuer were refused. Combined peer calls and DNS SAN renewal also passed focused tests.
 - Final Windows packages, signed universal APK, and the AVD v7-to-v8 data preservation result are in the [evidence index](../logs/archive/workspace/mvp-lan-roaming-20261201/evidence/LAN_RECOVERY.md).
 - PC5 WebView qualification needs the disposable Windows user CA. The real DNS update, DHCP and segment shift, and fresh signed MP4 playback on the virtual clients remain open.
-- [Setup and recovery](MVP_DEVICE_ACCESS.md#managed-dns-profile-and-address-changes) explain both profiles. The evidence index gives exact PC4 rollback and the next test action.
+- [Setup and recovery](MVP_DEVICE_ACCESS.md#existing-managed-dns-profiles) explain the profiles used in this run. The evidence index gives exact PC4 rollback and the next test action.
 - The restored PC4 tasks remain active. Temporary proof listeners and rules were removed, the virtual adapters were restored, and the AVD was stopped.
 - Reliable context telemetry is unavailable.
 

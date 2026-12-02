@@ -11,7 +11,7 @@ Follow the Russian `START-RU.md` and check `SHA256.json` in the exact kit named 
 3. Review the short code or QR in a trusted Maintenance session. Confirm the intended device and group, then choose Kiosk or TV on the display. See [MVP device access](MVP_DEVICE_ACCESS.md#first-connection) for the details and the supported public bootstrap alternative.
 4. Keep the assigned display profile and wait for an approved feed. A display registration and a personal account have separate purposes. Use [device sign-in](MVP_DEVICE_ACCESS.md#sign-in-from-a-trusted-phone) to open the Maintenance workspace.
 
-After a Wi-Fi, DHCP or subnet change, use the existing enrollment and check discovery, Content delivery and Maintenance separately. A verified Content route can move while a literal-IP Maintenance origin still needs network reachability. See [network profiles](MVP_DEVICE_ACCESS.md#managed-dns-profile-and-address-changes).
+After a Wi-Fi, DHCP or subnet change, use the existing enrollment and check discovery, fresh Content delivery and installed Maintenance separately. Qualify all three in an ordinary LAN using the [network-change procedure](MVP_DEVICE_ACCESS.md#changes-after-initial-setup).
 
 When updating an existing installation, preserve its database, uploads, state root, device enrollment, signed cache and trust. Retain the previous Windows binaries and the original APK as recovery evidence. Keep the Android package identity and signer and use a higher version code for an in-place update. See [update an existing installation](MVP_DEVICE_ACCESS.md#update-an-existing-installation).
 

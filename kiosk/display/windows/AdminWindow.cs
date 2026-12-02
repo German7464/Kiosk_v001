@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -20,8 +24,8 @@ using Microsoft.Web.WebView2.WinForms;
 // Trust rules:
 //  * only the exact verified HTTPS origin supplied by the connection UI is
 //    accepted; document, frame and subresource requests are restricted to it;
-//  * the WebView2/Chromium network stack performs the real chain, hostname and
-//    expiry validation against the Windows certificate store;
+//  * direct requests use Chromium's certificate validation. A configured
+//    Maintenance broker validates the original HTTPS identity on a LAN route;
 //  * certificate errors are observed and cancelled, never allowed;
 //  * no password is read, stored, injected or autofilled by native code.
 public sealed class AdminWindow : Form {
@@ -35,6 +39,7 @@ public sealed class AdminWindow : Form {
     readonly string locale = Environment.GetEnvironmentVariable("KIOSK_INTERFACE_LANGUAGE") == "en" ? "en" : "ru";
     readonly string maintenanceRoot, publisherWorker;
     readonly MaintenanceSettings maintenanceSettings;
+    readonly MaintenanceBroker maintenanceBroker;
     readonly bool deviceAccessOnly;
     readonly int diagnosticPort;
     readonly string diagnosticHostMap;
@@ -59,6 +64,7 @@ public sealed class AdminWindow : Form {
     bool navigationPending, inAppReviewOpen, editorOpening;
     ulong pendingMainNavigationId, committedNavigationId, cancelledHandoffNavigationId;
     string committedTopUri = "";
+    string pendingTopPath = "", mainRouteFailure = "";
     int blockedHandoffs;
     long browserProcessId;
     readonly string startedAt = DateTime.UtcNow.ToString("o");
@@ -139,6 +145,7 @@ public sealed class AdminWindow : Form {
         origin = verifiedOrigin; profile = profileRoot; displayProfile = displayRoot;
         maintenance = String.Equals(Path.GetFileName(profileRoot.TrimEnd(Path.DirectorySeparatorChar,
             Path.AltDirectorySeparatorChar)), "maintenance-webview", StringComparison.OrdinalIgnoreCase);
+        maintenanceBroker = MaintenanceBroker.FromEnvironment(maintenance);
         deviceAccessOnly = maintenance && Environment.GetEnvironmentVariable("KIOSK_DEVICE_ACCESS_ONLY") == "1"
             && Environment.GetEnvironmentVariable("KIOSK_DEVICE_ACCESS_STDIN") == "1";
         Environment.SetEnvironmentVariable("KIOSK_DEVICE_ACCESS_ONLY", null);
@@ -201,6 +208,7 @@ public sealed class AdminWindow : Form {
         Shown += async (s, e) => { await Start(); };
         FormClosing += (s, e) => {
             closing = true;
+            if (maintenanceBroker != null) maintenanceBroker.Dispose();
             // If the process exits before the profile can be removed, the next
             // launch must delete it before creating a new environment.
             try { File.WriteAllText(cleanupMarker, "pending"); } catch { }
@@ -417,6 +425,7 @@ public sealed class AdminWindow : Form {
                 if (maintenance && !Internal(e.Uri)) {
                     navigationPending = true; pendingMainNavigationId = e.NavigationId;
                     committedNavigationId = 0; committedTopUri = "";
+                    pendingTopPath = new Uri(e.Uri).PathAndQuery; mainRouteFailure = "";
                 }
             };
             core.FrameNavigationStarting += (s, e) => {
@@ -427,15 +436,26 @@ public sealed class AdminWindow : Form {
                     cancelledHandoffNavigationId = 0;
                     if (!e.IsSuccess && e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
                 }
+                string routeError = "";
                 if (maintenance && e.NavigationId == pendingMainNavigationId) {
+                    routeError = mainRouteFailure;
                     navigationPending = false; pendingMainNavigationId = 0;
-                    if (e.IsSuccess && SameOrigin(origin, core.Source) && ExactMaintenancePage(core.Source)) {
+                    if (routeError.Length == 0 && e.IsSuccess && SameOrigin(origin, core.Source) && ExactMaintenancePage(core.Source)) {
                         committedNavigationId = e.NavigationId; committedTopUri = core.Source;
                     } else {
                         committedNavigationId = 0; committedTopUri = "";
                     }
                 }
-                if (e.IsSuccess) {
+                if (routeError.Length != 0) {
+                    certificateFailed = routeError == "tls";
+                    state = certificateFailed ? "certificate_refused" : "navigation_failed";
+                    lastWebError = certificateFailed ? "CertificateRouteRefused"
+                        : routeError == "capacity" ? "ResponseTooLarge" : "CannotConnect";
+                    NativeDiagnostics.Record("windows_webview", certificateFailed ? "tls_refused" : "navigation_failed",
+                        "warning", certificateFailed ? "tls" : "connection");
+                    ShowBanner(FailureMessage(lastWebError, certificateFailed), true);
+                    reloadButton.Enabled = true; homeButton.Enabled = true;
+                } else if (e.IsSuccess) {
                     state = "ready"; lastWebError = ""; banner.Visible = false; certificateFailed = false;
                     backButton.Enabled = core.CanGoBack; reloadButton.Enabled = true; homeButton.Enabled = true;
                 } else {
@@ -477,8 +497,11 @@ public sealed class AdminWindow : Form {
                 ShowBanner(FailureMessage(e.ErrorStatus.ToString(), true), false);
                 Status();
             };
-            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-            core.WebResourceRequested += (s, e) => {
+            if (maintenanceBroker != null)
+                core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All,
+                    CoreWebView2WebResourceRequestSourceKinds.All);
+            else core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += async (s, e) => {
                 try {
                     Uri uri;
                     string address = e.Request.Uri;
@@ -487,7 +510,8 @@ public sealed class AdminWindow : Form {
                     if (!SameOrigin(origin, address)) { Deny(e); return; }
                     if (String.Equals(e.Request.Method, "POST", StringComparison.OrdinalIgnoreCase) &&
                         uri.AbsolutePath == "/admin/logout") { logoutPosted = true; logoutSeen = true; }
-                } catch { Deny(e); }
+                    if (maintenanceBroker != null) await RouteMaintenanceResource(e, uri);
+                } catch { if (!closing) Deny(e); }
             };
             core.ProcessFailed += (s, e) => {
                 if (!closing) NativeDiagnostics.Record("windows_webview", "process_failed", "error", "unknown");
@@ -516,6 +540,31 @@ public sealed class AdminWindow : Form {
         e.Response = environment.CreateWebResourceResponse(new MemoryStream(new byte[0]), 403, "Forbidden",
             "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n");
         Status();
+    }
+
+    async Task RouteMaintenanceResource(CoreWebView2WebResourceRequestedEventArgs e, Uri uri) {
+        ulong navigation = navigationPending && e.ResourceContext == CoreWebView2WebResourceContext.Document &&
+            uri.PathAndQuery == pendingTopPath ? pendingMainNavigationId : 0;
+        var deferral = e.GetDeferral();
+        try {
+            // Leave a closed response in place even if handing off to the
+            // broker, or applying its response to a disappearing view, fails.
+            e.Response = environment.CreateWebResourceResponse(null, 502, "Unavailable", MaintenanceBroker.NoStore);
+            MaintenanceBroker.Reply reply;
+            try { reply = await maintenanceBroker.Forward(uri.PathAndQuery, e.Request); }
+            catch { reply = MaintenanceBroker.Reply.Unavailable("connection"); }
+            try {
+                if (closing) return;
+                e.Response = environment.CreateWebResourceResponse(reply.Body, reply.Status, reply.Reason, reply.Headers);
+                // WebView2 owns the response stream after the event. It can read
+                // it asynchronously, so release managed ownership without closing it.
+                reply.Body = null;
+                if (navigation != 0 && navigation == pendingMainNavigationId && uri.PathAndQuery == pendingTopPath)
+                    mainRouteFailure = reply.Error;
+            } finally { if (reply.Body != null) reply.Body.Dispose(); }
+        } finally {
+            try { deferral.Complete(); } catch { }
+        }
     }
 
     // Evidence/diagnostics only: read the certificate facts Chromium actually used
@@ -1234,6 +1283,175 @@ public sealed class AdminWindow : Form {
         // the persisted marker deletes the whole profile before the next launch.
         cleanup = "profile_data_delete_pending_next_launch"; Status();
         return false;
+    }
+}
+
+sealed class MaintenanceBroker : IDisposable {
+    const string PortVariable = "KIOSK_MAINTENANCE_BROKER_PORT";
+    const string KeyVariable = "KIOSK_MAINTENANCE_BROKER_KEY";
+    const string KeyHeader = "X-Kiosk-Broker-Key";
+    const string ErrorHeader = "X-Kiosk-Broker-Error";
+    const int MaxBodyBytes = 32 * 1024 * 1024, MaxHeadersChars = 64 * 1024;
+    public const string NoStore = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n";
+    static readonly HashSet<string> Excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+        "Host", "Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Proxy-Connection",
+        "TE", "Trailer", "Transfer-Encoding", "Upgrade", "Expect", "Forwarded"
+    };
+    static readonly HashSet<string> Methods = new HashSet<string>(StringComparer.Ordinal) {
+        "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"
+    };
+    static readonly Regex KeyPattern = new Regex(@"\A[0-9a-f]{64}\z");
+    readonly string loopback, key;
+    readonly HttpClient client;
+    readonly CancellationTokenSource ending = new CancellationTokenSource();
+    readonly SemaphoreSlim capacity = new SemaphoreSlim(8, 8);
+
+    MaintenanceBroker(int port, string keyValue) {
+        loopback = "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture);
+        key = keyValue;
+        client = new HttpClient(new HttpClientHandler {
+            UseProxy = false, UseCookies = false, AllowAutoRedirect = false
+        });
+        client.Timeout = Timeout.InfiniteTimeSpan;
+    }
+
+    public static MaintenanceBroker FromEnvironment(bool enabled) {
+        string port = Environment.GetEnvironmentVariable(PortVariable);
+        string key = Environment.GetEnvironmentVariable(KeyVariable);
+        Environment.SetEnvironmentVariable(PortVariable, null);
+        Environment.SetEnvironmentVariable(KeyVariable, null);
+        if (!enabled || (port == null && key == null)) return null;
+        int number;
+        if (!Int32.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out number) ||
+            number < 1 || number > 65535 || key == null || !KeyPattern.IsMatch(key))
+            throw new InvalidDataException("maintenance_broker_config_refused");
+        return new MaintenanceBroker(number, key);
+    }
+
+    public sealed class Reply {
+        public readonly int Status;
+        public readonly string Reason, Headers, Error;
+        public Stream Body;
+
+        public Reply(int status, string reason, string headers, Stream body, string error) {
+            Status = status; Reason = reason; Headers = headers; Body = body; Error = error;
+        }
+
+        public static Reply Unavailable(string error) {
+            return new Reply(502, "Unavailable", NoStore, null, error);
+        }
+    }
+
+    public async Task<Reply> Forward(string path, CoreWebView2WebResourceRequest incoming) {
+        string method = incoming.Method;
+        if (!Methods.Contains(method) || path.Length < 1 || path[0] != '/' || path.StartsWith("//", StringComparison.Ordinal))
+            return new Reply(403, "Forbidden", NoStore, null, "connection");
+        // The deadline also bounds stalled bodies and requests queued for a slot.
+        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(ending.Token)) {
+            deadline.CancelAfter(TimeSpan.FromSeconds(15));
+            var token = deadline.Token;
+            await capacity.WaitAsync(token);
+            try {
+                using (var outbound = new HttpRequestMessage(new HttpMethod(method), new Uri(loopback + path))) {
+                    var fields = new List<KeyValuePair<string, string>>();
+                    var excluded = new HashSet<string>(Excluded, StringComparer.OrdinalIgnoreCase);
+                    int headerChars = 0;
+                    foreach (var header in incoming.Headers) {
+                        headerChars += header.Key.Length + header.Value.Length + 4;
+                        if (headerChars > MaxHeadersChars)
+                            return new Reply(431, "Request Headers Too Large", NoStore, null, "capacity");
+                        fields.Add(header);
+                        if (NameIs(header.Key, "Connection")) AddConnectionFields(excluded, header.Value);
+                    }
+                    using (var source = incoming.Content) {
+                        if (source != null) {
+                            var body = await ReadBounded(source, null, token);
+                            if (body == null) return new Reply(413, "Content Too Large", NoStore, null, "capacity");
+                            outbound.Content = new StreamContent(body);
+                        } else if (method == "POST" || method == "PUT" || method == "PATCH") {
+                            outbound.Content = new ByteArrayContent(new byte[0]);
+                        }
+                    }
+                    foreach (var header in fields) {
+                        if (!ForwardHeader(header.Key, header.Value, excluded) || NameIs(header.Key, "Content-Length")) continue;
+                        if (!outbound.Headers.TryAddWithoutValidation(header.Key, header.Value) && outbound.Content != null)
+                            outbound.Content.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                    }
+                    outbound.Headers.Add(KeyHeader, key);
+                    outbound.Headers.ExpectContinue = false;
+                    outbound.Headers.ConnectionClose = true;
+                    using (var response = await client.SendAsync(outbound, HttpCompletionOption.ResponseHeadersRead, token)) {
+                        return await Receive(method, response, token);
+                    }
+                }
+            } finally { capacity.Release(); }
+        }
+    }
+
+    static async Task<Reply> Receive(string method, HttpResponseMessage response, CancellationToken token) {
+        int status = (int)response.StatusCode;
+        var excluded = new HashSet<string>(Excluded, StringComparer.OrdinalIgnoreCase);
+        foreach (var value in response.Headers.Connection) AddConnectionFields(excluded, value);
+        var headers = new StringBuilder();
+        AppendHeaders(headers, response.Headers, excluded);
+        if (response.Content != null) AppendHeaders(headers, response.Content.Headers, excluded);
+        if (headers.Length > MaxHeadersChars) return Reply.Unavailable("capacity");
+        string error = "";
+        IEnumerable<string> values;
+        if (status >= 400 && response.Headers.TryGetValues(ErrorHeader, out values)) {
+            foreach (var value in values) if (value == "tls" || value == "connection" || value == "capacity") error = value;
+        }
+        Stream body = null;
+        if (response.Content != null && method != "HEAD" && status != 204 && status != 304) {
+            using (var source = await response.Content.ReadAsStreamAsync()) {
+                // .NET Framework's HTTP response stream may already be reading
+                // when the token is cancelled. Closing it also ends that read.
+                using (token.Register(() => { try { source.Dispose(); } catch { } }))
+                    body = await ReadBounded(source, response.Content.Headers.ContentLength, token);
+                if (body == null) return Reply.Unavailable("capacity");
+            }
+        }
+        return new Reply(status, response.ReasonPhrase ?? "", headers.ToString(), body, error);
+    }
+
+    static async Task<MemoryStream> ReadBounded(Stream source, long? length, CancellationToken token) {
+        if (length > MaxBodyBytes) return null;
+        var body = new MemoryStream();
+        try {
+            var block = new byte[65536];
+            for (int count; (count = await source.ReadAsync(block, 0, block.Length, token)) != 0;) {
+                if (body.Length + count > MaxBodyBytes) { body.Dispose(); return null; }
+                body.Write(block, 0, count);
+            }
+            if (length.HasValue && body.Length != length.Value) throw new InvalidDataException("maintenance_broker_response_length");
+            body.Position = 0;
+            return body;
+        } catch { body.Dispose(); throw; }
+    }
+
+    static void AddConnectionFields(HashSet<string> excluded, string value) {
+        foreach (string field in value.Split(',')) excluded.Add(field.Trim());
+    }
+
+    static bool NameIs(string actual, string expected) {
+        return String.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool ForwardHeader(string name, string value, HashSet<string> excluded) {
+        return !excluded.Contains(name) && !name.StartsWith("X-Kiosk-Broker-", StringComparison.OrdinalIgnoreCase) &&
+            !name.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase) &&
+            value.IndexOf('\r') < 0 && value.IndexOf('\n') < 0 && value.IndexOf('\0') < 0;
+    }
+
+    static void AppendHeaders(StringBuilder destination, HttpHeaders headers, HashSet<string> excluded) {
+        foreach (var header in headers) foreach (var value in header.Value) {
+            if (ForwardHeader(header.Key, value, excluded)) destination.Append(header.Key).Append(": ").Append(value).Append("\r\n");
+        }
+    }
+
+    public void Dispose() {
+        ending.Cancel();
+        client.Dispose();
     }
 }
 

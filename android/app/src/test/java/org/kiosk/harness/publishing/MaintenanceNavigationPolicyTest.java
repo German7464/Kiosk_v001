@@ -52,6 +52,17 @@ public class MaintenanceNavigationPolicyTest {
         assertFalse(POLICY.resource(M + "/index.html#x"));
     }
 
+    @Test public void recoversOnlyReadOnlyShellGetsWithoutResubmittingAccessOrEditorActions() {
+        assertTrue(POLICY.recoverableGet("GET", M + "/?kiosk_app=publication-v1"));
+        assertTrue(POLICY.recoverableGet("GET", M + "/profile"));
+        assertTrue(POLICY.recoverableGet("GET", M + "/pages"));
+        assertFalse(POLICY.recoverableGet("POST", M + "/pages"));
+        assertFalse(POLICY.recoverableGet("GET", M + "/device-access/open#voucher=" + HASH));
+        assertFalse(POLICY.recoverableGet("GET", M + "/editor/pages/target-preview?revision_sha256="
+                + HASH + "&device=screen-1&target=kiosk-landscape"));
+        assertFalse(POLICY.recoverableGet("GET", C + "/pages"));
+    }
+
     @Test public void refusesAnUnsafeMaintenanceOrigin() {
         assertThrows(IllegalArgumentException.class,
                 () -> new MaintenanceNavigationPolicy("http://maint.example:8443", C));

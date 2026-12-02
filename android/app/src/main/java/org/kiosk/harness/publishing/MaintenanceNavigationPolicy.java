@@ -58,6 +58,13 @@ public final class MaintenanceNavigationPolicy {
         return "/".equals(uri.getRawPath()) && "kiosk_app=publication-v1".equals(uri.getRawQuery());
     }
 
+    /** Reopen only a normal, read-only shell page after authenticated route recovery. */
+    public boolean recoverableGet(String method, String url) {
+        if (!"GET".equals(method) || !navigation(url)) return false;
+        String path = parse(url).getRawPath();
+        return "/".equals(path) || "/pages".equals(path) || "/profile".equals(path);
+    }
+
     public boolean resource(String url) {
         URI uri = parse(url);
         if (uri == null || uri.getRawUserInfo() != null) {

@@ -59,6 +59,10 @@ public final class NativeTransport implements DeliveryIO.Wire {
                 url -> (HttpsURLConnection) url.openConnection(Proxy.NO_PROXY), null, null, pin);
     }
 
+    static SSLSocketFactory maintenanceRouteSockets(String origin, String ca, PeerPin pin) throws Exception {
+        return new NativeTransport(null, origin, ca, null, null, pin, null).sockets;
+    }
+
     private NativeTransport(DeliveryProtocol.Bootstrap b, String origin, String ca,
                             Connections connections, Inet4Address route,
                             PeerPin routePin, PeerPin handshakePin) throws Exception {

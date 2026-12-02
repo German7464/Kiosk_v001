@@ -84,6 +84,7 @@ def create_lab(args):
                     maintenance_node=args.node, content_node=args.node,
                     counterpart=args.counterpart, tls_material=tls,
                     networks=getattr(args, 'lan_network', ()),
+                    attached_lan=getattr(args, 'lan_auto', False),
                     lan_label=getattr(args, 'lan_label', 'Kiosk'))
     content = _read(created['content_config'])
     maintenance = _read(created['maintenance_config'])
@@ -605,8 +606,11 @@ def _main(argv=None):
     parser.add_argument('--mode', choices=('combined', 'separated'), default='combined')
     parser.add_argument('--content-origin')
     parser.add_argument('--maintenance-origin')
-    parser.add_argument('--lan-network', action='append', default=[],
-                        help='Allowed private IPv4 CIDR for explicit LAN HTTPS and discovery')
+    lan_profile = parser.add_mutually_exclusive_group()
+    lan_profile.add_argument('--lan-network', action='append', default=[],
+                             help='Allowed private IPv4 CIDR for explicit LAN HTTPS and discovery')
+    lan_profile.add_argument('--lan-auto', action='store_true',
+                             help='Use currently connected private IPv4 subnets for combined LAN HTTPS and discovery')
     parser.add_argument('--lan-label', default='Kiosk', help='Public discovery label for LAN setup')
     parser.add_argument('--group')
     parser.add_argument('--admin', default='admin')

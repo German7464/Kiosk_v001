@@ -141,6 +141,11 @@ class Runtime:
         self.origin = (self.value.get('MAINTENANCE_ORIGIN') if side == 'maintenance'
                        else self.value['ROAMING_WORKSPACE']['origin'])
         self.networks, _ = lan_https(self.value)
+        self.attached_lan = None
+        self.attached_lan_thread = None
+        if (self.value.get('LAN_HTTPS') or {}).get('attached') is True:
+            from .lan import AttachedLan
+            self.attached_lan = AttachedLan()
         if self.networks:
             lan_origin(self.origin)
         self.discovery = None
@@ -182,6 +187,20 @@ class Runtime:
         verify_caddy(self.caddy_path)
         app = application(self.config_path, self.side)
         self.app = app
+        if self.attached_lan is not None:
+            from flask import abort, request
+
+            self.attached_lan.refresh()
+            app.extensions['attached_lan'] = self.attached_lan
+
+            @app.before_request
+            def restrict_attached_lan():
+                if not self.attached_lan.allows(request.remote_addr):
+                    abort(403)
+
+            self.attached_lan_thread = threading.Thread(target=self.attached_lan.run, args=(self.stopped,),
+                                                        name=self.side + '-attached-lan', daemon=True)
+            self.attached_lan_thread.start()
         if self.value.get('TLS_RENEWAL'):
             from .tls_runtime import TLSRuntime
             self.tls_manager = TLSRuntime(self, app)
@@ -258,6 +277,8 @@ class Runtime:
             record(self.app, logging.INFO, 'stopped')
         if self.diagnostic_thread is not None:
             self.diagnostic_thread.join(timeout=6)
+        if self.attached_lan_thread is not None:
+            self.attached_lan_thread.join(timeout=5)
         if self.discovery is not None:
             try:
                 self.discovery.close()

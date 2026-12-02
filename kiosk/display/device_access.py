@@ -9,6 +9,7 @@ from kiosk.publication.exporter import PackageError
 from .delivery_authority import PrivateState
 from .delivery_transport import Transport
 from .inapp_publisher import MaintenanceError, load_config, probe_publisher
+from .lan_maintenance import MaintenanceRoute
 
 
 VOUCHER_PATH = '/api/device-access/native'
@@ -72,7 +73,9 @@ def native_voucher(root, *, login_ticket=None):
     try:
         authority.origin(origin)
         normalized = origin if urlsplit(origin).port is not None else origin + ':443'
-        transport = Transport({'origin': normalized, 'tls_ca_pem': ca}, paths=(VOUCHER_PATH,))
+        route = MaintenanceRoute.enrolled(native.root, origin, ca, native=native)
+        transport = (route.transport(paths=(VOUCHER_PATH,)) if route else
+                     Transport({'origin': normalized, 'tls_ca_pem': ca}, paths=(VOUCHER_PATH,)))
         # This fixed native call has no audit output, redirect, or browser credential.
         with transport.response(VOUCHER_PATH, body=body, authenticated=False) as response:
             if response.status in (404, 405) and not site:

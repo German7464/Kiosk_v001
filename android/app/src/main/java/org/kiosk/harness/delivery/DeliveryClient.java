@@ -130,6 +130,35 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         return saved == null ? null : new JoinedMaintenance(saved.optString("origin"), saved.optString("ca"));
     }
 
+    /** Derive a transient alternate address only from fresh authenticated v2 Content trust. */
+    public synchronized MaintenanceLanRoute openMaintenanceLanRoute(String origin, String ca) throws Exception {
+        if (context == null || routes == null || anchor == null) return null;
+        JSONObject current = disk.read();
+        if (!current.optString("bootstrap").equals(state.optString("bootstrap"))
+                || !current.optString("device").equals(state.optString("device"))) return null;
+        state = current;
+        var joined = joinedMaintenance();
+        if (joined == null || !joined.origin().equals(origin) || !joined.ca().equals(ca)
+                || !enrolled() || !credentialRecovery().isEmpty()) return null;
+        var identity = MaintenanceLanRoute.cohosted(anchor.origin(), origin);
+        NativeTransport.PeerPin pin = currentPin();
+        if (identity == null || pin == null || pin.issuerSha256() == null) return null;
+        certainNow();
+        String remembered = state.optString("lan_route_hint", "");
+        var probe = LanReconnect.literalIPv4(remembered) ? probeAddress(remembered, pin) : null;
+        if (probe == null) {
+            for (String address : routes.discover(anchor)) {
+                if (address.equals(remembered)) continue;
+                probe = probeAddress(address, pin);
+                if (probe != null) break;
+            }
+        }
+        // This is a separate Android process. Leave the persisted delivery state
+        // and Content route to the display owner, including its outbox and route hint.
+        return probe == null ? null : MaintenanceLanRoute.open(context, identity, ca,
+                probe.address(), probe.verified().pin());
+    }
+
     public synchronized boolean joinPending() { return state.has("join_pending"); }
 
     /**
@@ -559,12 +588,12 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
             // The anchored host can become reachable again after a second address change.
             DeliveryIO.Wire original = wires.create(anchor);
             if (original instanceof NativeTransport nativeWire) original = nativeWire.withRoutePin(savedPin);
-            NativeTransport.PeerPin pin = probeTrust(original, null, savedPin);
-            if (pin != null) return pin;
+            TrustProbe probe = probeTrust(original, null, savedPin);
+            if (probe != null) return confirmProbe(probe);
         } else if (LanReconnect.literalIPv4(remembered)) {
             // This is a new process. The saved address is never selected without a fresh trust exchange.
-            NativeTransport.PeerPin pin = probeAddress(remembered, savedPin);
-            if (pin != null) return pin;
+            TrustProbe probe = probeAddress(remembered, savedPin);
+            if (probe != null) return confirmProbe(probe);
         }
 
         List<String> candidates;
@@ -575,13 +604,13 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         }
         for (String address : candidates) {
             if (address.equals(remembered) || address.equals(activeRoute)) continue;
-            NativeTransport.PeerPin pin = probeAddress(address, savedPin);
-            if (pin != null) return pin;
+            TrustProbe probe = probeAddress(address, savedPin);
+            if (probe != null) return confirmProbe(probe);
         }
         throw unavailable;
     }
 
-    private NativeTransport.PeerPin probeAddress(String address, NativeTransport.PeerPin pin) throws Exception {
+    private TrustProbe probeAddress(String address, NativeTransport.PeerPin pin) throws Exception {
         DeliveryIO.Wire candidate;
         try {
             candidate = routes.candidate(anchor, address, pin);
@@ -591,8 +620,8 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         return probeTrust(candidate, address, pin);
     }
 
-    private NativeTransport.PeerPin probeTrust(DeliveryIO.Wire candidate, String address,
-                                              NativeTransport.PeerPin pin) throws Exception {
+    private TrustProbe probeTrust(DeliveryIO.Wire candidate, String address, NativeTransport.PeerPin pin)
+            throws Exception {
         NativeTransport.Response reply;
         try {
             reply = candidate.call(TRUST_ROUTE, secret(), null, 2 * 1024 * 1024, pin);
@@ -613,10 +642,15 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         } catch (Exception refused) {
             return null;
         }
-        return confirmTrust(candidate, address, verified, now);
+        return new TrustProbe(candidate, address, verified, now);
     }
 
     private record VerifiedTrust(Trust trust, NativeTransport.PeerPin pin, int version, byte[] envelope) {}
+    private record TrustProbe(DeliveryIO.Wire candidate, String address, VerifiedTrust verified, long when) {}
+
+    private NativeTransport.PeerPin confirmProbe(TrustProbe probe) throws Exception {
+        return confirmTrust(probe.candidate(), probe.address(), probe.verified(), probe.when());
+    }
 
     private VerifiedTrust verifyOnlineTrust(NativeTransport.Response response, long now)
             throws Exception {

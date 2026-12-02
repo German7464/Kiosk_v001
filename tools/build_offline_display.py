@@ -101,7 +101,7 @@ def build(sdk_archive, destination, diagnostic_dependencies=DEFAULT_DIAGNOSTIC_D
         (destination / name).write_bytes(payload)
     command = [str(compiler), '/nologo', '/target:exe', '/platform:x64', '/codepage:65001',
                '/out:' + str(destination / 'KioskOfflineDisplay.exe'),
-               '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll',
+               '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll', '/r:System.Net.Http.dll',
                '/r:' + str(destination / 'Microsoft.Web.WebView2.Core.dll'),
                '/r:' + str(destination / 'Microsoft.Web.WebView2.WinForms.dll'),
                '/r:' + str(destination / 'Serilog.dll'), '/r:' + str(destination / 'Serilog.Sinks.File.dll'),

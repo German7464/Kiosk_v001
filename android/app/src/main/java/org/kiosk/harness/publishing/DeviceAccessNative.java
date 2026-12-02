@@ -11,6 +11,7 @@ import javax.net.ssl.SSLSocketFactory;
 import org.kiosk.harness.core.LocalView;
 import org.kiosk.harness.delivery.DeliveryJson;
 import org.kiosk.harness.delivery.JoinOnboarding;
+import org.kiosk.harness.delivery.MaintenanceLanRoute;
 
 /** Uses the independently configured Maintenance origin and CA for a single native operation. */
 public final class DeviceAccessNative {
@@ -21,11 +22,17 @@ public final class DeviceAccessNative {
     private static final Pattern HEX = Pattern.compile("[0-9a-f]{64}");
     private final String origin;
     private final SSLSocketFactory sockets;
+    private final Proxy proxy;
 
     public DeviceAccessNative(String origin, String ca) throws IOException {
+        this(origin, ca, null);
+    }
+
+    public DeviceAccessNative(String origin, String ca, MaintenanceLanRoute route) throws IOException {
         NativePageProtocol.origin(origin);
         this.origin = origin;
-        this.sockets = MaintenanceTrust.sockets(ca);
+        this.sockets = route == null ? MaintenanceTrust.sockets(ca) : route.sockets(origin);
+        this.proxy = route == null ? Proxy.NO_PROXY : route.proxy(origin);
     }
 
     /** QR version one is the ASCII prefix followed by exactly ten decimal digits. */
@@ -68,7 +75,7 @@ public final class DeviceAccessNative {
     public void verifyPlatformTls() throws Exception {
         if (java.net.CookieHandler.getDefault()!=null) throw new IOException("device_access_platform_tls");
         var target = URI.create(origin+"/api/health").toURL();
-        var connection=(HttpsURLConnection)target.openConnection(Proxy.NO_PROXY);
+        var connection=(HttpsURLConnection)target.openConnection(proxy);
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setAllowUserInteraction(false);
@@ -87,7 +94,7 @@ public final class DeviceAccessNative {
         byte[] body = ("{\"credential\":\"" + credential + "\""
             + (loginTicket == null ? "" : ",\"login_ticket\":\"" + loginTicket + "\"") + "}").getBytes(StandardCharsets.US_ASCII);
         var target = URI.create(origin + ISSUE_PATH).toURL();
-        HttpsURLConnection connection = (HttpsURLConnection) target.openConnection(Proxy.NO_PROXY);
+        HttpsURLConnection connection = (HttpsURLConnection) target.openConnection(proxy);
         try {
             connection.setSSLSocketFactory(sockets);
             connection.setInstanceFollowRedirects(false);

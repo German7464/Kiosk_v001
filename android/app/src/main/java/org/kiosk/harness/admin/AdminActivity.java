@@ -13,6 +13,7 @@ import android.net.http.SslError;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -47,10 +48,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import org.kiosk.harness.delivery.DeliveryClient;
 import org.kiosk.harness.delivery.DeliveryDiagnostics;
 import org.kiosk.harness.core.MvpLanguage;
 import org.kiosk.harness.delivery.JoinOnboarding;
+import org.kiosk.harness.delivery.MaintenanceLanRoute;
 import org.kiosk.harness.publishing.DeviceAccessNative;
 import org.kiosk.harness.publishing.KeystorePublisherKey;
 import org.kiosk.harness.publishing.MaintenancePageReview;
@@ -118,6 +121,10 @@ public class AdminActivity extends Activity {
     private boolean reviewActive, reviewBusy;
     private boolean reviewEntryStarted, reviewEntryCommitted;
     private String reviewLocale;
+    private MaintenanceWebProxy maintenanceProxy;
+    private volatile MaintenanceLanRoute maintenanceRoute;
+    private boolean changingMaintenanceRoute;
+    private long maintenanceRecoveryAfter;
 
     protected boolean maintenanceMode() { return false; }
 
@@ -209,6 +216,11 @@ public class AdminActivity extends Activity {
         }
         origin = maintenance;
         maintenanceCa = ca;
+        maintenanceProxy = new MaintenanceWebProxy(ui);
+        if (!maintenanceProxy.claim()) {
+            blockedScreen(getString(R.string.mvp_check_maintenance));
+            return;
+        }
         if(joinedProfile)caSetup=new CaSetup(this);
         try {
             reviewAssets = ReviewAssets.load(getAssets());
@@ -220,39 +232,159 @@ public class AdminActivity extends Activity {
     }
 
     private void loadWithDeviceAccess() {
-        if (closing || loadingDeviceAccess) return;
+        if (closing || loadingDeviceAccess || changingMaintenanceRoute || reviewActive) return;
         if (delivery == null || !delivery.enrolled()) {
-            load(MAINTENANCE_ENTRY);
+            applyMaintenanceRoute(null, ready -> {
+                if (ready) load(MAINTENANCE_ENTRY);
+                else showMaintenanceAccessError();
+            });
             return;
         }
         loadingDeviceAccess = true;
         final long epoch = pageEpoch;
+        final boolean canRoute = joinedProfile && maintenanceProxy.supported();
+        worker.execute(() -> {
+            MaintenanceAccess access;
+            try {
+                var direct = new DeviceAccessNative(origin, maintenanceCa);
+                if (joinedProfile) direct.verifyPlatformTls();
+                access = new MaintenanceAccess(direct, null);
+            } catch (Exception unavailable) {
+                access = canRoute ? prepareRoutedMaintenance() : null;
+            }
+            MaintenanceAccess prepared = access;
+            ui.post(() -> {
+                if (closing || pageEpoch != epoch || prepared == null) {
+                    if (prepared != null && prepared.route() != null) prepared.route().close();
+                    loadingDeviceAccess = false;
+                    if (!closing && pageEpoch == epoch) showMaintenanceAccessError();
+                    return;
+                }
+                applyMaintenanceRoute(prepared.route(), ready -> {
+                    if (ready && !closing && pageEpoch == epoch) {
+                        issueMaintenanceVoucher(prepared.endpoint(), epoch);
+                    } else {
+                        loadingDeviceAccess = false;
+                        if (!closing && pageEpoch == epoch) showMaintenanceAccessError();
+                    }
+                });
+            });
+        });
+    }
+
+    private record MaintenanceAccess(DeviceAccessNative endpoint, MaintenanceLanRoute route) {}
+
+    private MaintenanceAccess prepareRoutedMaintenance() {
+        MaintenanceLanRoute route = null;
+        try {
+            route = delivery.openMaintenanceLanRoute(origin, maintenanceCa);
+            if (route == null) return null;
+            var endpoint = new DeviceAccessNative(origin, maintenanceCa, route);
+            endpoint.verifyPlatformTls();
+            return new MaintenanceAccess(endpoint, route);
+        } catch (Exception unavailable) {
+            if (route != null) route.close();
+            return null;
+        }
+    }
+
+    private void issueMaintenanceVoucher(DeviceAccessNative endpoint, long epoch) {
         worker.execute(() -> {
             String next = null;
             try {
-                var endpoint = new DeviceAccessNative(origin, maintenanceCa);
-                if(joinedProfile)endpoint.verifyPlatformTls();
-                String voucher = delivery.deviceAccessVoucher(endpoint);
-                next = DeviceAccessNative.OPEN_PATH + "#voucher=" + voucher;
+                // Select and apply the route before the one-use POST. Never replay it on another route.
+                next = DeviceAccessNative.OPEN_PATH + "#voucher=" + delivery.deviceAccessVoucher(endpoint);
             } catch (DeviceAccessNative.LegacyServer oldServer) {
                 next = MAINTENANCE_ENTRY;
-            } catch (Exception unavailable) {
-                // An enrolled device never switches to unbound web sign-in on an access refusal.
-            }
+            } catch (Exception unavailable) { }
             String path = next;
             ui.post(() -> {
                 loadingDeviceAccess = false;
                 if (closing || pageEpoch != epoch) return;
-                if (path == null) {
-                    showError(joinedProfile
-                        ? "Device sign-in unavailable. If Android has not confirmed this site's certificate, use CA setup and then retry. Check access and device time."
-                        : "Device sign-in refused. Check the trusted server, device time and access in Kiosk.");
-                } else {
+                if (path == null) showMaintenanceAccessError();
+                else {
                     hideError();
                     load(path);
                 }
             });
         });
+    }
+
+    private void showMaintenanceAccessError() {
+        showError(joinedProfile
+            ? "Device sign-in unavailable. If Android has not confirmed this site's certificate, use CA setup and then retry. Check access and device time."
+            : "Device sign-in refused. Check the trusted server, device time and access in Kiosk.");
+    }
+
+    private void applyMaintenanceRoute(MaintenanceLanRoute next, Consumer<Boolean> result) {
+        changingMaintenanceRoute = true;
+        Runnable timeout = () -> {
+            maintenanceProxy.cancel();
+            if (next != null) next.close();
+            if (maintenanceRoute != null) maintenanceRoute.close();
+            maintenanceRoute = null;
+            changingMaintenanceRoute = false;
+            if (!closing) result.accept(false);
+        };
+        ui.postDelayed(timeout, 5000);
+        try {
+            maintenanceProxy.apply(next, origin, contentOrigin, () -> {
+                ui.removeCallbacks(timeout);
+                if (closing) {
+                    if (next != null) next.close();
+                    return;
+                }
+                MaintenanceLanRoute former = maintenanceRoute;
+                maintenanceRoute = next;
+                if (former != null) former.close();
+                changingMaintenanceRoute = false;
+                if (next != null) DeliveryDiagnostics.record(this, DeliveryDiagnostics.Event.ROUTE_RECOVERED, null);
+                result.accept(true);
+            });
+        } catch (IOException | RuntimeException unavailable) {
+            ui.removeCallbacks(timeout);
+            timeout.run();
+        }
+    }
+
+    private boolean recoverMaintenanceGet(WebResourceRequest request, int errorCode) {
+        if (!maintenanceMode() || !joinedProfile || reviewActive || loadingDeviceAccess
+                || changingMaintenanceRoute || !maintenanceProxy.supported()
+                || (errorCode != WebViewClient.ERROR_CONNECT && errorCode != WebViewClient.ERROR_TIMEOUT
+                    && errorCode != WebViewClient.ERROR_IO && errorCode != WebViewClient.ERROR_HOST_LOOKUP)) return false;
+        Uri url = request.getUrl();
+        if (!maintenancePolicy.recoverableGet(request.getMethod(), url.toString())) return false;
+        long now = SystemClock.elapsedRealtime();
+        if (now < maintenanceRecoveryAfter) return false;
+        maintenanceRecoveryAfter = now + 30_000;
+        String path = url.getEncodedPath();
+        String query = url.getEncodedQuery();
+        String safePath = query == null ? path : path + "?" + query;
+        long epoch = pageEpoch;
+        changingMaintenanceRoute = true;
+        pageReady = false;
+        worker.execute(() -> {
+            var access = prepareRoutedMaintenance();
+            MaintenanceLanRoute route = access == null ? null : access.route();
+            ui.post(() -> {
+                changingMaintenanceRoute = false;
+                if (closing || pageEpoch != epoch || reviewActive) {
+                    if (route != null) route.close();
+                    return;
+                }
+                if (route == null) {
+                    showError(getString(R.string.mvp_server_unavailable));
+                    return;
+                }
+                applyMaintenanceRoute(route, ready -> {
+                    if (ready && pageEpoch == epoch && !reviewActive) {
+                        hideError();
+                        load(safePath);
+                    } else if (pageEpoch == epoch) showError(getString(R.string.mvp_server_unavailable));
+                });
+            });
+        });
+        return true;
     }
 
     private void buildUi() {
@@ -512,7 +644,7 @@ public class AdminActivity extends Activity {
                 }
             }
             @Override public void onPageFinished(WebView parent, String url) {
-                if (closing) return;
+                if (closing || changingMaintenanceRoute) return;
                 boolean allowed = maintenanceMode()
                     ? maintenancePolicy != null && maintenancePolicy.navigation(url)
                     : policy != null && policy.navigation(url);
@@ -547,7 +679,9 @@ public class AdminActivity extends Activity {
                 if (!closing && request.isForMainFrame()) {
                     DeliveryDiagnostics.record(AdminActivity.this, DeliveryDiagnostics.Event.NAVIGATION_FAILED,
                             diagnosticsProfile());
-                    showError(getString(R.string.mvp_server_unavailable));
+                    if (!recoverMaintenanceGet(request, error.getErrorCode())) {
+                        showError(getString(R.string.mvp_server_unavailable));
+                    }
                 }
             }
             @Override public void onReceivedHttpError(WebView parent, WebResourceRequest request, WebResourceResponse error) {
@@ -757,7 +891,8 @@ public class AdminActivity extends Activity {
         PublisherKey key = KeystorePublisherKey.open();
         Map<String, Object> bundle = json(Files.readAllBytes(file.toPath()), 65536);
         pageReview = MaintenancePageReview.fromInstalled(state, key, bundle,
-                contentOrigin, maintenance, ca, file);
+                contentOrigin, maintenance, ca, file,
+                () -> maintenance.equals(origin) && ca.equals(maintenanceCa) ? maintenanceRoute : null);
     }
 
     private void showReview(byte[] projection) {
@@ -1179,6 +1314,8 @@ public class AdminActivity extends Activity {
     @Override protected void onDestroy() {
         closing = true;
         worker.shutdownNow();
+        if (maintenanceProxy != null) maintenanceProxy.release();
+        if (maintenanceRoute != null) maintenanceRoute.close();
         if (reviewView != null) {
             ViewParent parent = reviewView.getParent();
             if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(reviewView);

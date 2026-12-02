@@ -107,7 +107,7 @@ def _bootstrap(group_key, group_id, server_id, origin, ca_pem, now, days=90):
 def create_lab(root, *, mode='combined', content_origin, maintenance_origin, group_id,
                admin_user='admin', admin_password, maintenance_node='n1',
                content_node='n1', counterpart='', bootstrap_days=104,
-               tls_material=None, networks=(), lan_label="Kiosk"):
+               tls_material=None, networks=(), lan_label="Kiosk", attached_lan=False):
     """Create both sides under one empty root and return their config paths.
 
     ``tls_material`` lets a supported installation reuse an already trusted lab
@@ -116,10 +116,15 @@ def create_lab(root, *, mode='combined', content_origin, maintenance_origin, gro
     """
     if mode not in ('combined', 'separated'):
         raise SetupError('placement_mode_refused')
-    if networks:
+    if attached_lan and (networks or mode != 'combined'):
+        raise SetupError('lan_attached_requires_combined')
+    if networks or attached_lan:
         from kiosk.discovery import public_hint
-        networks = lan_networks(networks)
+        if networks:
+            networks = lan_networks(networks)
         content_url, maintenance_url = map(lan_origin, (content_origin, maintenance_origin))
+        if attached_lan and content_url.hostname != maintenance_url.hostname:
+            raise SetupError('lan_attached_requires_shared_host')
         if mode == 'combined' and content_url.port == maintenance_url.port:
             raise SetupError('combined_lan_ports_must_differ')
         if counterpart and mode == 'combined':
@@ -232,9 +237,10 @@ def create_lab(root, *, mode='combined', content_origin, maintenance_origin, gro
         TLS=maintenance_tls,
     )
 
-    if networks:
-        content_config['LAN_HTTPS'] = dict(networks=list(networks))
-        maintenance_config['LAN_HTTPS'] = dict(networks=list(networks))
+    if networks or attached_lan:
+        binding = dict(attached=True) if attached_lan else dict(networks=list(networks))
+        content_config['LAN_HTTPS'] = binding.copy()
+        maintenance_config['LAN_HTTPS'] = binding.copy()
         if mode == 'combined':
             content_config['LAN_HTTPS']['local_peer_origin'] = maintenance_origin
             maintenance_config['LAN_HTTPS']['local_peer_origin'] = content_origin

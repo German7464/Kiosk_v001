@@ -7,6 +7,7 @@ import java.util.*;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLSocketFactory;
 import org.kiosk.harness.core.LocalView;
+import org.kiosk.harness.delivery.MaintenanceLanRoute;
 import org.kiosk.harness.delivery.PageReleaseProtocol;
 import static org.kiosk.harness.delivery.DeliveryJson.*;
 import static org.kiosk.harness.delivery.DeliveryProtocol.*;
@@ -23,15 +24,25 @@ final class CandidateClient {
     private final String origin;
     private final String token;
     private final SSLSocketFactory maintenanceSockets;
+    private final Proxy maintenanceProxy;
 
     CandidateClient(Map<String,Object> authority)throws Exception{this(authority,null,null);}
 
     CandidateClient(String origin,String token,String maintenanceCa)throws Exception{
-        this(Map.of("origin",origin),token,maintenanceCa);
+        this(origin,token,maintenanceCa,null);
+    }
+
+    CandidateClient(String origin,String token,String maintenanceCa,MaintenanceLanRoute route)throws Exception{
+        this(Map.of("origin",origin),token,maintenanceCa,route);
     }
 
     /** A ticket token is bound to one exact configured origin; it never enters a URL. */
     CandidateClient(Map<String,Object> authority,String token,String maintenanceCa)throws Exception{
+        this(authority,token,maintenanceCa,null);
+    }
+
+    private CandidateClient(Map<String,Object> authority,String token,String maintenanceCa,
+                            MaintenanceLanRoute route)throws Exception{
         need(authority!=null);
         origin=str(authority,"origin");
         URI uri=new URI(origin);
@@ -39,7 +50,8 @@ final class CandidateClient {
             &&uri.getRawUserInfo()==null&&uri.getRawQuery()==null&&uri.getRawFragment()==null
             &&"".equals(uri.getRawPath())&&origin.equals("https://"+uri.getHost()+":"+uri.getPort()));
         this.token=token==null?null:NativePageProtocol.token(token);
-        this.maintenanceSockets=token==null?null:MaintenanceTrust.sockets(maintenanceCa);
+        this.maintenanceSockets=token==null?null:(route==null?MaintenanceTrust.sockets(maintenanceCa):route.sockets(origin));
+        this.maintenanceProxy=token==null||route==null?null:route.proxy(origin);
     }
 
     Map<String,Object> candidate(String identity)throws Exception{
@@ -181,7 +193,8 @@ final class CandidateClient {
         if(nativeRoute)requireToken();
         else need(token==null);
         URL url=new URL(origin+path);
-        HttpURLConnection connection=(HttpURLConnection)url.openConnection();
+        HttpURLConnection connection=(HttpURLConnection)(nativeRoute && maintenanceProxy != null
+                ? url.openConnection(maintenanceProxy) : url.openConnection());
         if(nativeRoute){
             need(maintenanceSockets!=null);
             ((HttpsURLConnection)connection).setSSLSocketFactory(maintenanceSockets);

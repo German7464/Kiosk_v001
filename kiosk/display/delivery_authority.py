@@ -97,7 +97,7 @@ class PrivateState:
         self.data['clock'] = {'boot': boot, 'tick': tick, 'utc': max(now, confirmed_utc)}
         self.save()
 
-    def verify_trust(self, envelope, tls_pin, issuer_pin=None):
+    def verify_trust(self, envelope, tls_pin, issuer_pin=None, *, persist=True):
         if len(encode(envelope)) > 16384:
             raise PackageError('trust_limit')
         fields(envelope, 'version key_id algorithm payload_base64 signature_base64')
@@ -149,11 +149,12 @@ class PrivateState:
         if previous and (generation < previous['generation'] or
                          generation == previous['generation'] and sha(raw) != previous['payload_sha256']):
             raise PackageError('trust_rollback_or_conflict')
-        self.data.update(trust={'generation': generation, 'payload_sha256': sha(raw),
-                                'payload_base64': envelope['payload_base64'], 'tls_pin': pin,
-                                'pin_kind': pin_kind, 'expires_at': payload['expires_at']},
-                         highest_time=now)
-        self.save()
+        if persist:
+            self.data.update(trust={'generation': generation, 'payload_sha256': sha(raw),
+                                    'payload_base64': envelope['payload_base64'], 'tls_pin': pin,
+                                    'pin_kind': pin_kind, 'expires_at': payload['expires_at']},
+                             highest_time=now)
+            self.save()
         return payload
 
     def validate_assignment(self, assignment):

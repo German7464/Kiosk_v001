@@ -206,6 +206,8 @@ def main():
     if args.connect_ui:
         sources += [root/'kiosk/display/connect.py', root/'kiosk/display/connect_ui.py',
                     root/'kiosk/display/inapp_publisher.py', root/'kiosk/display/device_access.py',
+                    root/'kiosk/display/lan_maintenance.py', root/'kiosk/display/maintenance_broker.py',
+                    root/'kiosk/display/windows_diagnostics.py', root/'kiosk/diagnostics.py',
                     root/'kiosk/display/onboarding.py', root/'tools/build_onboarding_peer.py',
                     root/'kiosk/display/admin.py',
                     root/'kiosk/display/qr_pairing.py',

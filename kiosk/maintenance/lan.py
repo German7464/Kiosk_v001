@@ -1,5 +1,9 @@
 """Explicit LAN listener scope and exact, opt-in local peer routing."""
 from ipaddress import IPv4Address, IPv4Network
+import json
+import os
+from pathlib import Path
+import subprocess
 from urllib.parse import urlsplit
 
 from kiosk.trust.roles import origin_tls_names
@@ -7,6 +11,7 @@ from kiosk.trust.roles import origin_tls_names
 
 _PRIVATE = tuple(IPv4Network(value) for value in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
 LOOPBACK = '127.0.0.1'
+PRIVATE_RANGES = tuple(str(network) for network in _PRIVATE)
 
 
 def lan_networks(values):
@@ -44,11 +49,15 @@ def lan_https(value):
     config = value.get('LAN_HTTPS')
     if config is None:
         return (), None
-    if not isinstance(config, dict) or set(config) - {'networks', 'local_peer_origin'}:
+    if not isinstance(config, dict) or set(config) - {'networks', 'local_peer_origin', 'attached'}:
         raise ValueError('lan_https_config_refused')
     peer = config.get('local_peer_origin')
     if peer is not None:
         lan_origin(peer)
+    if 'attached' in config:
+        if config['attached'] is not True or 'networks' in config or peer is None:
+            raise ValueError('lan_attached_config_refused')
+        return PRIVATE_RANGES, peer
     return lan_networks(config.get('networks')), peer
 
 
@@ -57,3 +66,50 @@ def local_peer_route(config, origin, placement_mode):
     # exact, and a relocated issuer or separated placement uses standard routing.
     _, peer = lan_https(config)
     return LOOPBACK if placement_mode == 'combined' and peer == origin else None
+
+
+def attached_networks():
+    """Use Windows' live adapter addresses and netmasks, with no DNS dependency."""
+    if os.name != 'nt':
+        return ()
+    powershell = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    script = r"""
+        $ErrorActionPreference = 'Stop'
+        $items = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+            Where-Object { $_.OperationalStatus -eq 'Up' -and $_.NetworkInterfaceType -notin 'Loopback','Tunnel','Ppp' } |
+            ForEach-Object { $_.GetIPProperties().UnicastAddresses } |
+            Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' -and $_.IPv4Mask } |
+            ForEach-Object { $_.Address.ToString() + '/' + $_.IPv4Mask.ToString() })
+        ConvertTo-Json -InputObject $items -Compress
+    """
+    response = subprocess.run([str(powershell), '-NoProfile', '-NonInteractive', '-Command', script],
+                              capture_output=True, check=True, timeout=4, creationflags=subprocess.CREATE_NO_WINDOW)
+    values = json.loads(response.stdout)
+    if not isinstance(values, list) or len(values) > 256:
+        raise ValueError('lan_adapter_observation_refused')
+    networks = {IPv4Network(value, strict=False) for value in values}
+    return tuple(sorted(net for net in networks if any(net.subnet_of(parent) for parent in _PRIVATE)))
+
+
+class AttachedLan:
+    """One host-side connected-subnet snapshot for HTTPS and UDP discovery."""
+
+    def __init__(self):
+        self.networks = ()
+
+    def refresh(self):
+        try:
+            self.networks = attached_networks()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.networks = ()
+
+    def run(self, stop):
+        while not stop.wait(3):
+            self.refresh()
+
+    def allows(self, value):
+        try:
+            address = IPv4Address(value)
+        except (TypeError, ValueError):
+            return False
+        return str(address) == LOOPBACK or any(address in network for network in self.networks)

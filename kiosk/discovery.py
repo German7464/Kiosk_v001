@@ -84,10 +84,11 @@ def receive(sock):
 
 class Responder:
     """Explicit runtime-owned listener; a bind error leaves HTTPS running."""
-    def __init__(self, address, label, *, audit=None, networks=()):
+    def __init__(self, address, label, *, audit=None, networks=(), allowed=None):
         self.template = public_hint(address, label)
         self.audit = audit
         self.networks = tuple(IPv4Network(value) for value in networks)
+        self.allowed = allowed
         self.stop = threading.Event()
         self.socket = None
         self.thread = None
@@ -128,6 +129,8 @@ class Responder:
                 if sender is None or not self.limiter.allow(sender[0], time.monotonic()):
                     continue
                 if self.networks and not any(IPv4Address(sender[0]) in network for network in self.networks):
+                    continue
+                if self.allowed is not None and not self.allowed(sender[0]):
                     continue
                 reply = encode(dict(self.template, nonce=value['nonce']))
                 self.socket.sendto(reply, sender)
@@ -206,8 +209,10 @@ def start_discovery(app):
             raise ValueError('invalid_discovery_configuration')
         from kiosk.maintenance.lan import lan_https
         networks, _ = lan_https(app.config)
+        attached = app.extensions.get('attached_lan')
         responder = Responder(config['origin'], config['label'],
-                              audit=app.extensions.get('discovery_audit'), networks=networks)
+                              audit=app.extensions.get('discovery_audit'), networks=networks,
+                              allowed=attached.allows if attached else None)
         app.extensions['lan_discovery'] = responder
         if not responder.start():
             app.logger.error('LAN discovery unavailable: %s', responder.error)

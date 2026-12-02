@@ -36,13 +36,13 @@ On Android or Android TV, install the same `org.kiosk.harness.mvpfeed` APK. The
 universal build has a Leanback entry and no bundled site bootstrap. The scanner
 is used on the signed-in phone.
 
-## Managed DNS profile and address changes
+## Existing managed DNS profiles
 
-For a new LAN site, assign stable lowercase DNS names for Content and
-Maintenance. Publish both IPv4 records in the site resolver and have the
-network administrator update them when the server lease changes. Use names
-served by that resolver on every client. The setup refuses `.local` pending
-separate Windows and Android WebView qualification.
+The named profile is available for existing deployments with managed DNS.
+Its prior qualification used lowercase Content and Maintenance names in a
+site resolver that followed the server's DHCP lease. The setup refuses `.local`
+pending separate Windows and Android WebView qualification. The MVP release
+gate uses the ordinary LAN procedure under **Changes after initial setup**.
 
 Pass the exact origins and each permitted private IPv4 network to the packaged
 host setup. Use the existing credential-input procedure in the
@@ -177,7 +177,21 @@ standalone reusable saved-login token is stored by this feature.
 
 ## Changes after initial setup
 
-Use the existing registration and trust when a server moves. Confirm three separate outcomes: the client finds a route to the same group, it activates fresh signed content, and the installed Maintenance window reaches its configured HTTPS origin. Restore reachability of a literal-IP Maintenance origin or use the approved managed-DNS transition when that origin cannot follow the server. Keep client settings and trust unchanged during an automatic-recovery test. Record DHCP-only and managed-DNS results separately in the [MVP ledger](MVP_PROGRESS.md).
+For MVP qualification, pair each client once on an ordinary local network.
+Exercise a server-only DHCP address change and then move the same server and
+clients to a second local subnet. Windows and Android must rediscover the same
+trusted installation without manual DNS records, static leases, URL edits,
+another installation or another enrollment. Confirm a fresh signed release and
+successful access from each installed Maintenance window. Retain the same group,
+device registration, TLS and publication trust. Record the network conditions,
+exact builds, new and old routes, receipts and observed display in the
+[MVP ledger](MVP_PROGRESS.md).
+
+Earlier literal-IP tests verified Content TCP rediscovery with the original
+TLS identity. The installed Maintenance WebView currently uses its saved HTTPS
+origin. The initial connection on a literal IP can succeed while the Maintenance
+reconnect test is still open. Use the technical diagnostic journal to correlate
+route recovery, TLS validation, WebView navigation and the first fresh release.
 
 ## Update an existing installation
 

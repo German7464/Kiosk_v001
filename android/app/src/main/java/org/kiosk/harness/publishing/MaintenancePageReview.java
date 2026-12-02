@@ -6,7 +6,9 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.kiosk.harness.core.LocalView;
+import org.kiosk.harness.delivery.MaintenanceLanRoute;
 import org.kiosk.harness.delivery.PageReleaseProtocol;
 import static org.kiosk.harness.delivery.DeliveryJson.*;
 import static org.kiosk.harness.delivery.DeliveryProtocol.*;
@@ -26,6 +28,7 @@ public final class MaintenancePageReview {
     private final String contentOrigin;
     private final String maintenanceOrigin;
     private final String maintenanceCa;
+    private final Supplier<MaintenanceLanRoute> route;
 
     private String token, planId, revision;
     private long expires;
@@ -39,6 +42,14 @@ public final class MaintenancePageReview {
             Map<String, Object> authority, long policyVersion, String contentOrigin,
             String maintenanceOrigin, String maintenanceCa, File authorityFile)
             throws IOException {
+        this(state, key, authority, policyVersion, contentOrigin, maintenanceOrigin, maintenanceCa,
+                authorityFile, () -> null);
+    }
+
+    private MaintenancePageReview(PublisherState state, PublisherKey key,
+            Map<String, Object> authority, long policyVersion, String contentOrigin,
+            String maintenanceOrigin, String maintenanceCa, File authorityFile,
+            Supplier<MaintenanceLanRoute> route) throws IOException {
         if (state == null || key == null || authority == null
                 || authorityFile == null || !authorityFile.isFile()) {
             refuse("review_authority_missing");
@@ -55,12 +66,20 @@ public final class MaintenancePageReview {
         this.contentOrigin = contentOrigin;
         this.maintenanceOrigin = maintenanceOrigin;
         this.maintenanceCa = maintenanceCa;
+        this.route = route;
     }
 
     /** Verify the already-installed authority bundle and bind the in-app reviewer to it. */
     public static MaintenancePageReview fromInstalled(PublisherState state, PublisherKey key,
             Map<String, Object> storedBundle, String contentOrigin, String maintenanceOrigin,
             String maintenanceCa, File authorityFile) throws Exception {
+        return fromInstalled(state, key, storedBundle, contentOrigin, maintenanceOrigin, maintenanceCa,
+                authorityFile, () -> null);
+    }
+
+    public static MaintenancePageReview fromInstalled(PublisherState state, PublisherKey key,
+            Map<String, Object> storedBundle, String contentOrigin, String maintenanceOrigin,
+            String maintenanceCa, File authorityFile, Supplier<MaintenanceLanRoute> route) throws Exception {
         keys(storedBundle, "root_spki", "root_sha256", "policy", "chain", "group_id", "origin");
         java.security.PublicKey root =
                 PublisherAuthority.publicKey(str(storedBundle, "root_spki"));
@@ -75,7 +94,7 @@ public final class MaintenancePageReview {
         long version = num(PublisherAuthority.verified(
                 obj(storedBundle, "policy"), root, "policy"), "version");
         return new MaintenancePageReview(state, key, storedBundle, version, contentOrigin,
-                maintenanceOrigin, maintenanceCa, authorityFile);
+                maintenanceOrigin, maintenanceCa, authorityFile, route);
     }
 
     public synchronized String phase() {
@@ -147,7 +166,7 @@ public final class MaintenancePageReview {
         Map<String, Object> approval = PublisherEnvelope.sign(key, "page-editor-open", value);
         Map<String, Object> body = NativePageProtocol.openBody(
                 approval, array(current.get("chain")));
-        new CandidateClient(maintenanceOrigin, handoff.token(), maintenanceCa)
+        new CandidateClient(maintenanceOrigin, handoff.token(), maintenanceCa, route.get())
                 .nativeEditorOpen(body);
     }
 
@@ -255,7 +274,7 @@ public final class MaintenancePageReview {
     }
 
     private CandidateClient client() throws Exception {
-        return new CandidateClient(maintenanceOrigin, token, maintenanceCa);
+        return new CandidateClient(maintenanceOrigin, token, maintenanceCa, route.get());
     }
 
     /** Re-read the installed authority so a changed store/origin/CA invalidates the candidate. */

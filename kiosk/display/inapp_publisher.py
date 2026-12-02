@@ -24,6 +24,9 @@ import time
 from urllib.parse import parse_qsl, urlsplit
 
 from kiosk.display.delivery_transport import Transport, TransportError
+from kiosk.display.delivery_authority import PrivateState
+from kiosk.display.lan_maintenance import MaintenanceRoute
+from kiosk.display.maintenance_broker import MaintenanceBroker
 from kiosk.delivery.protocol import encode, sha
 from kiosk.display import page_view
 from kiosk.publication import authority, page_release, pages
@@ -224,6 +227,7 @@ class MaintenanceSession:
         self.shell, self.root = Path(shell).absolute(), Path(root).absolute()
         self._popen = popen or subprocess.Popen
         self.process, self.last_exit = None, None
+        self.broker = None
 
     @property
     def running(self):
@@ -233,10 +237,26 @@ class MaintenanceSession:
     def status_path(self):
         return self.root / PROFILE_NAME / 'admin-status.json'
 
+    def _open_broker(self, origin):
+        private = self.root / 'private'
+        native = PrivateState(private)
+        if not native.data.get('credential'):
+            return None
+        site = native.data.get('site_profile')
+        ca = site.get('maintenance_ca') if isinstance(site, dict) else load_config(self.root).ca_pem
+        route = MaintenanceRoute.enrolled(private, origin, ca, native=native)
+        return MaintenanceBroker(route) if route else None
+
+    def _close_broker(self):
+        if self.broker:
+            self.broker.close()
+            self.broker = None
+
     def open(self, *, diagnostic=0, device_access=None, diagnostic_store=None):
         import subprocess
         if self.running:
             raise MaintenanceError('maintenance_already_open')
+        self._close_broker()
         self.process = None
         device_only = bool(device_access and len(device_access) == 3 and device_access[2] is True)
         command = (maintenance_command(self.shell, self.root, diagnostic=diagnostic, access_origin=device_access[0])
@@ -244,15 +264,23 @@ class MaintenanceSession:
         if diagnostic_store is not None:
             command.extend(('--diagnostic-store', str(diagnostic_store)))
         options = {}
+        environment = dict(os.environ)
+        for key in ('KIOSK_MAINTENANCE_BROKER_PORT', 'KIOSK_MAINTENANCE_BROKER_KEY'):
+            environment.pop(key, None)
         payload = None
         if device_access is not None:
             origin, voucher = device_access[:2]
             if origin != command[3] or not isinstance(voucher, str) or re.fullmatch(r'[0-9a-f]{64}', voucher) is None:
                 raise MaintenanceError('device_access_unavailable')
             payload = voucher.encode('ascii') + b'\n'
-            options['env'] = dict(os.environ, KIOSK_DEVICE_ACCESS_STDIN='1',
-                                  KIOSK_DEVICE_ACCESS_ONLY='1' if device_only else '0')
+            environment.update(KIOSK_DEVICE_ACCESS_STDIN='1',
+                               KIOSK_DEVICE_ACCESS_ONLY='1' if device_only else '0')
         try:
+            self.broker = self._open_broker(command[3])
+            if self.broker:
+                environment.update(self.broker.environment())
+            if environment != os.environ:
+                options['env'] = environment
             self.process = self._popen(command, cwd=str(self.shell.parent),
                                        stdin=subprocess.PIPE if payload else subprocess.DEVNULL,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
@@ -261,8 +289,10 @@ class MaintenanceSession:
                 with self.process.stdin as pipe:
                     pipe.write(payload)
         except FileNotFoundError:
+            self._close_broker()
             raise MaintenanceError('maintenance_shell_missing') from None
-        except OSError:
+        except (OSError, ValueError):
+            self._close_broker()
             raise MaintenanceError('maintenance_unavailable') from None
         return self.process
 
@@ -284,6 +314,7 @@ class MaintenanceSession:
             return None
         self.last_exit = code
         self.process = None
+        self._close_broker()
         return code
 
 
@@ -548,10 +579,7 @@ class _Editor:
 
     def __init__(self, config, *, transport_factory=None, publisher_factory=None, clock=None):
         self.config = config
-        self.transport_factory = transport_factory or (
-            lambda token: Transport({'origin': config.maintenance_origin,
-                                     'tls_ca_pem': config.ca_pem},
-                                    secret=token, paths=EDITOR_PATHS))
+        self.transport_factory = transport_factory or _maintenance_factory(config, EDITOR_PATHS)
         self.publisher_factory = publisher_factory or LocalPublisher
         self.clock = clock or (lambda: int(time.time()))
 
@@ -683,20 +711,32 @@ class _Worker:
         raise MaintenanceError('publisher_worker_request_refused')
 
 
+def _maintenance_factory(config, paths, operation=None):
+    route = None
+
+    def maintenance_transport(token):
+        nonlocal route
+        config_path = getattr(config, 'config_path', None)
+        if route is None and config_path is not None:
+            route = MaintenanceRoute.enrolled(config_path.parent / 'private', config.maintenance_origin, config.ca_pem)
+        if route:
+            return route.transport(secret=token, paths=paths, diagnostic_operation=operation)
+        return Transport({'origin': config.maintenance_origin, 'tls_ca_pem': config.ca_pem},
+                         secret=token, paths=paths, diagnostic_operation=operation)
+
+    return maintenance_transport
+
+
 def _bridge(config):
     from kiosk.publication.publish_ui import MAINTENANCE_PATHS
 
     publisher = LocalPublisher(config.publisher_root)
     operation = os.environ.pop('KIOSK_DIAGNOSTIC_OPERATION', None)
-
-    def maintenance_transport(token):
-        return Transport({'origin': config.maintenance_origin, 'tls_ca_pem': config.ca_pem},
-                         secret=token, paths=MAINTENANCE_PATHS, diagnostic_operation=operation)
-
     return PublisherBridge(publisher, None, config.publisher_root,
                            lambda: int(time.time()),
                            maintenance_origin=config.maintenance_origin,
-                           maintenance_ca=config.ca_pem, maintenance_factory=maintenance_transport)
+                           maintenance_ca=config.ca_pem,
+                           maintenance_factory=_maintenance_factory(config, MAINTENANCE_PATHS, operation))
 
 
 def _write(stream, value):
