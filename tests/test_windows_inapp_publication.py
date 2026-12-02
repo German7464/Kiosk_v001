@@ -326,19 +326,31 @@ class ProjectionTests(unittest.TestCase):
 class WorkerTests(unittest.TestCase):
     def setUp(self):
         self.config = SimpleNamespace(maintenance_origin=ORIGIN)
+        self.status = {'device_id': 'device-1', 'user_id': 'staff-1', 'role': 'staff',
+                       'group_id': 'group-1', 'origin': ORIGIN, 'policy_version': 2,
+                       'expires': 9999999999}
 
     def worker(self, bridge=None):
         return inapp_publisher._Worker(self.config, bridge or Bridge())
 
+    def exchange(self, raw, **stages):
+        operations = {'load_config': Mock(return_value=self.config),
+                      'probe_publisher': Mock(return_value=(Mock(), self.status, {})),
+                      '_bridge': Mock(return_value=Bridge())}
+        operations.update(stages)
+        output = io.StringIO()
+        with patch.multiple(inapp_publisher, **operations):
+            code = inapp_publisher.serve(Path(tempfile.gettempdir()), output_stream=output,
+                                         input_stream=io.StringIO(raw))
+        return code, [json.loads(line) for line in output.getvalue().splitlines()]
+
     def test_status_is_read_only_and_never_calls_the_publisher_bridge(self):
         bridge = Bridge()
-        status = {'device_id': 'device-1', 'user_id': 'staff-1', 'role': 'staff',
-                  'group_id': 'group-1', 'origin': ORIGIN, 'policy_version': 2,
-                  'expires': 9999999999}
-        with patch.object(inapp_publisher, 'probe_publisher', return_value=(Mock(), status, {})) as probe:
+        with patch.object(inapp_publisher, 'probe_publisher',
+                          return_value=(Mock(), self.status, {})) as probe:
             result = self.worker(bridge).handle({'op': 'status'})
         self.assertEqual(result['result'], 'status')
-        self.assertEqual(set(result['status']), set(status))
+        self.assertEqual(set(result['status']), set(self.status))
         probe.assert_called_once_with(self.config)
         self.assertEqual(bridge.opened, [])
         self.assertEqual(bridge.published, [])
@@ -398,24 +410,62 @@ class WorkerTests(unittest.TestCase):
                 bridge._page_link(link)
 
     def test_worker_stream_refuses_duplicate_and_unknown_requests(self):
-        output = io.StringIO()
-        with patch.object(inapp_publisher, 'load_config', return_value=self.config), \
-                patch.object(inapp_publisher, 'probe_publisher',
-                             return_value=(Mock(), {'device_id': 'd', 'user_id': 'u', 'role': 'staff',
-                                                     'group_id': 'g', 'origin': ORIGIN,
-                                                     'policy_version': 1, 'expires': 9999999999}, {})), \
-                patch.object(inapp_publisher, '_bridge', return_value=Bridge()):
-            code = inapp_publisher.serve(
-                Path(tempfile.gettempdir()), output_stream=output,
-                input_stream=io.StringIO('{"op":"status"}\n{"op":"status","op":"status"}\n'
-                                         '{"op":"unknown"}\n{"op":"quit"}\n'))
-        lines = [json.loads(line) for line in output.getvalue().splitlines()]
+        with patch.object(inapp_publisher, 'MAX_WORKER_LINE', 40):
+            code, lines = self.exchange('{"op":"status"}\n{"op":"status","op":"status"}\n'
+                                        '{"op":"unknown"}\n' + '?' * 41 + '\n{"op":"quit"}\n')
         self.assertEqual(code, 0)
-        self.assertTrue(lines[0]['ok'])
-        self.assertEqual(lines[1]['result'], 'status')
-        self.assertEqual(lines[2]['error'], 'publisher_worker_request_refused')
-        self.assertEqual(lines[3]['error'], 'publisher_worker_request_refused')
-        self.assertEqual(lines[-1]['result'], 'quit')
+        self.assertEqual(lines[0], {'type': 'ready', 'ok': True, 'status': self.status})
+        self.assertEqual(lines[1], {'type': 'result', 'ok': True, 'result': 'status',
+                                    'status': self.status})
+        self.assertEqual(lines[2:-1], [{'type': 'result', 'ok': False, 'phase': 'request',
+                                        'error': 'publisher_worker_request_refused'}] * 3)
+        self.assertEqual(lines[-1], {'type': 'result', 'ok': True, 'result': 'quit'})
+
+    def test_worker_startup_phases_and_bounded_labels(self):
+        for operation, phase, message, label in (
+                ('load_config', 'config', 'maintenance_config_required', 'maintenance_config_required'),
+                ('probe_publisher', 'grant', LINK, 'publisher_worker_refused'),
+                ('_bridge', 'worker_init', 'x' * 65, 'publisher_worker_refused')):
+            with self.subTest(operation=operation):
+                fail = Mock(side_effect=inapp_publisher.MaintenanceError(message))
+                code, lines = self.exchange('', **{operation: fail})
+                self.assertEqual(code, 1)
+                self.assertEqual(lines, [{'type': 'ready', 'ok': False, 'phase': phase,
+                                          'error': label}])
+
+    def test_worker_result_phases_keep_retry_and_happy_response_contract(self):
+        bridge = Bridge()
+        bridge.open_page = Mock(side_effect=[TransportError(LINK), bridge.held, bridge.held])
+        bridge.failure = TransportError(LINK, status=503)
+        bridge.retry = Mock(side_effect=[TransportError(LINK, status=429), {'distribution': {}}])
+        review = {'op': 'review', 'link': LINK}
+        retry = {'op': 'retry', 'candidate': bridge.held.identity}
+        requests = [{'op': 'status'}, review, review, {'op': 'review'}, review,
+                    {'op': 'open-editor', 'link': EDITOR_LINK},
+                    {'op': 'publish', 'candidate': bridge.held.identity}, retry, retry]
+        probe = Mock(side_effect=[(Mock(), self.status, {}),
+                                  inapp_publisher.MaintenanceError('maintenance_grant_required')])
+        with patch.object(inapp_publisher, 'projection_v1', side_effect=[
+                inapp_publisher.MaintenanceError('publisher_review_summary_refused'), {'version': 1}]), \
+                patch.object(inapp_publisher._Editor, 'open',
+                             side_effect=inapp_publisher.MaintenanceError('publisher_editor_open_refused')):
+            code, lines = self.exchange(''.join(json.dumps(value) + '\n' for value in requests),
+                                        probe_publisher=probe, _bridge=Mock(return_value=bridge))
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[5], {'type': 'result', 'ok': True, 'result': 'reviewed',
+                                    'projection': {'version': 1}, 'target_count': 1})
+        failures = [line for line in lines if line['ok'] is False]
+        self.assertEqual([(line['phase'], line['error'], line.get('retryable')) for line in failures], [
+            ('status', 'maintenance_grant_required', None),
+            ('review_plan', 'network_unavailable', None),
+            ('review_projection', 'publisher_review_summary_refused', None),
+            ('request', 'publisher_worker_request_refused', None),
+            ('editor_open', 'publisher_editor_open_refused', None),
+            ('publish', 'server_temporarily_unavailable', True),
+            ('retry', 'server_temporarily_unavailable', True),
+            ('approval_response', 'publisher_approval_not_acknowledged', None),
+        ])
+        self.assertNotIn(LINK, json.dumps(lines))
 
 
 class EditorTests(unittest.TestCase):

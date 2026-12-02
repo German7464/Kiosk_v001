@@ -392,6 +392,78 @@ class InAppPublicationTests(unittest.TestCase):
             refusals[bundle_refusal] = refused.get_json()['error']
         self.assertEqual(set(refusals), {'viewer', 'editor', 'wrong-group'})
 
+    def test_diagnostics_native_authentication_validation_and_idempotence(self):
+        device_id, token = next(iter(self._devices().items()))
+        native = self.content.test_client()
+        path = '/api/v2/client/diagnostics'
+        headers = {'Authorization': 'Bearer ' + token}
+        event = dict(id=secrets.token_hex(16), session_id=secrets.token_hex(16), seq=5,
+                     occurred_at=self.now - 600, level='error', component='windows_webview',
+                     code='process_failed', reason='crash', version='3.0.17')
+        payload = {'events': [event]}
+        self.assertEqual(native.post(path, json=payload, base_url=CONTENT_ORIGIN).status_code, 401)
+        for origin, supplied in (('http://127.0.0.1:31443', headers),
+                                 ('https://127.0.0.2:31443', headers),
+                                 (CONTENT_ORIGIN, dict(headers, Origin=CONTENT_ORIGIN))):
+            self.assertEqual(native.post(path, json=payload, base_url=origin, headers=supplied).status_code, 403)
+        for unexpected in (dict(event, message='do not persist'), dict(event, reason='free text'),
+                           dict(event, component='server_content'), dict(event, seq=True),
+                           dict(event, frames=['offline_display.unsafe_symbol']), dict(event, version=token)):
+            unexpected['id'] = secrets.token_hex(16)
+            self.assertEqual(native.post(path, json={'events': [event, unexpected]},
+                                         base_url=CONTENT_ORIGIN, headers=headers).status_code, 400)
+        malformed = self._service('POST', '/service/v1/diagnostics/snapshot',
+                                  {'group': 'other-group', 'filters': {}, 'export': False})
+        self.assertEqual(malformed.status_code, 403)
+        journal = self.content.extensions['diagnostic_store']
+        self.assertEqual(journal.snapshot(GROUP, {'source': 'device:' + device_id})['events'], [])
+        for _ in range(2):
+            result = native.post(path, json=payload, base_url=CONTENT_ORIGIN, headers=headers)
+            self.assertEqual(result.status_code, 200, result.get_data(as_text=True))
+            self.assertEqual(result.get_json(), {'accepted': [event['id']]})
+        changed = dict(event, level='info')
+        self.assertEqual(native.post(path, json={'events': [changed]}, base_url=CONTENT_ORIGIN,
+                                     headers=headers).status_code, 409)
+        view = self._service('POST', '/service/v1/diagnostics/snapshot',
+                             {'group': GROUP, 'filters': {'source': 'device:' + device_id}, 'export': False})
+        items = view.get_json()['events']
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]['occurred_at'], self.now - 600)
+        self.assertGreaterEqual(items[0]['received_at'], self.now)
+        self.assertNotIn(token, view.get_data(as_text=True))
+        with self.state.connection() as db:
+            db.execute('UPDATE devices SET revoked=1 WHERE device_id=?', (device_id,))
+        self.assertEqual(native.post(path, json=payload, base_url=CONTENT_ORIGIN, headers=headers).status_code, 401)
+
+    def test_diagnostics_view_and_export_require_trusted_group_administrator(self):
+        self.maintenance.config['MVP_FEED'] = True
+
+        def snapshot(group, filters, *, export=False):
+            return self.inprocess._call('POST', '/service/v1/diagnostics/snapshot',
+                                        {'group': group, 'filters': filters, 'export': export}).get_json()
+
+        self.inprocess.diagnostic_snapshot = snapshot
+        admin, csrf = self._admin()
+        self._make_user(admin, csrf, VIEWER, 'viewer')
+        viewer, viewer_csrf, _ = self._login(VIEWER)
+        self._trust(viewer, viewer_csrf, VIEWER)
+        path = '/diagnostics'
+        self.assertEqual(viewer.get(path + '?format=json', base_url=MAINTENANCE_ORIGIN).status_code, 403)
+        self.assertFalse(self._state(viewer)['diagnostics'])
+        self.assertTrue(self._state(admin)['diagnostics'])
+        page = admin.get(path, base_url=MAINTENANCE_ORIGIN)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('Диагностика', page.get_data(as_text=True))
+        export = admin.get(path + '?format=json', base_url=MAINTENANCE_ORIGIN)
+        self.assertEqual(export.status_code, 200)
+        self.assertIn('attachment', export.headers['Content-Disposition'])
+        self.assertEqual(export.headers['Cache-Control'], 'no-store')
+        self.assertFalse(export.get_json()['local_only'])
+        self.assertEqual(admin.get(path + '?session=invalid', base_url=MAINTENANCE_ORIGIN).status_code, 400)
+        locked = admin.post('/api/lock', json={}, headers={'X-CSRF-Token': csrf}, base_url=MAINTENANCE_ORIGIN)
+        self.assertEqual(locked.status_code, 200)
+        self.assertEqual(admin.get(path, base_url=MAINTENANCE_ORIGIN).status_code, 403)
+
     def test_direct_browser_requests_refused_without_csrf_trust_or_origin(self):
         admin, csrf = self._admin()
         self._make_user(admin, csrf, STAFF, 'publisher')

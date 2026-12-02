@@ -106,6 +106,13 @@ public final class NativeTransport implements DeliveryIO.Wire {
         return pin.equals(routePin) ? this : new NativeTransport(bootstrap, connections, route, pin);
     }
 
+    Response diagnosticCall(String secret, byte[] payload, PeerPin pin) throws Exception {
+        DeliveryProtocol.need(pin != null);
+        var verified = route != null ? withRoutePin(pin) : new NativeTransport(bootstrap,
+                origin, bootstrap.ca(), connections, null, null, pin);
+        return verified.call("/api/v2/client/diagnostics", secret, payload, 8192, pin);
+    }
+
     private boolean verifyRoutedHostname(String ignored, SSLSession session) {
         try {
             return RoutedTls.matchesIp((X509Certificate) session.getPeerCertificates()[0], identity.getHost());

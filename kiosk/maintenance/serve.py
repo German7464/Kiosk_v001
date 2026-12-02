@@ -158,6 +158,8 @@ class Runtime:
         self.caddy = None
         self.server = None
         self.thread = None
+        self.diagnostic_thread = None
+        self.app = None
         self.stopped = threading.Event()
         self.caddy_log = None
         self.edge_lock = threading.RLock()
@@ -191,6 +193,11 @@ class Runtime:
         self.thread.start()
         self.caddy_log = open(self.root / 'logs' / (self.side + '-caddy.log'), 'ab')
         self._start_edge()
+        forward = app.extensions.get('diagnostic_forward')
+        if forward is not None:
+            self.diagnostic_thread = threading.Thread(target=forward, args=(self.stopped,),
+                                                      name='maintenance-diagnostic-forward', daemon=True)
+            self.diagnostic_thread.start()
         if self.tls_manager:
             self.tls_manager.started()
         return self
@@ -240,10 +247,17 @@ class Runtime:
             except (OSError, ValueError):
                 if self.stopped.is_set():
                     return
+                from .diagnostics import runtime_failure
+                runtime_failure(self.app, 'runtime_backend')
                 time.sleep(0.1)
 
     def stop(self):
         self.stopped.set()
+        if self.app is not None:
+            from kiosk.diagnostics import record
+            record(self.app, logging.INFO, 'stopped')
+        if self.diagnostic_thread is not None:
+            self.diagnostic_thread.join(timeout=6)
         if self.discovery is not None:
             try:
                 self.discovery.close()
@@ -276,6 +290,8 @@ class Runtime:
         path = '/api/health' if self.side == 'maintenance' else '/'
         while time.monotonic() < deadline:
             if self.edge_failed():
+                from .diagnostics import runtime_failure
+                runtime_failure(self.app, 'runtime_edge')
                 raise RuntimeError_('caddy_exited')
             try:
                 if self.local_route:
@@ -299,6 +315,8 @@ class Runtime:
                 time.sleep(0.5)
             except Exception:
                 time.sleep(0.5)
+        from .diagnostics import runtime_failure
+        runtime_failure(self.app, 'runtime_wait')
         raise RuntimeError_('runtime_not_ready')
 
     @property

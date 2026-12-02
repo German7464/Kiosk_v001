@@ -40,7 +40,7 @@ def main():
     sources += sorted((ROOT / 'kiosk/features/events').glob('*.py'))
     sources += [ROOT / 'kiosk/features/admin/routes.py']
     sources += [ROOT / 'kiosk/publication/authority.py'] + sorted((ROOT / 'kiosk/trust').glob('*.py'))
-    sources += [ROOT / name for name in ('kiosk/discovery.py', 'kiosk/display/cache.py',
+    sources += [ROOT / name for name in ('kiosk/app.py', 'kiosk/diagnostics.py', 'kiosk/discovery.py', 'kiosk/display/cache.py',
                                         'kiosk/display/delivery_authority.py', 'kiosk/display/delivery_capture.py',
                                         'kiosk/delivery/__init__.py', 'kiosk/delivery/state.py',
                                         'kiosk/delivery/profiles.py', 'kiosk/delivery/onboarding.py',

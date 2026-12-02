@@ -1,38 +1,41 @@
 # Kiosk MVP documentation
 
-This index is the starting point for the active MVP. Use the guide for scope and workflow, the progress ledger for the latest candidate facts and the matching kit for installation.
+Kiosk is developed as one project on branch `MVP` in the notebook's existing
+checkout `C:/Users/-/PycharmProjects/Kiosk_v001`. The current delivery is an
+increment of Kiosk. Existing components and compatible behavior carry forward.
+The installed candidate and its acceptance evidence define which paths can be
+used today.
 
-| Task | Start here |
+| What you need | Start here |
 | --- | --- |
-| Understand roles, the post workflow and MVP limits | [MVP guide](MVP_GUIDE.md) |
-| Install a candidate | `START-RU.md` and `SHA256.json` inside the kit identified in [MVP progress](MVP_PROGRESS.md) |
-| Connect a screen, sign in with a device or choose a network profile | [MVP device access](MVP_DEVICE_ACCESS.md) |
-| Find evidence, known blockers and the next open check | [MVP progress](MVP_PROGRESS.md) and its local acceptance matrix |
-| Run source checks and qualify a candidate | [MVP verification](MVP_GUIDE.md#verify-a-candidate) and [repository instructions](../AGENTS.md) |
+| Install, connect a display and publish the first post | [MVP guide](MVP_GUIDE.md). Use `START-RU.md` and `SHA256.json` from the exact kit in [MVP progress](MVP_PROGRESS.md). |
+| Connect a screen, sign in, retain trust after network changes or update an installation | [Device access and network profiles](MVP_DEVICE_ACCESS.md). |
+| Prepare posts, approve releases, play the feed or troubleshoot | [Roles and daily operation](MVP_GUIDE.md#prepare-publish-and-display) and [Diagnostics](MVP_GUIDE.md#use-diagnostics). |
+| Establish what Kiosk already has and what to carry forward | [Capability map](MVP_CAPABILITIES.md) and [architecture](ARCHITECTURE.md). |
+| Build, run or qualify a change | [Repository instructions](../AGENTS.md), [source setup](../README.md#running-locally), [Android build](../android/README.md#build-prerequisites-and-commands) and [focused development checks](TWO_PC_WORKFLOW.md#focused-development-checks). |
+| Recover source or use a laboratory fixture | [Development recovery](DEVELOPMENT_RECOVERY.md), [lab boundaries](TEST_LAB_POLICY.md#boundaries), [Windows GUI harness](WINDOWS_GUI_HARNESS.md#setup-and-checks) and [offline restart check](OFFLINE_RESTART_CHECK.md#isolation-and-recovery). |
+
+## Requirements and evidence
+
+- The [approved specification](TZ_RECONCILED.md) defines requirements and stage
+  boundaries. Use the [requirement trace](REQUIREMENT_MAP.md) when wording
+  matters and the [owner decisions](ARCHITECTURE.md#supplemental-owner-decisions)
+  for later, bounded selections.
+- [MVP progress](MVP_PROGRESS.md) identifies current builds, open checks and
+  evidence. [Stage evidence](TZ_PROGRESS.md) retains formal acceptance at its
+  original scope. The capability map connects both to the current source.
+- [Shared contracts](../contracts/README.md) describe interoperability. The
+  [Pages release contract](STAGE6_PAGE_RELEASE_CONTRACT.md) remains the reference
+  for changes to Pages or shared native review.
+- The [archive](archive/README.md) holds superseded briefs and dated design
+  references. It preserves recovery context and historical decisions.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `kiosk/` | Windows client integration, server, web interface and signed delivery |
-| `android/` | Android application and build instructions |
-| `contracts/` | Shared Windows, server and Android protocols |
-| `tools/`, `tests/` | Build and verification entry points |
-| `docs/` | Current MVP documentation and reference material |
+| `kiosk/`, `android/`, `contracts/` | Server, WebView and Windows client, Android app and shared protocols |
+| `tools/`, `tests/` | Source, build and qualification entry points |
+| `docs/` | Current operator, developer and acceptance references |
 | `docs/archive/` | Historical documentation and retired helpers |
-| `logs/` | Local builds and test evidence |
-
-Use branch `MVP` in `C:/Users/-/PycharmProjects/Kiosk_v001` as the sole active checkout for this notebook. Use Git commits and tags for source checkpoints. Local builds, credentials, device state and detailed evidence have separate storage.
-
-## References for specific questions
-
-Use these when the MVP material leaves a gap. The wider project specification describes future or separately qualified stages. Use the original Russian requirements through the [requirement map](REQUIREMENT_MAP.md) if wording matters.
-
-| Question | Reference |
-| --- | --- |
-| Wider requirements or previous stage acceptance | [Project specification](TZ_RECONCILED.md) and [stage ledger](TZ_PROGRESS.md) |
-| Architecture, trust or publication contract | [Architecture](ARCHITECTURE.md), [shared contracts](../contracts/README.md) and [signed Pages contract](STAGE6_PAGE_RELEASE_CONTRACT.md) |
-| Source development, tools and builds | [Standalone source instructions](../README.md#running-locally), [Android build instructions](../android/README.md#build-prerequisites-and-commands) and [focused development checks](TWO_PC_WORKFLOW.md#focused-development-checks) |
-| Lab access, UI checks or recovery | [Lab policy](TEST_LAB_POLICY.md#boundaries), [Windows GUI harness](WINDOWS_GUI_HARNESS.md#setup-and-checks) and [recovery notes](OFFLINE_RESTART_CHECK.md#isolation-and-recovery) |
-
-Open the [archive index](archive/README.md) only to answer an unresolved historical question.
+| `logs/` | Local builds and evidence. Keep private configuration and signing material on the routes defined in [development recovery](DEVELOPMENT_RECOVERY.md). |

@@ -1,0 +1,73 @@
+<!doctype html>
+{% set ru = config.MVP_FEED and request.cookies.get('kiosk_mvp_language') != 'en' %}
+{% macro ui(en, ru_text) %}{{ ru_text if ru else en }}{% endmacro %}
+{% set level_names = {'info': ui('Info', 'Сведения'), 'warning': ui('Warning', 'Предупреждение'),
+                      'error': ui('Error', 'Ошибка'), 'critical': ui('Critical', 'Критический сбой')} %}
+<html lang="{{ 'ru' if ru else 'en' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ ui('Diagnostics', 'Диагностика') }}</title>
+<link rel="stylesheet" href="/static/maintenance.css">
+</head>
+<body class="diagnostics-page">
+<header>
+  <a href="/?kiosk_app=publication-v1">{{ ui('Back to Maintenance', 'Назад в управление киоском') }}</a>
+  <h1>{{ ui('Diagnostics', 'Диагностика') }}</h1>
+</header>
+{% if local_only %}
+<p class="restricted" role="status">{{ ui('The central journal is unavailable. Showing pending Maintenance events from this host.', 'Центральный журнал недоступен. Показаны события управления, ожидающие отправки с этого сервера.') }}</p>
+{% endif %}
+<form class="row" method="get">
+  <label>{{ ui('Source', 'Источник') }}
+    <select name="source">
+      <option value="">{{ ui('All sources', 'Все источники') }}</option>
+      {% for source in data.sources %}
+      <option value="{{ source.source }}"{% if filters.source == source.source %} selected{% endif %}>{{ source.source }} · {{ utc(source.last_received) }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>{{ ui('Severity', 'Уровень') }}
+    <select name="level">
+      <option value="">{{ ui('All levels', 'Все уровни') }}</option>
+      {% for level in levels %}<option value="{{ level }}"{% if filters.level == level %} selected{% endif %}>{{ level_names[level] }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>{{ ui('Session ID', 'ID сеанса') }}<input name="session" value="{{ filters.session or '' }}" maxlength="36"></label>
+  <label>{{ ui('Operation ID', 'ID операции') }}<input name="operation" value="{{ filters.operation or '' }}" maxlength="36"></label>
+  <button type="submit">{{ ui('Apply', 'Применить') }}</button>
+  <button type="submit" name="format" value="json">{{ ui('Export JSON', 'Скачать JSON') }}</button>
+  <a href="{{ url_for('service.diagnostics') }}">{{ ui('Clear filters', 'Сбросить фильтры') }}</a>
+</form>
+<section>
+  <h2>{{ ui('Incidents', 'Сбои') }}</h2>
+  {% if data.incidents %}
+  <ul>
+    {% for item in data.incidents %}
+    <li><span><code>{{ item.component }} / {{ item.code }}{% if item.reason %} · {{ item.reason }}{% endif %}</code> · {{ item.count }}</span>
+      <span class="muted">{{ utc(item.first_received) }}{% if item.first_received != item.last_received %} → {{ utc(item.last_received) }}{% endif %}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">{{ ui('No errors for these filters.', 'Нет ошибок по этим фильтрам.') }}</p>
+  {% endif %}
+</section>
+<section>
+  <h2>{{ ui('Latest events', 'Последние события') }}</h2>
+  {% if not data.events %}<p class="muted">{{ ui('No events for these filters.', 'Нет событий по этим фильтрам.') }}</p>{% endif %}
+  {% for event in data.events %}
+  <details class="card">
+    <summary>{{ utc(event.received_at) }} · {{ level_names[event.level] }} · <code>{{ event.source }} · {{ event.component }} / {{ event.code }}{% if event.reason %} · {{ event.reason }}{% endif %}</code></summary>
+    <dl>
+      <dt>{{ ui('Occurred on source', 'Когда произошло на устройстве') }}</dt><dd>{{ utc(event.occurred_at) }}</dd>
+      <dt>{{ ui('Version', 'Версия') }}</dt><dd>{{ event.version }}</dd>
+      <dt>{{ ui('Session and sequence', 'Сеанс и номер события') }}</dt>
+      <dd><a href="{{ url_for('service.diagnostics', source=event.source, session=event.session_id) }}"><code>{{ event.session_id }}</code></a> · {{ event.seq }}</dd>
+      {% if event.operation_id %}<dt>{{ ui('Operation', 'Операция') }}</dt><dd><a href="{{ url_for('service.diagnostics', operation=event.operation_id) }}"><code>{{ event.operation_id }}</code></a></dd>{% endif %}
+      {% if event.frames %}<dt>{{ ui('Code locations', 'Места в коде') }}</dt><dd><code>{{ event.frames | join(' → ') }}</code></dd>{% endif %}
+    </dl>
+  </details>
+  {% endfor %}
+</section>
+</body>
+</html>

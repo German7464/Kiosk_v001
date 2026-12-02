@@ -74,6 +74,10 @@ public sealed class AdminWindow : Form {
     ReviewAssets reviewAssets;
     bool reviewActive, reviewCommitted, reviewInitialPending;
     string reviewState = "", reviewCandidate = "", reviewReason = "";
+    string publisherOperation = "", publisherPhase = "", publisherError = "";
+    Guid? reviewDiagnosticOperation;
+    object lastPublisherFailure;
+    string mainProcessFailure = "", reviewProcessFailure = "", reviewWebError = "";
     int reviewGeneration, reviewTargetCount;
     ulong reviewNavigationId;
 
@@ -245,7 +249,11 @@ public sealed class AdminWindow : Form {
                 tls_subject = tlsSubject, tls_issuer = tlsIssuer, tls_valid_to = tlsValidTo,
                 process_id = Process.GetCurrentProcess().Id, browser_process_id = browserProcessId,
                 started_at = startedAt, closed_at = closing ? DateTime.UtcNow.ToString("o") : "",
-                cleanup = cleanup, failure = failure
+                cleanup = cleanup, failure = failure, review_state = reviewState,
+                publisher_operation = publisherOperation, publisher_phase = publisherPhase, publisher_error = publisherError,
+                last_publisher_failure = lastPublisherFailure,
+                main_process_failure = mainProcessFailure, review_process_failure = reviewProcessFailure,
+                review_web_error = reviewWebError
             };
             byte[] bytes = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(report));
             using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
@@ -257,6 +265,18 @@ public sealed class AdminWindow : Form {
     }
 
     void Status() { Report(state); }
+
+    void PublisherStatus(string operation, string phase, string error = "") {
+        publisherOperation = operation; publisherPhase = phase; publisherError = error;
+        if (error.Length != 0) {
+            lastPublisherFailure = new { operation = operation, phase = phase, error = error, utc = DateTime.UtcNow.ToString("o") };
+            string code = operation == "publish" || operation == "retry" ? "approval_failed" :
+                operation == "review" && phase != "launch" && phase != "handshake" ? "review_failed" : "worker_failed";
+            NativeDiagnostics.Record("windows_publisher", code, "warning", NativeDiagnostics.PublisherReason(error),
+                operation == "open-editor" ? null : reviewDiagnosticOperation);
+        }
+        Status();
+    }
 
     void ShowBanner(string message, bool retry) {
         bannerText.Text = message;
@@ -295,6 +315,8 @@ public sealed class AdminWindow : Form {
 
     void Fatal() {
         if (closing || startupFailed) return;
+        NativeDiagnostics.Record("windows_webview", "startup_failed", "error",
+            failure == "startup_timeout" ? "timeout" : "startup");
         startupFailed = true;
         state = "startup_failed";
         if (failure.Length == 0) failure = "webview_startup_failed";
@@ -410,6 +432,8 @@ public sealed class AdminWindow : Form {
                 } else {
                     lastWebError = e.WebErrorStatus.ToString();
                     state = "navigation_failed";
+                    NativeDiagnostics.Record("windows_webview", "navigation_failed", "warning",
+                        certificateFailed ? "tls" : "connection");
                     ShowBanner(FailureMessage(e.WebErrorStatus,
                         certificateFailed || lastWebError.StartsWith("Certificate")), true);
                     reloadButton.Enabled = true; homeButton.Enabled = true;
@@ -430,6 +454,7 @@ public sealed class AdminWindow : Form {
             core.DownloadStarting += (s, e) => { e.Cancel = true; blockedDownloads++; Status(); };
             core.PermissionRequested += (s, e) => { e.State = CoreWebView2PermissionState.Deny; deniedPermissions++; Status(); };
             core.ServerCertificateErrorDetected += (s, e) => {
+                NativeDiagnostics.Record("windows_webview", "tls_refused", "warning", "tls");
                 tlsErrors++; lastTlsError = e.ErrorStatus.ToString(); lastTlsPath = PathOnly(e.RequestUri);
                 var certificate = e.ServerCertificate;
                 if (certificate != null) {
@@ -456,6 +481,8 @@ public sealed class AdminWindow : Form {
                 } catch { Deny(e); }
             };
             core.ProcessFailed += (s, e) => {
+                if (!closing) NativeDiagnostics.Record("windows_webview", "process_failed", "error", "unknown");
+                mainProcessFailure = e.ProcessFailedKind.ToString();
                 state = "renderer_failed"; failure = "renderer_failed";
                 ShowBanner("Встроенный просмотр остановился. Закройте и откройте администрирование снова.", false);
                 Status();
@@ -558,10 +585,12 @@ public sealed class AdminWindow : Form {
             !ExactMaintenancePage(committedTopUri) || !ExactMaintenancePage(core.Source)) {
             blockedHandoffs++; state = "stale_handoff_refused"; Status(); return;
         }
+        reviewDiagnosticOperation = Guid.NewGuid();
+        NativeDiagnostics.Record("windows_publisher", "review_requested", operation: reviewDiagnosticOperation);
         if (String.IsNullOrEmpty(publisherWorker)) {
             state = "publisher_worker_missing";
             ShowBanner("Не найден встроенный локальный публикатор. Публикация не начата.", false);
-            Status(); return;
+            PublisherStatus("review", "launch", "publisher_worker_missing"); return;
         }
         inAppReviewOpen = true;
         BeginLocalReview(value);
@@ -584,25 +613,25 @@ public sealed class AdminWindow : Form {
         if (String.IsNullOrEmpty(publisherWorker)) {
             state = "publisher_worker_missing";
             ShowBanner("Не найден встроенный локальный публикатор. Редактор не открыт.", false);
-            Status(); return;
+            PublisherStatus("open-editor", "launch", "publisher_worker_missing"); return;
         }
         editorOpening = true;
-        state = "editor_opening"; Status();
+        state = "editor_opening"; PublisherStatus("open-editor", "starting");
         string executable = publisherWorker, root = maintenanceRoot;
         Task.Run(() => {
             PublisherWorker client = null;
             try {
                 client = new PublisherWorker(executable, root);
                 if (!client.Ready) {
-                    string error = client.Error ?? "publisher_worker_refused";
-                    Post(() => EditorUnavailable(error));
+                    string error = client.Error, phase = client.Phase;
+                    Post(() => EditorUnavailable(error, phase));
                     return;
                 }
                 var response = client.Request("open-editor",
                     new KeyValuePair<string, object>("link", value));
                 Post(() => ApplyEditorResponse(response));
             } catch {
-                Post(() => EditorUnavailable("publisher_worker_refused"));
+                Post(() => EditorUnavailable("publisher_worker_refused", "exchange"));
             } finally {
                 if (client != null) { try { client.Dispose(); } catch { } }
             }
@@ -616,23 +645,23 @@ public sealed class AdminWindow : Form {
         bool ok = response != null && response.TryGetValue("ok", out value) && value is bool && (bool)value;
         if (!ok || !response.TryGetValue("result", out value) ||
             !String.Equals(value as string, "editor_opened", StringComparison.Ordinal)) {
-            EditorUnavailable(ErrorCode(response));
+            EditorUnavailable(ok ? "publisher_editor_response_invalid" : ErrorCode(response), ResponsePhase(response));
             return;
         }
         if (core == null || navigationPending || committedNavigationId == 0 || committedTopUri.Length == 0 ||
             !ExactMaintenancePage(committedTopUri) || !ExactMaintenancePage(core.Source)) {
             blockedHandoffs++; state = "stale_editor_handoff_refused"; Status(); return;
         }
-        state = "editor_pages"; Status();
+        state = "editor_pages"; PublisherStatus("open-editor", "completed");
         core.Navigate(origin.AbsoluteUri + "pages");
     }
 
-    void EditorUnavailable(string error) {
+    void EditorUnavailable(string error, string phase) {
         if (closing) return;
         editorOpening = false;
         state = error == "publisher_editor_link_expired" ? "editor_expired" : "editor_refused";
         ShowBanner("Не удалось открыть встроенный редактор. Проверьте локальный доступ и повторите.", false);
-        Status();
+        PublisherStatus("open-editor", phase, error);
     }
 
     // ---------------------------------------------------------------------
@@ -643,24 +672,26 @@ public sealed class AdminWindow : Form {
     // ---------------------------------------------------------------------
 
     void BeginLocalReview(string link) {
-        state = "review_loading"; Status();
+        reviewProcessFailure = ""; reviewWebError = "";
+        state = "review_loading"; PublisherStatus("review", "starting");
         string executable = publisherWorker, root = maintenanceRoot;
+        Guid? diagnosticOperation = reviewDiagnosticOperation;
         Task.Run(() => {
             PublisherWorker client = null;
             try {
-                client = new PublisherWorker(executable, root);
+                client = new PublisherWorker(executable, root, diagnosticOperation);
                 if (!client.Ready) {
-                    string error = client.Error ?? "publisher_worker_refused";
+                    string error = client.Error, phase = client.Phase;
                     try { client.Dispose(); } catch { }
-                    Post(() => ReviewUnavailable(ReasonFor(error)));
+                    Post(() => ReviewUnavailable(ReasonFor(error), phase, error));
                     return;
                 }
                 var response = client.Request("review",
                     new KeyValuePair<string, object>("link", link));
-                Post(() => ApplyReviewResponse(client, response));
+                Post(() => ApplyReviewResponse(client, response), client.Dispose);
             } catch {
                 if (client != null) { try { client.Dispose(); } catch { } }
-                Post(() => ReviewUnavailable("unavailable"));
+                Post(() => ReviewUnavailable("unavailable", "exchange", "publisher_worker_refused"));
             }
         });
     }
@@ -670,22 +701,22 @@ public sealed class AdminWindow : Form {
         ReviewProjection projection = null;
         object raw;
         bool ok = response != null && response.TryGetValue("ok", out raw) && raw is bool && (bool)raw;
-        if (!ok || !response.TryGetValue("projection", out raw) ||
+        if (!ok || !HasResult(response, "reviewed") || !response.TryGetValue("projection", out raw) ||
             !ReviewProjection.TryParse(raw as Dictionary<string, object>, out projection)) {
-            string error = ErrorCode(response);
+            string error = ok ? "publisher_projection_refused" : ErrorCode(response);
             try { client.Dispose(); } catch { }
-            ReviewUnavailable(ReasonFor(error));
+            ReviewUnavailable(ReasonFor(error), ok ? "review_projection" : ResponsePhase(response), error);
             return;
         }
         if (projection.Expires <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()) {
             try { client.Dispose(); } catch { }
-            ReviewUnavailable("expired");
+            ReviewUnavailable("expired", "review_projection", "publisher_review_expired");
             return;
         }
         ReviewAssets assets;
         if (!ReviewAssets.TryLoad(publisherWorker, out assets)) {
             try { client.Dispose(); } catch { }
-            ReviewUnavailable("unavailable");
+            ReviewUnavailable("unavailable", "review_assets", "publisher_review_assets_refused");
             return;
         }
         reviewWorker = client;
@@ -694,21 +725,23 @@ public sealed class AdminWindow : Form {
         reviewCandidate = projection.PlanId;
         reviewGeneration = 0; reviewTargetCount = projection.TargetCount;
         reviewState = "review"; reviewReason = "";
+        PublisherStatus("review", "completed");
         ShowLocalReview();
     }
 
-    void ReviewUnavailable(string reason) {
+    void ReviewUnavailable(string reason, string phase, string error) {
         ReviewAssets assets;
         if (!ReviewAssets.TryLoad(publisherWorker, out assets)) {
             inAppReviewOpen = false;
             state = "review_unavailable";
             ShowBanner("Встроенная проверка публикации недоступна. Публикация не начата.", false);
-            Status(); return;
+            PublisherStatus("review", phase, error); return;
         }
         reviewWorker = null; reviewProjection = null; reviewAssets = assets;
         reviewCandidate = ""; reviewGeneration = 0; reviewTargetCount = 0;
         reviewReason = reason;
         reviewState = reason == "expired" ? "expired" : (reason == "cancelled" ? "cancelled" : "refused");
+        PublisherStatus("review", phase, error);
         ShowLocalReview();
     }
 
@@ -724,6 +757,7 @@ public sealed class AdminWindow : Form {
     }
 
     async void WireReviewBrowser() {
+        var view = reviewBrowser;
         try {
             if (reviewEnvironment == null) {
                 var options = new CoreWebView2EnvironmentOptions();
@@ -733,19 +767,23 @@ public sealed class AdminWindow : Form {
                                    Path.GetFullPath(reviewDirectory), StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("unexpected_review_directory");
             }
-            if (!reviewActive || closing || reviewBrowser == null) { FinishLocalReview(); return; }
-            await reviewBrowser.EnsureCoreWebView2Async(reviewEnvironment);
-            if (!reviewActive || closing || reviewBrowser == null) { FinishLocalReview(); return; }
-            reviewCore = reviewBrowser.CoreWebView2;
+            if (!reviewActive || closing || !Object.ReferenceEquals(reviewBrowser, view)) return;
+            await view.EnsureCoreWebView2Async(reviewEnvironment);
+            if (!reviewActive || closing || !Object.ReferenceEquals(reviewBrowser, view)) return;
+            reviewCore = view.CoreWebView2;
             ConfigureReviewCore();
             reviewInitialPending = true;
             reviewCommitted = false; reviewNavigationId = 0;
             if (browser != null) browser.Visible = false;
             reviewBrowser.Visible = true; reviewBrowser.BringToFront();
-            state = "review_ready"; Status();
+            state = "review_navigating"; Status();
             reviewCore.Navigate(ReviewEntry);
         } catch {
-            FinishLocalReview();
+            if (reviewActive && !closing && Object.ReferenceEquals(reviewBrowser, view)) {
+                NativeDiagnostics.Record("windows_webview", "startup_failed", "error", "startup", reviewDiagnosticOperation);
+                reviewWebError = "initialization_failed";
+                CloseFailedReviewBrowser();
+            }
         }
     }
 
@@ -768,12 +806,18 @@ public sealed class AdminWindow : Form {
             if (!Internal(e.Uri)) { e.Cancel = true; blockedFrames++; }
         };
         reviewCore.NavigationCompleted += (s, e) => {
-            if (!reviewActive) return;
+            if (!reviewActive || !Object.ReferenceEquals(reviewCore, s)) return;
             if (e.IsSuccess && SameReviewEntry(reviewCore.Source)) {
+                if (!reviewCommitted && reviewState == "review")
+                    NativeDiagnostics.Record("windows_publisher", "review_ready", operation: reviewDiagnosticOperation);
                 reviewCommitted = true; reviewNavigationId = 0;
                 state = "review_ready";
             } else if (e.NavigationId == reviewNavigationId) {
                 reviewCommitted = false;
+                if (!e.IsSuccess) {
+                    NativeDiagnostics.Record("windows_webview", "navigation_failed", "warning", "refused", reviewDiagnosticOperation);
+                    reviewWebError = e.WebErrorStatus.ToString();
+                }
             }
             Status();
         };
@@ -782,11 +826,25 @@ public sealed class AdminWindow : Form {
         reviewCore.DownloadStarting += (s, e) => { e.Cancel = true; blockedDownloads++; };
         reviewCore.PermissionRequested += (s, e) => { e.State = CoreWebView2PermissionState.Deny; deniedPermissions++; };
         reviewCore.ServerCertificateErrorDetected += (s, e) => {
+            NativeDiagnostics.Record("windows_webview", "tls_refused", "warning", "tls", reviewDiagnosticOperation);
             e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
             tlsErrors++; certificateFailed = true;
-            Post(() => { if (reviewActive) FinishLocalReview(); });
+            string error = e.ErrorStatus.ToString();
+            Post(() => {
+                if (!reviewActive || !Object.ReferenceEquals(reviewCore, s)) return;
+                reviewWebError = error;
+                CloseFailedReviewBrowser();
+            });
         };
-        reviewCore.ProcessFailed += (s, e) => Post(() => { if (reviewActive) FinishLocalReview(); });
+        reviewCore.ProcessFailed += (s, e) => {
+            string kind = e.ProcessFailedKind.ToString();
+            Post(() => {
+                if (!reviewActive || !Object.ReferenceEquals(reviewCore, s)) return;
+                NativeDiagnostics.Record("windows_webview", "process_failed", "error", "unknown", reviewDiagnosticOperation);
+                reviewProcessFailure = kind;
+                CloseFailedReviewBrowser();
+            });
+        };
         reviewCore.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         reviewCore.WebResourceRequested += (s, e) => ReviewResourceRequested(e);
     }
@@ -835,6 +893,7 @@ public sealed class AdminWindow : Form {
             if (reviewState != "review" || reviewProjection == null || reviewCandidate.Length == 0) return;
             if (reviewProjection.Expires <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()) {
                 reviewState = "expired"; reviewReason = "expired";
+                PublisherStatus("publish", "request", "publisher_review_expired");
                 return;
             }
             reviewState = "submitting";
@@ -845,6 +904,7 @@ public sealed class AdminWindow : Form {
             if (reviewState != "review") return;
             DiscardLocalCandidate();
             reviewState = "cancelled"; reviewReason = "cancelled";
+            Status();
             return;
         }
         if (path == "/retry") {
@@ -859,54 +919,85 @@ public sealed class AdminWindow : Form {
     void DiscardLocalCandidate() {
         reviewCandidate = "";
         var worker = reviewWorker; reviewWorker = null;
-        if (worker != null) {
-            try { worker.Request("discard", new KeyValuePair<string, object>("candidate", "")); } catch { }
-            try { worker.Dispose(); } catch { }
-        }
+        if (worker != null) worker.Dispose();
     }
 
     void StartApproval(string operation) {
         var worker = reviewWorker; string candidate = reviewCandidate;
         int targets = reviewProjection == null ? 0 : reviewProjection.TargetCount;
         if (worker == null || candidate.Length == 0) {
-            reviewState = "refused"; reviewReason = "unavailable"; return;
+            reviewState = "refused"; reviewReason = "unavailable";
+            PublisherStatus(operation, "request", "publisher_review_required"); return;
         }
+        PublisherStatus(operation, "submitting");
+        NativeDiagnostics.Record("windows_publisher", "approval_requested", operation: reviewDiagnosticOperation);
         Task.Run(() => {
             Dictionary<string, object> response;
             try {
                 response = worker.Request(operation,
                     new KeyValuePair<string, object>("candidate", candidate));
-            } catch { Post(() => ApplyApproval(worker, null, targets)); return; }
-            Post(() => ApplyApproval(worker, response, targets));
+            } catch { Post(() => ApplyApproval(worker, operation, null, targets)); return; }
+            Post(() => ApplyApproval(worker, operation, response, targets));
         });
     }
 
-    void ApplyApproval(PublisherWorker candidateWorker, Dictionary<string, object> response, int expectedTargets) {
+    void ApplyApproval(PublisherWorker candidateWorker, string operation, Dictionary<string, object> response, int expectedTargets) {
         if (closing || !reviewActive || candidateWorker != reviewWorker || reviewState != "submitting") return;
+        string error = ErrorCode(response), phase = ResponsePhase(response);
+        if (response == null || PublisherWorker.IsTransportFailure(response) || error == "publisher_approval_not_acknowledged") {
+            ApprovalUnconfirmed(operation, phase, error);
+            return;
+        }
         object value;
         bool ok = response != null && response.TryGetValue("ok", out value) && value is bool && (bool)value;
         if (ok) {
             int generation, targetCount;
-            if (!response.TryGetValue("generation", out value) || !TryInt(value, out generation) || generation < 0 ||
+            if (!HasResult(response, "approved") ||
+                !response.TryGetValue("generation", out value) || !TryInt(value, out generation) || generation < 0 ||
                 !response.TryGetValue("target_count", out value) || !TryInt(value, out targetCount) ||
                 targetCount < 1 || (expectedTargets != 0 && targetCount != expectedTargets)) {
-                reviewState = "refused"; reviewReason = "unavailable";
+                ApprovalUnconfirmed(operation, "approval_response", "publisher_approval_response_invalid");
+                return;
             } else {
                 reviewState = "approved"; reviewReason = "";
                 reviewGeneration = generation; reviewTargetCount = targetCount;
+                PublisherStatus(operation, "completed");
+                NativeDiagnostics.Record("windows_publisher", "approval_confirmed", operation: reviewDiagnosticOperation);
             }
         } else if (response != null && response.TryGetValue("retryable", out value) &&
                    value is bool && (bool)value) {
             // Keep exactly the signed approval and the same candidate; never re-sign.
             reviewState = "pending_retry"; reviewReason = "";
+            PublisherStatus(operation, phase, error);
         } else {
-            reviewState = "refused"; reviewReason = ReasonFor(ErrorCode(response));
+            reviewState = "refused"; reviewReason = ReasonFor(error);
+            PublisherStatus(operation, phase, error);
             DiscardLocalCandidate();
         }
         if (reviewState == "approved" || reviewState == "refused") {
             var worker = reviewWorker; reviewWorker = null;
             if (worker != null) { try { worker.Dispose(); } catch { } }
         }
+    }
+
+    void ApprovalUnconfirmed(string operation, string phase, string error) {
+        FinishLocalReview();
+        state = "approval_unconfirmed";
+        ShowBanner(locale == "en" ? "Publishing status is unknown. Check delivery before trying again."
+            : "Статус публикации неизвестен. Проверьте доставку перед повтором.", false);
+        PublisherStatus(operation, phase, error);
+    }
+
+    void CloseFailedReviewBrowser() {
+        if (reviewState == "submitting" || reviewState == "pending_retry") {
+            ApprovalUnconfirmed(publisherOperation, "review_webview", "review_webview_interrupted_approval");
+            return;
+        }
+        FinishLocalReview();
+        state = "review_browser_failed";
+        ShowBanner(locale == "en" ? "The review window could not open. Open the release review again."
+            : "Не удалось открыть окно проверки. Откройте проверку выпуска ещё раз.", false);
+        Status();
     }
 
     void FinishLocalReview() {
@@ -1002,10 +1093,16 @@ public sealed class AdminWindow : Form {
     }
 
     string ErrorCode(Dictionary<string, object> response) {
-        object value;
-        string error = response != null && response.TryGetValue("error", out value) ? value as string : null;
-        return error != null && System.Text.RegularExpressions.Regex.IsMatch(error, "\\A[a-z][a-z0-9_]{0,63}\\z")
-            ? error : "publisher_worker_refused";
+        return PublisherWorker.DiagnosticLabel(response, "error", "publisher_worker_refused");
+    }
+
+    static string ResponsePhase(Dictionary<string, object> response) {
+        return PublisherWorker.DiagnosticLabel(response, "phase", "response");
+    }
+
+    static bool HasResult(Dictionary<string, object> response, string expected) {
+        object item;
+        return response.TryGetValue("result", out item) && String.Equals(item as string, expected, StringComparison.Ordinal);
     }
 
     static string ReasonFor(string error) {
@@ -1066,9 +1163,14 @@ public sealed class AdminWindow : Form {
         return path == "/confirm" || path == "/cancel" || path == "/return" || path == "/retry";
     }
 
-    void Post(Action action) {
-        if (closing) return;
-        try { BeginInvoke((Action)(() => { if (!closing) { try { action(); } catch { } } })); } catch { }
+    void Post(Action action, Action abandoned = null) {
+        if (closing) { if (abandoned != null) abandoned(); return; }
+        try {
+            BeginInvoke((Action)(() => {
+                if (closing) { if (abandoned != null) abandoned(); return; }
+                try { action(); } catch { if (abandoned != null) abandoned(); }
+            }));
+        } catch { if (abandoned != null) abandoned(); }
     }
 
     static bool TryInt(object value, out int result) {
@@ -1284,21 +1386,37 @@ sealed class MaintenanceHandoff {
 }
 
 sealed class PublisherWorker : IDisposable {
+    const int ReadyTimeoutMs = 30000;
+    const int ReviewTimeoutMs = 300000;
+    const int OtherTimeoutMs = 60000;
+    const int CloseTimeoutMs = 500;
+    const int MaxFrameLength = 2 * 1024 * 1024 + 65536;
     readonly Process process;
     readonly StreamWriter input;
     readonly StreamReader output;
+    readonly object exchange = new object();
+    readonly int operationTimeoutMs;
     readonly JavaScriptSerializer serializer = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024, RecursionLimit = 32 };
     public readonly bool Ready;
-    public readonly string Error;
+    public readonly string Error, Phase;
     public readonly Dictionary<string, object> Status;
-    bool disposed;
+    int disposed;
 
-    public PublisherWorker(string executable, string root) {
+    public PublisherWorker(string executable, string root) : this(executable, root, ReadyTimeoutMs, 0) { }
+
+    internal PublisherWorker(string executable, string root, int startupTimeoutMs, int operationTimeoutMs)
+        : this(executable, root, startupTimeoutMs, operationTimeoutMs, null) { }
+
+    internal PublisherWorker(string executable, string root, Guid? diagnosticOperation)
+        : this(executable, root, ReadyTimeoutMs, 0, diagnosticOperation) { }
+
+    PublisherWorker(string executable, string root, int startupTimeoutMs, int operationTimeoutMs, Guid? diagnosticOperation) {
+        this.operationTimeoutMs = operationTimeoutMs;
         Process started = null;
         StreamWriter writer = null;
         StreamReader reader = null;
         bool ready = false;
-        string error = null;
+        string error = "", phase = "";
         Dictionary<string, object> status = null;
         try {
             var start = new ProcessStartInfo {
@@ -1313,53 +1431,93 @@ sealed class PublisherWorker : IDisposable {
                 RedirectStandardOutput = true,
                 RedirectStandardError = false,
             };
+            start.EnvironmentVariables.Remove("KIOSK_DIAGNOSTIC_OPERATION");
+            if (diagnosticOperation.HasValue)
+                start.EnvironmentVariables["KIOSK_DIAGNOSTIC_OPERATION"] = diagnosticOperation.Value.ToString("N");
             started = new Process { StartInfo = start };
             if (!started.Start()) throw new InvalidOperationException();
             writer = new StreamWriter(started.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
             reader = new StreamReader(started.StandardOutput.BaseStream, new UTF8Encoding(false, true));
-            var greeting = ReadMessage(reader);
-            ready = greeting != null && Bool(greeting, "ok");
+            var greeting = AwaitFrame(ReadFrame(reader, "ready", "handshake"), startupTimeoutMs, "handshake");
+            ready = Bool(greeting, "ok");
             if (ready) {
                 object value;
                 status = greeting.TryGetValue("status", out value) ? value as Dictionary<string, object> : null;
-                if (status == null) ready = false;
+                if (status == null) {
+                    ready = false;
+                    greeting = TransportFailure("publisher_worker_protocol", "handshake");
+                }
             }
-            if (!ready) error = greeting == null ? "publisher_worker_refused" : Label(greeting, "error");
+            if (!ready) {
+                error = DiagnosticLabel(greeting, "error", "publisher_worker_refused");
+                phase = DiagnosticLabel(greeting, "phase", "handshake");
+            }
         } catch {
-            ready = false; error = "publisher_worker_missing";
+            ready = false; error = "publisher_worker_start_failed"; phase = "launch";
         }
         process = started; input = writer; output = reader;
-        Ready = ready; Error = error; Status = status;
-        if (!ready) { disposed = true; Cleanup(started, writer, reader); }
+        Ready = ready; Error = error; Phase = phase; Status = status;
+        if (!ready) Stop(false);
     }
 
     public Dictionary<string, object> Request(string operation, params KeyValuePair<string, object>[] values) {
-        if (!Ready || disposed) return Failure(Error.Length == 0 ? "publisher_worker_refused" : Error);
-        try {
+        lock (exchange) {
+            if (!Ready || Volatile.Read(ref disposed) != 0)
+                return TransportFailure(Error.Length == 0 ? "publisher_worker_closed" : Error, Phase);
             var request = new Dictionary<string, object> { { "op", operation } };
             if (values != null) foreach (var value in values) request[value.Key] = value.Value;
-            input.WriteLine(serializer.Serialize(request));
-            var response = ReadMessage(output);
-            return response ?? Failure("publisher_worker_exited");
-        } catch { return Failure("publisher_worker_exited"); }
+            int timeout = operationTimeoutMs > 0 ? operationTimeoutMs :
+                operation == "review" ? ReviewTimeoutMs : OtherTimeoutMs;
+            var response = AwaitFrame(SendFrame(request), timeout, "exchange");
+            if (IsTransportFailure(response)) Stop(false);
+            return response;
+        }
     }
 
-    Dictionary<string, object> ReadMessage(StreamReader source) {
-        string line = source.ReadLine();
-        if (line == null || line.Length == 0 || line.Length > 2 * 1024 * 1024 + 65536) return null;
-        try { return serializer.Deserialize<Dictionary<string, object>>(line); }
-        catch { return null; }
+    async Task<Dictionary<string, object>> SendFrame(Dictionary<string, object> request) {
+        try { await input.WriteLineAsync(serializer.Serialize(request)).ConfigureAwait(false); }
+        catch { return TransportFailure("publisher_worker_io", "write"); }
+        return await ReadFrame(output, "result", "response").ConfigureAwait(false);
     }
 
-    static void Cleanup(Process process, StreamWriter input, StreamReader output) {
-        try { if (input != null) input.Dispose(); } catch { }
-        try { if (output != null) output.Dispose(); } catch { }
-        try { if (process != null && !process.HasExited) process.Kill(); } catch { }
-        try { if (process != null) process.Dispose(); } catch { }
+    async Task<Dictionary<string, object>> ReadFrame(StreamReader source, string type, string phase) {
+        var buffer = new char[4096];
+        var frame = new StringBuilder();
+        try {
+            while (true) {
+                int count = await source.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+                if (count == 0)
+                    return TransportFailure(frame.Length == 0 ? "publisher_worker_eof" : "publisher_worker_protocol", phase);
+                int newline = Array.IndexOf(buffer, '\n', 0, count);
+                int length = newline < 0 ? count : newline;
+                if (frame.Length + length > MaxFrameLength || (newline >= 0 && newline != count - 1))
+                    return TransportFailure("publisher_worker_protocol", phase);
+                frame.Append(buffer, 0, length);
+                if (newline >= 0) break;
+            }
+        } catch (DecoderFallbackException) { return TransportFailure("publisher_worker_protocol", phase); }
+        catch { return TransportFailure("publisher_worker_io", phase); }
+        try {
+            var message = serializer.Deserialize<Dictionary<string, object>>(frame.ToString());
+            object value;
+            if (message != null && !message.ContainsKey("transport_error") &&
+                message.TryGetValue("type", out value) && String.Equals(value as string, type, StringComparison.Ordinal) &&
+                message.TryGetValue("ok", out value) && value is bool) return message;
+        } catch { }
+        return TransportFailure("publisher_worker_protocol", phase);
     }
 
-    static Dictionary<string, object> Failure(string error) {
-        return new Dictionary<string, object> { { "ok", false }, { "error", error } };
+    static Dictionary<string, object> AwaitFrame(Task<Dictionary<string, object>> pending, int timeout, string phase) {
+        if (!pending.Wait(timeout)) return TransportFailure("publisher_worker_timeout", phase);
+        return pending.Result;
+    }
+
+    static Dictionary<string, object> TransportFailure(string error, string phase) {
+        return new Dictionary<string, object> { { "ok", false }, { "error", error }, { "phase", phase }, { "transport_error", true } };
+    }
+
+    public static bool IsTransportFailure(Dictionary<string, object> response) {
+        return Bool(response, "transport_error");
     }
 
     static bool Bool(Dictionary<string, object> value, string key) {
@@ -1367,22 +1525,29 @@ sealed class PublisherWorker : IDisposable {
         return value != null && value.TryGetValue(key, out item) && item is bool && (bool)item;
     }
 
-    static string Label(Dictionary<string, object> value, string key) {
+    public static string DiagnosticLabel(Dictionary<string, object> value, string key, string fallback) {
         object item;
         string text = value != null && value.TryGetValue(key, out item) ? item as string : null;
         return text != null && System.Text.RegularExpressions.Regex.IsMatch(text, "\\A[a-z][a-z0-9_]{0,63}\\z")
-            ? text : "publisher_worker_refused";
+            ? text : fallback;
     }
 
-    public void Dispose() {
-        if (disposed) return;
-        disposed = true;
-        try { input.WriteLine("{\"op\":\"quit\"}"); input.Flush(); } catch { }
+    void Stop(bool graceful) {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        if (graceful && Monitor.TryEnter(exchange)) {
+            try {
+                if (process != null && !process.HasExited && input.WriteLineAsync("{\"op\":\"quit\"}").Wait(CloseTimeoutMs))
+                    process.WaitForExit(CloseTimeoutMs);
+            } catch { }
+            finally { Monitor.Exit(exchange); }
+        }
+        try { if (process != null && !process.HasExited) process.Kill(); } catch { }
         try { if (input != null) input.Dispose(); } catch { }
         try { if (output != null) output.Dispose(); } catch { }
-        try { if (process != null && !process.WaitForExit(500)) process.Kill(); } catch { }
         try { if (process != null) process.Dispose(); } catch { }
     }
+
+    public void Dispose() { Stop(true); }
 }
 
 // Legacy native review dialog retained only for source stability. The routine

@@ -16,7 +16,11 @@ Keep private data, signing keys, local configuration, toolchains, accepted binar
 
 ## Restore the notebook development environment
 
-Use the local `KioskDevelopment/enter-development.ps1` and notebook Android configuration `pcnotebook-android.json`. Use the existing verified Python 3.14 environment, Node, PowerShell 7, the prepared Caddy binary and the existing Android SDK/API 35, JDK, offline Gradle dependencies and original signer. See the [root dependency steps](../README.md#verified-dependency-installation) and [Android build steps](../android/README.md#build-prerequisites-and-commands). The migration manifests and local evidence location are in the [dated ledger](TZ_PROGRESS.md#dated-evidence).
+From the active checkout use `logs/local/kiosk/enter-development.ps1` and `logs/local/kiosk/pcnotebook-android.json`. This local directory holds the notebook's Caddy, SSH pins and Android signer. The launcher selects the existing user Gradle home, the shared cache at `logs/g/ro` and the verified Android join provider under `logs/dependencies/android/`. Use the existing Python 3.14 environment, Node, PowerShell 7, Android SDK/API 35 and JDK. See the [root dependency steps](../README.md#verified-dependency-installation), [Android build steps](../android/README.md#build-prerequisites-and-commands) and the [MVP migration evidence](MVP_PROGRESS.md#active-checkout).
+
+## Recover the MVP workspace archive
+
+Use the [MVP migration evidence](MVP_PROGRESS.md#active-checkout) to locate the preserved Git pack, retired worktree registrations and relocated build inputs. Keep archived commits and unpublished work recoverable. Worktree archives can also contain unique ignored builds, logs and local configuration that Git cannot restore. Before retiring a directory, verify its references, check staged, unstaged and untracked changes, and confirm the recovery copy from its manifest. Preserve private material in its existing protected location. Inspect the active configuration before moving a toolchain or dependency cache.
 
 ## Runtime data and identity
 

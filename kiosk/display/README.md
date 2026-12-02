@@ -1,4 +1,6 @@
-# Offline display candidate
+# Windows display, WebView and offline cache
+
+Use the [MVP guide](../../docs/MVP_GUIDE.md) and [candidate evidence](../../docs/MVP_PROGRESS.md) for the installed Windows client. The sections below document reusable native rendering, delivery, trust and build paths, including dated qualification limits.
 
 ## Lifecycle refusal reasons, recovery and authority renewal
 

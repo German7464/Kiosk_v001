@@ -1,6 +1,6 @@
 # Controlled Windows offline restart check
 
-This is a stage4 test procedure, not a deployment or autologin policy. Requirements: R§10.5/R§11/R§22 of `TZ_RECONCILED.md`. Record results and scope in the [ledger](TZ_PROGRESS.md#dated-evidence). A prepared procedure is not acceptance evidence.
+This procedure checks Windows offline recovery after an OS restart under R§10.5, R§11 and R§22 of the [specification](TZ_RECONCILED.md). Apply it to the assigned installation and artifact. Record current MVP results in [MVP progress](MVP_PROGRESS.md) and use the [stage ledger](TZ_PROGRESS.md#dated-evidence) for earlier observations. Deployment and sign-in policy are governed by the approved installation and [lab policy](TEST_LAB_POLICY.md#boundaries).
 
 ## Boundary and prerequisites
 

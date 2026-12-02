@@ -1,5 +1,7 @@
 # Maintenance service
 
+Start with the [MVP guide](../../docs/MVP_GUIDE.md) for installation, post review and diagnostics, and [device access](../../docs/MVP_DEVICE_ACCESS.md) for the installed sign-in paths. Use [MVP progress](../../docs/MVP_PROGRESS.md) for the confirmed behavior of the current artifacts.
+
 ## TLS lifecycle and offline recovery
 
 Fresh IP-based setup provisions the LAN TLS issuer on the trusted side. Content
@@ -170,3 +172,20 @@ the selected review/Publish controls.
 `test_maintenance_service.py` and the JVM `PublisherScopeTest`. The disposable
 journey is `logs/stage5-maintenance-20261117/acceptance.py`; native Windows
 display acceptance is `native_display.py`.
+
+## Technical diagnostics
+
+The operator steps are in [Use Diagnostics](../../docs/MVP_GUIDE.md#use-diagnostics). The Maintenance view and its filtered JSON attachment require an active trusted session with `account.grant` in the current group. The UI shows the last diagnostic arrival from sources with retained events, common incident counts, client occurrence time, server receipt time, sequence, version and optional operation correlation.
+
+| Component | Capture and storage |
+| --- | --- |
+| Windows client | Serilog writes bounded structured files in the private enrollment directory under `private/diagnostics-v1/`. The native shell records the process lifecycle, WebView2 navigation and renderer failures, publisher actions and managed crashes. The Windows connector records delivery and recovery events and uploads on the verified device route. |
+| Android | ACRA provides the uncaught Java exception hook. Android `ApplicationExitInfo` supplies supported previous-exit categories. The app records lifecycle, mode, delivery and WebView events in an app-private queue under `no_backup/diagnostics-v1/`. |
+| Content server | Python `logging` records typed runtime and publication events. The central SQLite journal is `diagnostics.sqlite` under `DEVICE_DELIVERY_ROOT`. |
+| Maintenance server | Python `logging` records runtime and operator workflow events in `diagnostics-outbox.sqlite` alongside `MAINTENANCE_DATABASE`. The service forwards pending batches to Content with the existing signed service peer contract. |
+
+Windows uses Serilog 2.12.0 and Serilog.Sinks.File 5.0.0. The native builder's `--diagnostic-dependencies` option accepts the pinned NuGet files and their upstream licenses. The client packager verifies the native build manifest and copies the files. Android uses ACRA Core 5.12.0. The Gradle build verifies the AAR digest and supports `-PkioskAcraCoreAar=<verified local AAR>` for offline builds.
+
+An enrolled client sends up to 16 events per `POST /api/v2/client/diagnostics` over its existing verified HTTPS connection using its device credential. Content assigns the source from the enrolled identity. SQLite commits events before acknowledging the submitted identifiers. IDs are idempotent while retained, and a conflicting reuse is refused. Clients retry from their bounded private queues. The server retains up to 20,000 events, up to 1,024 per source, for 30 days by server receipt time. Retention gives higher-severity events priority.
+
+The payload is restricted to fixed event codes, categories, numeric build versions, bounded timestamps, generated identifiers and selected symbolic code locations. The product keeps credentials, request data, publication content, memory dumps and raw exception text out of the technical event contract. The user-action audit and signature evidence continue to use their existing stores and permissions. When moving a service, keep the diagnostic databases under the same access controls if the operator needs the history, or export the filtered JSON from Maintenance.

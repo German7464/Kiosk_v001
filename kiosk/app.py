@@ -38,6 +38,11 @@ def create_app(config_overrides=None):
     configure_roaming(app)
     from kiosk.publication.service_api import register as configure_service_api
     configure_service_api(app)
+    workspace = app.extensions.get('roaming_workspace')
+    delivery = app.extensions.get('device_delivery')
+    if workspace and delivery:
+        from kiosk.diagnostics import DiagnosticStore, install
+        install(app, DiagnosticStore(delivery.root / 'diagnostics.sqlite'), workspace.group_id, 'content')
 
     @app.get("/static/<path:filename>", endpoint="static")
     def static_file(filename):

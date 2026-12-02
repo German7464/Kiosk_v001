@@ -25,7 +25,7 @@ public sealed class RuntimeStorage : IDisposable {
     static bool Trusted(IdentityReference identity) {
         return identity.Equals(User) || identity.Equals(SystemUser) || identity.Equals(Administrators);
     }
-    public static string CheckRoot(string value) {
+    public static string CheckRoot(string value, bool privateRead = false) {
         string root = LocalView.PlainDirectory(value);
         if (root.StartsWith(@"\\", StringComparison.Ordinal) ||
             new DriveInfo(Path.GetPathRoot(root)).DriveType != DriveType.Fixed)
@@ -47,6 +47,7 @@ public sealed class RuntimeStorage : IDisposable {
             throw new InvalidDataException("display_storage_owner");
         FileSystemRights writes = FileSystemRights.Write | FileSystemRights.Delete |
             FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+        if (privateRead) writes |= FileSystemRights.ReadData;
         foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
             if (rule.AccessControlType == AccessControlType.Allow &&
                 (rule.PropagationFlags & PropagationFlags.InheritOnly) == 0 &&

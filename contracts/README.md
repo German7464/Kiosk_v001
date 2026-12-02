@@ -1,5 +1,7 @@
 # Shared client contracts
 
+The protocols here apply to the existing Kiosk components carried forward on the `MVP` branch. Consult the [MVP capability map](../docs/MVP_CAPABILITIES.md) for their role and the [MVP ledger](../docs/MVP_PROGRESS.md) for measured compatibility in a candidate. The [Pages release contract](../docs/STAGE6_PAGE_RELEASE_CONTRACT.md) defines the shared Pages and native-review path.
+
 ## Wire protocols
 
 [Native device delivery v1](device-delivery-v1/README.md) defines the isolated server/Android pilot metadata, enrollment and receipt API beside the unchanged Events package format. Current implementation/acceptance is recorded only in the progress ledger.

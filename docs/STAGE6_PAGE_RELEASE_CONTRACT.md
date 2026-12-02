@@ -1,12 +1,14 @@
 # Stage 6 page-release wire contract
 
-Status: implemented server-side publication path, exercised against synthetic fixtures. Content
-materialization, trusted Maintenance review/handoff, server-side native-only editor admission, shared review
-assets, immutable per-device catalogs, v4 assignment gating and the atomic v2 commit exist in the
-integrated source set. QA holds the exclusive lab and the exact artifacts; Windows/Android native
-parsers, local authorization, physical display and formal Stage 6 acceptance remain open. No
-real-hardware or native-ready claim follows; Stage 5 evidence remains 37 PASS and v1 admission is
-unchanged.
+This contract covers the shared Pages and native-review path used by Kiosk.
+The integrated source includes Content materialization, trusted Maintenance
+review and handoff, native-only editor admission, a shared review interface,
+immutable per-device catalogs, v4 assignments and the atomic v2 commit. It also
+includes Windows and Android native implementations. Use the [stage ledger](TZ_PROGRESS.md#current-checkpoint)
+for the scope of native, local authorization, physical and formal Stage 6
+acceptance, and [MVP progress](MVP_PROGRESS.md) for the installed feed.
+Stage 5 acceptance applies to its recorded scope. The v1 admission boundary
+below remains in force.
 
 ## Scope and baseline
 

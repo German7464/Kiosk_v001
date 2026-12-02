@@ -1,4 +1,9 @@
 :root { color-scheme: dark; }
+.diagnostics-page a, #diagnostics-link { color: #a8c9ff; }
+.diagnostics-page header h1 { margin-top: .5rem; }
+.diagnostics-page form { align-items: end; }
+.diagnostics-page .card { margin-bottom: .45rem; overflow-wrap: anywhere; }
+.diagnostics-page summary { cursor: pointer; }
 * { box-sizing: border-box; }
 body {
   margin: 0; padding: 1.5rem; font: 15px/1.45 system-ui, sans-serif;

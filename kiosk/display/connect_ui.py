@@ -73,6 +73,7 @@ class Window:
         self.hints = []
         self.admin_session = None
         self.maintenance_session = None
+        self.next_diagnostics = 0.0
         self.updating = False
         self.language_widgets = []
         self.locale = load_language(connection.root)
@@ -390,11 +391,22 @@ class Window:
             self._open_maintenance(access)
 
     def _open_maintenance(self, access):
+        options = {}
+        try:
+            from .delivery_authority import PrivateState
+            from .windows_diagnostics import open_queue
+
+            private = self.connection.root / 'private'
+            diagnostics = open_queue(private, PrivateState(private).data, self.connection.shell)
+            if diagnostics is not None:
+                options['diagnostic_store'] = diagnostics.directory
+        except (OSError, ValueError):
+            pass
         try:
             if access is None:
-                self.maintenance_session.open()
+                self.maintenance_session.open(**options)
             else:
-                self.maintenance_session.open(device_access=access)
+                self.maintenance_session.open(device_access=access, **options)
         except publisher_ui.MaintenanceError as error:
             self.status.set(publisher_ui.MESSAGES.get(str(error), publisher_ui.MESSAGES['maintenance_unavailable']))
             return
@@ -576,6 +588,10 @@ class Window:
             code = self.maintenance_session.poll()
             if code is not None:
                 self.status.set(publisher_ui.exit_message(code, self.maintenance_session.last_status()))
+            if ((self.maintenance_session.running or code is not None) and not busy and not self.closing
+                    and time.monotonic() >= self.next_diagnostics):
+                self.next_diagnostics = time.monotonic() + 30
+                self.connection.start('diagnostics')
         for widget in self.editables:
             widget.configure(state='disabled' if busy else 'normal')
         self.mode_box.configure(state='disabled' if busy else 'readonly')

@@ -21,6 +21,7 @@ from .delivery_capture import Capture, validate_metadata
 from .delivery_transport import MAX_RETRY_SECONDS, Transport, TransportError, lan_address, retry_delay
 from .delivery_progress import Reporter
 from . import page_view
+from . import windows_diagnostics
 
 
 PAGE_DESTINATION = 'windows-pages-v1'
@@ -139,6 +140,40 @@ class Client:
         self.next_lan_search = 0
         self.progress = Reporter(self.private / 'progress-sequence.json')
         self.progress_target = None
+
+    def diagnostic_queue(self):
+        scope = windows_diagnostics.enrollment_scope(self.native.data)
+        private, shell = getattr(self, 'private', None), getattr(self, 'shell', None)
+        if scope is None or private is None or shell is None:
+            return None
+        if getattr(self, '_diagnostic_scope', None) != scope:
+            self._diagnostic_scope = scope
+            self._diagnostic_queue = windows_diagnostics.open_queue(private, self.native.data, shell)
+            if self._diagnostic_queue is not None:
+                self._diagnostic_queue.retain_scopes()
+        return self._diagnostic_queue
+
+    def flush_diagnostics(self):
+        queue = self.diagnostic_queue()
+        value = self.native.data
+        if queue is not None and value.get('trust') and value.get('secret') and queue.pending():
+            try:
+                self._offer_diagnostics(queue, self._saved_lan_route(), value['trust']['tls_pin'],
+                                        value['trust'].get('pin_kind', 'leaf'), value['secret'])
+            except (OSError, ValueError, PackageError):
+                pass
+
+    def _offer_diagnostics(self, queue, route, pin, pin_kind, secret):
+        if not pin or not secret:
+            return
+        bootstrap_data = self.native.data['bootstrap'].copy()
+
+        def transport():
+            sender = Transport(bootstrap_data, secret=secret, route=route)
+            sender.pin, sender.pin_kind = pin, pin_kind
+            return sender
+
+        queue.offer(transport)
 
     @contextmanager
     def ownership(self):
@@ -560,6 +595,7 @@ class Client:
         return True
 
     def _online_authority(self):
+        diagnostics = self.diagnostic_queue()
         recovery = self.recovery()
         # A server-confirmed revocation is durable until the explicit re-pairing
         # action clears it; an expired credential or expired signed authority is
@@ -584,7 +620,12 @@ class Client:
             self._renew_if_needed(transport)
         except (TransportError, PackageError) as error:
             self._record_refusal(error)
+            if diagnostics is not None:
+                diagnostics.link(False, reason='tls' if str(error) == 'tls_publisher_pin_refused' else 'connection')
             raise
+        if diagnostics is not None:
+            diagnostics.link(True)
+            self._offer_diagnostics(diagnostics, transport.route, transport.pin, transport.pin_kind, transport.secret)
         return transport
 
     def assignment(self, transport):
@@ -614,6 +655,16 @@ class Client:
         return value
 
     def synchronize(self, *, full_resync=False):
+        try:
+            return self._synchronize(full_resync=full_resync)
+        except (PackageError, DeliveryError, OSError, ValueError, KeyError, TypeError) as error:
+            diagnostics = self.diagnostic_queue()
+            if diagnostics is not None:
+                reason = 'transport' if isinstance(error, TransportError) else 'storage' if isinstance(error, OSError) else 'refused'
+                diagnostics.record('delivery_failed', level='warning', reason=reason)
+            raise
+
+    def _synchronize(self, *, full_resync=False):
         transport = self._online_authority()
         target = {'version': 1, 'device_id': self.native.data['binding']['device_id'],
                   'group_id': self.native.data['bootstrap']['group_id']}
@@ -797,6 +848,9 @@ class Client:
             outbox.remove(body)
             sent.remove(key)
             raise
+        diagnostics = self.diagnostic_queue()
+        if diagnostics is not None:
+            diagnostics.record('delivery_activated')
         # A software report never changes the already queued publication receipt.
         if (self.private / 'software-updates' / 'activation.json').is_file():
             try:
@@ -883,9 +937,11 @@ class Client:
         previous = _confirmed_view(self.store, self.cache, self.state, mode)
         if previous is not None:
             self.native.accepted(_view_identity(previous))
+        diagnostics = self.diagnostic_queue()
+        options = {'diagnostic_store': diagnostics.directory} if diagnostics is not None else {}
         try:
             with display_session(self.store, self.cache, self.state, self.profile, self.shell,
-                                 mode=mode, visitor=self._submit_visitor) as run:
+                                 mode=mode, visitor=self._submit_visitor, **options) as run:
                 self.native.accepted(_view_identity(run.view))
                 if self.progress_target and _view_identity(run.view) != self.progress_target['package_id']:
                     self.activation_failed()  # Coordinator recovered the previous usable view.

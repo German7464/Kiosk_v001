@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from build_offline_display import ROOT, SDK_SHA256, SDK_VERSION
+from build_offline_display import DIAGNOSTIC_SHELL_FILES, ROOT, SDK_SHA256, SDK_VERSION
 
 
 def digest(path):
@@ -26,7 +26,7 @@ def build(candidate, destination):
             raise ValueError('candidate source mismatch')
     names = ('KioskOfflineDisplay.exe', 'Microsoft.Web.WebView2.Core.dll',
              'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll',
-             'WebView2-LICENSE.txt', 'WebView2-NOTICE.txt')
+             'WebView2-LICENSE.txt', 'WebView2-NOTICE.txt', *DIAGNOSTIC_SHELL_FILES)
     for name in names:
         if inventory['files'].get(name) != digest(candidate / name):
             raise ValueError('candidate file mismatch')

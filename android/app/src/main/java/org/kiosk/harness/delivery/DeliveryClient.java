@@ -42,6 +42,7 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
     private volatile long retryUntil;
     private volatile long credentialRetryUntil;
     private long processWall,processElapsed;
+    private boolean diagnosticsEnabled;
     public DeliveryClient(Context c)throws Exception {
         this(c.getApplicationContext(),new PrivateDeliveryState(c),NativeTransport::new,new DeliveryIO.Clock(){
             public long now(){return System.currentTimeMillis()/1000;}public long elapsed(){return SystemClock.elapsedRealtime();}
@@ -49,6 +50,8 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
             public boolean automatic(){return Settings.Global.getInt(c.getContentResolver(),Settings.Global.AUTO_TIME,0)==1;}
         },(r,p,k,t)->CapturedCandidate.capture(c,p,k,t,r.pkg(),r.renderer(),r.kiosk(),r.tv(),r.storage(),new CapturedCandidate.Cancellation()),
                 new LanReconnect(c.getApplicationContext()));
+        diagnosticsEnabled = true;
+        DeliveryDiagnostics.setEnrollment(anchor, state);
     }
     DeliveryClient(Context c,DeliveryIO.Store store,DeliveryIO.Wires wires,DeliveryIO.Clock clock,DeliveryIO.Capture capture)throws Exception {
         this(c,store,wires,clock,capture,null);
@@ -408,6 +411,7 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         byte[] secret=new byte[32];new SecureRandom().nextBytes(secret);
         state.put("secret",hex(secret)).put("request",UUID.randomUUID().toString()).put("nonce",UUID.randomUUID().toString()).put("clock_boot",bootCount());
         for(String key:List.of("credential","credential_expires","credential_recovery","credential_error","device_code","user_code","pair_expires","pair_blocked","lan_route_hint"))state.remove(key);save();
+        if (diagnosticsEnabled) DeliveryDiagnostics.setEnrollment(anchor, state);
         transport=original;activeRoute=null;
     }
     public synchronized void authorize()throws Exception {
@@ -440,6 +444,7 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         id(str(m,"credential_id"));need(num(m,"expires_at")>clock.now());
         state.put("credential",str(m,"credential_id")).put("credential_expires",num(m,"expires_at"));
         state.remove("user_code");state.remove("pair_expires");state.remove("pair_blocked");state.remove("credential_recovery");state.remove("credential_error");save();
+        if (diagnosticsEnabled) DeliveryDiagnostics.setEnrollment(anchor, state);
     }
     /**
      * lan-trust-lifecycle-v2 credential renewal: POST /api/v2/device/renew with the still-valid bearer.
@@ -648,8 +653,19 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         if (address == null) state.remove("lan_route_hint");
         else state.put("lan_route_hint", address);
         save();
+        String oldRoute = activeRoute;
         transport = candidate;
         activeRoute = address;
+        if (diagnosticsEnabled && candidate instanceof NativeTransport nativeWire) {
+            try {
+                String binding = DeliveryDiagnostics.binding(anchor, state);
+                if (binding != null) {
+                    if (!Objects.equals(oldRoute, address)) DeliveryDiagnostics.record(context,
+                            DeliveryDiagnostics.Event.ROUTE_RECOVERED, null);
+                    DeliveryDiagnostics.scheduleUpload(context, binding, nativeWire, secret(), pin);
+                }
+            } catch (Exception ignored) { /* An optional diagnostic cannot invalidate group trust. */ }
+        }
         return pin;
     }
     private String reportCapabilities(NativeTransport.PeerPin peer)throws Exception {
@@ -992,6 +1008,7 @@ public final class DeliveryClient implements PreparedAdmission.SourceVerifier {
         for(int i=0;i<queue.length();i++){JSONObject r=new JSONObject(queue.getString(i));if(r.getString("package_id").equals(packageId)&&r.getLong("generation")==a.getLong("generation")&&r.getString("mode").equals(mode)&&r.getString("session").equals(session))return;}
         need(queue.length()<256);queue.put(new JSONObject().put("version",1).put("receipt_id",UUID.randomUUID().toString()).put("group_id",anchor.group()).put("device_id",state.getString("device"))
             .put("generation",a.getLong("generation")).put("package_id",packageId).put("mode",mode).put("session",session).put("result","ready").toString());state.put("outbox",queue).put("last_ready_key",readyKey).put("activated_display",new JSONObject().put("package_id",packageId).put("mode",mode));save();
+        if (diagnosticsEnabled) DeliveryDiagnostics.record(context, DeliveryDiagnostics.Event.PACKAGE_ACTIVATED, null);
     }
     public synchronized int flush()throws Exception {
         if(!enrolled())return 0;JSONArray queue=state.optJSONArray("outbox");if(queue==null||queue.length()==0)return 0;

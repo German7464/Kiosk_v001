@@ -264,11 +264,13 @@ def _confirmed_view(store, cache, state, mode):
         return None
 
 
-def _spawn(shell, view, profile, session, *, cache=None, visitor=False):
+def _spawn(shell, view, profile, session, *, cache=None, visitor=False, diagnostic_store=None):
     command = [str(shell), '--view', str(view.parent), '--profile', str(profile), '--session', session,
                '--cache-root', str(cache or view.parent.parent)]
     if visitor:
         command.append('--feed-bridge')
+    if diagnostic_store is not None:
+        command.extend(('--diagnostic-store', str(diagnostic_store)))
     return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -318,7 +320,8 @@ def _await_ready(process, profile, session, timeout):
 
 
 @contextmanager
-def display_session(store_root, cache_root, state_root, profile_root, shell, *, mode='kiosk', startup_timeout=20, visitor=None):
+def display_session(store_root, cache_root, state_root, profile_root, shell, *, mode='kiosk', startup_timeout=20,
+                    visitor=None, diagnostic_store=None):
     """Hold coordinator ownership until exit; try at most current then last confirmed."""
     if mode not in ('kiosk', 'tv'):
         raise PackageError('unsupported_display_mode')
@@ -348,7 +351,8 @@ def display_session(store_root, cache_root, state_root, profile_root, shell, *, 
                 process = None
                 try:
                     token = uuid.uuid4().hex
-                    process = _spawn(shell, view, profile, token, cache=cache, visitor=visitor is not None)
+                    options = {'diagnostic_store': diagnostic_store} if diagnostic_store is not None else {}
+                    process = _spawn(shell, view, profile, token, cache=cache, visitor=visitor is not None, **options)
                     _await_ready(process, profile, token, startup_timeout)
                     _save_ready(view, state, mode, process)
                 except (PackageError, OSError, ValueError, KeyError, TypeError, RecursionError) as error:

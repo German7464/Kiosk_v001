@@ -72,12 +72,15 @@ def refusal_reason(response):
 
 
 class Transport:
-    def __init__(self, bootstrap, *, secret=None, audit=None, paths=('/api/v2/',), route=None):
+    def __init__(self, bootstrap, *, secret=None, audit=None, paths=('/api/v2/',), route=None,
+                 diagnostic_operation=None):
         self.host, self.port = origin(bootstrap['origin'])
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.context.load_verify_locations(cadata=bootstrap['tls_ca_pem'])
         self.secret, self.audit, self.paths = secret, audit, tuple(paths)
+        self.diagnostic_operation = (diagnostic_operation if isinstance(diagnostic_operation, str)
+                                     and re.fullmatch(r'[0-9a-f]{32}', diagnostic_operation) else None)
         # Explicit local diagnostic routes also use the verified transport.
         # Learned and saved LAN hints still exclude loopback.
         self.route = lan_address(route, allow_loopback=True)
@@ -104,11 +107,13 @@ class Transport:
         return leaf, issuer
 
     @contextmanager
-    def response(self, path, *, body=None, headers=None, authenticated=True):
+    def response(self, path, *, body=None, headers=None, authenticated=True, timeout=None):
         if not any(path.startswith(prefix) for prefix in self.paths) or '\r' in path or '\n' in path:
             raise PackageError('invalid_native_route')
         request_headers = {'Accept': 'application/json', 'Accept-Encoding': 'identity'}
         request_headers.update(headers or {})
+        if self.diagnostic_operation and path.startswith('/api/page/native/'):
+            request_headers['X-Kiosk-Diagnostic-Operation'] = self.diagnostic_operation
         if authenticated:
             if not self.secret:
                 raise PackageError('enrollment_required')
@@ -117,7 +122,7 @@ class Transport:
         if payload is not None:
             request_headers['Content-Type'] = 'application/json'
         connection = http.client.HTTPSConnection(self.host, self.port, context=self.context,
-                                                 timeout=3 if self.route else 15)
+                                                 timeout=timeout if timeout is not None else (3 if self.route else 15))
         if self.route:
             if not self.pin:
                 raise PackageError('trusted_route_requires_pin')
@@ -135,7 +140,7 @@ class Transport:
                 if expected is None or expected != self.pin:
                     raise PackageError('tls_publisher_pin_refused')
             if self.route:
-                connection.sock.settimeout(15)
+                connection.sock.settimeout(15 if timeout is None else timeout)
             connection.request('GET' if body is None else 'POST', path, body=payload, headers=request_headers)
             response = connection.getresponse()
             if self.audit:
@@ -169,3 +174,16 @@ class Transport:
                 raise TransportError('json_content_type_refused', response.status)
             value = decode(response.read(2 * 1024 * 1024 + 1))
             return value
+
+    def diagnostics(self, events):
+        if not self.pin:
+            raise PackageError('diagnostic_transport_requires_pin')
+        with self.response('/api/v2/client/diagnostics', body={'events': events}, timeout=2) as response:
+            if response.status != 200:
+                raise TransportError('diagnostic_upload_refused', response.status)
+            if response.getheader('Content-Type', '').split(';')[0] != 'application/json':
+                raise TransportError('json_content_type_refused', response.status)
+            data = response.read(4097)
+            if len(data) > 4096:
+                raise TransportError('diagnostic_response_size', response.status)
+            return decode(data)

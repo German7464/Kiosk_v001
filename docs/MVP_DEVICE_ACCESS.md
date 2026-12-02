@@ -175,20 +175,23 @@ The revocable remembered permission is stored server-side and requires a fresh
 native proof of that registration before reuse. No account password or
 standalone reusable saved-login token is stored by this feature.
 
+## Changes after initial setup
+
+Use the existing registration and trust when a server moves. Confirm three separate outcomes: the client finds a route to the same group, it activates fresh signed content, and the installed Maintenance window reaches its configured HTTPS origin. Restore reachability of a literal-IP Maintenance origin or use the approved managed-DNS transition when that origin cannot follow the server. Keep client settings and trust unchanged during an automatic-recovery test. Record DHCP-only and managed-DNS results separately in the [MVP ledger](MVP_PROGRESS.md).
+
 ## Update an existing installation
 
 Reuse the current Windows state root and WebView2 runtime with the new portable
 files. Retain the previous binaries as the recovery copy. Update only the
 matching Android package in place with a higher version code and the same signer.
-The retained `032caa9` candidate uses version code 9. Verify the current version
-and signer in the matching kit and ledger. Keep the installed app and its data,
+Verify the version and signer in the matching kit and ledger. Keep the installed app and its data,
 including bootstrap, device enrollment, signed display cache and publisher
 trust. Do not downgrade Android by uninstalling it.
 
 ## Qualification boundary
 
 See [MVP progress](MVP_PROGRESS.md) for the current candidate evidence and open
-checks. The [short-code evidence index](C:/Users/-/KioskDevelopment/logs/archive/workspace/mvp-short-code-20261201/evidence/ONBOARDING.md)
+checks. The [short-code evidence index](../logs/archive/workspace/mvp-short-code-20261201/evidence/ONBOARDING.md)
 records the earlier onboarding fixture and artifact hashes. The logical HTTPS
 origin, group and certificate identity remain fixed when a native client changes
 its route. A browser using a literal old IP for Maintenance needs separate

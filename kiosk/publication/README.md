@@ -1,4 +1,6 @@
-# Events package preparation
+# Publication and Events package preparation
+
+For the installed MVP draft, preview and signed feed workflow, use the [MVP guide](../../docs/MVP_GUIDE.md#prepare-publish-and-display). Changes to the shared Pages release and native review must follow the [wire contract](../../docs/STAGE6_PAGE_RELEASE_CONTRACT.md). The retained Events fixture below covers legacy migration checks.
 
 The Stage5 disposable transition fixture is `tools/seed_events_fixture.py`. It
 requires explicit confirmation, a verified package identity and an empty

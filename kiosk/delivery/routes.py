@@ -1,4 +1,5 @@
 """Native-only JSON API and existing-session/CSRF protected admin operations."""
+import sqlite3
 from functools import wraps
 
 from flask import Blueprint, current_app, jsonify, request
@@ -276,10 +277,40 @@ def receipt():
     return jsonify(state().receipt(device(), body()))
 
 
+@device_delivery.post('/client/diagnostics')
+@guarded
+def diagnostics():
+    from kiosk.diagnostics import device_source, request_batch
+
+    store = current_app.extensions.get('diagnostic_store')
+    workspace = current_app.extensions.get('roaming_workspace')
+    if store is None or workspace is None:
+        raise DeliveryError('diagnostics_unavailable', 404)
+    config = state().configuration()
+    origin = config['origin']
+    if (request.host_url.rstrip('/') not in (origin, origin.removesuffix(':443'))
+            or config['group_id'] != workspace.group_id
+            or request.headers.get('Cookie') or request.headers.get('Origin')):
+        raise DeliveryError('diagnostics_native_required', 403)
+    if workspace.fenced():
+        raise DeliveryError('service_fenced', 409)
+    owner = device()
+    wait = current_app.extensions['device_diagnostic_limiter'].reserve('diagnostics', owner['device_id'])
+    if wait:
+        raise DeliveryError('diagnostics_request_limit', 429)
+    events = request_batch('device')
+    try:
+        accepted = store.accept(workspace.group_id, device_source(owner['device_id']), events)
+    except (OSError, sqlite3.Error):
+        raise DeliveryError('diagnostics_storage_unavailable', 503) from None
+    return jsonify(accepted=accepted)
+
+
 def register_admin_routes(app):
     # The admin.* endpoint prefix makes the existing CSRF before_request apply.
     app.extensions['device_delivery_limiter'] = AuthenticationLimiter(account_limit=1200, source_limit=2400)
     app.extensions['device_progress_limiter'] = AuthenticationLimiter(account_limit=150, source_limit=15000, window=600)
+    app.extensions['device_diagnostic_limiter'] = AuthenticationLimiter(account_limit=90, source_limit=9000, window=60)
     app.extensions['device_decision_limiter'] = AuthenticationLimiter(account_limit=5, source_limit=20, window=600)
     # Bounded pre-lookup budget so unknown-code guessing cannot bypass the
     # request-specific decision limit. Codes are 8 chars from a 32-char alphabet

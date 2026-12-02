@@ -1,4 +1,6 @@
-# Native Events delivery
+# Native delivery and monitoring
+
+Use the [MVP guide](../../docs/MVP_GUIDE.md#prepare-publish-and-display) and [candidate evidence](../../docs/MVP_PROGRESS.md) to qualify installed feed delivery. The [shared delivery contract](../../contracts/device-delivery-v1/README.md) defines protocol behavior. The Events scenarios and contracts below retain their original scope.
 
 ## Content-distribution monitoring contract `content-progress-v1`
 

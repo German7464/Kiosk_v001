@@ -284,10 +284,7 @@ public final class PublishActivity extends Activity {
         storedBundle = null;
         File file = new File(getFilesDir(), "publisher-authority.json");
         if (!file.isFile()) return;
-        Map<String,Object> value;
-        try (InputStream stream = new FileInputStream(file)) {
-            value = json(stream.readNBytes(LIMIT), LIMIT);
-        }
+        Map<String,Object> value = json(LocalView.readBounded(new FileInputStream(file), LIMIT), LIMIT);
         storedBundle = value;
         java.security.PublicKey root = PublisherAuthority.publicKey(str(value,"root_spki"));
         policyVersion = num(PublisherAuthority.verified(obj(value,"policy"), root, "policy"),"version");
@@ -398,9 +395,10 @@ public final class PublishActivity extends Activity {
                 || result != RESULT_OK || data == null || data.getData() == null) return;
         final boolean recovery = request == PICK_AUTHORITY + 1;
         worker.execute(() -> {
-            try (InputStream stream = getContentResolver().openInputStream(data.getData())) {
-                byte[] payload = stream.readNBytes(LIMIT + 1);
-                need(payload.length <= LIMIT);
+            try {
+                InputStream stream = getContentResolver().openInputStream(data.getData());
+                need(stream != null);
+                byte[] payload = LocalView.readBounded(stream, LIMIT);
                 confirmImport(payload, recovery);
             } catch (Exception failure) {
                 show("Publisher bundle refused: " + failure.getMessage());

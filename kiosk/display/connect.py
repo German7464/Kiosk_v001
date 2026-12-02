@@ -226,6 +226,8 @@ class Connection:
                     self.emit('saved', **self._facts(client))
                 elif action == 'inspect':
                     self.emit('saved', **self._facts(client))
+                elif action == 'diagnostics':
+                    client.flush_diagnostics()
                 elif action == 'time':
                     if not client.native.data.get('bootstrap'):
                         raise PackageError('confirmed_bootstrap_required')
@@ -253,11 +255,14 @@ class Connection:
                 else:
                     raise ValueError('unknown_action')
         except Cancelled:
-            self.emit('cancelled')
+            if action != 'diagnostics':
+                self.emit('cancelled')
         except Exception as error:
-            self.emit('discovery_failed' if action == 'discover' else error_status(error), http=getattr(error, 'status', 0))
+            if action != 'diagnostics':
+                self.emit('discovery_failed' if action == 'discover' else error_status(error), http=getattr(error, 'status', 0))
         finally:
-            self.emit('idle')
+            if action != 'diagnostics':
+                self.emit('idle')
 
     def _onboarding_ready(self, client, result):
         action, self._login_ticket = result

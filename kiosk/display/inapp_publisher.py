@@ -233,7 +233,7 @@ class MaintenanceSession:
     def status_path(self):
         return self.root / PROFILE_NAME / 'admin-status.json'
 
-    def open(self, *, diagnostic=0, device_access=None):
+    def open(self, *, diagnostic=0, device_access=None, diagnostic_store=None):
         import subprocess
         if self.running:
             raise MaintenanceError('maintenance_already_open')
@@ -241,6 +241,8 @@ class MaintenanceSession:
         device_only = bool(device_access and len(device_access) == 3 and device_access[2] is True)
         command = (maintenance_command(self.shell, self.root, diagnostic=diagnostic, access_origin=device_access[0])
                    if device_only else maintenance_command(self.shell, self.root, diagnostic=diagnostic))
+        if diagnostic_store is not None:
+            command.extend(('--diagnostic-store', str(diagnostic_store)))
         options = {}
         payload = None
         if device_access is not None:
@@ -480,14 +482,9 @@ def projection_v1(candidate, *, now=None):
 
 
 def _public_label(error, default='publisher_worker_refused'):
-    if isinstance(error, MaintenanceError):
-        return str(error)
-    if isinstance(error, TransportError):
-        code = str(error)
-        if error.status in (408, 425, 429) or error.status >= 500 or error.status == 0:
-            return 'network_unavailable' if not error.status else 'server_temporarily_unavailable'
-        return code if re.fullmatch(r'[a-z][a-z0-9_]{0,63}', code) else default
-    if isinstance(error, ValueError):
+    if _retryable(error):
+        return 'network_unavailable' if not error.status else 'server_temporarily_unavailable'
+    if isinstance(error, (MaintenanceError, TransportError, ValueError)):
         code = str(error)
         if re.fullmatch(r'[a-z][a-z0-9_]{0,63}', code):
             return code
@@ -581,6 +578,7 @@ class _Worker:
     def __init__(self, config, bridge, editor=None):
         self.config, self.bridge, self.candidate = config, bridge, None
         self.editor = editor or _Editor(config)
+        self.phase = 'request'
 
     def discard(self):
         if self.candidate is not None:
@@ -593,9 +591,11 @@ class _Worker:
     def _review(self, request):
         if set(request) != {'op', 'link'} or not isinstance(request['link'], str):
             raise MaintenanceError('publisher_worker_request_refused')
+        self.phase = 'review_plan'
         self.discard()
         candidate = self.bridge.open_page(request['link'], confirm=True)
         self.candidate = candidate
+        self.phase = 'review_projection'
         return {'ok': True, 'result': 'reviewed',
                 'projection': projection_v1(candidate),
                 'target_count': len(candidate.document['targets'])}
@@ -617,12 +617,14 @@ class _Worker:
         return generation
 
     def _approved(self, candidate, response):
+        self.phase = 'approval_response'
         return {'ok': True, 'result': 'approved',
                 'generation': self._generation(response),
                 'target_count': len(candidate.document['targets'])}
 
     def _publish(self, request):
         candidate = self._held(request)
+        self.phase = 'publish'
         try:
             response = self.bridge.publish_page(candidate)
         except BaseException as error:
@@ -635,6 +637,7 @@ class _Worker:
 
     def _retry(self, request):
         candidate = self._held(request)
+        self.phase = 'retry'
         try:
             response = self.bridge.retry()
         except BaseException as error:
@@ -648,13 +651,16 @@ class _Worker:
     def _open_editor(self, request):
         if set(request) != {'op', 'link'} or not isinstance(request['link'], str):
             raise MaintenanceError('publisher_worker_request_refused')
+        self.phase = 'editor_open'
         return self.editor.open(request['link'])
 
     def handle(self, request):
+        self.phase = 'request'
         if not isinstance(request, dict) or not isinstance(request.get('op'), str):
             raise MaintenanceError('publisher_worker_request_refused')
         op = request['op']
         if op == 'status' and set(request) == {'op'}:
+            self.phase = 'status'
             _, status, _ = probe_publisher(self.config)
             return {'ok': True, 'result': 'status', 'status': {
                 key: status[key] for key in ('device_id', 'user_id', 'role', 'group_id',
@@ -678,11 +684,19 @@ class _Worker:
 
 
 def _bridge(config):
+    from kiosk.publication.publish_ui import MAINTENANCE_PATHS
+
     publisher = LocalPublisher(config.publisher_root)
+    operation = os.environ.pop('KIOSK_DIAGNOSTIC_OPERATION', None)
+
+    def maintenance_transport(token):
+        return Transport({'origin': config.maintenance_origin, 'tls_ca_pem': config.ca_pem},
+                         secret=token, paths=MAINTENANCE_PATHS, diagnostic_operation=operation)
+
     return PublisherBridge(publisher, None, config.publisher_root,
                            lambda: int(time.time()),
                            maintenance_origin=config.maintenance_origin,
-                           maintenance_ca=config.ca_pem)
+                           maintenance_ca=config.ca_pem, maintenance_factory=maintenance_transport)
 
 
 def _write(stream, value):
@@ -696,22 +710,27 @@ def serve(root, *, bridge_factory=None, input_stream=None, output_stream=None):
                                                     errors='strict', newline='\n')
     output_stream = output_stream or io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8',
                                                       errors='strict', newline='\n')
+    phase = 'config'
     try:
         config = load_config(root)
+        phase = 'grant'
         _, status, _ = probe_publisher(config)
+        phase = 'worker_init'
         worker = _Worker(config, (bridge_factory or _bridge)(config))
         _write(output_stream, {'type': 'ready', 'ok': True, 'status': {
             key: status[key] for key in ('device_id', 'user_id', 'role', 'group_id',
                                          'origin', 'policy_version', 'expires')}})
     except BaseException as error:
-        _write(output_stream, {'type': 'ready', 'ok': False, 'error': _public_label(error)})
+        _write(output_stream, {'type': 'ready', 'ok': False, 'error': _public_label(error),
+                               'phase': phase})
         return 1
     try:
         for line in input_stream:
             if len(line) > MAX_WORKER_LINE:
                 _write(output_stream, {'type': 'result', 'ok': False,
-                                       'error': 'publisher_worker_request_refused'})
+                                       'error': 'publisher_worker_request_refused', 'phase': 'request'})
                 continue
+            phase = 'request'
             try:
                 request = json.loads(line, object_pairs_hook=_unique_pairs)
             except (ValueError, RecursionError):
@@ -721,6 +740,9 @@ def serve(root, *, bridge_factory=None, input_stream=None, output_stream=None):
                     response = worker.handle(request)
                 except BaseException as error:
                     response = {'ok': False, 'error': _public_label(error)}
+                phase = worker.phase
+            if response['ok'] is False:
+                response['phase'] = phase
             response['type'] = 'result'
             _write(output_stream, response)
             if response.get('result') == 'quit':

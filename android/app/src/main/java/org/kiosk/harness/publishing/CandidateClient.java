@@ -205,10 +205,7 @@ final class CandidateClient {
                  "identity".equals(connection.getHeaderField("Content-Encoding")));
             String length=connection.getHeaderField("Content-Length");
             if(length!=null)need(Long.parseLong(length)>=0&&Long.parseLong(length)<=limit);
-            try(InputStream stream=connection.getInputStream()){
-                byte[] payload=stream.readNBytes(limit+1);
-                need(payload.length<=limit);return payload;
-            }
+            return LocalView.readBounded(connection.getInputStream(), limit);
         }finally{connection.disconnect();}
     }
 
@@ -230,17 +227,15 @@ final class CandidateClient {
             int status=connection.getResponseCode();
             if(status!=200){
                 String detail="";
-                try(InputStream error=connection.getErrorStream()){
-                    if(error!=null){byte[] raw=error.readNBytes(512);detail=new String(raw,StandardCharsets.UTF_8).trim();}
+                try{
+                    InputStream error=connection.getErrorStream();
+                    if(error!=null)detail=new String(LocalView.readBounded(error, 512),StandardCharsets.UTF_8).trim();
                 }catch(Exception ignored){}
                 String message="publisher_http_"+status+(detail.isEmpty()?"":":"+detail);
                 if(token!=null)message=message.replace(token,"[redacted]");
                 throw new IOException(message.substring(0,Math.min(300,message.length())));
             }
-            try(InputStream stream=connection.getInputStream()){
-                byte[] reply=stream.readNBytes(limit+1);
-                need(reply.length<=limit);return json(reply,limit);
-            }
+            return json(LocalView.readBounded(connection.getInputStream(), limit),limit);
         }finally{connection.disconnect();}
     }
 }

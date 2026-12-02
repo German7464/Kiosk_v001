@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import base64
 import binascii
+import sqlite3
 import time
 import threading
 from functools import wraps
@@ -19,6 +20,7 @@ from functools import wraps
 from flask import Blueprint, Response, current_app, jsonify, request, send_from_directory
 
 from kiosk.delivery.protocol import DeliveryError, PROFILE, decode, encode, fields, sha
+from kiosk.diagnostics import request_refusal
 from .workspace import WorkspaceError
 
 service = Blueprint('content_service', __name__, url_prefix='/service/v1')
@@ -106,6 +108,7 @@ def guarded(function):
                 require_active()
             response = current_app.make_response(function(*args, **kwargs))
         except WorkspaceError as error:
+            request_refusal(error.code)
             response = jsonify(version=1, error=error.code)
             response.status_code = error.status
         except DeliveryError as error:
@@ -146,6 +149,34 @@ def _software_devices(state, device_id=None):
     return [dict(id=row['device_id'], group=config['group_id'], profile=row['profile'],
                  platform=decode(bytes(row['capability']))['platform'] if row['capability'] else None)
             for row in rows]
+
+
+@service.post('/diagnostics/<operation>')
+@guarded
+def diagnostics(operation):
+    from kiosk.diagnostics import MAX_BODY, batch, query_filters
+
+    journal = current_app.extensions.get('diagnostic_store')
+    if journal is None or operation not in ('snapshot', 'ingest'):
+        raise WorkspaceError('diagnostics_unavailable', 404)
+    if len(request.get_data(cache=True)) > MAX_BODY:
+        raise WorkspaceError('diagnostics_limit', 413)
+    value, _ = body()
+    fields(value, 'group filters export' if operation == 'snapshot' else 'group events')
+    group = store().group_id
+    if group != value['group'] or group != delivery().configuration()['group_id']:
+        raise WorkspaceError('diagnostics_group_refused', 403)
+    try:
+        if operation == 'ingest':
+            events = batch({'events': value['events']}, 'maintenance')
+            return jsonify(accepted=journal.accept(group, 'maintenance', events))
+        if (type(value['export']) is not bool or not isinstance(value['filters'], dict)
+                or set(value['filters']) - {'source', 'level', 'session', 'operation'}):
+            raise WorkspaceError('diagnostics_filter', 400)
+        filters = query_filters(value['filters'])
+        return jsonify(journal.snapshot(group, filters, limit=1000 if value['export'] else 200))
+    except (OSError, sqlite3.Error):
+        raise WorkspaceError('diagnostics_storage_unavailable', 503) from None
 
 
 @service.get('/software/devices')

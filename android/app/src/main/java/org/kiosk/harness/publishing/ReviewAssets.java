@@ -2,7 +2,6 @@ package org.kiosk.harness.publishing;
 
 import android.content.res.AssetManager;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -91,10 +90,8 @@ public final class ReviewAssets {
     }
 
     private static byte[] read(AssetManager assets, String path) throws IOException {
-        try (InputStream stream = assets.open(path)) {
-            byte[] value = stream.readNBytes(MAX_ASSET + 1);
-            if (value.length == 0 || value.length > MAX_ASSET) refuse("review_asset_missing");
-            return value;
-        }
+        byte[] value = LocalView.readBounded(assets.open(path), MAX_ASSET);
+        if (value.length == 0) refuse("review_asset_missing");
+        return value;
     }
 }

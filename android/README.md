@@ -1,8 +1,10 @@
 # Android offline Events client
 
-This notebook checkout owns the Android source alongside server and Windows. Use the [ledger](../docs/TZ_PROGRESS.md#current-checkpoint) for accepted devices, builds and scope.
+The notebook's `MVP` checkout owns the Android source alongside server and Windows. Start with [MVP device access](../docs/MVP_DEVICE_ACCESS.md) for Android enrollment, mode choice and installed updates, and [MVP progress](../docs/MVP_PROGRESS.md) for the current universal APK and test evidence. The [stage ledger](../docs/TZ_PROGRESS.md#current-checkpoint) records the scope of prior formal acceptance.
 
 ## Current boundary
+
+The retained Events and trust profiles below document reusable native behavior. Check the exact MVP package, device or emulator and build variant before reusing a result.
 
 Native LAN discovery, exact-origin enrollment/trust, resumable capture, verified package storage, shared Events rendering, offline reopening and real-ready outbox are implemented for the bounded phone profile. Discovery/select/cancel and wrong-origin refusal passed on moto g85 5G, Android16/API36. Additive manual same-anchor bootstrap renewal now validates a locally delivered public input without changing group/server/key/CA identity, preserves registration/trust/outbox/accepted content atomically, and stays separate from uncertain-boot time confirmation. Preserve retained registration and accepted content. No forced migration/re-enrollment.
 
@@ -63,6 +65,8 @@ $androidConfig = '<external-local-config.json>'
 ```
 
 These Gradle modes use `--offline`; prepare the pinned Wrapper and dependency cache separately. Historical bundled Events fixtures retain their immutable renderer hashes from Android checkpoint `73772b2`; `check-fixtures.py` verifies those pins and inventories independently of the unified branch HEAD. It does not claim current Windows/Android renderer parity. Existing journey tooling is reserved for its selected acceptance task, not routinely replayed during workstation setup.
+
+Device diagnostics use ACRA Core 5.12.0 only for uncaught-exception detection. The app cancels ACRA's report collection and records fixed event codes in its own no-backup queue. Android exit reasons use the same local queue. A currently verified native Content connection sends up to 16 events per batch and releases only acknowledged IDs. The queue retains up to 128 events for the enrolled device, gives crash and error events priority, and excludes events older than seven days from upload. Offline Gradle needs cached ACRA Core and Kotlin 2.3.21. Supply `-PkioskAcraCoreAar=<path-to-acra-core-5.12.0.aar>` when using a verified local AAR. The build checks its SHA-256 with or without the override.
 
 Declarations at checkpoint44519a5: Java17 source/bytecode, AGP9.4.1, Gradle9.6.0, compile/target SDK35, minSdk30, Build Tools36.0.0; JVM test dependencies JUnit4.13.2 and org.json20240303. These are the experimental build tuple, not a universal product support promise. Prior builds used measured full JBR25.0.3; IDE/PATH Java is not automatically a compatible build JDK.
 

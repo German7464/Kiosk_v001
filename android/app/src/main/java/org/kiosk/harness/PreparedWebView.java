@@ -29,6 +29,7 @@ import org.json.JSONObject;
 import org.kiosk.harness.core.LocalView;
 import org.kiosk.harness.core.MvpLanguage;
 import org.kiosk.harness.core.OriginPolicy;
+import org.kiosk.harness.delivery.DeliveryDiagnostics;
 
 /** One immutable view and one generation. No publication switching or page/native bridge. */
 final class PreparedWebView {
@@ -167,12 +168,29 @@ final class PreparedWebView {
                 });
             }
             @Override public void onReceivedError(WebView browser, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) fail();
+                if (request.isForMainFrame()) {
+                    DeliveryDiagnostics.record(browser.getContext(), DeliveryDiagnostics.Event.NAVIGATION_FAILED,
+                            DeliveryDiagnostics.Reason.DISPLAY);
+                    fail();
+                }
             }
-            @Override public void onReceivedSslError(WebView browser, SslErrorHandler handler, SslError error) { handler.cancel(); fail(); }
+            @Override public void onReceivedHttpError(WebView browser, WebResourceRequest request,
+                                                       WebResourceResponse error) {
+                if (request.isForMainFrame()) DeliveryDiagnostics.record(browser.getContext(),
+                        DeliveryDiagnostics.Event.HTTP_FAILED, DeliveryDiagnostics.Reason.DISPLAY);
+            }
+            @Override public void onReceivedSslError(WebView browser, SslErrorHandler handler, SslError error) {
+                handler.cancel();
+                DeliveryDiagnostics.record(browser.getContext(), DeliveryDiagnostics.Event.TLS_REFUSED,
+                        DeliveryDiagnostics.Reason.DISPLAY);
+                fail();
+            }
             @Override public void onReceivedHttpAuthRequest(WebView browser, HttpAuthHandler handler, String host, String realm) { handler.cancel(); fail(); }
             @Override public boolean onRenderProcessGone(WebView browser, RenderProcessGoneDetail detail) {
                 rendererGone.incrementAndGet();
+                DeliveryDiagnostics.record(browser.getContext(), DeliveryDiagnostics.Event.RENDERER_GONE,
+                        detail.didCrash() ? DeliveryDiagnostics.Reason.RENDERER_CRASH
+                                : DeliveryDiagnostics.Reason.RENDERER_KILLED);
                 android.util.Log.w("EventsHarness", "renderer_gone crashed=" + detail.didCrash());
                 fail(); return true;
             }

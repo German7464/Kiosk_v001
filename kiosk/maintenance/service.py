@@ -25,6 +25,7 @@ from jinja2 import ChoiceLoader, FileSystemLoader
 
 from kiosk.core.request_security import AuthenticationLimiter
 from kiosk.delivery.protocol import DeliveryError, decode, encode, fields, sha, text
+from kiosk.diagnostics import request_refusal
 from kiosk.display.qr_pairing import qr_png_bytes
 from . import accounts, authority as authority_module, cycle, keystore, permissions, review as review_module, sessions
 from .content import ContentClient, ContentRefused
@@ -387,12 +388,14 @@ def _guard(function):
         try:
             return function(*args, **kwargs)
         except MaintenanceError as error:
+            request_refusal(error.code)
             response = jsonify(version=1, error=error.code)
             response.status_code = error.status
         except DeliveryError as error:
             response = jsonify(version=1, error=error.code)
             response.status_code = getattr(error, 'status', 400) or 400
         except ContentRefused as error:
+            request_refusal(error.code)
             response = jsonify(version=1, error=error.code, source='content')
             response.status_code = error.status or 502
         except (OSError, KeyError, ValueError, TypeError):
@@ -571,7 +574,7 @@ def create_maintenance_app(settings):
         result = dict(version=1, csrf=csrf_token(), authenticated=False,
                       placement=placement, maintenance=cycle.status(store),
                       recovery=cycle.recovery(store), terminal=terminal_id(),
-                      page_publish=False, pages_editor=False, software_update=False)
+                      page_publish=False, pages_editor=False, software_update=False, diagnostics=False)
         try:
             row = session_row(touch=False)
         except MaintenanceError:
@@ -591,6 +594,8 @@ def create_maintenance_app(settings):
                               groups=sorted(permissions.groups_for(db, row['user_id'])),
                               admin_scope=permissions.admin_scope(db, row['user_id']),
                               admin=permissions.ACCOUNT_GRANT in held,
+                              diagnostics=(row['state'] == 'active' and bool(row['trusted'])
+                                           and permissions.ACCOUNT_GRANT in scoped),
                               publisher=permissions.CONTENT_PUBLISH in held,
                               mvp_feed=bool(app.config.get('MVP_FEED')),
                               page_publish=(row['state'] == 'active' and bool(row['trusted'])
@@ -2108,6 +2113,16 @@ def create_maintenance_app(settings):
                        transfer=value.get('transfer'))
         return jsonify(version=1, state='active')
 
+    from .diagnostics import configure as configure_diagnostics
+    group = app.extensions['maintenance_authority'].group_id
+
+    def require_diagnostics():
+        # A current signing policy is unnecessary to read technical events.
+        row = require()
+        with store.connection() as db:
+            permissions.require(db, row['user_id'], permissions.ACCOUNT_GRANT, group)
+
+    configure_diagnostics(app, group, require_diagnostics, _guard)
     return app
 
 

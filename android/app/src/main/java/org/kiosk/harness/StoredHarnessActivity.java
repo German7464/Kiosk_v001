@@ -17,6 +17,7 @@ import org.json.JSONObject;
 import org.kiosk.harness.core.LocalView;
 import org.kiosk.harness.core.MvpLanguage;
 import org.kiosk.harness.delivery.DeliveryClient;
+import org.kiosk.harness.delivery.DeliveryDiagnostics;
 import org.kiosk.harness.delivery.JoinOnboarding;
 import org.kiosk.harness.pairing.QrCodeView;
 import org.kiosk.harness.update.SoftwareUpdateClient;
@@ -166,7 +167,14 @@ public final class StoredHarnessActivity extends Activity {
         catch(IOException unavailable){state="failed";message.setText(getString(R.string.mvp_offline_storage_unavailable));controls(false);update();return;}
         root.setOnApplyWindowInsetsListener((v,insets)->{var b=insets.getInsets(WindowInsets.Type.systemBars());v.setPadding(b.left,b.top,b.right,b.bottom);return insets;});
         installA.setOnClickListener(v->install("A"));installB.setOnClickListener(v->install("B"));
-        kiosk.setOnClickListener(v->chooseMode("kiosk"));tv.setOnClickListener(v->chooseMode("tv"));
+        kiosk.setOnClickListener(v->{
+            DeliveryDiagnostics.record(this, DeliveryDiagnostics.Event.MODE_SELECTED, DeliveryDiagnostics.Reason.KIOSK);
+            chooseMode("kiosk");
+        });
+        tv.setOnClickListener(v->{
+            DeliveryDiagnostics.record(this, DeliveryDiagnostics.Event.MODE_SELECTED, DeliveryDiagnostics.Reason.TV);
+            chooseMode("tv");
+        });
         startup();
         if(delivery!=null){deliveryRetry=this::syncServer;scheduleDelivery(0);}
         scheduleSoftware(0);
@@ -662,6 +670,9 @@ public final class StoredHarnessActivity extends Activity {
             ui.post(()->{if(closed||closing||!installPrepared(downloaded.capture(),downloaded.request())){try{downloaded.capture().close();}catch(Exception ignored){}finishDelivery(false);}});
             nativeStatus(getString(R.string.mvp_candidate_checking));
         }catch(Exception e){
+            DeliveryDiagnostics.record(this, DeliveryDiagnostics.Event.SYNC_FAILED,
+                    e instanceof java.net.SocketException || e instanceof java.net.SocketTimeoutException
+                            ? DeliveryDiagnostics.Reason.NETWORK : null);
             String reason=String.valueOf(e.getMessage());
             Log.w("StoredHarness","sync:"+reason);
             String recovery=delivery.credentialRecovery();

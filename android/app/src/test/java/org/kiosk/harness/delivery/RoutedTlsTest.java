@@ -48,8 +48,9 @@ public class RoutedTlsTest {
         return store;
     }
 
-    private void exchange(String certificateAddress, boolean wrongPin, boolean allowed) throws Exception {
-        String original = "127.0.0.2";
+    private void exchange(String certificateAddress, boolean wrongPin, boolean allowed,
+                          boolean routed, boolean diagnostics) throws Exception {
+        String original = routed ? "127.0.0.2" : "127.0.0.1";
         Inet4Address route = (Inet4Address) InetAddress.getByName("127.0.0.1");
         KeyStore store = fixture(certificateAddress);
         var keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
@@ -88,16 +89,21 @@ public class RoutedTlsTest {
             var anchor = new DeliveryProtocol.Bootstrap("fixture", "group", "server",
                     "https://" + original + ":" + listener.getLocalPort(), pem, actualPin,
                     leaf.getPublicKey(), 0, Long.MAX_VALUE);
-            var candidate = new NativeTransport(anchor, url -> (HttpsURLConnection)
-                    url.openConnection(Proxy.NO_PROXY), route, NativeTransport.PeerPin.leaf(expectedPin));
+            var pin = NativeTransport.PeerPin.leaf(expectedPin);
+            var candidate = routed ? new NativeTransport(anchor, url -> (HttpsURLConnection)
+                    url.openConnection(Proxy.NO_PROXY), route, pin) : new NativeTransport(anchor);
             String fixtureCredential = "a".repeat(64);
+            java.util.concurrent.Callable<NativeTransport.Response> attempt = () -> diagnostics
+                    ? candidate.diagnosticCall(fixtureCredential, new byte[]{'{', '}'}, pin)
+                    : candidate.call("/api/v2/group/trust", fixtureCredential, null, 10, null);
             if (allowed) {
-                var response = candidate.call("/api/v2/group/trust", fixtureCredential, null, 10, null);
+                var response = attempt.call();
                 assertEquals(200, response.status());
-                assertTrue(request.get(10, TimeUnit.SECONDS).contains("Authorization: Bearer " + fixtureCredential));
+                String received = request.get(10, TimeUnit.SECONDS);
+                assertTrue(received.contains("Authorization: Bearer " + fixtureCredential));
+                if (diagnostics) assertTrue(received.startsWith("POST /api/v2/client/diagnostics "));
             } else {
-                assertThrows(SSLHandshakeException.class, () ->
-                        candidate.call("/api/v2/group/trust", fixtureCredential, null, 10, null));
+                assertThrows(SSLHandshakeException.class, attempt::call);
                 assertEquals("HTTP credentials reached the candidate", "", request.get(10, TimeUnit.SECONDS));
             }
         } finally {
@@ -106,14 +112,22 @@ public class RoutedTlsTest {
     }
 
     @Test public void candidateIpCertificateAndCorrectPinStillRefuseBeforeHttp() throws Exception {
-        exchange("127.0.0.1", false, false);
+        exchange("127.0.0.1", false, false, true, false);
     }
 
     @Test public void originalIpCertificateAndUnrelatedPinRefuseBeforeHttp() throws Exception {
-        exchange("127.0.0.2", true, false);
+        exchange("127.0.0.2", true, false, true, false);
     }
 
     @Test public void originalIpCertificateAndCorrectPinAllowTheNewRoute() throws Exception {
-        exchange("127.0.0.2", false, true);
+        exchange("127.0.0.2", false, true, true, false);
+    }
+
+    @Test public void diagnosticsPostOverTheVerifiedAlternateRoute() throws Exception {
+        exchange("127.0.0.2", false, true, true, true);
+    }
+
+    @Test public void diagnosticDirectTransportRefusesWrongPinBeforeHttp() throws Exception {
+        exchange("127.0.0.1", true, false, false, true);
     }
 }

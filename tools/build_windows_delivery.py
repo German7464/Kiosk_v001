@@ -15,7 +15,9 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kiosk.version import VERSION
 from kiosk.display import page_view
-from tools.build_offline_display import SDK_SHA256, SDK_VERSION, event_renderer_hashes, native_source_hashes
+from tools.build_offline_display import (
+    DIAGNOSTIC_PIN, DIAGNOSTIC_SHELL_FILES, SDK_SHA256, SDK_VERSION, event_renderer_hashes, native_source_hashes,
+)
 from tools.build_onboarding_peer import read_candidate as read_onboarding_candidate
 
 
@@ -43,7 +45,7 @@ print(json.dumps({
 '''
 TK_BUNDLE = ('_tkinter.pyd', 'tcl86t.dll', 'tk86t.dll', '_tcl_data/init.tcl', '_tk_data/tk.tcl')
 SHELL_FILES = ('KioskOfflineDisplay.exe', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll',
-               'WebView2Loader.dll', 'WebView2-LICENSE.txt', 'WebView2-NOTICE.txt')
+               'WebView2Loader.dll', 'WebView2-LICENSE.txt', 'WebView2-NOTICE.txt', *DIAGNOSTIC_SHELL_FILES)
 
 
 def check_tk_runtime(environment):
@@ -126,6 +128,8 @@ def read_shell_candidate(directory, expected_sources, pin, events):
         raise RuntimeError('Native source changed; a fresh native build is required')
     if (expected.get('sdk_version'), expected.get('sdk_sha256')) != (SDK_VERSION, SDK_SHA256):
         raise RuntimeError('Native shell SDK identity mismatch')
+    if expected.get('diagnostics') != DIAGNOSTIC_PIN or expected.get('product_version') != VERSION:
+        raise RuntimeError('Native shell diagnostic dependency or product version mismatch')
     if expected.get('page_renderer') != pin:
         raise RuntimeError('Native shell page renderer identity mismatch')
     if expected.get('event_renderer') != events:

@@ -10,7 +10,7 @@ The pinned documentation baseline is `ca0fe60c41fddf02abe37e90ea06f5c8b15ea527`.
 
 | Available record | Where | Open when |
 | --- | --- | --- |
-| Formal Stage 5 acceptance, 2026-11-24 | [Current ledger, Dated evidence](../TZ_PROGRESS.md#dated-evidence). The original 37-row matrix and teardown report are on the notebook. | You need a test bound, exact build or specific mandatory criterion. |
+| Formal Stage 5 acceptance, 2026-11-24 | [Stage ledger, Dated evidence](../TZ_PROGRESS.md#dated-evidence). The original 37-row matrix and teardown report are on the notebook. | You need a test bound, exact build or specific mandatory criterion. |
 | Nov15–Nov17 lifecycle, Android provisioning, maintenance interval, roaming publication, human sessions and deployment selections | Baseline `docs/TZ_PROGRESS.md` under the respective dated Owner headings; baseline `docs/ARCHITECTURE.md` under the corresponding selected decisions. | You need the original approval wording or to reconcile precedence. The active [decision sections](../ARCHITECTURE.md#supplemental-owner-decisions) are the first read. |
 | Through Nov12 reviews, closed dispatches and corrected Windows acceptance | [Nov12 ledger archive](TZ_PROGRESS_2026-11-12.md) and baseline `docs/TZ_PROGRESS.md`. | A pinned candidate, environment, correction or historical limit needs tracing. |
 | Stage 4 Events display evidence | Baseline `kiosk/display/README.md`, Evidence and remaining acceptance, and [Nov07 original ledger](TZ_PROGRESS_2026-11-07.md). | You need the exact native candidate, hardware/resource profile, reboot or failure proof. |
@@ -25,6 +25,7 @@ The pinned documentation baseline is `ca0fe60c41fddf02abe37e90ea06f5c8b15ea527`.
 | Stage roadmap and proposed D13 design | Baseline `docs/EXECUTION_PLAN.md` and `docs/SERVER_DELIVERY_DESIGN.md`. | You need design provenance or an alternative previously considered. |
 | Historical MVP boundary, baseline measurements and long content | Baseline `docs/MVP_SCOPE.md`, `docs/MVP_BASELINE.md` and `docs/WINDOWS_LAYOUT_CHECK.md`. | You need reproduction settings, comparison numbers or evidence limits. |
 | Change history, source recovery and LAN procedures/evidence | Baseline `docs/CHANGELOG.md`, `docs/DEVELOPMENT_RECOVERY.md` `docs/LAN_TRANSPORT.md`, `kiosk/transport/README.md` and `kiosk/launcher/README.md`. | You need a superseded command, older restore point or recorded physical HTTPS result. |
+| Dated library and tooling review, 2026-11-07 | [Reuse survey](REUSE_CANDIDATES_2026-11-07.md). | You need past comparisons or the source of a candidate. Reverify releases, licensing and fit for any new adoption. |
 | Early documentation transfer and reconciliation | [Transfer guide](DOCUMENTATION_GUIDE.md), [integration notes](TZ_PROGRESS_UPDATE_REPORT.md). | You need the origin of a historical document or boundary. |
 
 ## Retired tasks and lab records

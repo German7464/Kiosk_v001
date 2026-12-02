@@ -9,6 +9,7 @@ import java.security.KeyStore;
 import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
 import org.json.JSONObject;
+import org.kiosk.harness.core.LocalView;
 
 /** Authenticated, atomic app-private state. Loss/corruption never creates new authority. */
 public final class PrivateDeliveryState implements DeliveryIO.Store {
@@ -29,9 +30,11 @@ public final class PrivateDeliveryState implements DeliveryIO.Store {
     }
     public synchronized JSONObject read()throws Exception {
         if(!hasState())return new JSONObject();
+        InputStream input = file.openRead();
         byte[] bytes;
-        try(InputStream in=file.openRead()){bytes=in.readNBytes(4*1024*1024+1);}
-        if(bytes.length<29||bytes.length>4*1024*1024)throw new IOException("delivery_state_invalid");
+        try { bytes = LocalView.readBounded(input, 4 * 1024 * 1024); }
+        catch (IOException invalid) { throw new IOException("delivery_state_invalid", invalid); }
+        if(bytes.length<29)throw new IOException("delivery_state_invalid");
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
         c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,bytes,0,12));
         c.updateAAD("Kiosk/PrivateDelivery/v1".getBytes(java.nio.charset.StandardCharsets.US_ASCII));

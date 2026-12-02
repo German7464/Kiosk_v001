@@ -8,6 +8,10 @@ def joinProviderJar = providers.gradleProperty('kioskJoinProviderJar').map { roo
 def joinProviderModule = 'org.bouncycastle:bcprov-jdk18on:1.83'
 def joinProviderVerification = configurations.detachedConfiguration(dependencies.create(joinProviderModule))
 joinProviderVerification.transitive = false
+def acraCoreAar = providers.gradleProperty('kioskAcraCoreAar').map { rootProject.file(it) }.orNull
+def acraCoreModule = 'ch.acra:acra-core:5.12.0'
+def acraCoreVerification = configurations.detachedConfiguration(dependencies.create(acraCoreModule + '@aar'))
+acraCoreVerification.transitive = false
 def universalMainAssets = layout.buildDirectory.dir('generated/universalMainAssets')
 def stage6ReviewOverride = providers.gradleProperty('kioskReviewAssets').orNull
 def stage6ReviewCanonical = stage6ReviewOverride
@@ -242,6 +246,12 @@ if (campaignUniversal) {
 }
 dependencies {
     implementation 'com.google.zxing:core:3.5.4'
+    if (acraCoreAar == null) {
+        implementation(acraCoreModule) { transitive = false }
+    } else {
+        implementation files(acraCoreAar)
+    }
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.3.21'
     if (joinProviderJar == null) {
         implementation joinProviderModule
     } else {
@@ -266,3 +276,14 @@ tasks.register('verifyJoinProvider') {
     }
 }
 tasks.named('preBuild').configure { dependsOn 'verifyJoinProvider' }
+tasks.register('verifyAcraCore') {
+    inputs.files(acraCoreAar == null ? acraCoreVerification : files(acraCoreAar))
+    doLast {
+        File aar = acraCoreAar == null ? acraCoreVerification.singleFile : acraCoreAar
+        def actual = java.security.MessageDigest.getInstance('SHA-256').digest(aar.bytes).encodeHex().toString()
+        if (actual != '46f4c7fb0297e8086180cc0f484cf1d098544ff326e9ecb3284e9e00ac3b0475') {
+            throw new GradleException('Unexpected ACRA Core SHA-256 for device diagnostics.')
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'verifyAcraCore' }

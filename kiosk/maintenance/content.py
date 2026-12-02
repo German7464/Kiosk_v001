@@ -15,6 +15,8 @@ import ssl
 import time
 from urllib.parse import urlsplit
 
+from flask import g, has_request_context
+
 from kiosk.delivery.protocol import decode, encode
 from .lan import LOOPBACK
 
@@ -47,7 +49,7 @@ class ContentClient:
         self.route = route
 
     def _request(self, method, path, payload=None, *, headers=None, allow_fenced=False,
-                 binary=False, limit=None):
+                 binary=False, limit=None, timeout=None):
         body = b'' if payload is None else encode(payload)
         limit = MAX_RESPONSE if limit is None else int(limit)
         if len(body) > limit:
@@ -67,8 +69,10 @@ class ContentClient:
         })
         if payload is not None:
             headers['Content-Type'] = 'application/json'
+        if has_request_context() and getattr(g, 'diagnostic_operation', None):
+            headers['X-Kiosk-Diagnostic-Operation'] = g.diagnostic_operation
         connection = http.client.HTTPSConnection(self.host, self.port, context=self.context,
-                                                 timeout=self.timeout)
+                                                 timeout=self.timeout if timeout is None else timeout)
         if self.route:
             connection._create_connection = lambda _, timeout, source_address: socket.create_connection(
                 (self.route, self.port), timeout, source_address)
@@ -98,6 +102,14 @@ class ContentClient:
             connection.close()
 
     # -- contract ------------------------------------------------------------
+    def diagnostic_snapshot(self, group, filters, *, export=False):
+        return self._request('POST', '/service/v1/diagnostics/snapshot',
+                             {'group': group, 'filters': filters, 'export': export}, timeout=5)
+
+    def send_diagnostics(self, group, events):
+        return self._request('POST', '/service/v1/diagnostics/ingest',
+                             {'group': group, 'events': events}, limit=32 * 1024, timeout=5)
+
     def session(self, user_id, chain):
         return self._request('POST', '/service/v1/session',
                              {'user_id': user_id, 'chain': chain})['secret']

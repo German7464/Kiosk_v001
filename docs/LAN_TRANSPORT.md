@@ -2,6 +2,8 @@
 
 Use the [specification](TZ_RECONCILED.md#18-security) for security requirements, the [transport reference](../kiosk/transport/README.md#run-and-verify) for implementation, and the [lab boundaries](TEST_LAB_POLICY.md#boundaries) before any test. Installed deployment belongs to the [Launcher](../kiosk/launcher/README.md#supported-packaged-installation-migration-and-https); managed issuer lifecycle belongs to [Maintenance](../kiosk/maintenance/README.md#tls-lifecycle-and-offline-recovery). This page covers source HTTPS tooling and the isolated Windows verification paths.
 
+For an installed MVP kit, start with [device access and network profiles](MVP_DEVICE_ACCESS.md) and the candidate's `START-RU.md`. The optional source workflows and dated fixture examples below document separate test and operator paths.
+
 ## Selected Certificate Architecture: Separate Administrative PC
 
 Owner decision on 2026-10-23: use a separate administrative PC for authority custody and CSR signing. Transfer text PKCS#10 certificate signing requests and public certificates between machines. This is the selected production direction; the bounded source implementation below does not establish production deployment acceptance. The existing temporary certificate generator and LAN/browser wizards remain test-only.

@@ -48,6 +48,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.kiosk.harness.delivery.DeliveryClient;
+import org.kiosk.harness.delivery.DeliveryDiagnostics;
 import org.kiosk.harness.core.MvpLanguage;
 import org.kiosk.harness.delivery.JoinOnboarding;
 import org.kiosk.harness.publishing.DeviceAccessNative;
@@ -139,6 +140,7 @@ public class AdminActivity extends Activity {
         }
         try {
             delivery = new DeliveryClient(this);
+            DeliveryDiagnostics.record(this, DeliveryDiagnostics.Event.ADMIN_OPENED, diagnosticsProfile());
             origin = delivery.trustedOrigin();
         } catch (Exception unavailable) {
             origin = "";
@@ -162,6 +164,7 @@ public class AdminActivity extends Activity {
     private void startMaintenance() {
         try {
             delivery = new DeliveryClient(this);
+            DeliveryDiagnostics.record(this, DeliveryDiagnostics.Event.ADMIN_OPENED, diagnosticsProfile());
             contentOrigin = delivery.trustedOrigin();
         } catch (Exception unavailable) {
             contentOrigin = "";
@@ -542,10 +545,14 @@ public class AdminActivity extends Activity {
             }
             @Override public void onReceivedError(WebView parent, WebResourceRequest request, WebResourceError error) {
                 if (!closing && request.isForMainFrame()) {
+                    DeliveryDiagnostics.record(AdminActivity.this, DeliveryDiagnostics.Event.NAVIGATION_FAILED,
+                            diagnosticsProfile());
                     showError(getString(R.string.mvp_server_unavailable));
                 }
             }
             @Override public void onReceivedHttpError(WebView parent, WebResourceRequest request, WebResourceResponse error) {
+                if (!closing && request.isForMainFrame()) DeliveryDiagnostics.record(AdminActivity.this,
+                        DeliveryDiagnostics.Event.HTTP_FAILED, diagnosticsProfile());
                 if (!closing && maintenanceMode() && request.isForMainFrame()
                         && DeviceAccessNative.OPEN_PATH.equals(policy.path(request.getUrl().toString()))) {
                     showError("The trusted Maintenance server did not accept the device sign-in.");
@@ -554,6 +561,8 @@ public class AdminActivity extends Activity {
             @Override public void onReceivedSslError(WebView parent, SslErrorHandler handler, SslError error) {
                 // The only safe response: never override WebView certificate validation.
                 handler.cancel();
+                if (!closing) DeliveryDiagnostics.record(AdminActivity.this, DeliveryDiagnostics.Event.TLS_REFUSED,
+                        diagnosticsProfile());
                 if (!closing) showError("TLS certificate rejected. This trusted view stays disabled; no trust override is permitted.");
             }
             @Override public void onReceivedHttpAuthRequest(WebView parent, HttpAuthHandler handler, String host, String realm) {
@@ -564,10 +573,21 @@ public class AdminActivity extends Activity {
                 request.cancel();
             }
             @Override public boolean onRenderProcessGone(WebView parent, RenderProcessGoneDetail detail) {
+                recordRendererExit(detail);
                 if (!closing) showError("The browser process stopped. Retry or exit; saved display content is unaffected.");
                 return true;
             }
         });
+    }
+
+    private DeliveryDiagnostics.Reason diagnosticsProfile() {
+        return maintenanceMode() ? DeliveryDiagnostics.Reason.MAINTENANCE : DeliveryDiagnostics.Reason.ADMIN;
+    }
+
+    private void recordRendererExit(RenderProcessGoneDetail detail) {
+        if (!closing) DeliveryDiagnostics.record(this, DeliveryDiagnostics.Event.RENDERER_GONE,
+                detail.didCrash() ? DeliveryDiagnostics.Reason.RENDERER_CRASH
+                        : DeliveryDiagnostics.Reason.RENDERER_KILLED);
     }
 
     private boolean blockForeign(String url, boolean mainFrame) {
@@ -828,7 +848,13 @@ public class AdminActivity extends Activity {
             @Override public void onReceivedSslError(WebView parent, SslErrorHandler handler,
                     SslError error) {
                 handler.cancel();
+                if (!closing) DeliveryDiagnostics.record(AdminActivity.this, DeliveryDiagnostics.Event.TLS_REFUSED,
+                        diagnosticsProfile());
                 notice.setText(getString(R.string.mvp_review_tls_refused));
+            }
+            @Override public void onReceivedError(WebView parent, WebResourceRequest request, WebResourceError error) {
+                if (!closing && request.isForMainFrame()) DeliveryDiagnostics.record(AdminActivity.this,
+                        DeliveryDiagnostics.Event.NAVIGATION_FAILED, diagnosticsProfile());
             }
             @Override public void onReceivedHttpAuthRequest(WebView parent, HttpAuthHandler handler,
                     String host, String realm) { handler.cancel(); }
@@ -836,6 +862,7 @@ public class AdminActivity extends Activity {
                     ClientCertRequest request) { request.cancel(); }
             @Override public boolean onRenderProcessGone(WebView parent,
                     RenderProcessGoneDetail detail) {
+                recordRendererExit(detail);
                 notice.setText(getString(R.string.mvp_review_stopped));
                 return true;
             }

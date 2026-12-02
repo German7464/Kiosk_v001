@@ -349,7 +349,7 @@ public final class PageReleaseProtocol {
         Object author = value.get("author_name");
         if (author != null) {
             String name = text(author);
-            require(!name.isBlank() && name.codePointCount(0, name.length()) <= 120
+            require(!name.codePoints().allMatch(Character::isWhitespace) && name.codePointCount(0, name.length()) <= 120
                 && name.indexOf(0) < 0, "page_release_feed_fields");
         }
         List<Object> gallery = list(value.get("gallery"));

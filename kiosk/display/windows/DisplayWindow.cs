@@ -68,6 +68,8 @@ public sealed class DisplayWindow : Form {
     }
     void Fatal() {
         if (closing || StartupFailed) return;
+        NativeDiagnostics.Record("windows_webview", "startup_failed", "error",
+            prepareDiagnostic == "prepare_timeout" ? "timeout" : "startup");
         StartupFailed = true; Status();
         if (session.Length != 0) Close();
         else {

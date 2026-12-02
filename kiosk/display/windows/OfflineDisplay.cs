@@ -178,6 +178,10 @@ public static class OfflineDisplay {
     [STAThread]
     public static int Main(string[] args) {
         try {
+            if (args.Length == 2 && args[0] == "--check-diagnostic-store") {
+                NativeDiagnostics.Prepare(args[1]);
+                return 0;
+            }
             if (args.Length == 5 && args[0] == "--check-storage") {
                 RuntimeStorage.Separate(args[1], args[2], args[3], args[4]);
                 for (int i = 1; i < args.Length; i++) RuntimeStorage.CheckRoot(args[i]);
@@ -211,6 +215,7 @@ public static class OfflineDisplay {
             // verified saved anchor; no credential or URL is supplied here.
             if (args.Length >= 2 && args[0] == "--admin") {
                 string originValue = null, profileValue = null, displayValue = null;
+                string diagnosticStore = null;
                 int diagnosticPort = 0;
                 string diagnosticHostMap = null;
                 int index = 1;
@@ -220,6 +225,7 @@ public static class OfflineDisplay {
                     if (name == "--origin" && originValue == null) originValue = value;
                     else if (name == "--profile" && profileValue == null) profileValue = value;
                     else if (name == "--display-profile" && displayValue == null) displayValue = value;
+                    else if (name == "--diagnostic-store" && diagnosticStore == null) diagnosticStore = value;
                     else if (name == "--diagnostic-port" && diagnosticPort == 0) {
                         if (!int.TryParse(value, out diagnosticPort) || diagnosticPort < 1024 || diagnosticPort > 65535)
                             return AdminWindow.ExitPolicy;
@@ -238,9 +244,13 @@ public static class OfflineDisplay {
                 if (originValue == null || profileValue == null || displayValue == null) return AdminWindow.ExitPolicy;
                 var verifiedOrigin = AdminWindow.ParseOrigin(originValue);
                 if (verifiedOrigin == null) return AdminWindow.ExitPolicy;
+                NativeDiagnostics.Start(diagnosticStore, "admin");
                 string adminProfile;
                 try { adminProfile = AdminWindow.ValidateProfiles(profileValue, displayValue); }
-                catch (InvalidDataException) { Console.Error.WriteLine("admin_storage_refused"); return AdminWindow.ExitStorage; }
+                catch (InvalidDataException) {
+                    NativeDiagnostics.Record("windows_lifecycle", "storage_refused", "warning", "storage");
+                    Console.Error.WriteLine("admin_storage_refused"); return AdminWindow.ExitStorage;
+                }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 AdminWindow admin;
@@ -257,9 +267,12 @@ public static class OfflineDisplay {
             if (args.Length < 4 || args[0] != "--view" || args[2] != "--profile") return 2;
             bool diagnostics = false, visitorBridge = false;
             string session = "", cacheRoot = "";
+            string displayDiagnosticStore = null;
             for (int i = 4; i < args.Length; i++) {
                 if (args[i] == "--diagnostics" && !diagnostics) diagnostics = true;
                 else if (args[i] == "--feed-bridge" && !visitorBridge) visitorBridge = true;
+                else if (args[i] == "--diagnostic-store" && displayDiagnosticStore == null && i + 1 < args.Length)
+                    displayDiagnosticStore = args[++i];
                 else if (args[i] == "--session" && session.Length == 0 && i + 1 < args.Length) {
                     session = args[++i];
                     if (!System.Text.RegularExpressions.Regex.IsMatch(session, "\\A[0-9a-f]{32}\\z")) return 2;
@@ -275,6 +288,7 @@ public static class OfflineDisplay {
                     return 2;
             }
             if (visitorBridge && cacheRoot.Length == 0) return 2;
+            NativeDiagnostics.Start(displayDiagnosticStore, "display");
             var content = new LocalView(args[1]);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -290,6 +304,7 @@ public static class OfflineDisplay {
                 using (var storage = new RuntimeStorage(profile)) {
                     var window = new DisplayWindow(content, profile, diagnostics, session, cacheRoot, storage.BrowserDirectory, visitorBridge);
                     storage.StartWatch(reason => {
+                        NativeDiagnostics.Record("windows_lifecycle", "storage_refused", "error", "storage");
                         try {
                             byte[] data = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(
                                 new { session_id = session, code = reason }));
@@ -314,12 +329,18 @@ public static class OfflineDisplay {
                 }
             }
         } catch (InvalidDataException error) {
+            bool storage = error.Message.StartsWith("display_profile_", StringComparison.Ordinal) ||
+                error.Message == "display_disk_reserve";
+            if (storage) NativeDiagnostics.Record("windows_lifecycle", "storage_refused", "error", "storage");
+            else NativeDiagnostics.Record("windows_webview", "startup_failed", "error", "refused");
             Console.Error.WriteLine("offline_display_failed");
-            return error.Message.StartsWith("display_profile_", StringComparison.Ordinal) ||
-                error.Message == "display_disk_reserve" ? 3 : 1;
+            return storage ? 3 : 1;
         } catch {
+            NativeDiagnostics.Crash("offline_display.main");
             Console.Error.WriteLine("offline_display_failed");
             return 1;
+        } finally {
+            NativeDiagnostics.Finish();
         }
     }
 }
