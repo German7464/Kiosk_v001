@@ -13,7 +13,7 @@ MAX_BODY = 32 * 1024 * 1024
 BLOCK_SIZE = 64 * 1024
 REQUEST_HEADERS = frozenset('accept accept-language content-type content-range cookie origin referer range '
                             'if-match if-none-match if-modified-since if-unmodified-since if-range '
-                            'x-csrf-token x-csrftoken x-requested-with'.split())
+                            'x-csrf-token x-csrftoken x-kiosk-offset x-requested-with'.split())
 HOP_HEADERS = frozenset('connection keep-alive proxy-authenticate proxy-authorization proxy-connection '
                         'te trailer transfer-encoding upgrade x-kiosk-broker-key x-kiosk-broker-error'.split())
 

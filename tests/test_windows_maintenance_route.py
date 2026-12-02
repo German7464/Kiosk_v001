@@ -59,6 +59,7 @@ class BrokerTests(unittest.TestCase):
         class Upstream(BaseHTTPRequestHandler):
             def do_POST(self):
                 received.append((self.path, self.headers['Origin'], self.headers['Cookie'],
+                                 self.headers.get('X-Kiosk-Offset'), self.headers.get('Content-Type'),
                                  self.headers.get('X-Kiosk-Broker-Key'), self.rfile.read(int(self.headers['Content-Length']))))
                 self.send_response(201)
                 self.send_header('Set-Cookie', 'first=value1; HttpOnly; Secure')
@@ -91,14 +92,19 @@ class BrokerTests(unittest.TestCase):
                     self.assertEqual(refused.status, 403)
                     self.assertFalse(received)
                 key = broker.environment()['KIOSK_MAINTENANCE_BROKER_KEY']
-                client.request('POST', '/publish', b'draft', {'X-Kiosk-Broker-Key': key, 'Origin': ORIGIN, 'Cookie': 'saved=1'})
+                chunk = b'\x00\xff\x80draft'
+                client.request('POST', '/api/feed/uploads/test-upload', chunk, {
+                    'X-Kiosk-Broker-Key': key, 'Origin': ORIGIN, 'Cookie': 'saved=1',
+                    'X-Kiosk-Offset': '1048576', 'Content-Type': 'application/octet-stream',
+                })
                 with client.getresponse() as accepted:
                     self.assertEqual(accepted.status, 201)
                     self.assertEqual(accepted.getheader('Location'), ORIGIN + '/published')
                     self.assertIsNone(accepted.getheader('X-Remove-Me'))
                     self.assertEqual(len([value for name, value in accepted.getheaders() if name == 'Set-Cookie']), 2)
                     self.assertEqual(accepted.read(), b'created')
-                self.assertEqual(received, [('/publish', ORIGIN, 'saved=1', None, b'draft')])
+                self.assertEqual(received, [('/api/feed/uploads/test-upload', ORIGIN, 'saved=1',
+                                             '1048576', 'application/octet-stream', None, chunk)])
             finally:
                 client.close()
         finally:

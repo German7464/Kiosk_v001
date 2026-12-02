@@ -10,6 +10,7 @@ from contextlib import closing
 
 from PIL import Image
 
+from kiosk.core.update import parse_version
 from kiosk.delivery.protocol import decode, encode, sha
 from kiosk.features import events
 from kiosk.features.events import payload as event_payload
@@ -103,7 +104,11 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(metadata['version'], 1)
         self.assertEqual(metadata['contract_version'], 1)
         self.assertEqual(metadata['data_version'], 1)
-        self.assertEqual(metadata['core_version'], {'min': VERSION, 'max_exclusive': '4.0.0'})
+        core_range = metadata['core_version']
+        self.assertEqual(core_range, {'min': '3.0.17', 'max_exclusive': '4.0.0'})
+        current_core = parse_version(VERSION)
+        self.assertLessEqual(parse_version(core_range['min']), current_core)
+        self.assertLess(current_core, parse_version(core_range['max_exclusive']))
         self.assertEqual(metadata['dependencies'], ())
         self.assertEqual(metadata['health_check'], 'kiosk.features.events.health')
         self.assertIn('events.snapshot-mapping-v1', metadata['capabilities'])
