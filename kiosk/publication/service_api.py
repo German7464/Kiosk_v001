@@ -19,7 +19,7 @@ from functools import wraps
 
 from flask import Blueprint, Response, current_app, jsonify, request, send_from_directory
 
-from kiosk.delivery.protocol import DeliveryError, PROFILE, decode, encode, fields, sha
+from kiosk.delivery.protocol import DeliveryError, MAX_METADATA_BYTES, PROFILE, decode, encode, fields, sha
 from kiosk.diagnostics import request_refusal
 from .workspace import WorkspaceError
 
@@ -56,13 +56,13 @@ def service_config():
     return config
 
 
-def body():
+def body(*, max_bytes=MAX_METADATA_BYTES):
     if request.mimetype != 'application/json':
         raise WorkspaceError('json_required', 415)
     raw = request.get_data(cache=True)
     if len(raw) > MAX_BODY:
         raise WorkspaceError('request_limit', 413)
-    return decode(raw), raw
+    return decode(raw, max_bytes=max_bytes), raw
 
 
 def authenticate():
@@ -398,11 +398,13 @@ def feed_upload_begin():
 @service.post('/feed/uploads/<identity>')
 @guarded
 def feed_upload_write(identity):
-    value, _ = body()
-    fields(value, 'secret offset data')
     from .feed_uploads import CHUNK_BYTES
+    encoded_chunk_bytes = (CHUNK_BYTES + 2) // 3 * 4
+    # Leave space for the authenticated session, offset and JSON field names.
+    value, _ = body(max_bytes=encoded_chunk_bytes + 4096)
+    fields(value, 'secret offset data')
     try:
-        if not isinstance(value['data'], str) or len(value['data']) > (CHUNK_BYTES + 2) // 3 * 4:
+        if not isinstance(value['data'], str) or len(value['data']) > encoded_chunk_bytes:
             raise TypeError
         data = base64.b64decode(value['data'], validate=True)
     except (binascii.Error, ValueError, TypeError):

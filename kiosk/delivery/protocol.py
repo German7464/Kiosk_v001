@@ -23,8 +23,8 @@ def encode(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode('utf-8')
 
 
-def decode(payload):
-    if len(payload) > MAX_METADATA_BYTES:
+def decode(payload, *, max_bytes=MAX_METADATA_BYTES):
+    if len(payload) > max_bytes:
         raise DeliveryError('metadata_limit', 413)
 
     def pairs(items):

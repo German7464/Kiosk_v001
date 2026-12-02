@@ -1,4 +1,5 @@
 """MVP opt-in over the live Flask/service wire in disposable storage."""
+import base64
 from io import BytesIO
 from pathlib import Path
 import time
@@ -8,12 +9,30 @@ from PIL import Image
 from kiosk.delivery.protocol import decode
 from kiosk.maintenance.content import ContentRefused
 from kiosk.publication import page_release
-from kiosk.publication.feed_uploads import FeedUploads
+from kiosk.publication.feed_uploads import CHUNK_BYTES, FeedUploads
 from kiosk.delivery.feed_visitors import FeedVisitors
 from tests import test_stage6_server_release as fixture
 
 
 class MvpFeedJourney(fixture.Stage6ServerReleaseFixture):
+    def test_signed_content_service_accepts_the_advertised_upload_chunk(self):
+        self.workspace.mvp_feed = True
+        uploads = FeedUploads(self.workspace, self.content.config['PRIVATE_UPLOAD_DIR'],
+                              self.content.config['PUBLIC_UPLOAD_DIR'])
+        self.content.extensions['feed_uploads'] = uploads
+        self.addCleanup(uploads.worker.shutdown)
+        secret = self.workspace.create_service_session(fixture.ADMIN, self._chain())
+        route = '/service/v1/feed/uploads'
+        setup = self._service('POST', route, {'secret': secret, 'kind': 'image', 'size': CHUNK_BYTES}, secret)
+        self.assertEqual(setup.status_code, 200)
+        declared = setup.get_json()
+        self.assertEqual(declared['chunk_bytes'], CHUNK_BYTES)
+        chunk = base64.b64encode(b'\x00' * declared['chunk_bytes']).decode('ascii')
+        response = self._service('POST', route + '/' + declared['id'],
+                                 {'secret': secret, 'offset': 0, 'data': chunk}, secret)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json(), {'received': declared['chunk_bytes']})
+
     def test_browser_languages_are_local_and_russian_is_the_default(self):
         self.workspace.mvp_feed = True
         self.maintenance.config['MVP_FEED'] = True

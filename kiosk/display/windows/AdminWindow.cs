@@ -83,6 +83,7 @@ public sealed class AdminWindow : Form {
     string publisherOperation = "", publisherPhase = "", publisherError = "";
     Guid? reviewDiagnosticOperation;
     object lastPublisherFailure;
+    object lastMediaRequestFailure;
     string mainProcessFailure = "", reviewProcessFailure = "", reviewWebError = "";
     int reviewGeneration, reviewTargetCount;
     ulong reviewNavigationId;
@@ -262,6 +263,7 @@ public sealed class AdminWindow : Form {
                 review_operation_id = reviewDiagnosticOperation.HasValue ? reviewDiagnosticOperation.Value.ToString("N") : null,
                 publisher_operation = publisherOperation, publisher_phase = publisherPhase, publisher_error = publisherError,
                 last_publisher_failure = lastPublisherFailure,
+                last_media_request_failure = lastMediaRequestFailure,
                 main_process_failure = mainProcessFailure, review_process_failure = reviewProcessFailure,
                 review_web_error = reviewWebError
             };
@@ -551,10 +553,12 @@ public sealed class AdminWindow : Form {
             // broker, or applying its response to a disappearing view, fails.
             e.Response = environment.CreateWebResourceResponse(null, 502, "Unavailable", MaintenanceBroker.NoStore);
             MaintenanceBroker.Reply reply;
+            Exception forwardFailure = null;
             try { reply = await maintenanceBroker.Forward(uri.PathAndQuery, e.Request); }
-            catch { reply = MaintenanceBroker.Reply.Unavailable("connection"); }
+            catch (Exception error) { forwardFailure = error; reply = MaintenanceBroker.Reply.Unavailable("connection"); }
             try {
                 if (closing) return;
+                if (reply.Status >= 400) RecordMediaRequestFailure(uri.AbsolutePath, e.Request.Method, reply, forwardFailure);
                 e.Response = environment.CreateWebResourceResponse(reply.Body, reply.Status, reply.Reason, reply.Headers);
                 // WebView2 owns the response stream after the event. It can read
                 // it asynchronously, so release managed ownership without closing it.
@@ -565,6 +569,17 @@ public sealed class AdminWindow : Form {
         } finally {
             try { deferral.Complete(); } catch { }
         }
+    }
+
+    void RecordMediaRequestFailure(string path, string method, MaintenanceBroker.Reply reply, Exception error) {
+        const string prefix = "/api/feed/uploads";
+        if (path != prefix && !path.StartsWith(prefix + "/", StringComparison.Ordinal)) return;
+        string phase = path == prefix ? "setup" : path.EndsWith("/finish", StringComparison.Ordinal) ? "finish" :
+            method == "POST" ? "chunk" : "poll";
+        lastMediaRequestFailure = new { phase = phase, status = reply.Status, reason = reply.Error,
+            exception = error == null ? null : error.GetType().Name, hresult = error == null ? (int?)null : error.HResult,
+            utc = DateTime.UtcNow.ToString("o") };
+        Status();
     }
 
     // Evidence/diagnostics only: read the certificate facts Chromium actually used
