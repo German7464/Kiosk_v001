@@ -11,6 +11,7 @@ from kiosk.app import create_app
 from kiosk.core.credentials import save_admin_password
 from kiosk.launcher.provisioning import import_https, pem_sha256, provision_https
 from kiosk.launcher.storage import DIRECTORIES, Storage, new_profile, read_profile, save_profile
+from kiosk.maintenance.serve import verify_caddy
 from kiosk.transport.profile import load_profile
 from kiosk.transport.runtime import ManagedHttps, probe_https
 from tools.certificates import crypto, pem_bytes
@@ -19,6 +20,10 @@ from tools.certificates import crypto, pem_bytes
 class LauncherProvisioningTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.caddy = Path(__file__).resolve().parent.parent / "logs/local/kiosk/caddy/caddy.exe"
+        if not cls.caddy.is_file():
+            raise unittest.SkipTest("Pinned developer Caddy is unavailable")
+        verify_caddy(cls.caddy)
         cls.installation = "b1740fe6-aa62-4446-a12b-d56f480bbf4c"
         cls.password = "temporary-installed-authority-password"
         authority = crypto("initialize", installation=cls.installation, password=cls.password)
@@ -42,7 +47,7 @@ class LauncherProvisioningTests(unittest.TestCase):
         self.binary = self.root / "binaries"
         caddy = self.binary / "runtime/caddy/caddy.exe"
         caddy.parent.mkdir(parents=True)
-        shutil.copy2(Path(__file__).resolve().parent.parent / "logs/https-tools/caddy/caddy.exe", caddy)
+        shutil.copy2(self.caddy, caddy)
         self.states = []
         for index, (request, signed, details) in enumerate(self.generations):
             state = self.storage.directory("secrets") / str(index)

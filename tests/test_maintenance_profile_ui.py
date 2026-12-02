@@ -51,7 +51,7 @@ class MaintenanceProfileUiTests(unittest.TestCase):
         self.assertIn('Review exact page release', page)
         self.assertIn('This browser never signs.', page)
         self.assertIn('page-native-box" class="hidden"', page)
-        self.assertNotIn('href="kiosk://', page)
+        self.assertNotIn('href="kiosk://', page.replace('href="kiosk://device-access/scan"', '', 1))
 
         review = function_source('renderPageReview', 'function exactPageHandoff(')
         ticket = function_source('renderNativeTicket', '// -- API-driven flows')
@@ -101,7 +101,7 @@ class MaintenanceProfileUiTests(unittest.TestCase):
         for node in ('pages-device-box', 'pages-device-ticket', 'pages-device-view'):
             self.assertIn(f'id="{node}"', page)
         self.assertIn('Prepare Pages editor on this device', page)
-        self.assertNotIn('href="kiosk://', page)
+        self.assertNotIn('href="kiosk://', page.replace('href="kiosk://device-access/scan"', '', 1))
 
         source = SCRIPT.read_text(encoding='utf-8')
         controls = function_source('updatePagesControls', 'function clearPageRelease(')

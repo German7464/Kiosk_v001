@@ -51,7 +51,7 @@ class CoordinatorTests(unittest.TestCase):
             coordinator._stop(process)
 
     def spawn(self, behavior='ready'):
-        def launch(shell, view, profile, token):
+        def launch(shell, view, profile, token, *, cache=None, visitor=False, diagnostic_store=None):
             choice = behavior(view) if callable(behavior) else behavior
             # Windows venv redirectors spawn a second PID; the native EXE does not.
             process = subprocess.Popen([sys._base_executable, '-c', ENGINE, str(profile), token, choice],

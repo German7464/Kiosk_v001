@@ -58,7 +58,7 @@ class DisplaySwitchTests(unittest.TestCase):
             coordinator._stop(process)
 
     def spawn(self, behavior='ready'):
-        def launch(shell, view, profile, token):
+        def launch(shell, view, profile, token, *, cache=None, visitor=False, diagnostic_store=None):
             process = subprocess.Popen([sys._base_executable, '-c', ENGINE, str(profile), token, str(view.parent), behavior],
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.processes.append(process)
