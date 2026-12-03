@@ -103,7 +103,9 @@ class AccountFeedTests(fixture.Stage6ServerReleaseFixture):
                                     origin='https://other.invalid:32443').status_code, 403)
         identity = self._review(browser, csrf)
         second, second_csrf = self._employee()
-        self.assertEqual(self._publish(second, second_csrf, identity).status_code, 403)
+        third, third_csrf = self._employee()
+        for independent, independent_csrf in ((second, second_csrf), (third, third_csrf)):
+            self.assertEqual(self._publish(independent, independent_csrf, identity).status_code, 403)
         self.assertEqual(self._publish(browser, csrf, identity,
                                        origin='https://other.invalid:32443').status_code, 403)
         unconfirmed = self._publish(browser, csrf, identity, confirm=False)
@@ -115,6 +117,8 @@ class AccountFeedTests(fixture.Stage6ServerReleaseFixture):
         distribution = released['distribution']
         self.assertEqual((distribution['generation'], distribution['targets']), (1, 2))
         self.assertEqual(self._ok(self._publish(browser, csrf, identity))['distribution'], distribution)
+        third_state = self._ok(third.get('/api/state', base_url=fixture.MAINTENANCE_ORIGIN))
+        self.assertTrue(third_state['account_feed_publish'])
         idle = self.store.now() + 60
         with self.store.connection() as db:
             db.execute('UPDATE sessions SET idle_deadline=? WHERE user_id=?', (idle, STAFF))
@@ -138,6 +142,14 @@ class AccountFeedTests(fixture.Stage6ServerReleaseFixture):
             ancestry=proof['ancestry'])
         self.assertEqual((plan['user_id'], plan['group_id'], plan['id']),
                          (STAFF, fixture.GROUP, distribution['plan_id']))
+        version = 1
+        for generation, independent, independent_csrf in ((2, second, second_csrf), (3, third, third_csrf)):
+            version = self._save_ready(independent, independent_csrf, f'Post revision {generation}',
+                                       expected_version=version)
+            review = self._review(independent, independent_csrf)
+            result = self._ok(self._publish(independent, independent_csrf, review))
+            self.assertEqual(result['distribution']['generation'], generation)
+        self.assertEqual(self._commits(), 3)
 
     def test_changed_draft_requests_new_review_and_blocking_ends_confirmation(self):
         self._grant()

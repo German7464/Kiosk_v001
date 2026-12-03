@@ -502,13 +502,14 @@ class RelocationTests(unittest.TestCase):
         imported = import_maintenance(bundle, destination, fixture.root / 'secrets',
                                       'relocation-passphrase-2026', node='n2',
                                       origin='https://127.0.0.1:26443')
+        restored_authority = fixture.authority(destination)
         with destination.connection() as db:
             row = accounts.authenticate(db, 'admin', PASSWORD)
             self.assertIsNotNone(row)
             self.assertEqual(permissions.groups_for(db, 'admin'), {GROUP})
             self.assertEqual(db.execute('SELECT user_id FROM account_feed_publishers').fetchone()[0], 'employee')
-            self.assertEqual(fixture.authority(destination).grant(db, 'employee')
-                             ['grant']['scope']['targets'], ['screen'])
+            restored_grant = restored_authority.grant(db, 'employee')['grant']
+            self.assertEqual(restored_grant['scope']['targets'], ['screen'])
         # Activation is refused until the fenced source grants the single-use claim.
         with self.assertRaises(MaintenanceError) as caught:
             destination.activate(imported['generation'], imported['fence'],
