@@ -197,14 +197,13 @@ def wizard(initial_root, caddy):
 
         def worker():
             try:
-                site.prepare_site(root, **values)
+                site.prepare_site(root, start_on_login=startup, **values)
                 _, install = site.open_site(root)
                 startup_failed = False
-                if startup:
-                    try:
-                        site.configure_logon(root, caddy)
-                    except (OSError, subprocess.SubprocessError):
-                        startup_failed = True
+                try:
+                    site.configure_logon(root, caddy)
+                except (OSError, subprocess.SubprocessError):
+                    startup_failed = True
                 if not site.health(root, caddy):
                     process = subprocess.Popen(site.site_command('site-run', '--root', root, '--caddy', caddy),
                                                creationflags=subprocess.CREATE_NO_WINDOW)
@@ -265,6 +264,16 @@ def wizard(initial_root, caddy):
         for item, labels in texts:
             item.configure(text=tr(*labels))
 
+    def show_first_install_options(*_):
+        try:
+            existing = Path(folder.get()).is_dir()
+        except OSError:
+            existing = True
+        if existing:
+            startup_option.grid_remove()
+        elif show_settings.get():
+            startup_option.grid()
+
     def results():
         nonlocal selected
         try:
@@ -293,6 +302,8 @@ def wizard(initial_root, caddy):
         window.after(100, results)
 
     language_picker.bind('<<ComboboxSelected>>', translate)
+    folder.trace_add('write', show_first_install_options)
+    show_settings.trace_add('write', lambda *_: window.after_idle(show_first_install_options))
     window.protocol('WM_DELETE_WINDOW', lambda: None if working else window.destroy())
     translate()
     settings()

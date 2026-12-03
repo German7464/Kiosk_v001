@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from cryptography import x509
 from cryptography.hazmat.primitives.serialization import Encoding
@@ -78,6 +78,24 @@ class SiteSetupTests(unittest.TestCase):
         with self.assertRaisesRegex(DeploymentError, 'site_address_unavailable'):
             site.prepare_site(self.root, **dict(self.args, address='192.168.11.11'))
         self.assertFalse(self.root.exists())
+
+    def test_logon_needs_a_saved_new_site_policy(self):
+        self.root.mkdir()
+        with patch.object(site, '_powershell') as shell:
+            site.configure_logon(self.root, self.args['caddy'])
+            site._write(self.root / site.LAUNCH_PROFILE, {'version': 1, 'start_on_login': False})
+            site.configure_logon(self.root, self.args['caddy'])
+            shell.assert_not_called()
+
+    def test_readiness_probes_health_routes_instead_of_the_content_redirect(self):
+        content = Mock(local_route='127.0.0.1', tls={'ca': 'example-ca.pem'})
+        maintenance = Mock(local_route='127.0.0.1', tls={'ca': 'example-ca.pem'})
+        content._local_https_status.side_effect = lambda path, _: 200 if path == '/api/version' else 302
+        maintenance._local_https_status.return_value = 200
+        with patch.object(site, 'Runtime', side_effect=(content, maintenance)), \
+                patch('ssl.create_default_context') as context:
+            self.assertTrue(site.health(self.root, self.args['caddy']))
+            maintenance._local_https_status.assert_called_once_with('/api/health', context.return_value)
 
 
 if __name__ == '__main__':

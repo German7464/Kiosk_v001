@@ -35,6 +35,7 @@ from .serve import Runtime, verify_caddy
 SIDES = ('content', 'maintenance')
 MODES = {'kiosk': 'site-kiosk', 'tv': 'site-tv'}
 MIN_FREE = 1024 ** 3
+LAUNCH_PROFILE = 'site-launch.json'
 
 
 def config_path(root, side):
@@ -85,7 +86,8 @@ def _check_ports(ports):
                 raise deployment.DeploymentError('site_port_occupied') from None
 
 
-def prepare_site(root, *, address, group, password, caddy, ports=(29543, 29553), media_dir=None):
+def prepare_site(root, *, address, group, password, caddy, ports=(29543, 29553), media_dir=None,
+                 start_on_login=False):
     """Publish the new directory only after initialization and activation finish."""
     root = safe_local_path(root)
     if root.exists():
@@ -145,6 +147,7 @@ def prepare_site(root, *, address, group, password, caddy, ports=(29543, 29553),
             install[f'{side}_config_sha256'] = host._sha(path)
         install['root'] = str(root)
         _write(stage / 'install.json', _rebase(install, stage, root))
+        _write(stage / LAUNCH_PROFILE, {'version': 1, 'start_on_login': start_on_login})
         # The same-volume rename has no overwrite semantics on Windows. A
         # failed attempt leaves only a protected, inactive staging directory.
         stage.rename(root)
@@ -214,7 +217,7 @@ def health(root, caddy):
         if not runtime.local_route:
             return False
         context = ssl.create_default_context(cafile=runtime.tls['ca'])
-        path = '/' if side == 'content' else '/api/health'
+        path = '/api/version' if side == 'content' else '/api/health'
         try:
             if runtime._local_https_status(path, context) != 200:
                 return False
@@ -291,6 +294,9 @@ def firewall_command(root, caddy):
 
 def configure_logon(root, caddy):
     """Install an idempotent shortcut for the same DPAPI-owning Windows user."""
+    profile = root / LAUNCH_PROFILE
+    if not profile.is_file() or _read(profile) != {'version': 1, 'start_on_login': True}:
+        return
     command = site_command('site-run', '--root', root, '--caddy', caddy)
     _powershell(r'''
         $ErrorActionPreference = 'Stop'
