@@ -1,2 +1,2 @@
 """Product version for the signed Windows offline candidate."""
-VERSION = "3.0.18"
+VERSION = "3.0.19"

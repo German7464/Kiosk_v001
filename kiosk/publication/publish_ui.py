@@ -13,6 +13,7 @@ import json
 import re
 import sys
 import tempfile
+import time
 from urllib.parse import quote, urlencode
 
 from kiosk.display.delivery_capture import Capture
@@ -26,6 +27,7 @@ PAGE_APPROVE_PATH = '/api/page/native/approve'
 PAGE_PACKAGE_PATH = '/api/page/native/package/'
 MAINTENANCE_PATHS = ('/api/page/native/',)
 MAX_BUNDLE_BYTES = 65536
+MAX_PAGE_PLAN_CLOCK_WAIT = 30
 
 
 @dataclass(frozen=True)
@@ -159,11 +161,12 @@ class PublisherBridge:
             raise ValueError('publisher_page_link_refused')
         if re.fullmatch('[0-9]{1,12}', fields['expires']) is None:
             raise ValueError('publisher_page_link_refused')
-        if int(fields['expires']) <= self.clock():
+        expires = int(fields['expires'])
+        if expires <= self.clock():
             raise ValueError('publisher_page_link_expired')
         return dict(token=native_token(fields['token']),
                     content_origin=fields['content_origin'],
-                    maintenance_origin=fields['maintenance_origin'])
+                    maintenance_origin=fields['maintenance_origin'], expires=expires)
 
     def _maintenance(self, token):
         """One token-bearing Maintenance transport; the token never enters a URL."""
@@ -200,7 +203,7 @@ class PublisherBridge:
         if (not isinstance(response, dict) or set(response) != {'version', 'document'}
                 or response.get('version') != 1):
             raise ValueError('publisher_native_open_refused')
-        document = self.publisher.validate_page_document(response['document'], self.clock())
+        document = self._validate_opened_page(response['document'], ticket['expires'])
         folder = Path(tempfile.mkdtemp(prefix='publish-pages-', dir=self.root))
         try:
             packages = {}
@@ -222,6 +225,25 @@ class PublisherBridge:
             import shutil
             shutil.rmtree(folder, ignore_errors=True)
             raise
+
+    def _validate_opened_page(self, document, ticket_expires):
+        now = self.clock()
+        try:
+            return self.publisher.validate_page_document(document, now)
+        except ValueError as error:
+            plan = document.get('plan') if isinstance(document, dict) else None
+            issued = plan.get('issued') if isinstance(plan, dict) else None
+            if (str(error) != 'publisher_authority_expired' or type(issued) is not int
+                    or not 0 < issued - now <= MAX_PAGE_PLAN_CLOCK_WAIT
+                    or issued >= ticket_expires):
+                raise
+        # A nearby server can issue a plan a few seconds ahead of this clock.
+        # Wait for the same document without changing either validity window.
+        time.sleep(issued - now)
+        now = self.clock()
+        if now >= ticket_expires:
+            raise ValueError('publisher_page_link_expired')
+        return self.publisher.validate_page_document(document, now)
 
     def _link_identity(self, target):
         from urllib.parse import parse_qsl, urlsplit

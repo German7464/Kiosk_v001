@@ -792,6 +792,44 @@ class NativeMaintenanceTests(unittest.TestCase):
                                lambda: NOW, maintenance_origin=self.maintenance,
                                maintenance_factory=self._factory(transport))
 
+    def test_native_review_waits_for_same_plan_to_become_valid(self):
+        transport = MaintenanceTransport(self.document, self.package)
+        bridge = self.bridge(transport)
+        clock = [NOW - 4]
+        bridge.clock = lambda: clock[0]
+
+        def advance(seconds):
+            self.assertEqual(len(transport.calls), 1)
+            self.assertEqual(transport.approvals, [])
+            clock[0] += seconds
+
+        with patch('kiosk.publication.publish_ui.time.sleep', side_effect=advance) as wait:
+            candidate = bridge.open_page(self.link(), confirm=True)
+        wait.assert_called_once_with(4)
+        self.addCleanup(bridge.discard, candidate)
+        self.assertEqual(candidate.identity, self.document['plan']['id'])
+        self.assertEqual(transport.approvals, [])
+
+    def test_native_review_clock_wait_preserves_ticket_expiry_and_limit(self):
+        for offset, expires, fail in ((-31, NOW + 600, 'publisher_authority_expired'),
+                                      (-4, NOW, 'publisher_authority_expired'),
+                                      (-4, NOW + 1, 'publisher_page_link_expired')):
+            with self.subTest(offset=offset, expires=expires):
+                transport = MaintenanceTransport(self.document, self.package)
+                bridge = self.bridge(transport)
+                clock = [NOW + offset]
+                bridge.clock = lambda: clock[0]
+
+                def advance(_):
+                    clock[0] = expires
+
+                with patch('kiosk.publication.publish_ui.time.sleep', side_effect=advance) as wait:
+                    with self.assertRaisesRegex(ValueError, fail):
+                        bridge.open_page(self.link(expires=expires), confirm=True)
+                self.assertEqual(wait.call_count, int(fail == 'publisher_page_link_expired'))
+                self.assertEqual(len(transport.calls), 1)
+                self.assertEqual(transport.approvals, [])
+
     def test_open_approval_binds_exact_token_hash_and_origins(self):
         result = self.publisher.page_open_approval(
             self.token, self.origin, self.maintenance, NOW)
