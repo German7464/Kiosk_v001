@@ -77,7 +77,7 @@ _ENGLISH = {
     'Срок доступа истёк. Принятое содержимое сохранено; восстановите сопряжение с одобрением администратора.': 'Access expired. Saved content is available. Restore pairing with administrator approval.',
     'Доступ отозван или заменён сервером. Принятое содержимое остаётся доступно; восстановите сопряжение.': 'The server revoked or replaced the access. Saved content is available. Restore pairing.',
     'Срок доверия группы на сервере истёк. Администратор должен продлить доверие; принятое содержимое сохранено.': 'Group trust expired. Ask the administrator to renew it. Saved content is available.',
-    'Для нового приёма подтвердите независимо проверенное время UTC.': 'Confirm independently verified UTC time before receiving updates.',
+    'Сверьте время UTC с независимым источником и нажмите «Подтвердить время».': 'Check UTC time against an independent source and select Confirm time.',
     'Время явно подтверждено. Регистрация сохранена.': 'Time confirmed. Registration is saved.',
     'Сервер недоступен. Принятые Events можно открыть без сети.': 'Server unavailable. Open saved content offline.',
     'Сервер отказал в операции. Сохранённые данные не удалены.': 'The server refused the operation. Saved data is intact.',

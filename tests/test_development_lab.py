@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from tools import development_lab as lab
 
@@ -51,6 +51,37 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(results['webview_address']['reason'], 'webview_address_stale')
         probe.assert_not_called()
 
+    def test_attached_lan_uses_only_the_verified_guests_current_ipv4(self):
+        service = self.vm['services'][0]
+        service['attached_lan'] = {'leaf_spki_sha256': 'a' * 64}
+        probe = Mock(return_value=(None, 200))
+        snapshot = dict(self.snapshot, address='192.0.2.21')
+        results = self.evaluate(snapshot, probe)
+        probe.assert_called_once_with(service, attached_address='192.0.2.21')
+        self.assertEqual(results['maintenance_address']['configured_host'], '192.0.2.20')
+        self.assertEqual(results['maintenance_https']['tcp_address'], '192.0.2.21')
+        self.assertEqual(results['maintenance_https']['status'], 'PASS')
+
+        probe.reset_mock()
+        self.evaluate(dict(snapshot, account='wrong'), probe)
+        self.evaluate(dict(snapshot, listeners=[]), probe)
+        probe.assert_not_called()
+
+    def test_attached_lan_rejects_unpinned_or_arbitrary_routes(self):
+        service = self.vm['services'][0]
+        for value in (True, {}, {'leaf_spki_sha256': 'bad'},
+                      {'leaf_spki_sha256': 'a' * 64, 'address': '192.0.2.22'}):
+            with self.subTest(value=value):
+                service['attached_lan'] = value
+                probe = Mock()
+                with self.assertRaises(lab.InputError):
+                    self.evaluate(self.snapshot, probe)
+                probe.assert_not_called()
+        service['attached_lan'] = {'leaf_spki_sha256': 'a' * 64}
+        service['origin'] = 'https://kiosk.example:25443'
+        with self.assertRaises(lab.InputError):
+            self.evaluate(self.snapshot)
+
     def test_peer_window_allows_request_latency_and_honors_expiry(self):
         with patch.object(lab.time, 'time', return_value=1020):
             passed = self.evaluate(self.snapshot, ticket={'issued': 1010, 'expires': 1040})
@@ -91,6 +122,76 @@ class ReadinessTests(unittest.TestCase):
                 result = lab.wait_request({'request': expected}, path, 1000)
             proof.assert_called_once()
         self.assertEqual(result['checks'][0]['status'], 'PASS')
+
+
+class AttachedLanTlsTests(unittest.TestCase):
+    def test_probe_verifies_logical_identity_and_independent_leaf_before_get(self):
+        ca = lab.ssl.DER_cert_to_PEM_cert(b'fixture CA')
+        pin = 'a' * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'ca.pem'
+            path.write_text(ca, encoding='ascii')
+            service = dict(role='content', origin='https://192.0.2.20:25443', ca=path,
+                           ca_sha256=hashlib.sha256(b'fixture CA').hexdigest(),
+                           attached_lan={'leaf_spki_sha256': pin})
+            context, client, raw = Mock(), MagicMock(), MagicMock()
+            tls = context.wrap_socket.return_value
+            tls.getpeercert.return_value = b'fixture leaf'
+            client.getresponse.return_value.__enter__.return_value.status = 200
+            with (patch.object(lab.ssl, 'SSLContext', return_value=context) as ssl_context,
+                  patch.object(lab.http.client, 'HTTPSConnection', return_value=client) as http,
+                  patch.object(lab.socket, 'create_connection', return_value=raw) as connect,
+                  patch.object(lab, 'leaf_spki_sha256', return_value=pin) as leaf_sha):
+                self.assertEqual(lab.probe_https(service, attached_address='192.0.2.21'), (None, 200))
+                ssl_context.assert_called_once_with(lab.ssl.PROTOCOL_TLS_CLIENT)
+                context.load_verify_locations.assert_called_once_with(cadata=ca)
+                connect.assert_called_once_with(('192.0.2.21', 25443), timeout=4)
+                context.wrap_socket.assert_called_once_with(raw.__enter__.return_value,
+                                                            server_hostname='192.0.2.20')
+                http.assert_called_once_with('192.0.2.20', 25443, context=context, timeout=4)
+                leaf_sha.assert_called_once_with(lab.ssl.DER_cert_to_PEM_cert(b'fixture leaf'))
+                self.assertIs(client.sock, tls)
+                client.request.assert_called_once_with('GET', '/api/version')
+
+                client.request.reset_mock()
+                service['attached_lan']['leaf_spki_sha256'] = 'b' * 64
+                self.assertEqual(lab.probe_https(service, attached_address='192.0.2.21'),
+                                 ('attached_lan_leaf_pin_mismatch', None))
+                client.request.assert_not_called()
+
+                context.wrap_socket.side_effect = lab.ssl.SSLCertVerificationError('wrong name')
+                self.assertEqual(lab.probe_https(service, attached_address='192.0.2.21'),
+                                 ('tls_identity_or_validity_refused', None))
+                client.request.assert_not_called()
+
+
+class UtcReferenceTests(unittest.TestCase):
+    inventory = {'utc_reference': dict(endpoint='assigned-transport-id', serial='physical-serial')}
+
+    def test_fractional_reference_can_prove_offset_after_an_uncertain_sample(self):
+        results = [Mock(returncode=0, stdout=value) for value in
+                   ('physical-serial\n1\n', '101.007000000\n', '101.999000000\n')]
+        with (patch.object(lab, 'run', side_effect=results) as run,
+              patch.object(lab.time, 'time_ns', side_effect=[100_000_000_000, 100_070_000_000,
+                                                             101_000_000_000, 101_060_000_000])):
+            self.assertTrue(lab.utc_reference(self.inventory))
+        self.assertEqual(run.call_args.args[0],
+                         ['adb', '-s', 'assigned-transport-id', 'shell', 'date', '+%s.%N'])
+
+    def test_never_accepts_an_offset_within_latency_of_exceeding_limit(self):
+        results = [Mock(returncode=0, stdout='physical-serial\n1\n'),
+                   *[Mock(returncode=0, stdout='101.001\n')] * 5]
+        with (patch.object(lab, 'run', side_effect=results) as run,
+              patch.object(lab.time, 'time_ns', side_effect=[100_000_000_000, 100_070_000_000] * 5)):
+            self.assertFalse(lab.utc_reference(self.inventory))
+        self.assertEqual(run.call_count, 6)
+
+    def test_wrong_device_manual_time_and_integer_only_output_fail_closed(self):
+        for identity in ('different-serial\n1\n', 'physical-serial\n0\n', 'physical-serial\n1\n'):
+            results = [Mock(returncode=0, stdout=identity), Mock(returncode=0, stdout='100\n')]
+            with (self.subTest(identity=identity), patch.object(lab, 'run', side_effect=results) as run):
+                self.assertFalse(lab.utc_reference(self.inventory))
+                self.assertEqual(run.call_count, 2 if identity == 'physical-serial\n1\n' else 1)
 
 
 if __name__ == '__main__':

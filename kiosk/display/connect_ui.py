@@ -32,7 +32,7 @@ MESSAGES = {
     'expired': 'Срок доступа истёк. Принятое содержимое сохранено; восстановите сопряжение с одобрением администратора.',
     'access_refused': 'Доступ отозван или заменён сервером. Принятое содержимое остаётся доступно; восстановите сопряжение.',
     'authority_expired': 'Срок доверия группы на сервере истёк. Администратор должен продлить доверие; принятое содержимое сохранено.',
-    'time_required': 'Для нового приёма подтвердите независимо проверенное время UTC.',
+    'time_required': 'Сверьте время UTC с независимым источником и нажмите «Подтвердить время».',
     'time_confirmed': 'Время явно подтверждено. Регистрация сохранена.',
     'network_unavailable': 'Сервер недоступен. Принятые Events можно открыть без сети.',
     'server_refused': 'Сервер отказал в операции. Сохранённые данные не удалены.',
@@ -385,7 +385,9 @@ class Window:
         self.maintenance_lookup = False
         if self.closing:
             return
-        if error:
+        if error == 'time_required':
+            self.connection.emit(error, operation='maintenance')
+        elif error:
             self.status.set(publisher_ui.MESSAGES.get(error, publisher_ui.MESSAGES['maintenance_unavailable']))
         else:
             self._open_maintenance(access)

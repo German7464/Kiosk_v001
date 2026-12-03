@@ -99,10 +99,12 @@ copies and restart the same services.
 
 The native displays revalidate a saved LAN route against the enrolled TLS
 identity and signed group whenever they reconnect. A failed route leaves the
-last verified feed available. Windows can verify an alternate IPv4 discovery hint as a fallback for
-a named origin. Android named profiles use the site resolver.
-An administrative WebView configured with an IP origin needs that IP reachable.
-Managed DNS keeps the admin URL stable.
+last verified feed available. An enrolled Windows or Android Maintenance window
+can make the same verified move when the saved profile uses the installation's
+literal IPv4 identities. It keeps the original HTTPS address on screen and
+connects to the newly discovered LAN address. Windows can verify an alternate
+IPv4 discovery hint for a named origin. Android named profiles use the site
+resolver.
 
 ### Move an IP installation to managed DNS
 
@@ -190,11 +192,14 @@ device registration, TLS and publication trust. Record the network conditions,
 exact builds, new and old routes, receipts and observed display in the
 [MVP ledger](MVP_PROGRESS.md).
 
-Earlier literal-IP tests verified Content TCP rediscovery with the original
-TLS identity. The installed Maintenance WebView currently uses its saved HTTPS
-origin. The initial connection on a literal IP can succeed while the Maintenance
-reconnect test is still open. Use the technical diagnostic journal to correlate
-route recovery, TLS validation, WebView navigation and the first fresh release.
+Use the technical diagnostic journal to correlate route recovery, TLS validation,
+WebView navigation and the first fresh release. The HTTPS address in the
+Maintenance window is the enrolled identity. To verify the newly discovered TCP
+address, use the listener and client or server connection evidence. After a
+Windows reboot, Kiosk may require independent UTC confirmation before issuing a
+Maintenance voucher or accepting fresh signed content. Verify UTC independently
+and use **Confirm time** in KioskConnect when prompted. The enrolled device and
+its last accepted feed are retained.
 
 ## Update an existing installation
 

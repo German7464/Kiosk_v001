@@ -6,6 +6,7 @@ import ipaddress
 import json
 from pathlib import Path
 import re
+import socket
 import ssl
 import subprocess
 import time
@@ -14,12 +15,14 @@ import uuid
 
 from kiosk.display.delivery_authority import bootstrap
 from kiosk.publication.authority import verified
+from kiosk.trust.crypto import leaf_spki_sha256
 
 
 WINDOWS_CONFIRM_TIME_LIMIT = 60  # PrivateState.confirm_time
 NATIVE_TICKET_SECONDS = 300  # Maintenance native-ticket lifetime
 DEVICE_REQUEST_SECONDS = 90  # PublisherDeviceRequest / offline.renew
 PROFILE_MARKER = 'KioskAdminWebView/v1\n'
+NANOSECONDS = 1_000_000_000
 REMOTE = r"""
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -171,7 +174,23 @@ def collect_vm(inventory, vm, ports):
     return dict(value, address=address, sample_before=before, sample_after=after)
 
 
-def probe_https(service):
+def attached_lan_pin(service):
+    if 'attached_lan' not in service:
+        return None
+    spec = service['attached_lan']
+    if not isinstance(spec, dict) or set(spec) != {'leaf_spki_sha256'}:
+        raise InputError('Attached LAN requires only the independently verified leaf SPKI pin')
+    pin = spec['leaf_spki_sha256']
+    if not isinstance(pin, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', pin):
+        raise InputError('Invalid attached LAN leaf SPKI pin')
+    try:
+        ipaddress.IPv4Address(https_origin(service['origin']).hostname)
+    except ipaddress.AddressValueError:
+        raise InputError('Attached LAN requires a literal IPv4 HTTPS identity') from None
+    return pin.lower()
+
+
+def probe_https(service, *, attached_address=None):
     origin = https_origin(service['origin'])
     pem = Path(service['ca']).read_text(encoding='ascii')
     if pem.count('-----BEGIN CERTIFICATE-----') != 1:
@@ -182,12 +201,23 @@ def probe_https(service):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_verify_locations(cadata=pem)
     connection = http.client.HTTPSConnection(origin.hostname, origin.port, context=context, timeout=4)
+    path, expected = ('/api/health', 200) if service['role'] == 'maintenance' else ('/', 404)
     try:
-        # Same read-only paths as the packaged host's existing readiness probe.
-        connection.request('GET', '/api/health' if service['role'] == 'maintenance' else '/')
+        if attached_address is not None:
+            pin = attached_lan_pin(service)
+            if pin is None:
+                raise InputError('Attached LAN TCP address requires an explicit service pin')
+            address = str(ipaddress.IPv4Address(attached_address))
+            with socket.create_connection((address, origin.port), timeout=4) as raw:
+                connection.sock = context.wrap_socket(raw, server_hostname=origin.hostname)
+            leaf = ssl.DER_cert_to_PEM_cert(connection.sock.getpeercert(binary_form=True))
+            if leaf_spki_sha256(leaf) != pin:
+                return 'attached_lan_leaf_pin_mismatch', None
+            if service['role'] == 'content':
+                path, expected = '/api/version', 200
+        connection.request('GET', path)
         with connection.getresponse() as response:
             code = response.status
-        expected = 200 if service['role'] == 'maintenance' else 404
         return (None if code == expected else 'unexpected_http_status'), code
     except ssl.SSLCertVerificationError:
         return 'tls_identity_or_validity_refused', None
@@ -239,20 +269,22 @@ def evaluate(inventory, snapshots, reference, ticket, probe=probe_https):
         for service in vm.get('services', []):
             role = service['role']
             origin = https_origin(service['origin'])
+            attached = attached_lan_pin(service) is not None
+            route = dict(tcp_address=address) if attached else {}
             listeners = found.get('listeners')
             listening = listeners is not None and origin.port in listeners
             checks.append(observation(name, f'{role}_listener', listening,
                                       'listener_state_unreadable' if listeners is None else 'service_not_listening',
                                       port=origin.port))
             try:
-                stale = ipaddress.ip_address(origin.hostname) != ipaddress.ip_address(address)
+                stale = not attached and ipaddress.ip_address(origin.hostname) != ipaddress.ip_address(address)
             except ValueError:
                 stale = False
             checks.append(observation(name, f'{role}_address', not stale, 'configured_https_address_stale',
-                                      configured_host=origin.hostname))
+                                      configured_host=origin.hostname, **route))
             if listening and not stale:
-                why, http = probe(service)
-                checks.append(observation(name, f'{role}_https', why is None, why, http_status=http))
+                why, http = probe(service, attached_address=address) if attached else probe(service)
+                checks.append(observation(name, f'{role}_https', why is None, why, http_status=http, **route))
             else:
                 checks.append(dict(target=name, check=f'{role}_https', status='NOT RUN',
                                    reason='listener_or_configured_address_unready'))
@@ -295,11 +327,19 @@ def utc_reference(inventory):
         device = run([*command, 'getprop ro.serialno; settings get global auto_time'], 5)
         if device.returncode or device.stdout.split() != [phone['serial'], '1']:
             return False
-        first = time.time()
-        sample = run([*command, 'date', '+%s'], 5)
-        last = time.time()
-        return (sample.returncode == 0 and sample.stdout.strip().isdigit()
-                and last - first <= 2 and first - 1 <= int(sample.stdout.strip()) <= last)
+        for _ in range(5):
+            first = time.time_ns()
+            sample = run([*command, 'date', '+%s.%N'], 5)
+            last = time.time_ns()
+            timestamp = re.fullmatch(r'([0-9]{1,12})\.([0-9]{1,9})', sample.stdout.strip())
+            if sample.returncode or not timestamp or not 0 <= last - first <= 2 * NANOSECONDS:
+                return False
+            seconds, fraction = timestamp.groups()
+            phone_utc = int(seconds) * NANOSECONDS + int(fraction.ljust(9, '0'))
+            # The entire possible offset, including ADB latency, must fit in one second.
+            if last - NANOSECONDS <= phone_utc <= first + NANOSECONDS:
+                return True
+        return False
     except (OSError, subprocess.TimeoutExpired):
         return False
 

@@ -721,6 +721,25 @@ class LauncherTests(unittest.TestCase):
         window.maintenance()
         self.assertIn('publisher-grant', window.status.set.call_args.args[0])
 
+    def test_maintenance_clock_refusal_uses_the_existing_time_event(self):
+        import queue
+        from kiosk.display import connect_ui
+
+        window = object.__new__(connect_ui.Window)
+        window.connection = Mock(root=Path('site'))
+        window.status, window._open_maintenance = Mock(), Mock()
+        window.closing, window.maintenance_lookup = False, True
+        window.maintenance_events = queue.Queue()
+        with patch.object(connect_ui, 'native_voucher', side_effect=inapp_publisher.MaintenanceError('time_required')):
+            window._lookup_maintenance_access()
+        window._finish_maintenance_access()
+
+        self.assertFalse(window.maintenance_lookup)
+        window.connection.emit.assert_called_once_with('time_required', operation='maintenance')
+        self.assertIn('Подтвердить время', connect_ui.MESSAGES['time_required'])
+        window.status.set.assert_not_called()
+        window._open_maintenance.assert_not_called()
+
     def test_worker_flag_is_dispatched_before_the_tk_parser(self):
         from kiosk.display import connect_ui
         with patch('sys.argv', ['KioskConnect.exe', '--inapp-publisher', '--root', 'C:\\root']), \

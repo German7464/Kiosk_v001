@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from kiosk.delivery.protocol import decode, fields
 from kiosk.publication import authority
 from kiosk.publication.exporter import PackageError
+from .connect import error_status
 from .delivery_authority import PrivateState
 from .delivery_transport import Transport
 from .inapp_publisher import MaintenanceError, load_config, probe_publisher
@@ -15,6 +16,12 @@ from .lan_maintenance import MaintenanceRoute
 VOUCHER_PATH = '/api/device-access/native'
 VOUCHER_LIMIT = 512
 HEX = re.compile(r'[0-9a-f]{64}')
+
+
+def _access_failure(error, fallback):
+    if isinstance(error, PackageError) and error_status(error) == 'time_required':
+        return MaintenanceError('time_required')
+    return MaintenanceError(fallback)
 
 
 def native_voucher(root, *, login_ticket=None):
@@ -37,8 +44,8 @@ def native_voucher(root, *, login_ticket=None):
                 or not isinstance(secret, str) or not HEX.fullmatch(secret)
                 or native.now() >= credential['expires_at']):
             raise MaintenanceError('device_access_refused')
-    except (OSError, ValueError, KeyError, TypeError):
-        raise MaintenanceError('device_access_refused') from None
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise _access_failure(error, 'device_access_refused') from None
 
     site = data.get('site_profile')
     if site is not None and (not isinstance(site, dict) or set(site) != {
@@ -96,5 +103,5 @@ def native_voucher(root, *, login_ticket=None):
                     or voucher in body.values()):
                 raise PackageError('device_access_response_refused')
             return (origin, voucher, True) if device_only else (origin, voucher)
-    except (OSError, ValueError, TypeError):
-        raise MaintenanceError('device_access_unavailable') from None
+    except (OSError, ValueError, TypeError) as error:
+        raise _access_failure(error, 'device_access_unavailable') from None

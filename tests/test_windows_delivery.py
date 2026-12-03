@@ -718,6 +718,29 @@ class WindowsDeviceAccessTests(unittest.TestCase):
                 with self.assertRaisesRegex(MaintenanceError, '^device_access_refused$'):
                     self.module.native_voucher(Path('site'))
 
+    def test_native_clock_refusals_do_not_request_a_voucher(self):
+        from kiosk.display.inapp_publisher import MaintenanceError
+        for code in ('time_confirmation_required', 'uncertain_time'):
+            with self.subTest(code=code):
+                self.native.now.side_effect = PackageError(code)
+                with self.assertRaisesRegex(MaintenanceError, '^time_required$'):
+                    self.module.native_voucher(Path('site'))
+        self.module.load_config.assert_not_called()
+        self.transport_constructor.assert_not_called()
+        self.transport.response.assert_not_called()
+        self.native.now.side_effect = None
+        self.assertEqual(self.module.native_voucher(Path('site')), (self.config.maintenance_origin, 'b' * 64))
+
+    def test_maintenance_route_clock_refusal_does_not_fall_back(self):
+        from kiosk.display.inapp_publisher import MaintenanceError
+        route = Mock()
+        route.transport.side_effect = PackageError('uncertain_time')
+        with patch.object(self.module.MaintenanceRoute, 'enrolled', return_value=route):
+            with self.assertRaisesRegex(MaintenanceError, '^time_required$'):
+                self.module.native_voucher(Path('site'))
+        self.transport_constructor.assert_not_called()
+        self.transport.response.assert_not_called()
+
     def test_malformed_redirected_or_reflected_response_fails_closed(self):
         from kiosk.display.inapp_publisher import MaintenanceError
         for raw in (
