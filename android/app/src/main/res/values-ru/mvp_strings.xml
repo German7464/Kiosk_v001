@@ -12,7 +12,7 @@
     <string name="mvp_bootstrap_mismatch">Адрес не совпадает с публичным файлом. Подключение остановлено.</string>
     <string name="mvp_bootstrap_refused">Не удалось принять файл подключения или начать сопряжение.</string>
     <string name="mvp_bootstrap_unavailable">Публичный файл подключения недоступен или просрочен.</string>
-    <string name="mvp_ca_independent_help">%1$s\n\nSHA-256 сертификата:\n%2$s\n\nПолучите отпечаток у администратора по независимому доверенному каналу и введите его ниже. Android установит сертификат для текущего пользователя.</string>
+    <string name="mvp_ca_independent_help">%1$s\n\nSHA-256 сертификата:\n%2$s\n\nПолучите отпечаток у администратора по независимому доверенному каналу и введите его ниже. Сохраните сертификат и установите его для текущего пользователя в настройках Android.</string>
     <string name="mvp_ca_settings_help">В настройках Android выберите «Безопасность» → «Дополнительные настройки» → «Шифрование и учётные данные» → «Установить сертификат» → «Сертификат CA». Выберите Kiosk-installation-ca.crt, прочитайте предупреждение Android и подтвердите установку. Вернитесь в Kiosk и повторите вход.</string>
     <string name="mvp_ca_setup">Настройка сертификата</string>
     <string name="mvp_ca_verified_help">%1$s\n\nSHA-256 сертификата:\n%2$s\n\nСертификат проверен кодом подключения. Android установит его для текущего пользователя. Другие приложения, которые принимают пользовательские сертификаты, тоже могут доверять ему.</string>
@@ -23,7 +23,6 @@
     <string name="mvp_cannot_validate_server">Не удалось проверить сервер. Проверьте адрес, сертификат и время устройства.</string>
     <string name="mvp_capture_busy">Идёт загрузка. Повторите полную синхронизацию позже.</string>
     <string name="mvp_capture_discarded">Незавершённая загрузка закрыта. Проверяем обновления ленты.</string>
-    <string name="mvp_certificate_installer_unavailable">Системная установка сертификата недоступна. Настройки доверия сохранены.</string>
     <string name="mvp_certificate_save_failed">Не удалось сохранить сертификат. Установка не выполнялась.</string>
     <string name="mvp_check">Проверить</string>
     <string name="mvp_check_maintenance">Проверяем сервер управления и его сертификат…</string>
@@ -60,7 +59,6 @@
     <string name="mvp_fingerprint_mismatch">Отпечаток не совпадает. Сертификат не установлен.</string>
     <string name="mvp_import_bootstrap">Открыть файл подключения</string>
     <string name="mvp_install_through_settings">Установить через настройки Android</string>
-    <string name="mvp_install_with_android">Установить через Android</string>
     <string name="mvp_join_approval_unavailable">Одобрение недоступно. Нажмите «Подключить сервер», чтобы проверить заявку или получить новый код.</string>
     <string name="mvp_join_expired">Срок действия кода истёк.</string>
     <string name="mvp_join_help">Получите одноразовый код и подтвердите это устройство в разделе управления Kiosk на телефоне.</string>

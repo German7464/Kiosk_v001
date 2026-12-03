@@ -130,9 +130,12 @@ update and network reachability.
 3. On the new device, choose the approved account, **Kiosk** or **TV**. The first
    choice opens Maintenance with a separate personal session. Kiosk and TV close
    that offer and wait for an authorized publication for the selected profile.
-4. If the OS WebView requires the site's public CA, approve that certificate in
-   the platform's trust UI using the verified site's CA. Android provides
-   **CA setup**. A failed TLS check blocks the WebView.
+4. If the OS WebView requires the site's public CA, approve the verified
+   certificate in the platform's trust UI. On Android, open **CA setup**, save
+   `Kiosk-installation-ca.crt`, and select it under **Install a certificate →
+   CA certificate** in Android Settings. Android may ask you to unlock the
+   device. Return to Kiosk and retry sign-in. A failed TLS check blocks the
+   WebView.
 
 Both approval inputs select the same five-minute request. The server reserves
 one of 100 group-local numbers until expiry. If all numbers are in use, wait for

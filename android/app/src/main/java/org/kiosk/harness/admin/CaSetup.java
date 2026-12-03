@@ -33,16 +33,8 @@ final class CaSetup {
             new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.mvp_trust_verified_site))
                 .setMessage(activity.getString(R.string.mvp_ca_verified_help, origin, fingerprint))
                 .setNegativeButton(activity.getString(R.string.mvp_cancel),null)
-                .setPositiveButton(activity.getString(R.string.mvp_save_public_certificate),(d,w)->{
-                    try{
-                        pending=der;
-                        Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                            .setType("application/x-x509-ca-cert").putExtra(Intent.EXTRA_TITLE,"Kiosk-installation-ca.crt");
-                        activity.startActivityForResult(save,SAVE_CA);
-                    }catch(Exception unavailable){
-                        pending=null;error(activity.getString(R.string.mvp_no_certificate_picker));
-                    }
-                }).show();
+                .setPositiveButton(activity.getString(R.string.mvp_save_public_certificate),
+                    (dialog, button) -> savePublicCertificate(der)).show();
         } catch(Exception failure) { error(activity.getString(R.string.mvp_verified_certificate_unavailable)); }
     }
 
@@ -63,19 +55,24 @@ final class CaSetup {
             new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.mvp_authenticate_ca))
                 .setMessage(activity.getString(R.string.mvp_ca_independent_help, origin, fingerprint))
                 .setView(expected).setNegativeButton(activity.getString(R.string.mvp_cancel),null)
-                .setPositiveButton(activity.getString(R.string.mvp_install_with_android),(d,w)->{
+                .setPositiveButton(activity.getString(R.string.mvp_save_public_certificate),(d,w)->{
                     String value=expected.getText().toString().replace(":","").replace(" ","").trim().toLowerCase(java.util.Locale.ROOT);
                     if(!value.equals(fingerprint)){error(activity.getString(R.string.mvp_fingerprint_mismatch));return;}
-                    try {
-                        Intent install=android.security.KeyChain.createInstallIntent();
-                        install.putExtra(android.security.KeyChain.EXTRA_CERTIFICATE,der);
-                        install.putExtra(android.security.KeyChain.EXTRA_NAME,"Kiosk campaign CA");
-                        activity.startActivity(install);
-                    } catch(Exception failure) {
-                        error(activity.getString(R.string.mvp_certificate_installer_unavailable));
-                    }
+                    savePublicCertificate(der);
                 }).show();
         } catch(Exception failure) { error(activity.getString(R.string.mvp_confirmed_certificate_unavailable)); }
+    }
+
+    private void savePublicCertificate(byte[] certificate) {
+        try {
+            pending = certificate;
+            Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/x-x509-ca-cert").putExtra(Intent.EXTRA_TITLE, "Kiosk-installation-ca.crt");
+            activity.startActivityForResult(save, SAVE_CA);
+        } catch (Exception unavailable) {
+            pending = null;
+            error(activity.getString(R.string.mvp_no_certificate_picker));
+        }
     }
 
     boolean result(int request, int result, Intent data) {

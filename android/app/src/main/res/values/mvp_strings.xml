@@ -12,7 +12,7 @@
     <string name="mvp_bootstrap_mismatch">Origin differs from independent bootstrap; refused before connection.</string>
     <string name="mvp_bootstrap_refused">Bootstrap/enrollment refused.</string>
     <string name="mvp_bootstrap_unavailable">Independent bootstrap unavailable or expired.</string>
-    <string name="mvp_ca_independent_help">%1$s\n\nCA SHA-256:\n%2$s\n\nAsk the administrator for the fingerprint through an independent trusted channel and enter it below. Android installs the certificate for the current user.</string>
+    <string name="mvp_ca_independent_help">%1$s\n\nCA SHA-256:\n%2$s\n\nAsk the administrator for the fingerprint through an independent trusted channel and enter it below. Save the certificate and install it for the current user in Android Settings.</string>
     <string name="mvp_ca_settings_help">In Android Settings choose Security → More security settings → Encryption &amp; credentials → Install a certificate → CA certificate. Select Kiosk-installation-ca.crt, review the system warning and confirm. Return here and try again.</string>
     <string name="mvp_ca_setup">CA setup</string>
     <string name="mvp_ca_verified_help">%1$s\n\nCA SHA-256:\n%2$s\n\nThe connection code verified this certificate. Android installs it for the current user. Other apps that accept user certificates may trust it too.</string>
@@ -23,7 +23,6 @@
     <string name="mvp_cannot_validate_server">The trusted server, certificate chain, hostname or device clock could not be validated.</string>
     <string name="mvp_capture_busy">Capture is busy; retry full resync later.</string>
     <string name="mvp_capture_discarded">Incomplete capture discarded; checking Events.</string>
-    <string name="mvp_certificate_installer_unavailable">Android certificate installer is unavailable. Existing trust was not changed.</string>
     <string name="mvp_certificate_save_failed">Could not save the public certificate. Nothing was installed.</string>
     <string name="mvp_check">Check</string>
     <string name="mvp_check_maintenance">Checking the trusted Maintenance server and certificate...</string>
@@ -60,7 +59,6 @@
     <string name="mvp_fingerprint_mismatch">Fingerprint does not match. Nothing was installed.</string>
     <string name="mvp_import_bootstrap">Import bootstrap</string>
     <string name="mvp_install_through_settings">Install through Android Settings</string>
-    <string name="mvp_install_with_android">Install with Android</string>
     <string name="mvp_join_approval_unavailable">Connection approval unavailable. Use Connect to check the saved request or get a new code.</string>
     <string name="mvp_join_expired">The connection code expired.</string>
     <string name="mvp_join_help">Show a one-time connection code on this device. Approve it from Kiosk Maintenance on your phone.</string>
