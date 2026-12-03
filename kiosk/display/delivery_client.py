@@ -941,14 +941,15 @@ class Client:
         options = {'diagnostic_store': diagnostics.directory} if diagnostics is not None else {}
         try:
             with display_session(self.store, self.cache, self.state, self.profile, self.shell,
-                                 mode=mode, visitor=self._submit_visitor, **options) as run:
+                                 mode=mode, visitor=self._submit_visitor, stop=getattr(self, 'stop', None), **options) as run:
                 self.native.accepted(_view_identity(run.view))
                 if self.progress_target and _view_identity(run.view) != self.progress_target['package_id']:
                     self.activation_failed()  # Coordinator recovered the previous usable view.
                 self.queue_ready(run)
                 yield run
-        except (PackageError, OSError, ValueError, KeyError, TypeError):
-            self.activation_failed()
+        except (PackageError, OSError, ValueError, KeyError, TypeError) as error:
+            if str(error) != 'display_start_cancelled':
+                self.activation_failed()
             raise
 
 

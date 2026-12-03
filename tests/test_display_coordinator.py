@@ -102,6 +102,27 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual(len(self.processes) - count, 2)
         self.assertEqual((self.store.root / 'active.json').read_bytes(), pointer)
 
+    def test_cold_timeout_retries_the_same_view_after_stopping_first_process(self):
+        views = []
+        receipt = self.state / 'last-ready-tv.json'
+        pointer = (self.store.root / 'active.json').read_bytes()
+
+        def behavior(view):
+            self.assertFalse(receipt.exists())
+            views.append(view)
+            if len(views) == 1:
+                return 'renderer'
+            self.assertIsNotNone(self.processes[0].poll())
+            return 'ready'
+
+        with self.spawn(behavior) as launch, self.session() as run:
+            self.assertFalse(run.fallback)
+            self.assertEqual(views, [run.view, run.view])
+            self.assertEqual(len(self.processes), 2)
+            self.assertNotEqual(launch.call_args_list[0].args[3], launch.call_args_list[1].args[3])
+            self.assertTrue(receipt.is_file())
+        self.assertEqual((self.store.root / 'active.json').read_bytes(), pointer)
+
     def test_corrupt_receipt_cannot_select_an_arbitrary_fallback(self):
         with self.spawn():
             with self.session():

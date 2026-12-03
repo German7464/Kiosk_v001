@@ -37,6 +37,23 @@ class SetupError(ValueError):
     pass
 
 
+def _validate_new_authority(install, issued):
+    # This first policy was just signed in this staging directory. Windows can
+    # briefly read a time earlier than issuance after clock synchronization.
+    # Retry normal validation against live time without changing either bound.
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            return install()
+        except ValueError as error:
+            if str(error) != 'publisher_authority_expired':
+                raise
+            offset = time.time() - issued
+            if not -60 <= offset < 15 or time.monotonic() >= deadline:
+                raise SetupError('site_clock_unstable') from error
+            time.sleep(.2)
+
+
 def _write(path, payload, mode=0o600):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -250,7 +267,8 @@ def create_lab(root, *, mode='combined', content_origin, maintenance_origin, gro
     workspace = Workspace(content_config['ROAMING_WORKSPACE']['database'],
                           base64.b64decode(public['root_spki'], validate=True),
                           group_id, content_origin)
-    workspace.install_policy(public_authority_policy(policy_raw))
+    policy_envelope = public_authority_policy(policy_raw)
+    _validate_new_authority(lambda: workspace.install_policy(policy_envelope), now)
     workspace.configure_placement(mode, content_origin, generation=1,
                                   counterpart=counterpart or maintenance_origin)
 
@@ -270,7 +288,7 @@ def create_lab(root, *, mode='combined', content_origin, maintenance_origin, gro
                      issued=now, expires=min(policy['expires'], now + publication_authority.MAX_AUTHORITY_SECONDS),
                      can_delegate=True)
         chain = [publication_authority.signed(root_key, 'device', grant)]
-        authority.install_grant(db, admin_user, chain, public_authority_policy(policy_raw))
+        _validate_new_authority(lambda: authority.install_grant(db, admin_user, chain, policy_envelope), now)
     # The content service receives only the public acceptance key; it can verify
     # the trusted side's automatic acceptance evidence but cannot mint it.
     content_config['MAINTENANCE_ACCEPTANCE_KEY'] = authority.acceptance_identity()

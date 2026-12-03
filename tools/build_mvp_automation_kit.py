@@ -11,7 +11,7 @@ from zipfile import ZIP_STORED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCEPTED_KIT_SHA256 = '7fbc0649d2078bc27f79dbf3e24d3b9f4cd93d39abcaf3b70cf069b05a5573a3'
-RELEASE = '3.0.19-automation.1'
+RELEASE = '3.0.19-automation.2'
 
 
 def digest(path):
@@ -101,7 +101,8 @@ def main():
     for kind, filename in zip(('START', 'PUBLISHER'), manuals):
         shutil.copyfile(ROOT / f'docs/MVP_AUTOMATION_{kind}_RU.md', parts / filename)
     with (output / 'installer-build.log').open('wb') as log:
-        subprocess.run([str(args.iscc.absolute()), f'--define=KitFiles={windows}', f'--define=KitOutput={parts}',
+        subprocess.run([str(args.iscc.absolute()), f'--define=KitVersion={RELEASE}',
+                        f'--define=KitFiles={windows}', f'--define=KitOutput={parts}',
                         str(ROOT / 'tools/kiosk_mvp_setup.iss')], cwd=ROOT, stdout=log,
                        stderr=subprocess.STDOUT, check=True, timeout=300)
     files = [parts / name for name in ('KioskSetup.exe', *app_files, *manuals)]

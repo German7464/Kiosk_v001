@@ -40,6 +40,9 @@ class FakeClient:
     def recovery(self):
         return self.native.data.get('recovery')
 
+    def active_publication(self):
+        return None
+
 
 class ConnectTests(unittest.TestCase):
     def setUp(self):
@@ -306,11 +309,11 @@ class ConnectTests(unittest.TestCase):
             self.assertEqual(client.enroll()['result'], 'approved')
         self.assertEqual(transport.json.call_count, 1)
 
-    def test_offline_reopen_never_connects_and_queues_actual_display_only(self):
+    def test_offline_reopen_recognizes_active_pages_and_never_connects(self):
         fake = FakeClient(self.root)
         fake.native.data = {'bootstrap':PUBLIC, 'binding':{'device_id':'d'}, 'accepted':{}}
         retained = self.root/'retained'
-        fake.active_publication = Mock(return_value={'kind': 'events', 'package_id': retained.name})
+        fake.active_publication = Mock(return_value={'kind': 'pages', 'package_id': retained.name})
         fake.connect = Mock(side_effect=AssertionError('offline network'))
         fake.synchronize = Mock(side_effect=AssertionError('offline admission'))
         run = Mock(); run.process.poll.return_value = None
@@ -320,10 +323,11 @@ class ConnectTests(unittest.TestCase):
             connection.stop.set()
             yield run
         fake.display = display
-        with patch('kiosk.display.connect.PublicationStore') as store:
-            store.return_value.active.return_value = retained
-            connection.start('display', mode='kiosk', online=False)
-            result = self.drain(connection)
+        connection.start('inspect')
+        saved = self.drain(connection)[0]
+        self.assertEqual(saved['content'], retained.name)
+        connection.start('display', mode='kiosk', online=False)
+        result = self.drain(connection)
         self.assertIn('ready', [v['state'] for v in result])
         self.assertEqual(fake.native.data['ui_mode'], 'kiosk')
         fake.connect.assert_not_called(); fake.synchronize.assert_not_called()

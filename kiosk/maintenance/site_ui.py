@@ -288,6 +288,7 @@ def wizard(initial_root, caddy):
                     'site_port_occupied': tr('Порты 29543/29553 заняты. Проверьте другой запущенный сайт.', 'Ports 29543/29553 are busy. Check for another running site.'),
                     'site_media_tools_missing': tr('Укажите папку с ffmpeg.exe и ffprobe.exe или оставьте поле пустым.', 'Choose the folder with ffmpeg.exe and ffprobe.exe or clear this field.'),
                     'site_group_invalid': tr('Используйте латинские буквы, цифры, дефис или подчёркивание.', 'Use letters, digits, hyphens or underscores for the group.'),
+                    'site_clock_unstable': tr('Синхронизируйте время Windows и повторите настройку.', 'Sync Windows time and try setup again.'),
                 }
                 status.set(actions_text.get(error, tr('Проверьте папку сайта и журнал logs/site-status.json.', 'Check the site folder and logs/site-status.json.')) + f' ({error})')
             else:

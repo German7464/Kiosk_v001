@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.serialization import Encoding
 from kiosk.delivery.state import DeliveryState
 from kiosk.maintenance import site_setup as site
 from kiosk.maintenance.deployment import DeploymentError
+from kiosk.maintenance.setup import SetupError, _validate_new_authority
 from kiosk.maintenance.store import MaintenanceStore
 
 
@@ -78,6 +79,19 @@ class SiteSetupTests(unittest.TestCase):
         with self.assertRaisesRegex(DeploymentError, 'site_address_unavailable'):
             site.prepare_site(self.root, **dict(self.args, address='192.168.11.11'))
         self.assertFalse(self.root.exists())
+
+    def test_new_authority_validation_retries_live_clock_and_refuses_large_skew(self):
+        refused = ValueError('publisher_authority_expired')
+        install = Mock(side_effect=[refused, 'valid'])
+        with patch('time.time', return_value=98), patch('time.sleep') as wait:
+            self.assertEqual(_validate_new_authority(install, 100), 'valid')
+        self.assertEqual(install.call_count, 2)
+        wait.assert_called_once()
+        install = Mock(side_effect=refused)
+        with patch('time.time', return_value=30), patch('time.sleep') as wait:
+            with self.assertRaisesRegex(SetupError, 'site_clock_unstable'):
+                _validate_new_authority(install, 100)
+        wait.assert_not_called()
 
     def test_logon_needs_a_saved_new_site_policy(self):
         self.root.mkdir()

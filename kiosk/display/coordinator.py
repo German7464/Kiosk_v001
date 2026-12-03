@@ -298,9 +298,11 @@ def _stop(process):
             process.wait(timeout=5)
 
 
-def _await_ready(process, profile, session, timeout):
+def _await_ready(process, profile, session, timeout, stop=None):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if stop is not None and stop.is_set():
+            raise PackageError('display_start_cancelled')
         if process.poll() is not None:
             check_display_exit(process)
             raise PackageError('display_start_failed')
@@ -321,7 +323,7 @@ def _await_ready(process, profile, session, timeout):
 
 @contextmanager
 def display_session(store_root, cache_root, state_root, profile_root, shell, *, mode='kiosk', startup_timeout=20,
-                    visitor=None, diagnostic_store=None):
+                    visitor=None, diagnostic_store=None, stop=None):
     """Hold coordinator ownership until exit; try at most current then last confirmed."""
     if mode not in ('kiosk', 'tv'):
         raise PackageError('unsupported_display_mode')
@@ -347,20 +349,27 @@ def display_session(store_root, cache_root, state_root, profile_root, shell, *, 
             choices = [(current, False)] if current is not None else []
             if previous is not None and previous != current:
                 choices.append((previous, True))
-            for index, (view, fallback) in enumerate(choices):
+            # With no different validated fallback, a cold engine can retry
+            # the same immutable view once after the first process has exited.
+            same_view_retry = len(choices) == 1
+            attempts = choices * 2 if same_view_retry else choices
+            for index, (view, fallback) in enumerate(attempts):
                 process = None
                 try:
+                    if stop is not None and stop.is_set():
+                        raise PackageError('display_start_cancelled')
                     token = uuid.uuid4().hex
                     options = {'diagnostic_store': diagnostic_store} if diagnostic_store is not None else {}
                     process = _spawn(shell, view, profile, token, cache=cache, visitor=visitor is not None, **options)
-                    _await_ready(process, profile, token, startup_timeout)
+                    _await_ready(process, profile, token, startup_timeout, stop)
                     _save_ready(view, state, mode, process)
                 except (PackageError, OSError, ValueError, KeyError, TypeError, RecursionError) as error:
                     if process is not None:
                         _stop(process)
-                    if str(error) == 'display_storage_limit':
+                    reason = str(error)
+                    if reason in ('display_storage_limit', 'display_start_cancelled'):
                         raise
-                    if index + 1 < len(choices):
+                    if index + 1 < len(attempts) and (not same_view_retry or reason == 'display_start_timeout'):
                         continue
                     raise PackageError('display_unavailable') from None
                 except BaseException:

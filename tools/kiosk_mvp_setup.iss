@@ -1,8 +1,8 @@
 [Setup]
 AppId={{888758C5-FEAE-4554-8B60-D54B25CBADBD}
 AppName=Kiosk MVP
-AppVersion=3.0.19-automation.1
-AppVerName=Kiosk MVP 3.0.19-automation.1
+AppVersion={#KitVersion}
+AppVerName=Kiosk MVP {#KitVersion}
 DefaultDirName={localappdata}\Programs\Kiosk MVP
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest

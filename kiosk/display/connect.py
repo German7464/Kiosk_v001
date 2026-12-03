@@ -75,6 +75,10 @@ def error_status(error):
         return 'access_refused'
     if code == 'no_publication':
         return 'no_content'
+    if code == 'display_start_cancelled':
+        return 'cancelled'
+    if code in ('display_unavailable', 'display_coordinator_failed', 'display_engine_exited'):
+        return 'display_unavailable'
     if isinstance(error, TransportError):
         return 'network_unavailable' if not status else 'server_refused'
     return 'operation_refused'
@@ -161,7 +165,7 @@ class Connection:
         anchor = data.get('bootstrap', {})
         binding = data.get('binding', {})
         credential = data.get('credential')
-        active = PublicationStore(client.store).active()
+        active = client.active_publication()
         recovery = client.recovery() or {}
         return dict(origin=anchor.get('origin', ''), group=anchor.get('group_id', ''),
                     server=anchor.get('server_id', ''), device=binding.get('device_id', ''),
@@ -171,7 +175,7 @@ class Connection:
                     recovery=recovery.get('state', ''), recovery_code=recovery.get('code', ''),
                     credential_expires=credential['expires_at'] if credential else None,
                     mode=data.get('ui_mode', 'tv'), onboarding_pending=bool(data.get('onboarding_pending')),
-                    content=active.name if active else None)
+                    content=active['package_id'] if active else None)
 
     def _work(self, action, options):
         try:
@@ -299,6 +303,7 @@ class Connection:
             client.synchronize()
         if self.stop.is_set():
             raise Cancelled()
+        self.emit('opening_display')
         with client.display(mode) as run:
             client.native.data['ui_mode'] = mode
             client.native.save()
