@@ -87,7 +87,7 @@ def _check_ports(ports):
 
 
 def prepare_site(root, *, address, group, password, caddy, ports=(29543, 29553), media_dir=None,
-                 start_on_login=False):
+                 start_on_login=False, account_publishing=False):
     """Publish the new directory only after initialization and activation finish."""
     root = safe_local_path(root)
     if root.exists():
@@ -133,6 +133,8 @@ def prepare_site(root, *, address, group, password, caddy, ports=(29543, 29553),
                 config['KIOSK_ONBOARDING_PROFILES'] = MODES
             else:
                 config['MVP_FEED'] = True
+                if account_publishing:
+                    config['MVP_ACCOUNT_PUBLISHING'] = True
             _write(path, config)
         host.import_install(SimpleNamespace(
             install=stage / 'install.json', bundle=stage / 'transfer' / 'install.bundle',

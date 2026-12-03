@@ -15,9 +15,12 @@ class Element {
     this.classList = {toggle() {}};
   }
   addEventListener(type, handler) { this.listeners.set(type, handler); }
-  emit(type) { return this.listeners.get(type)(); }
+  emit(type) { return this.listeners.get(type)({currentTarget: this}); }
   replaceChildren(...children) { this.children = children; }
-  appendChild(element) { this.children.push(element); }
+  appendChild(element) { this.children.push(element); element.parent = this; }
+  append(...elements) { elements.forEach(element => this.appendChild(element)); }
+  setAttribute(name, value) { this[name] = value; }
+  remove() { this.parent.children = this.parent.children.filter(element => element !== this); }
   focus() { this.focused = true; }
 }
 
@@ -133,4 +136,33 @@ test("native ticket preparation produces a link without opening or signing it", 
   assert.equal(link.href, ticket.handoff);
   assert.equal(link.focused, true);
   assert.equal(link.textContent, "Open exact native review");
+});
+
+test("account feed signs only after explicit confirmation and repeats the same review after a lost reply", async () => {
+  const requests = [];
+  let submissions = 0;
+  const {el, run} = setup(async (path, options) => {
+    requests.push({path, body: options.body});
+    if (path === "/api/page/review") return reply({id: "frozen-review", review: {
+      feed_titles: ["Ready post"], targets: [{device_id: "screen1", mode: "tv", profile_id: "tv"}],
+    }});
+    if (path === "/api/page/distribution") return reply({activation: null});
+    assert.equal(path, "/api/page/publish");
+    if (++submissions === 1) throw new TypeError("offline");
+    return reply({distribution: {generation: 1}});
+  });
+  run("state.accountFeedPublish = true");
+  await el("account-feed-review").emit("click");
+  assert.deepEqual(requests.map(item => item.path), ["/api/page/review"]);
+  const plan = el("account-feed-plan");
+  const publish = plan.children.find(item => item.textContent === "Publish");
+  assert.ok(publish);
+  await publish.emit("click");
+  assert.equal(publish.disabled, false);
+  await publish.emit("click");
+  assert.equal(submissions, 2);
+  assert.equal(requests[1].body, requests[2].body);
+  assert.deepEqual(JSON.parse(requests[2].body), {id: "frozen-review", confirm: true});
+  assert.ok(!plan.children.includes(publish));
+  assert.match(plan.children.at(-1).textContent, /Release 1 signed/);
 });

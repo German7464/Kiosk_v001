@@ -474,6 +474,11 @@ class RelocationTests(unittest.TestCase):
         source = fixture.store('source.sqlite')
         authority = fixture.authority(source)
         fixture.populate(source, authority)
+        with source.connection() as db:
+            accounts.create_user(db, 'employee', PASSWORD, 'user', now=CLOCK)
+            authority.enroll(db, 'admin', 'employee', role='user', groups=[GROUP],
+                             targets=['screen'], permissions=['edit', 'publish'], feed_editor=True)
+            db.execute('INSERT INTO account_feed_publishers VALUES (?)', ('employee',))
         source.fence('acceptance', handoff=True)
         with self.assertRaises(RelocationError):
             export_maintenance(source, fixture.root / 'secrets', Path(temp.name) / 'bad.bundle',
@@ -481,7 +486,7 @@ class RelocationTests(unittest.TestCase):
         bundle = Path(temp.name) / 'transfer.bundle'
         exported = export_maintenance(source, fixture.root / 'secrets', bundle,
                                       'relocation-passphrase-2026')
-        self.assertEqual(exported['counts']['users'], 1)
+        self.assertEqual(exported['counts']['users'], 2)
         with self.assertRaises(RelocationError):
             import_maintenance(bundle, fixture.store('wrong.sqlite'),
                                fixture.root / 'secrets', 'wrong-passphrase-2026',
@@ -501,6 +506,9 @@ class RelocationTests(unittest.TestCase):
             row = accounts.authenticate(db, 'admin', PASSWORD)
             self.assertIsNotNone(row)
             self.assertEqual(permissions.groups_for(db, 'admin'), {GROUP})
+            self.assertEqual(db.execute('SELECT user_id FROM account_feed_publishers').fetchone()[0], 'employee')
+            self.assertEqual(fixture.authority(destination).grant(db, 'employee')
+                             ['grant']['scope']['targets'], ['screen'])
         # Activation is refused until the fenced source grants the single-use claim.
         with self.assertRaises(MaintenanceError) as caught:
             destination.activate(imported['generation'], imported['fence'],

@@ -176,7 +176,7 @@ def probe_publisher(config, now=None):
         scope = publisher.scope(now)
     except FileNotFoundError:
         raise MaintenanceError('maintenance_grant_required') from None
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, KeyError):
         raise MaintenanceError('maintenance_grant_refused') from None
     if (status.get('origin') != scope.get('origin')
             or status.get('user_id') != scope.get('user_id')

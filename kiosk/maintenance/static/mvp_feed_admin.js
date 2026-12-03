@@ -11,7 +11,7 @@
   const configure = el("feed-configure");
   const confirmation = el("feed-configure-confirmation");
   let editing = null, mediaPaths = [], busy = false, dirty = true, account = null, epoch = 0;
-  let pendingDraftId = null;
+  let pendingDraft = null;
   const errors = {
     draft_version_conflict: () => t("Черновик изменился. Текст в форме сохранён. Откройте свежую версию в списке.", "The draft changed. Your text remains in the form. Open the latest version in the list."),
     native_session_required: () => t("Войдите на доверенном устройстве.", "Sign in on a trusted device."),
@@ -78,7 +78,7 @@
 
   function edit(item) {
     editing = item;
-    pendingDraftId = null;
+    pendingDraft = null;
     form.elements.title.value = item.payload.title;
     form.elements.description.value = item.payload.full_description || item.payload.short_description;
     form.elements.order.value = item.payload.sort_order;
@@ -90,7 +90,7 @@
   }
 
   async function load(owner = epoch) {
-    const data = await api("/api/drafts");
+    const data = await api("/api/feed/posts");
     checkSession(owner);
     list.replaceChildren();
     data.objects.forEach(item => {
@@ -165,7 +165,7 @@
   form.addEventListener("reset", event => {
     if (busy) { event.preventDefault(); return; }
     editing = null;
-    pendingDraftId = null;
+    pendingDraft = null;
     mediaPaths = [];
     setDirty(true);
     showMedia();
@@ -175,11 +175,6 @@
 
   async function saveDraft(owner) {
     if (editing && !dirty) return;
-    if (!editing && pendingDraftId === null) {
-      const existing = await load(owner);
-      pendingDraftId = String(1 + Math.max(0, ...existing.map(post => Number(post.id))));
-    }
-    const id = editing?.id ?? pendingDraftId;
     const description = form.elements.description.value;
     const payload = {
       title: form.elements.title.value, short_description: description.slice(0, 4096),
@@ -189,10 +184,26 @@
       tags: [...new Set(form.elements.tags.value.split(",").map(tag => tag.trim()).filter(Boolean))],
       gallery: mediaPaths.filter(path => !video(path)), video: mediaPaths.find(video) || null,
     };
-    const result = await api("/api/feed/draft", {identity: id, expected_version: editing?.version ?? 0, payload});
+    if (!editing) {
+      pendingDraft ??= {
+        identity: null, expected_version: 0, payload,
+        request_id: Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          value => value.toString(16).padStart(2, "0")).join(""),
+      };
+      const created = await api("/api/feed/draft", pendingDraft);
+      checkSession(owner);
+      const submitted = pendingDraft.payload;
+      editing = {id: created.identity, version: created.version_number, payload: submitted, ready: false};
+      pendingDraft = null;
+      if (JSON.stringify(submitted) === JSON.stringify(payload)) {
+        setDirty(false);
+        return;
+      }
+    }
+    const id = editing.id;
+    const result = await api("/api/feed/draft", {identity: id, expected_version: editing.version, payload});
     checkSession(owner);
     editing = {id, version: result.version_number, payload, ready: false};
-    pendingDraftId = null;
     setDirty(false);
   }
 
@@ -236,7 +247,7 @@
       const node = document.createElement("li");
       const link = document.createElement("a");
       link.className = "button-link";
-      link.href = "/editor/pages/target-preview?" + new URLSearchParams({
+      link.href = "/api/feed/target-preview?" + new URLSearchParams({
         device: target.device_id, target: target.projection, revision_sha256: result.plan.revision_sha256,
       });
       link.textContent = `${target.mode === "tv" ? t("ТВ", "TV") : t("Киоск", "Kiosk")} · ${target.profile_id} · ${target.device_id}`;
@@ -282,7 +293,8 @@
     }
   });
   window.refreshMvpFeed = data => {
-    const next = data.authenticated && data.state === "active" && data.trusted && data.user ? data.user.id : null;
+    const canEdit = data.pages_editor || data.account_feed_publish;
+    const next = data.authenticated && data.state === "active" && canEdit && data.user ? data.user.id : null;
     if (account !== next) {
       account = next;
       epoch += 1;
@@ -290,7 +302,7 @@
       el("feed-targets").replaceChildren();
       el("feed-inbox-list").replaceChildren();
       editing = null;
-      pendingDraftId = null;
+      pendingDraft = null;
       mediaPaths = [];
       setDirty(true);
       confirmation.hidden = true;
@@ -302,9 +314,10 @@
       note("");
       showMedia();
     }
-    setVisible("feed-article", Boolean(next && data.pages_editor));
-    setVisible("feed-configure", Boolean(next && data.admin));
-    if (!next || !data.admin) confirmation.hidden = true;
-    setVisible("feed-inbox", Boolean(next && data.admin));
+    const canManage = Boolean(next && data.trusted && data.admin);
+    setVisible("feed-article", Boolean(next));
+    setVisible("feed-configure", canManage);
+    if (!canManage) confirmation.hidden = true;
+    setVisible("feed-inbox", canManage);
   };
 })();

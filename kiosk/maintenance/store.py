@@ -144,6 +144,9 @@ CREATE TABLE IF NOT EXISTS keys (
     issued INTEGER NOT NULL,
     expires INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS account_feed_publishers (
+    user_id TEXT PRIMARY KEY REFERENCES users(id)
+);
 CREATE TABLE IF NOT EXISTS reviews (
     id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL,

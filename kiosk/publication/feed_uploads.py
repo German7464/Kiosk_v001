@@ -7,6 +7,7 @@ import secrets
 import shutil
 import time
 
+from kiosk.delivery.protocol import decode
 from kiosk.features.events.mvp_media import MediaError, normalize_image, prepare_video
 from .workspace import WorkspaceError
 
@@ -156,23 +157,25 @@ class FeedUploads:
                 'path': '/static/uploads/mvp/' + row['name'] if row['name'] else None}
 
     def validate_media(self, secret, post, payload):
+        with self.workspace.db() as db:
+            self.validate_draft_media(db, self._actor(db, secret), post, payload)
+
+    def validate_draft_media(self, db, owner, post, payload):
+        """Check media inside an already authenticated draft-write transaction."""
         gallery = payload.get('gallery')
         if not isinstance(gallery, list):
             raise WorkspaceError('invalid_event_gallery')
         paths = gallery + ([payload['video']] if payload.get('video') else [])
-        with self.workspace.db() as db:
-            owner = self._actor(db, secret)
-            row = db.execute('SELECT payload FROM objects WHERE id=?', (post,)).fetchone()
-            from kiosk.delivery.protocol import decode
-            old = decode(row['payload']) if row else {}
-            retained = old.get('gallery', []) + ([old['video']] if old.get('video') else [])
-            for path in paths:
-                if path in retained:
-                    continue
-                if not isinstance(path, str) or not path.startswith('/static/uploads/mvp/'):
-                    raise WorkspaceError('media_not_ready', 409)
-                name = path.removeprefix('/static/uploads/mvp/')
-                if not NAME.fullmatch(name) or db.execute(
-                    "SELECT 1 FROM feed_uploads WHERE name=? AND owner=? AND state='ready'", (name, owner)
-                ).fetchone() is None:
-                    raise WorkspaceError('media_not_ready', 409)
+        row = db.execute('SELECT payload FROM objects WHERE id=?', (post,)).fetchone() if post is not None else None
+        old = decode(row['payload']) if row else {}
+        retained = old.get('gallery', []) + ([old['video']] if old.get('video') else [])
+        for path in paths:
+            if path in retained:
+                continue
+            if not isinstance(path, str) or not path.startswith('/static/uploads/mvp/'):
+                raise WorkspaceError('media_not_ready', 409)
+            name = path.removeprefix('/static/uploads/mvp/')
+            if not NAME.fullmatch(name) or db.execute(
+                "SELECT 1 FROM feed_uploads WHERE name=? AND owner=? AND state='ready'", (name, owner)
+            ).fetchone() is None:
+                raise WorkspaceError('media_not_ready', 409)

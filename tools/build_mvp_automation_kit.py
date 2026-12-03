@@ -11,7 +11,7 @@ from zipfile import ZIP_STORED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCEPTED_KIT_SHA256 = '7fbc0649d2078bc27f79dbf3e24d3b9f4cd93d39abcaf3b70cf069b05a5573a3'
-RELEASE = '3.0.19-automation.2'
+RELEASE = '3.0.19-automation.3'
 
 
 def digest(path):

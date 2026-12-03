@@ -32,6 +32,7 @@ from .content import ContentClient, ContentRefused
 from . import device_access
 from .store import MaintenanceError, MaintenanceStore
 from kiosk.publication import authority as publisher_authority
+from kiosk.publication.page_release import PAGE_ENTRYPOINT
 
 MAX_JSON = 1024 * 1024
 PAGE_ASSET_FILES = {
@@ -211,15 +212,15 @@ def _native_ticket(db, token, now):
     raise MaintenanceError('native_ticket_required', 401)
 
 
-def _native_session(db, ticket, now):
+def _publication_session(db, ticket, now, *, account_feed=False):
     row = db.execute('SELECT * FROM sessions WHERE id=?',
                      (ticket['session_id'],)).fetchone()
     if (row is None or row['state'] != 'active' or row['user_id'] != ticket['user_id']
             or sessions._invalid(db, row, now) is not None
             or not sessions._ancestors_valid(db, row, now)):
-        raise MaintenanceError('native_session_required', 401)
+        raise MaintenanceError('session_required' if account_feed else 'native_session_required', 401)
     device_access.check_session(db, row)
-    if not row['trusted']:
+    if not row['trusted'] and not (account_feed and row['auth_method'] == 'password'):
         raise MaintenanceError('trusted_session_required', 403)
     permissions.require(db, ticket['user_id'], permissions.CONTENT_PUBLISH,
                         _authority().group_id)
@@ -230,6 +231,11 @@ def _native_session(db, ticket, now):
     from .authority_delivery import pending
     if pending(_store()):
         raise MaintenanceError('authority_delivery_pending', 503)
+    return row
+
+
+def _native_session(db, ticket, now):
+    return _publication_session(db, ticket, now)
 
 
 def _native_parents(value):
@@ -470,6 +476,38 @@ def create_maintenance_app(settings):
     native_content_sessions = OrderedDict()
     native_content_lock = Lock()
 
+    def account_feed_enabled():
+        return bool(app.config.get('MVP_FEED') and app.config.get('MVP_ACCOUNT_PUBLISHING') is True)
+
+    def account_feed_origin():
+        if request.headers.get('Origin') != app.config['MAINTENANCE_ORIGIN']:
+            raise MaintenanceError('trusted_origin_required', 403)
+
+    def account_feed_grant(db, row):
+        try:
+            granted = _authority().grant(db, row['user_id'])
+        except ValueError:
+            raise MaintenanceError('publisher_authority_refused', 403) from None
+        scope = granted['grant'].get('scope')
+        if scope is None and row['trusted']:
+            return granted
+        if (scope is None or 'edit' not in scope['permissions']
+                or _authority().group_id not in scope['groups']
+                or db.execute('SELECT 1 FROM account_feed_publishers WHERE user_id=?',
+                              (row['user_id'],)).fetchone() is None):
+            raise MaintenanceError('feed_publisher_required', 403)
+        return granted
+
+    def feed_session(permission, *, touch=True):
+        row = require(permission=permission, trusted=not account_feed_enabled(),
+                      group=_authority().group_id, touch=touch)
+        if not row['trusted']:
+            if row['auth_method'] != 'password':
+                raise MaintenanceError('trusted_session_required', 403)
+            with store.connection(write=False) as db:
+                account_feed_grant(db, row)
+        return row
+
     def discard_editor(session_id):
         with store.connection() as db:
             db.execute('DELETE FROM page_editor_tickets WHERE session_id=?', (session_id,))
@@ -574,7 +612,8 @@ def create_maintenance_app(settings):
         result = dict(version=1, csrf=csrf_token(), authenticated=False,
                       placement=placement, maintenance=cycle.status(store),
                       recovery=cycle.recovery(store), terminal=terminal_id(),
-                      page_publish=False, pages_editor=False, software_update=False, diagnostics=False)
+                      page_publish=False, pages_editor=False, software_update=False, diagnostics=False,
+                      account_feed_enabled=account_feed_enabled(), account_feed_publish=False)
         try:
             row = session_row(touch=False)
         except MaintenanceError:
@@ -589,6 +628,14 @@ def create_maintenance_app(settings):
                 held = sorted(permissions.permissions_for(db, row['user_id']))
                 scoped = permissions.permissions_for(db, row['user_id'],
                                                      _authority().group_id)
+                if (account_feed_enabled() and row['state'] == 'active'
+                        and permissions.CONTENT_PUBLISH in scoped
+                        and (row['trusted'] or row['auth_method'] == 'password')):
+                    try:
+                        account_feed_grant(db, row)
+                        result['account_feed_publish'] = True
+                    except MaintenanceError:
+                        pass
                 result.update(authenticated=True, state=row['state'], trusted=bool(row['trusted']),
                               temporary=bool(row['temporary']), user=user, permissions=held,
                               groups=sorted(permissions.groups_for(db, row['user_id'])),
@@ -1094,10 +1141,14 @@ def create_maintenance_app(settings):
                            groups=sorted(permissions.groups_for(db, value_user)))
 
     # -- review and one explicit Publish ------------------------------------
-    def _content_chain(row, *, editor=False):
+    def _content_chain(row, *, editor=False, feed=False):
         with store.connection() as db:
             try:
                 granted = _authority().grant(db, row['user_id'])
+                managed = db.execute('SELECT 1 FROM account_feed_publishers WHERE user_id=?',
+                                     (row['user_id'],)).fetchone()
+                if managed and not (feed and account_feed_enabled()):
+                    raise MaintenanceError('feed_editor_scope_required', 403)
                 # Retained publication-only authority cannot open the Pages editor.
                 # The same user may have a separately verified native editor grant.
                 scope = granted['grant'].get('scope')
@@ -1126,11 +1177,11 @@ def create_maintenance_app(settings):
             return reason
         return None
 
-    def _content_secret(row, refresh=False, *, editor=False):
+    def _content_secret(row, refresh=False, *, editor=False, feed=False):
         cache = app.extensions['maintenance_content_sessions']
         if refresh:
             cache.pop(row['id'], None)
-        chain = _content_chain(row, editor=editor)
+        chain = _content_chain(row, editor=editor, feed=feed)
         chain_sha = sha(encode(chain))
         cached = cache.get(row['id'])
         if isinstance(cached, tuple) and len(cached) == 2 and cached[0] == chain_sha:
@@ -1139,28 +1190,88 @@ def create_maintenance_app(settings):
         cache[row['id']] = (chain_sha, secret)
         return secret
 
-    def _content_page(row, call):
+    def _content_page(row, call, *, feed=False):
         """One refresh on a lost Content session; every other refusal is kept."""
-        secret = _content_secret(row, editor=True)
+        secret = _content_secret(row, editor=True, feed=feed)
         try:
             return call(secret)
         except ContentRefused as error:
             if error.status == 401 and error.code in ('session_expired', 'session_required'):
-                return call(_content_secret(row, refresh=True, editor=True))
+                return call(_content_secret(row, refresh=True, editor=True, feed=feed))
             raise
+
+    @app.post('/api/feed/publishers', endpoint='service.feed_publishers')
+    @_guard
+    def feed_publishers():
+        if not account_feed_enabled():
+            abort(404)
+        account_feed_origin()
+        value = body()
+        fields(value, 'user confirm')
+        if value['confirm'] is not True:
+            raise MaintenanceError('explicit_enrollment_required', 400)
+        user = text(value['user'], 64)
+        group = _authority().group_id
+        row = require(permission=permissions.ACCOUNT_GRANT, group=group)
+        targets = {target['device_id'] for target in _content_page(
+            row, _content().page_targets, feed=True)}
+        if not targets:
+            raise MaintenanceError('feed_targets_not_configured', 409)
+        with store.connection() as db:
+            live = sessions.lookup(store, db, g.session_secret, touch=False)
+            device_access.check_session(db, live)
+            if live['id'] != row['id'] or live['state'] != 'active' or not live['trusted']:
+                raise MaintenanceError('trusted_session_required', 403)
+            actor = row['user_id']
+            permissions.require(db, actor, permissions.DEVICE_ENROLL, group)
+            permissions.require_account_authority(db, actor, user)
+            account = accounts.find(db, user)
+            if account is None or account['blocked'] or account['role'] != 'user':
+                raise MaintenanceError('feed_publisher_account_refused', 403)
+            groups = {group}
+            for direct in db.execute("SELECT groups FROM grants WHERE subject_type='user' "
+                                     "AND subject_id=? AND bundle='publisher'", (user,)):
+                groups.update(_json_list(direct['groups']))
+            permissions.assign(db, actor, 'user', user, 'publisher', sorted(groups), _now())
+            managed = db.execute('SELECT 1 FROM account_feed_publishers WHERE user_id=?',
+                                 (user,)).fetchone() is not None
+            current = None
+            if managed:
+                try:
+                    current = account_feed_grant(db, dict(user_id=user, trusted=False))['grant']
+                except MaintenanceError as error:
+                    if error.code not in ('publisher_authority_refused', 'publisher_authority_expired'):
+                        raise
+            if current is None or set(current['scope']['targets']) != targets:
+                _authority().enroll(db, actor, user, role='user', groups=[group],
+                                    targets=targets, permissions=['edit', 'publish'], feed_editor=True,
+                                    renew_feed=managed)
+                db.execute('INSERT OR IGNORE INTO account_feed_publishers VALUES (?)', (user,))
+                store.audit(db, 'feed_publisher_assigned', actor, user)
+        return jsonify(version=1, state='assigned', user=user, targets=len(targets))
+
+    @app.get('/api/feed/posts', endpoint='service.feed_posts')
+    @_guard
+    def feed_posts():
+        if not app.config.get('MVP_FEED'):
+            abort(404)
+        row = feed_session(permissions.CONTENT_EDIT)
+        value = _content_page(row, _content().drafts, feed=True)
+        return jsonify(version=1, objects=[item for item in value['objects']
+                                           if item['id'].isascii() and item['id'].isdecimal()])
 
     @app.post('/api/feed/<operation>', endpoint='service.feed_action')
     @_guard
     def feed_action(operation):
         if not app.config.get('MVP_FEED') or operation not in ('configure', 'draft', 'ready', 'uploads'):
             abort(404)
-        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        row = feed_session(permissions.CONTENT_EDIT)
         value = body()
         if operation == 'configure':
             require(permission=permissions.ACCOUNT_GRANT, group=_authority().group_id)
             fields(value, '')
         elif operation == 'draft':
-            fields(value, 'identity expected_version payload')
+            fields(value, 'identity expected_version payload' + (' request_id' if 'request_id' in value else ''))
             with store.connection(write=False) as db:
                 account = accounts.find(db, row['user_id'])
                 value['public_name'] = account['display_name'].strip() or account['id']
@@ -1169,14 +1280,14 @@ def create_maintenance_app(settings):
         else:
             fields(value, 'kind size')
         return jsonify(_content_page(row, lambda secret: _content().feed(
-            operation, secret, payload=value)))
+            operation, secret, payload=value), feed=True))
 
     @app.route('/api/feed/uploads/<identity>', methods=['GET', 'POST'], endpoint='service.feed_upload')
     @_guard
     def feed_upload(identity):
         if not app.config.get('MVP_FEED'):
             abort(404)
-        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        row = feed_session(permissions.CONTENT_EDIT)
         payload = None
         if request.method == 'POST':
             from kiosk.publication.feed_uploads import CHUNK_BYTES
@@ -1189,24 +1300,25 @@ def create_maintenance_app(settings):
                 raise MaintenanceError('media_chunk_position', 400)
             payload = dict(offset=int(offset), data=base64.b64encode(data).decode('ascii'))
         return jsonify(_content_page(row, lambda secret: _content().feed(
-            'write' if payload is not None else 'status', secret, identity=identity, payload=payload)))
+            'write' if payload is not None else 'status', secret, identity=identity, payload=payload), feed=True))
 
     @app.post('/api/feed/uploads/<identity>/finish', endpoint='service.feed_finish')
     @_guard
     def feed_finish(identity):
         if not app.config.get('MVP_FEED'):
             abort(404)
-        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        row = feed_session(permissions.CONTENT_EDIT)
         return jsonify(_content_page(row, lambda secret: _content().feed(
-            'finish', secret, identity=identity)))
+            'finish', secret, identity=identity), feed=True))
 
     @app.get('/api/feed/preview/<identity>', endpoint='service.feed_preview')
     @_guard
     def feed_preview(identity):
         if not app.config.get('MVP_FEED'):
             abort(404)
-        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
-        payload = _content_page(row, lambda secret: _content().feed('preview', secret, identity=identity))
+        row = feed_session(permissions.CONTENT_EDIT)
+        payload = _content_page(row, lambda secret: _content().feed(
+            'preview', secret, identity=identity), feed=True)
         mime = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.mp4': 'video/mp4'}
         response = Response(payload, mimetype=mime[Path(identity).suffix])
         return response.make_conditional(request, accept_ranges=True, complete_length=len(payload))
@@ -1216,13 +1328,14 @@ def create_maintenance_app(settings):
     def feed_legacy_preview(identity):
         if not app.config.get('MVP_FEED'):
             abort(404)
-        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        row = feed_session(permissions.CONTENT_EDIT)
         suffixes = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
                     '.gif': 'image/gif', '.webp': 'image/webp'}
         mime = suffixes.get(Path(identity).suffix.lower())
         if mime is None:
             abort(404)
-        data = _content_page(row, lambda secret: _content().feed('legacy-preview', secret, identity=identity))
+        data = _content_page(row, lambda secret: _content().feed(
+            'legacy-preview', secret, identity=identity), feed=True)
         return Response(data, mimetype=mime)
 
     @app.get('/api/feed/inbox', endpoint='service.feed_inbox')
@@ -1238,9 +1351,9 @@ def create_maintenance_app(settings):
     def feed_targets():
         if not app.config.get('MVP_FEED'):
             abort(404)
-        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        row = feed_session(permissions.CONTENT_EDIT)
         return jsonify(_content_page(row, lambda secret: dict(
-            _content().feed('targets', secret), plan=_content().page_plan(secret))))
+            _content().feed('targets', secret), plan=_content().page_plan(secret)), feed=True))
 
     def _native_content(ticket, chain, call):
         """Reuse the private Content session for the checked browser and native chain."""
@@ -1283,16 +1396,50 @@ def create_maintenance_app(settings):
             group_id=_authority().group_id, origin=_authority().origin,
             now=_now(), files=files, settings_version=settings_version)
 
+    def account_feed_view(row, document, targets, files, settings_version=0):
+        view = _page_view(row, document, targets, files, settings_version)
+        revision = document['revision']
+        objects = revision['objects']
+        devices = {target['device_id'] for target in view['targets']}
+        pending = [identity for identity, item in objects.items()
+                   if identity.startswith('assignment-') and item['payload']['device'] in devices]
+        feed_objects = set()
+        while pending:
+            identity = pending.pop()
+            if identity not in feed_objects:
+                feed_objects.add(identity)
+                pending.extend(objects[identity]['dependencies'])
+        if any(item['id'] not in feed_objects for item in revision['plan']['included']):
+            raise MaintenanceError('feed_release_includes_unrelated_pages', 409)
+        posts = None
+        for target, configuration in zip(view['targets'], document['plan']['targets']):
+            target.update(mode=configuration['mode'], profile_id=configuration['profile_id'])
+            content = decode(files[target['device_id']]['package'][PAGE_ENTRYPOINT])
+            if content.get('feed_version') != 1:
+                raise MaintenanceError('feed_release_required', 409)
+            current = [post['title'] for post in content['events']]
+            if posts is not None and current != posts:
+                raise MaintenanceError('feed_release_targets_differ', 409)
+            posts = current
+        view['feed_titles'] = posts
+        return view
+
     @app.post('/api/page/review', endpoint='service.page_review')
     @_guard
     def page_review():
         value = body()
         fields(value, 'parents')
-        row = require(permission=permissions.CONTENT_PUBLISH, group=_authority().group_id)
-        secret = _content_secret(row)
+        managed = account_feed_enabled()
+        if managed:
+            account_feed_origin()
+            if value['parents'] != []:
+                raise MaintenanceError('feed_release_parents_refused', 400)
+        row = feed_session(permissions.CONTENT_PUBLISH)
+        secret = _content_secret(row, feed=managed)
         targets = _content().page_targets(secret)
         with store.connection(write=False) as db:
-            granted = _authority().grant(db, row['user_id'])
+            granted = (account_feed_grant(db, row) if managed
+                       else _authority().grant(db, row['user_id']))
         scope = granted['grant'].get('scope')
         if scope is not None and not {item['device_id'] for item in targets} <= \
                 set(scope['targets']):
@@ -1300,8 +1447,8 @@ def create_maintenance_app(settings):
         prepared = _content().page_prepare(secret, value['parents'])
         document = prepared['document']
         files = _page_files(secret, document)
-        view = _page_view(row, document, targets, files,
-                          prepared.get('settings_version', 0))
+        view_builder = account_feed_view if managed else _page_view
+        view = view_builder(row, document, targets, files, prepared.get('settings_version', 0))
         identity = secrets.token_hex(32)
         digest = review_module.ticket_digest(document, targets, row['user_id'])
         expires = min(int(document['plan']['expires']), _now() + 15 * 60)
@@ -1315,21 +1462,23 @@ def create_maintenance_app(settings):
     @app.get('/api/page/review/<identity>', endpoint='service.page_review_get')
     @_guard
     def get_page_review(identity):
-        row = require(permission=permissions.CONTENT_PUBLISH, group=_authority().group_id)
+        managed = account_feed_enabled()
+        row = feed_session(permissions.CONTENT_PUBLISH)
         text(identity)
         with store.connection(write=False) as db:
             item = db.execute('SELECT * FROM reviews WHERE id=?', (identity,)).fetchone()
         if item is None:
             raise MaintenanceError('review_not_found', 404)
-        if item['user_id'] != row['user_id']:
+        if item['user_id'] != row['user_id'] or (managed and item['session_id'] != row['id']):
             raise MaintenanceError('review_scope_refused', 403)
         document = decode(bytes(item['body']))
         if document.get('version') != 2:
             raise MaintenanceError('review_kind_refused', 409)
         targets = _json_list(item['targets'])
-        secret = _content_secret(row)
+        secret = _content_secret(row, feed=managed)
         files = _page_files(secret, document)
-        view = _page_view(row, document, targets, files)
+        view_builder = account_feed_view if managed else _page_view
+        view = view_builder(row, document, targets, files)
         return jsonify(version=1, id=identity, state=item['state'], review=view,
                        expires=item['expires'])
 
@@ -1412,19 +1561,26 @@ def create_maintenance_app(settings):
             secret, value['expected_version'], value['enabled']))
         return jsonify(module)
 
+    @app.get('/api/feed/target-preview', endpoint='service.feed_target_preview')
     @app.get('/editor/pages/target-preview', endpoint='service.pages_preview')
     @_guard
     def pages_preview():
-        row = require(permission=permissions.CONTENT_EDIT, group=_authority().group_id)
+        feed_only = request.endpoint == 'service.feed_target_preview'
+        if feed_only and not app.config.get('MVP_FEED'):
+            abort(404)
+        row = (feed_session(permissions.CONTENT_EDIT) if feed_only
+               else require(permission=permissions.CONTENT_EDIT, group=_authority().group_id))
         device = request.args.get('device', '')
         target = request.args.get('target', '')
         revision = request.args.get('revision_sha256', '')
         preview = _content_page(row, lambda secret: _content().page_preview(
-            secret, device, target, revision))
+            secret, device, target, revision), feed=feed_only)
         preview = dict(preview, mode=target.split('-', 1)[0])
         content_origin = app.config['CONTENT_ORIGIN']
         maintenance_origin = app.config['MAINTENANCE_ORIGIN']
         feed = preview.get('feed_version') == 1
+        if feed_only and not feed:
+            raise MaintenanceError('feed_release_required', 409)
         response = current_app.make_response(render_template(
             'page_target_preview.html', preview=preview,
             asset_origin=maintenance_origin, media_origin=None if feed else content_origin))
@@ -1808,6 +1964,18 @@ def create_maintenance_app(settings):
     @app.get('/api/page/distribution', endpoint='service.page_distribution')
     @_guard
     def page_distribution():
+        if account_feed_enabled():
+            row = feed_session(permissions.CONTENT_PUBLISH, touch=False)
+            with store.connection(write=False) as db:
+                released = db.execute("""SELECT plan_id FROM reviews WHERE user_id=?
+                    AND state='committed' AND json_extract(CAST(body AS TEXT), '$.version')=2
+                    ORDER BY rowid DESC LIMIT 1""", (row['user_id'],)).fetchone()
+            if released is not None:
+                status = _content_page(row, lambda secret: _content().page_status(
+                    secret, released['plan_id']), feed=True)
+                return jsonify(version=1, activation=status['activation'])
+            if not row['trusted']:
+                return jsonify(version=1, activation=None)
         row = require(permission=permissions.CONTENT_PUBLISH, group=_authority().group_id,
                       touch=False)
         with store.connection(write=False) as db:
@@ -1830,18 +1998,101 @@ def create_maintenance_app(settings):
     @app.post('/api/page/publish', endpoint='service.page_publish')
     @_guard
     def page_publish():
-        # Browser-only Stage 6 signing is disabled: the shared interface is the
-        # native ticket/open/package/approve journey. The accepted v1
-        # /api/publish path below is unchanged.
-        raise MaintenanceError('native_approval_required', 409)
+        if not account_feed_enabled():
+            raise MaintenanceError('native_approval_required', 409)
+        account_feed_origin()
+        value = body()
+        fields(value, 'id confirm')
+        if value['confirm'] is not True:
+            raise MaintenanceError('explicit_publish_required', 400)
+        row = feed_session(permissions.CONTENT_PUBLISH)
+        identity = text(value['id'], 64)
+
+        def checked_review(db):
+            item = db.execute('SELECT * FROM reviews WHERE id=?', (identity,)).fetchone()
+            if item is None:
+                raise MaintenanceError('review_not_found', 404)
+            if item['user_id'] != row['user_id'] or item['session_id'] != row['id']:
+                raise MaintenanceError('review_scope_refused', 403)
+            if item['expires'] <= _now():
+                raise MaintenanceError('review_expired', 410)
+            live = _publication_session(db, item, _now(), account_feed=True)
+            account_feed_grant(db, live)
+            return item
+
+        def saved_signature(db, item):
+            # Multiple sessions can review the same immutable plan. They may
+            # only submit their own review and share the single commit nonce.
+            if item['approval'] is not None:
+                return item
+            return db.execute('''SELECT * FROM reviews WHERE plan_id=? AND user_id=?
+                AND state IN ('signed', 'committed') ORDER BY rowid LIMIT 1''',
+                (item['plan_id'], item['user_id'])).fetchone()
+
+        with store.connection(write=False) as db:
+            item = checked_review(db)
+            document = decode(bytes(item['body']))
+            targets = _json_list(item['targets'])
+            if document.get('version') != 2 or document['plan']['id'] != item['plan_id']:
+                raise MaintenanceError('review_kind_refused', 409)
+            digest = review_module.ticket_digest(document, targets, row['user_id'])
+            if not hmac.compare_digest(digest, item['digest']):
+                raise MaintenanceError('review_changed', 409)
+            signed = saved_signature(db, item)
+        plan = document['plan']
+        if signed is None:
+            def revalidate(secret):
+                current = _content().page_candidate(secret, plan['id'])
+                if current != document or _content().page_targets(secret) != targets:
+                    raise MaintenanceError('review_changed', 409)
+                account_feed_view(row, current, targets, _page_files(secret, current))
+
+            _content_page(row, revalidate, feed=True)
+            with store.connection() as db:
+                item = checked_review(db)
+                preexisting = saved_signature(db, item)
+                if preexisting is None:
+                    approval = _authority().sign_page_publication(
+                        db, row['user_id'], plan, targets, _now())
+                    receipt = _authority().sign_page_receipt(
+                        plan, approval['approval'], plan['policy_version'], secrets.token_hex(32), _now())
+                    db.execute("UPDATE reviews SET state='signed', approval=?, receipt=? WHERE id=?",
+                               (encode(approval), encode(receipt), identity))
+                    signed = db.execute('SELECT * FROM reviews WHERE id=?', (identity,)).fetchone()
+                else:
+                    signed = preexisting
+
+        approval = decode(bytes(signed['approval']))
+        receipt = decode(bytes(signed['receipt']))
+
+        def forward(secret):
+            with store.connection(write=False) as db:
+                checked_review(db)
+                grant = _authority().authorize_page_plan(db, row['user_id'], plan, targets, _now())
+                if grant['chain'] != approval['chain']:
+                    raise MaintenanceError('publication_policy_changed', 409)
+            return _content().page_approve(secret, plan['id'], approval['approval'],
+                                           approval['chain'], receipt['receipt'], receipt['acceptance_key'])
+
+        distribution = _content_page(row, forward, feed=True)['distribution']
+        with store.connection() as db:
+            committed = db.execute("SELECT 1 FROM reviews WHERE plan_id=? AND state='committed'",
+                                   (plan['id'],)).fetchone()
+            db.execute("UPDATE reviews SET state='committed', approval=?, receipt=?, commit_reference=? "
+                       "WHERE id=?", (signed['approval'], signed['receipt'], plan['id'], identity))
+            if committed is None:
+                store.audit(db, 'account_feed_published', row['user_id'], plan['id'])
+        return jsonify(version=1, state='committed', distribution=distribution)
 
     @app.get('/api/page/review/<identity>/status', endpoint='service.page_review_status')
     @_guard
     def page_review_status(identity):
-        row = require(trusted=False)
+        managed = account_feed_enabled()
+        row = feed_session(permissions.CONTENT_PUBLISH) if managed else require(trusted=False)
         with store.connection(write=False) as db:
             item = db.execute('SELECT * FROM reviews WHERE id=?', (identity,)).fetchone()
-        if item is None or item['user_id'] != row['user_id']:
+        if (item is None or item['user_id'] != row['user_id']
+                or (managed and item['session_id'] != row['id'])):
             raise MaintenanceError('review_not_found', 404)
         return jsonify(version=1, state=item['state'], commit=item['commit_reference'])
 

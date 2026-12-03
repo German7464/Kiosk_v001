@@ -96,6 +96,7 @@ def wizard(initial_root, caddy):
     confirm = tk.StringVar()
     media = tk.StringVar()
     logon = tk.BooleanVar(value=True)
+    account_publishing = tk.BooleanVar(value=False)
     status = tk.StringVar()
     texts = []
     controls = []
@@ -158,6 +159,12 @@ def wizard(initial_root, caddy):
     startup_option = widget(ttk.Checkbutton, 7, ('Запускать при входе в Windows', 'Start at Windows sign-in'), 1, variable=logon)
     controls.append(startup_option)
     advanced.append(startup_option)
+    account_option = widget(ttk.Checkbutton, 13,
+                            ('Публикация после входа. Ключи хранит сервер.',
+                             'Publish after signing in. The server holds the keys.'),
+                            1, variable=account_publishing)
+    controls.append(account_option)
+    advanced.append(account_option)
     show_settings = tk.BooleanVar()
 
     def settings():
@@ -187,7 +194,8 @@ def wizard(initial_root, caddy):
             status.set(tr('Введите одинаковый пароль длиной 12–128 символов.', 'Enter matching passwords of 12–128 characters.'))
             return
         values = dict(address=address.get(), group=group.get().strip(), password=password.get(),
-                      media_dir=media.get() or None, caddy=caddy)
+                      media_dir=media.get() or None, caddy=caddy,
+                      account_publishing=account_publishing.get())
         startup = logon.get()
         password.set('')
         confirm.set('')
@@ -271,8 +279,10 @@ def wizard(initial_root, caddy):
             existing = True
         if existing:
             startup_option.grid_remove()
+            account_option.grid_remove()
         elif show_settings.get():
             startup_option.grid()
+            account_option.grid()
 
     def results():
         nonlocal selected

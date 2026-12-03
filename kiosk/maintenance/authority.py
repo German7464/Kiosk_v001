@@ -201,7 +201,7 @@ class MaintenanceAuthority:
 
     # -- scoped enrollment ---------------------------------------------------
     def enroll(self, db, actor_user, target_user, *, role, groups, targets, permissions=None,
-               policy_envelope=None):
+               policy_envelope=None, feed_editor=False, renew_feed=False):
         """Administrator-only retained device enrollment within the actor's scope.
 
         The target account's key is created here and stays here. Only public
@@ -217,7 +217,8 @@ class MaintenanceAuthority:
         if not targets or len(targets) > MAX_SCOPE_TARGETS:
             raise MaintenanceError('scope_refused')
         permissions = sorted(set(permissions or ('publish',)))
-        if permissions != ['publish']:
+        allowed = ['edit', 'publish'] if feed_editor else ['publish']
+        if permissions != allowed or (feed_editor and role != 'user'):
             # Only publication authority is delegated to a display-verifiable grant.
             raise MaintenanceError('scope_refused')
         actor = self.grant(db, actor_user)
@@ -235,7 +236,7 @@ class MaintenanceAuthority:
             # The approval endpoint holds exactly one key per account; adding a
             # further same-account endpoint is the native device flow, not this one.
             raise MaintenanceError('self_enrollment_refused', 409)
-        if row['chain'] is not None:
+        if row['chain'] is not None and not (feed_editor and renew_feed):
             raise MaintenanceError('retained_enrollment_exists', 409)
         now = self.now()
         policy_envelope = policy_envelope or actor['policy']
@@ -247,8 +248,6 @@ class MaintenanceAuthority:
                      can_delegate=False,
                      scope=dict(version=1, groups=groups, targets=targets,
                                 permissions=permissions))
-        if target_user == actor_user:
-            raise MaintenanceError('self_enrollment_refused', 409)
         chain = a.signed(actor['key'], 'device', child)
         full = [actor['chain'][0], chain]
         grant, signer = a.permission(full, self.root, current, now)

@@ -269,13 +269,17 @@
 
     <article id="page-article" data-mvp-panel="feed">
       <h2>{% if config.MVP_FEED %}{{ ui("Publish feed", "Публикация ленты") }}{% else %}Page release{% endif %}</h2>
-      <p class="muted">{{ ui("The installed app checks the exact plan, screens and package. Review them there and confirm the signature.", "Установленное приложение проверяет точный план, экраны и пакет. Сверьте их и подтвердите подпись в приложении.") }}</p>
+      <p id="page-native-intro" class="muted">{{ ui("The installed app checks the exact plan, screens and package. Review them there and confirm the signature.", "Установленное приложение проверяет точный план, экраны и пакет. Сверьте их и подтвердите подпись в приложении.") }}</p>
       <p id="page-release-status" class="muted" role="status"></p>
+      <div id="account-feed-box" class="hidden">
+        <button id="account-feed-review" type="button">{{ ui("Review release", "Проверить выпуск") }}</button>
+        <div id="account-feed-plan" aria-live="polite"></div>
+      </div>
       <div id="page-native-box" class="hidden">
         <button id="page-native-ticket" type="button" disabled>{{ ui("Prepare release for review", "Подготовить выпуск к проверке") }}</button>
         <div id="native-ticket-view"></div>
       </div>
-      <details>
+      <details id="page-preview-panel">
         <summary>{{ ui("Optional preview", "Дополнительный предпросмотр") }}</summary>
         <p class="muted">{{ ui("This browser never signs.", "Подпись выполняется в установленном приложении.") }}</p>
         <div class="release-actions">
@@ -391,6 +395,16 @@
         <button type="submit">{{ ui("Request enrollment", "Запросить допуск") }}</button>
       </form>
       <div id="enroll-review"></div>
+      {% if config.MVP_FEED and config.MVP_ACCOUNT_PUBLISHING is sameas true %}
+      <section id="feed-publishers" class="hidden">
+        <h3>{{ ui("Who can publish the feed", "Кто может публиковать ленту") }}</h3>
+        <p>{{ ui("Allow an existing employee to publish to the connected screens after signing in.", "Разрешите сотруднику публиковать на подключённые экраны после входа.") }}</p>
+        <form id="feed-publisher-form">
+          <label>{{ ui("Employee account", "Логин сотрудника") }} <input name="user" required maxlength="64"></label>
+          <button type="submit">{{ ui("Allow publishing", "Разрешить публикацию") }}</button>
+        </form>
+      </section>
+      {% endif %}
       </div>
     </article>
   </div>

@@ -102,6 +102,8 @@ class LocalPublisher:
     def status(self, now):
         """Permission and expiry for maintenance warnings; fails closed when stale."""
         state,_=self._read()
+        if 'root_spki' not in state:
+            raise FileNotFoundError('publisher_grant_required')
         device=self._permission(state,now)
         return dict(device_id=state['device_id'],user_id=device['user_id'],role=device['role'],
                     group_id=state['group_id'],origin=state['origin'],

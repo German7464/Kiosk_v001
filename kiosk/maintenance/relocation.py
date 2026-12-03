@@ -157,6 +157,8 @@ def export_maintenance(store, secrets_dir, bundle_path, passphrase, *, now=None,
         memberships = [dict(row) for row in db.execute('SELECT * FROM memberships')]
         terminals = [dict(row) for row in db.execute('SELECT * FROM terminals')]
         keys = [dict(row) for row in db.execute('SELECT * FROM keys')]
+        account_feed_publishers = [row['user_id'] for row in db.execute(
+            'SELECT * FROM account_feed_publishers ORDER BY user_id')]
         reviews = [dict(row) for row in db.execute('SELECT * FROM reviews')]
         receipts = [dict(row) for row in db.execute('SELECT * FROM receipts')]
         schedule = db.execute('SELECT * FROM schedule WHERE singleton=1').fetchone()
@@ -183,6 +185,7 @@ def export_maintenance(store, secrets_dir, bundle_path, passphrase, *, now=None,
                    data=dict(users=users, grants=grants, teams=teams,
                              memberships=memberships, terminals=terminals,
                              keys=wrapped, reviews=reviews, receipts=receipts,
+                             account_feed_publishers=account_feed_publishers,
                              schedule=dict(schedule) if schedule else None,
                             recovery=dict(recovery) if recovery else None,
                             publisher_policy=dict(publisher_policy) if publisher_policy else None,
@@ -264,6 +267,8 @@ def import_maintenance(bundle_path, store, secrets_dir, passphrase, *, node, ori
             db.execute('INSERT INTO users VALUES (?,?,?,?,?,?,?,?)',
                        (row['id'], row['password_hash'], row['display_name'], row['role'],
                         row['blocked'], row['auth_epoch'], row['created'], row['updated']))
+        for user in data.get('account_feed_publishers', []):
+            db.execute('INSERT INTO account_feed_publishers VALUES (?)', (user,))
         for row in data['teams']:
             db.execute('INSERT INTO teams VALUES (?,?,?)', (row['id'], row['name'], row['created']))
         for row in data['memberships']:

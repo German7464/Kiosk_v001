@@ -86,6 +86,7 @@ def main():
     parser.add_argument('--installer', required=True, type=Path)
     parser.add_argument('--manifest', required=True, type=Path)
     parser.add_argument('--results', required=True, type=Path)
+    parser.add_argument('--account-publishing', action='store_true')
     args = parser.parse_args()
     # Do not let a test replace the user's installation of the same product.
     try:
@@ -131,7 +132,8 @@ def main():
 
         def prepare(group, password):
             subprocess.run([str(exe), 'site-prepare', *params, '--group', group, '--site-ip', address,
-                            '--content-port', content, '--maintenance-port', maintenance],
+                            '--content-port', content, '--maintenance-port', maintenance,
+                            *(['--account-publishing'] if args.account_publishing else [])],
                            env=dict(os.environ, KIOSK_MAINT_ADMIN_PASSWORD=password),
                            capture_output=True, check=True, timeout=100)
 
@@ -180,6 +182,10 @@ def main():
                    'X-CSRF-Token': csrf, 'Cookie': cookies}
         if status != 200 or json.loads(raw)['authenticated']:
             raise RuntimeError('Expected anonymous initial state.')
+        if json.loads(raw).get('account_feed_enabled', False) != args.account_publishing:
+            raise RuntimeError('Installed site reported a different account publishing mode.')
+        if args.account_publishing:
+            checks['account_publishing_opt_in'] = True
         for credentials, expected in ((secrets.token_urlsafe(24), 401), (password, 200)):
             status, _, raw = request(address, maintenance, context, '/api/login',
                                      value={'user': 'admin', 'password': credentials}, headers=headers)

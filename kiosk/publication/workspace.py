@@ -5,6 +5,7 @@ routes as part of saving here. No private publisher/authority key is stored here
 """
 from contextlib import contextmanager
 from collections import deque
+import re
 import secrets
 import sqlite3
 import time
@@ -24,6 +25,7 @@ MAX_OBJECT_BYTES = 32768
 MAX_WORKSPACE_BYTES = 256 * 1024 * 1024
 MAX_SETTINGS_BYTES = 8192
 STAGE_SECONDS = 15 * 60
+FEED_CREATE_REQUEST_ID = re.compile(r'[0-9a-f]{32}\Z')
 
 
 class WorkspaceError(ValueError):
@@ -54,6 +56,10 @@ class Workspace:
                     dependencies BLOB NOT NULL, ready INTEGER NOT NULL DEFAULT 0, published_version INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS revisions (id TEXT NOT NULL, version INTEGER NOT NULL, payload BLOB NOT NULL,
                     author TEXT NOT NULL, dependencies BLOB NOT NULL, PRIMARY KEY(id,version));
+                CREATE TABLE IF NOT EXISTS feed_create_requests (
+                    user_id TEXT NOT NULL, request_id TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                    post_id TEXT NOT NULL UNIQUE, version_number INTEGER NOT NULL,
+                    PRIMARY KEY(user_id,request_id));
                 CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, snapshot BLOB NOT NULL, approval BLOB, created INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, browser TEXT NOT NULL, document BLOB NOT NULL,
                     expires INTEGER NOT NULL, accepted BLOB, consumed INTEGER NOT NULL DEFAULT 0);
@@ -421,13 +427,16 @@ class Workspace:
     def save_page(self, secret, identity, expected_version, payload, dependencies):
         return self._save(secret, identity, expected_version, payload, dependencies, page=True)
 
-    def _save(self, secret, identity, expected_version, payload, dependencies, *, page, creator=None):
-        text(identity)
+    def _save(self, secret, identity, expected_version, payload, dependencies, *, page, creator=None,
+              request_id=None, validate_new_media=None):
+        if request_id is None:
+            text(identity)
         _exact_version(expected_version)
-        if not page:
+        if page:
+            if len(encode(payload)) > MAX_OBJECT_BYTES:
+                raise WorkspaceError('draft_limit', 413)
+        elif request_id is None:
             events.validate_payload(payload, WorkspaceError)
-        elif len(encode(payload)) > MAX_OBJECT_BYTES:
-            raise WorkspaceError('draft_limit', 413)
         if not isinstance(dependencies, dict) or len(dependencies)>100:
             raise WorkspaceError('dependency_limit')
         for name, version in dependencies.items():
@@ -447,6 +456,19 @@ class Workspace:
             self._require_active_write(db)
             self._edit_authority(device, object_kind)
             self._require_events(db, object_kind)
+            if request_id is not None:
+                payload_sha256 = sha(encode(payload))
+                recorded = db.execute(
+                    'SELECT payload_sha256,post_id,version_number FROM feed_create_requests '
+                    'WHERE user_id=? AND request_id=?', (device['user_id'], request_id)).fetchone()
+                if recorded is not None:
+                    if recorded['payload_sha256'] != payload_sha256:
+                        raise WorkspaceError('draft_request_conflict', 409)
+                    return dict(identity=recorded['post_id'], version_number=recorded['version_number'])
+                payload = dict(payload, author_name=None)
+                events.validate_payload(payload, WorkspaceError)
+                validate_new_media(db, device['user_id'], None, payload)
+                identity = self._next_feed_id(db)
             self._capacity(len(encode(payload))*2+16384)
             if db.execute('SELECT COUNT(*) FROM revisions').fetchone()[0]>=10000:
                 raise WorkspaceError('revision_capacity',507)
@@ -498,6 +520,10 @@ class Workspace:
                         invalidated.add(dependant)
                         pending.append(dependant)
             db.executemany('UPDATE objects SET ready=0 WHERE id=?', ((item,) for item in invalidated))
+            if request_id is not None:
+                db.execute('INSERT INTO feed_create_requests VALUES (?,?,?,?,?)',
+                           (device['user_id'], request_id, payload_sha256, identity, version))
+                return dict(identity=identity, version_number=version)
             return version
 
     def save_feed(self, secret, identity, expected_version, payload, public_name):
@@ -507,6 +533,25 @@ class Workspace:
             raise WorkspaceError('invalid_object_identity')
         return self._save(secret, identity, expected_version, dict(payload, author_name=None),
                           {}, page=False, creator=public_name)
+
+    def create_feed(self, secret, request_id, expected_version, payload, public_name, *, validate_media):
+        if not self.mvp_feed:
+            raise WorkspaceError('feed_unavailable', 404)
+        if (not isinstance(request_id, str) or not FEED_CREATE_REQUEST_ID.fullmatch(request_id)
+                or type(expected_version) is not int or expected_version != 0):
+            raise WorkspaceError('invalid_draft_request')
+        return self._save(secret, None, expected_version, payload, {}, page=False, creator=public_name,
+                          request_id=request_id, validate_new_media=validate_media)
+
+    @staticmethod
+    def _next_feed_id(db):
+        # Keep IDs compatible with Events, including installations with imported posts.
+        used = {int(row['id']) for row in db.execute('SELECT id FROM objects UNION SELECT id FROM revisions')
+                if pages.EVENT_ID.fullmatch(row['id']) and int(row['id']) <= 2**31 - 1}
+        candidate = max(used, default=0) + 1
+        if candidate > 2**31 - 1:
+            candidate = next(number for number in range(1, len(used) + 2) if number not in used)
+        return str(candidate)
 
     @staticmethod
     def _feed_event_pins(db):

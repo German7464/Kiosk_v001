@@ -2,6 +2,7 @@ let csrf = document.body.dataset.csrf;
 const state = {
   drafts: [], settings: null, review: null, user: null, permissions: [], selections: {},
   connection: null, pollTimer: 0, authenticated: false, pagePublish: false,
+  accountFeedPublish: false,
   pagesEditor: false, pageReview: null, pageTicket: null, pagesTicket: null,
 };
 
@@ -502,6 +503,8 @@ function updatePageControls() {
   if (state.pagePublish !== true) {
     status.textContent = uiText('Sign in as a publisher on a trusted device in this group.',
       'Войдите как издатель этой группы на доверенном устройстве.');
+  } else if (state.accountFeedPublish) {
+    status.textContent = '';
   } else if (!profile) {
     status.textContent = uiText('Open Publication in the installed app to sign a release.',
       'Откройте раздел публикации в установленном приложении, чтобы подписать выпуск.');
@@ -513,7 +516,10 @@ function updatePageControls() {
   } else {
     status.textContent = '';
   }
-  setVisible('page-native-box', state.pagePublish === true && profile);
+  setVisible('page-native-intro', !state.accountFeedPublish);
+  setVisible('page-preview-panel', !state.accountFeedPublish);
+  setVisible('account-feed-box', state.accountFeedPublish);
+  setVisible('page-native-box', state.pagePublish === true && profile && !state.accountFeedPublish);
   setVisible('page-distribution', state.pagePublish === true);
   if (state.pagePublish !== true) clearPageRelease();
 }
@@ -746,6 +752,8 @@ function clearPageRelease() {
   state.pageReview = null;
   state.pageTicket = null;
   el('page-review-view').replaceChildren();
+  el('account-feed-plan').replaceChildren();
+  el('account-feed-review').disabled = false;
   el('native-ticket-view').replaceChildren();
   setVisible('page-native-box', false);
 }
@@ -903,7 +911,9 @@ async function refresh() {
   state.user = data.user || null;
   state.permissions = data.permissions || [];
   state.authenticated = data.authenticated === true;
-  state.pagePublish = data.page_publish === true;
+  if (state.accountFeedPublish !== (data.account_feed_publish === true)) clearPageRelease();
+  state.accountFeedPublish = data.account_feed_publish === true;
+  state.pagePublish = data.page_publish === true || state.accountFeedPublish;
   state.pagesEditor = data.pages_editor === true;
   setVisible('diagnostics-link', data.diagnostics === true);
   if (typeof window.refreshDeviceAccess === 'function') window.refreshDeviceAccess(data);
@@ -949,13 +959,15 @@ async function refresh() {
   setVisible('lock-panel', false);
   setVisible('workspace', true);
   renderAdminAccess(Boolean(data.admin));
+  setVisible('feed-publishers', Boolean(data.trusted && data.admin));
   if (data.software_update) {
     showSoftwareRelease().catch((error) => {
       el('software-release-state').textContent = error.message;
     });
   }
   el('who').textContent = `${data.user.id} (${data.user.role})`;
-  el('trust').textContent = data.trusted ?
+  el('trust').textContent = state.accountFeedPublish && !data.trusted ?
+    uiText('You can edit posts and publish the feed.', 'Вы можете готовить посты и публиковать ленту.') : data.trusted ?
     uiText('Trusted session: exact review, Publish and retained enrollment are available.',
       'Доверенный сеанс. Доступные действия зависят от прав вашей учётной записи.') :
     uiText('Temporary session: publish and retained enrollment need approval from a trusted session.',
@@ -1293,6 +1305,96 @@ el('page-review').addEventListener('click', async () => {
 });
 
 el('page-distribution-refresh').addEventListener('click', loadPageDistribution);
+
+const accountFeedErrors = {
+  review_expired: ['Review the release again. The previous review expired.', 'Проверьте выпуск снова. Время подтверждения истекло.'],
+  review_changed: ['The release changed. Review it again.', 'Выпуск изменился. Проверьте его снова.'],
+  prepared_revision_changed: ['The feed changed. Review the current release.', 'Лента изменилась. Проверьте текущий выпуск.'],
+  prepared_targets_changed: ['The screens changed. Review the current release.', 'Список экранов изменился. Проверьте текущий выпуск.'],
+  publisher_parent_conflict: ['Another release was published. Review the current feed.', 'Уже опубликован другой выпуск. Проверьте текущую ленту.'],
+  feed_release_required: ['Connect feed screens before publishing.', 'Перед публикацией подключите экраны к ленте.'],
+  feed_release_includes_unrelated_pages: ['There are ready changes outside the feed. Review them in the installed publication window.', 'Есть готовые изменения вне ленты. Проверьте их в установленном окне публикации.'],
+  publication_targets_outside_scope: ['Ask an administrator to check access to the selected screens.', 'Попросите администратора проверить доступ к выбранным экранам.'],
+  permission_required: ['Ask an administrator to allow publishing.', 'Попросите администратора разрешить публикацию.'],
+};
+
+function accountFeedError(error) {
+  if (Object.hasOwn(accountFeedErrors, error.message)) return uiText(...accountFeedErrors[error.message]);
+  return `${uiText('Could not complete the action. Try again.', 'Не удалось выполнить действие. Повторите попытку.')} (${error.message})`;
+}
+
+el('account-feed-review').addEventListener('click', async event => {
+  if (!state.accountFeedPublish) return;
+  const epoch = pageReleaseEpoch;
+  const review = event.currentTarget;
+  const plan = el('account-feed-plan');
+  review.disabled = true;
+  plan.textContent = uiText('Preparing the release…', 'Готовим выпуск…');
+  try {
+    const result = await api('/api/page/review', {parents: []});
+    if (epoch !== pageReleaseEpoch) return;
+    plan.replaceChildren();
+    detail(plan, uiText('Posts in this release', 'Посты в выпуске'), result.review.feed_titles.length);
+    const posts = document.createElement('ul');
+    for (const title of result.review.feed_titles) line(posts, title);
+    plan.appendChild(posts);
+    detail(plan, uiText('Screens', 'Экраны'), result.review.targets.length);
+    const targets = document.createElement('ul');
+    for (const target of result.review.targets) {
+      const mode = target.mode === 'tv' ? uiText('TV', 'ТВ') : uiText('Kiosk', 'Киоск');
+      line(targets, `${mode} · ${target.profile_id} · ${target.device_id}`);
+    }
+    plan.appendChild(targets);
+    const publish = document.createElement('button');
+    publish.type = 'button';
+    publish.textContent = uiText('Publish', 'Опубликовать');
+    const feedback = document.createElement('p');
+    feedback.setAttribute('role', 'status');
+    plan.append(publish, feedback);
+    publish.addEventListener('click', async () => {
+      if (epoch !== pageReleaseEpoch || review.disabled || publish.disabled) return;
+      publish.disabled = true;
+      review.disabled = true;
+      feedback.textContent = uiText('Signing and sending the release…', 'Подписываем и отправляем выпуск…');
+      try {
+        const done = await api('/api/page/publish', {id: result.id, confirm: true});
+        if (epoch !== pageReleaseEpoch) return;
+        publish.remove();
+        feedback.textContent = uiText(`Release ${done.distribution.generation} signed and sent.`,
+          `Выпуск ${done.distribution.generation} подписан и отправлен.`);
+        void loadPageDistribution();
+      } catch (error) {
+        if (epoch !== pageReleaseEpoch) return;
+        feedback.textContent = accountFeedError(error);
+        publish.disabled = false;
+      } finally {
+        if (epoch === pageReleaseEpoch) review.disabled = false;
+      }
+    });
+  } catch (error) {
+    if (epoch === pageReleaseEpoch) plan.textContent = accountFeedError(error);
+  } finally {
+    if (epoch === pageReleaseEpoch) review.disabled = false;
+  }
+});
+
+el('feed-publisher-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  try {
+    const result = await api('/api/feed/publishers', {user: form.elements.user.value.trim(), confirm: true});
+    message(uiText(`${result.user} can now publish after signing in.`,
+      `${result.user} теперь может публиковать после входа.`));
+    form.reset();
+  } catch (error) {
+    message(accountFeedError(error));
+  } finally {
+    submit.disabled = false;
+  }
+});
+
 document.addEventListener('visibilitychange', () => {
   clearTimeout(pageDistributionTimeout);
   pageDistributionTimeout = 0;

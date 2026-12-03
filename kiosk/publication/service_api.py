@@ -367,10 +367,18 @@ def feed_targets():
 @guarded
 def feed_save():
     value, _ = body()
-    fields(value, 'secret identity expected_version payload public_name')
+    creating = 'request_id' in value
+    fields(value, 'secret identity expected_version payload public_name' +
+           (' request_id' if creating else ''))
     uploads = feed_uploads()
     if not isinstance(value['payload'], dict) or not isinstance(value['public_name'], str):
         raise WorkspaceError('feed_draft_refused')
+    if creating:
+        if value['identity'] is not None:
+            raise WorkspaceError('invalid_draft_request')
+        return jsonify(store().create_feed(
+            value['secret'], value['request_id'], value['expected_version'], value['payload'],
+            value['public_name'], validate_media=uploads.validate_draft_media))
     uploads.validate_media(value['secret'], value['identity'], value['payload'])
     number = store().save_feed(value['secret'], value['identity'], value['expected_version'],
                                value['payload'], value['public_name'])

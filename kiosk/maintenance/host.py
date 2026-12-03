@@ -613,6 +613,8 @@ def _main(argv=None):
     parser.add_argument('--content-port', type=int, default=29543)
     parser.add_argument('--maintenance-port', type=int, default=29553)
     parser.add_argument('--media-dir', type=Path)
+    parser.add_argument('--account-publishing', action='store_true',
+                        help='For a new site, allow publication with keys held by Maintenance')
     parser.add_argument('--mode', choices=('combined', 'separated'), default='combined')
     parser.add_argument('--content-origin')
     parser.add_argument('--maintenance-origin')
@@ -817,7 +819,8 @@ def _main(argv=None):
             parser.error('--group and --site-ip are required')
         site_setup.prepare_site(args.root, address=args.site_ip, group=args.group,
                                 password=os.environ.get(args.admin_password_env, ''), caddy=caddy,
-                                ports=(args.content_port, args.maintenance_port), media_dir=args.media_dir)
+                                ports=(args.content_port, args.maintenance_port), media_dir=args.media_dir,
+                                account_publishing=args.account_publishing)
         _emit(args, {'state': 'configured'})
         return 0
 
