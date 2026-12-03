@@ -1,6 +1,7 @@
 """Install the exact candidate into a new local fixture and verify strict HTTPS."""
 
 import argparse
+from contextlib import closing
 import ctypes
 from ctypes import wintypes
 import hashlib
@@ -34,7 +35,7 @@ def isolated_ports():
 
 
 def request(name, port, context, path, *, value=None, headers=None):
-    with http.client.HTTPSConnection(name, int(port), context=context, timeout=4) as connection:
+    with closing(http.client.HTTPSConnection(name, int(port), context=context, timeout=4)) as connection:
         # Keep the original HTTPS name for verification and change only routing.
         connection._create_connection = lambda _, timeout, source_address: socket.create_connection(
             ('127.0.0.1', int(port)), timeout, source_address)
@@ -161,26 +162,29 @@ def main():
         process = start()
         wait_healthy(process)
         checks['both_https_ready'] = True
-        for hostname, trust, name in ((address, ssl.create_default_context(), 'untrusted_ca_refused'),
-                                      ('127.0.0.1', context, 'wrong_name_refused')):
+        for hostname, trust, name, rejection in (
+            (address, ssl.create_default_context(), 'untrusted_ca_refused', ssl.SSLCertVerificationError),
+            ('127.0.0.1', context, 'wrong_name_refused', ssl.SSLError),
+        ):
             try:
                 request(hostname, maintenance, trust, '/api/health')
-            except ssl.SSLCertVerificationError:
+            except rejection:
                 checks[name] = True
             else:
                 raise RuntimeError(name + ' check failed.')
 
         status, response_headers, raw = request(address, maintenance, context, '/api/state')
         csrf = json.loads(raw)['csrf']
+        cookies = '; '.join(item.split(';', 1)[0] for item in response_headers.get_all('Set-Cookie', []))
         headers = {'Content-Type': 'application/json', 'Origin': f'https://{address}:{maintenance}',
-                   'X-CSRF-Token': csrf, 'Cookie': response_headers['Set-Cookie'].split(';', 1)[0]}
+                   'X-CSRF-Token': csrf, 'Cookie': cookies}
         if status != 200 or json.loads(raw)['authenticated']:
             raise RuntimeError('Expected anonymous initial state.')
         for credentials, expected in ((secrets.token_urlsafe(24), 401), (password, 200)):
             status, _, raw = request(address, maintenance, context, '/api/login',
                                      value={'user': 'admin', 'password': credentials}, headers=headers)
-            if status != expected:
-                raise RuntimeError('The installed login check failed.')
+            if status != expected or (expected == 200 and not json.loads(raw)['authenticated']):
+                raise RuntimeError(f'The installed login check returned HTTP {status}, expected {expected}.')
         checks['login_and_wrong_password'] = True
         status, _, markup = request(address, maintenance, context, '/?kiosk_app=publication-v1')
         if status != 200 or b'id="device-access-code"' not in markup or b'id="feed-draft"' not in markup:
@@ -203,7 +207,7 @@ def main():
             raise RuntimeError('Site restart changed the installation identity.')
         checks['forced_stop_and_restart_preserved_identity'] = True
         report['result'] = 'PASS'
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
         report.update(result='FAIL', error_type=type(error).__name__)
         raise
     finally:

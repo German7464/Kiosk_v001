@@ -4,7 +4,12 @@
 
 Owner-selected work starts from `719a664` (`mvp-ready-2026-12-03`) in the same checkout. The accepted installation and original kit remain the rollback point. The new Windows entry packages the two Windows roles together and uses the existing Android v15, native renderer, TLS, pairing and signing contracts. [Workflow, design references, verification and rollback](MVP_AUTOMATION.md) · [Russian quick start](MVP_AUTOMATION_START_RU.md) · [Russian publisher setup](MVP_AUTOMATION_PUBLISHER_RU.md).
 
-Candidate results and artifacts are stored under `logs/mvp-automation/`. The retained PC4/PC5 installations are outside this run. The acceptance below belongs to the tagged MVP and keeps its original artifact and environment bounds.
+Candidate `3.0.19-automation.1` was packaged from `64800f6805aaeb101c46a760d3f510e592a8d4e1`. [Installer kit](../logs/mvp-automation/kit-final/Kiosk-MVP-3.0.19-automation.1.zip) · [SHA-256 and component manifests](../logs/mvp-automation/kit-final/verified.json). The kit SHA-256 is `fba1b3de40b71641770a593306126087598fc0ca4cdf6f2fea58fe657a2acae2`.
+
+- The exact installer passed on the notebook with Windows 11 x64 build 26300. It verified 2,205 installed file hashes, opened the Kiosk, setup and Connect windows, and passed strict HTTPS, login rejection and acceptance, duplicate start refusal, and recovery after process termination. The fixture was uninstalled. [Installed test](../logs/mvp-automation/installed-pass/results.json)
+- The new host started on a separate site provisioned by the exact accepted 3.0.19 host. It retained the existing password, placement, six configuration and trust file hashes and the legacy startup policy. [Retained-layout fixture](../logs/mvp-automation/legacy-state/results.json)
+- The full notebook regression ran 888 Python tests with 869 passing and 19 skipped. The exact final setup and subnet source rerun passed nine Python tests and six Node checks. [Full source log](../logs/mvp-automation/final-regression/python.log) · [Final focused result](../logs/mvp-automation/final-source/results.json) · [APK signature and accepted members](../logs/mvp-automation/independent/verified-accepted-kit.json)
+- Current-candidate Windows 10, UAC/firewall and reboot qualification, installed native approval, two device receipts and physical frames after a subnet move are pending. Stock lab preflight reported PC4 and PC5 powered off. The retained installations were outside this run. The acceptance below belongs to the tagged MVP. [Read-only lab preflight](../logs/mvp-automation/independent/readiness/results.json)
 
 ## Active checkout
 
