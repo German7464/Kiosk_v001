@@ -40,12 +40,18 @@ def service_sid():
     return match.group().decode("ascii")
 
 
+def current_user_sid():
+    output = hidden_run(["whoami.exe", "/user", "/fo", "csv", "/nh"])
+    user = output.decode("utf-8", errors="replace").strip().split(",")[-1].strip('"')
+    if not re.fullmatch(r"S-1-(?:\d+-)+\d+", user):
+        raise RuntimeError("Cannot determine the current Windows identity.")
+    return user
+
+
 def protect_storage(storage, include_service=False):
     if os.name != "nt":
         raise RuntimeError("Installed storage currently requires Windows.")
-    user = hidden_run(["whoami.exe", "/user", "/fo", "csv", "/nh"]).decode("utf-8", errors="replace").strip().split(",")[-1].strip('"')
-    if not user.startswith("S-1-"):
-        raise RuntimeError("Cannot determine the current Windows identity.")
+    user = current_user_sid()
     from kiosk.launcher.storage import safe_local_path
 
     api = ctypes.WinDLL("advapi32", use_last_error=True)

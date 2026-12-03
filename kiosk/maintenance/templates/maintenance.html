@@ -73,13 +73,25 @@
     <strong id="who"></strong>
     <button id="lock">{{ ui("Lock", "Заблокировать") }}</button>
     <button id="switch">{{ ui("Switch user", "Сменить пользователя") }}</button>
-    <button id="rotate">{{ ui("Rotate session secret", "Обновить ключ сеанса") }}</button>
     <button id="logout">{{ ui("Sign out", "Выйти") }}</button>
-    <button id="terminate-all">{{ ui("Terminate my sessions on this terminal", "Завершить мои сеансы на устройстве") }}</button>
     <a id="diagnostics-link" class="hidden" href="/diagnostics">{{ ui("Diagnostics", "Диагностика") }}</a>
   </nav>
-  <p id="trust" class="muted"></p>
-  <p id="rights" class="muted"></p>
+  {% if config.MVP_FEED %}
+  <nav id="mvp-workspace-nav" class="row workspace-nav" aria-label="Kiosk">
+    <button id="mvp-area-feed" type="button" aria-controls="feed-article page-article feed-inbox" aria-pressed="true">{{ ui("Feed", "Лента") }}</button>
+    <button id="mvp-area-screens" type="button" aria-controls="connections-article" aria-pressed="false">{{ ui("Screens and access", "Экраны и доступ") }}</button>
+    <button id="mvp-area-settings" type="button" aria-controls="maintenance-article admin-article" aria-pressed="false">{{ ui("Settings", "Настройки") }}</button>
+  </nav>
+  <details class="workspace-options">
+    <summary>{{ ui("Session details", "Сведения о сеансе") }}</summary>
+  {% endif %}
+    <p id="trust" class="muted"></p>
+    <p id="rights" class="muted"></p>
+    <div class="row">
+      <button id="rotate">{{ ui("Rotate session secret", "Обновить ключ сеанса") }}</button>
+      <button id="terminate-all">{{ ui("Terminate my sessions on this terminal", "Завершить мои сеансы на устройстве") }}</button>
+    </div>
+  {% if config.MVP_FEED %}</details>{% endif %}
 
   <article id="software-updates" class="hidden" aria-labelledby="software-updates-title">
     <h2 id="software-updates-title">Updates</h2>
@@ -114,38 +126,50 @@
     <button id="software-cancel" class="hidden" type="button">Stop rollout</button>
   </article>
 
-  <div class="grid">
-    <article id="connections-article">
-      <h2>Sessions and connections</h2>
-      <ul id="sessions"></ul>
+  <div class="grid" id="workspace-grid">
+    <article id="connections-article" data-mvp-panel="screens">
+      <h2>{{ ui("Screens and access", "Экраны и доступ") }}</h2>
       <section id="device-access-profile">
-        <h3>Sign-in approvals and saved access</h3>
+        <h3>{{ ui("Connect a screen or approve a sign-in", "Подключить экран или подтвердить вход") }}</h3>
+        <p id="device-access-trusted-note" class="muted hidden">{{ ui("Use a trusted Kiosk session to approve a request.", "Подтвердите запрос из доверенного сеанса Kiosk.") }}</p>
         <form id="device-access-review">
-          <label>Kiosk connection or sign-in code <input name="code" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
-          <button type="submit">Review Kiosk request</button>
+          <label>{{ ui("Code shown on the other device", "Код с другого устройства") }}
+            <input id="device-access-code" name="code" maxlength="32" autocomplete="off" autocapitalize="characters"
+                   spellcheck="false" required{% if config.MVP_FEED %} placeholder="XXX-XXX" aria-describedby="device-access-code-hint"{% endif %}>
+          </label>
+          {% if config.MVP_FEED %}<small id="device-access-code-hint" class="muted">{{ ui("Enter the code or scan the QR using Kiosk on your phone.", "Введите код или отсканируйте QR в Kiosk на телефоне.") }}</small>{% endif %}
+          <button type="submit">{{ ui("Check code", "Проверить код") }}</button>
         </form>
-        <a id="device-access-scan" class="hidden button-link" href="kiosk://device-access/scan">Scan QR in Kiosk</a>
-        <div id="device-access-decision"></div>
-        <button id="device-access-show-grants" type="button">Manage saved sign-ins</button>
-        <button id="device-access-forget" class="hidden" type="button">Forget sign-in on this device</button>
+        <a id="device-access-scan" class="hidden button-link" href="kiosk://device-access/scan">{{ ui("Scan QR in Kiosk", "Сканировать QR") }}</a>
+        <div id="device-access-decision" aria-live="polite"></div>
+        {% if config.MVP_FEED %}<details class="workspace-options">
+          <summary>{{ ui("Saved sign-ins", "Сохранённые входы") }}</summary>
+        {% endif %}
+        <button id="device-access-show-grants" type="button">{{ ui("Manage saved sign-ins", "Управлять сохранёнными входами") }}</button>
+        <button id="device-access-forget" class="hidden" type="button">{{ ui("Forget sign-in on this device", "Забыть вход на этом устройстве") }}</button>
         <ul id="device-access-grants"></ul>
+        {% if config.MVP_FEED %}</details>{% endif %}
       </section>
-      <h3>Approve a connection</h3>
-      <p class="muted">Enter the manual code shown on the requesting browser, review what it is bound to,
-        then approve it once.</p>
+      {% if config.MVP_FEED %}<details class="workspace-options">
+        <summary>{{ ui("Browser sessions and connections", "Сеансы и подключения браузера") }}</summary>
+      {% endif %}
+      <ul id="sessions"></ul>
+      <h3>{{ ui("Approve a browser connection", "Подтвердить подключение браузера") }}</h3>
+      <p class="muted">{{ ui("Check the code from the requesting browser before approving its connection.", "Перед подтверждением подключения проверьте код с запрашивающего браузера.") }}</p>
       <form id="review-connection-form">
-        <label>Manual code <input name="code" maxlength="8" required autocomplete="off"></label>
-        <button type="submit">Review request</button>
+        <label>{{ ui("Browser code", "Код браузера") }} <input name="code" maxlength="8" required autocomplete="off"></label>
+        <button type="submit">{{ ui("Review request", "Проверить запрос") }}</button>
       </form>
       <div id="connection-review"></div>
-      <h3>Connect this browser</h3>
-      <p class="muted">An untrusted browser asks an already trusted session for one single-use approval.</p>
-      <button id="start-login">Request approval for this browser</button>
+      <h3>{{ ui("Connect this browser", "Подключить этот браузер") }}</h3>
+      <p class="muted">{{ ui("This browser requests one approval from a trusted session.", "Этот браузер запрашивает разовое подтверждение из доверенного сеанса.") }}</p>
+      <button id="start-login">{{ ui("Request approval for this browser", "Запросить подтверждение для браузера") }}</button>
       <div id="connection"></div>
       <div id="pending-box" class="hidden">
-        <h3>Pending requests</h3>
+        <h3>{{ ui("Pending requests", "Запросы на подтверждение") }}</h3>
         <ul id="pending"></ul>
       </div>
+      {% if config.MVP_FEED %}</details>{% endif %}
     </article>
 
     <article id="publish-article">
@@ -178,89 +202,97 @@
       <div id="review-view"></div>
     </article>
 
+    {% if config.MVP_FEED %}<details id="mvp-pages-panel" class="workspace-options hidden" data-mvp-panel="settings">
+      <summary>{{ ui("Pages editor", "Редактор страниц") }}</summary>
+    {% endif %}
     <article id="pages-article">
-      <h2>Pages</h2>
+      <h2>{{ ui("Pages", "Страницы") }}</h2>
       <p class="muted">Staff and administrators use the same Pages editor, target preview and
         session. The server decides which objects each account may change; this browser never
         signs or publishes.</p>
       <p id="pages-status" class="muted" role="status"></p>
       <div class="release-actions">
         <a id="pages-open" class="button-link" href="/pages" role="button"
-           aria-disabled="true" tabindex="-1">Open shared Pages editor</a>
+           aria-disabled="true" tabindex="-1">{{ ui("Open shared Pages editor", "Открыть редактор страниц") }}</a>
       </div>
       <div id="pages-device-box" class="hidden">
         <p class="muted">Device-only enrollment: prepare a one-use link, then click it yourself.
           The in-app host verifies this device and opens the same Pages editor in this WebView.</p>
-        <button id="pages-device-ticket" type="button" disabled>Prepare Pages editor on this device</button>
+        <button id="pages-device-ticket" type="button" disabled>{{ ui("Prepare Pages editor on this device", "Подготовить редактор на этом устройстве") }}</button>
         <div id="pages-device-view"></div>
       </div>
       <p class="muted">The existing Pages library is reused. Working drafts do not change what is
         displayed until a verified release is approved on this device.</p>
     </article>
+    {% if config.MVP_FEED %}</details>{% endif %}
 
     {% if config.MVP_FEED %}
-    <article id="feed-article" class="hidden">
+    <article id="feed-article" class="hidden" data-mvp-panel="feed">
       <h2>{{ ui("Feed", "Лента") }}</h2>
-      <button id="feed-configure" class="hidden" type="button">{{ ui("Connect screens to the feed", "Подключить экраны к ленте") }}</button>
+      <form id="feed-draft">
+        <label>{{ ui("Title", "Заголовок") }} <input name="title" maxlength="300" required></label>
+        <label>{{ ui("Text", "Текст") }} <textarea name="description" rows="5" maxlength="16384"></textarea></label>
+        <label>{{ ui("Up to three JPG/PNG images or one MP4", "До трёх JPG/PNG или один MP4") }} <input name="media" type="file" accept=".jpg,.jpeg,.png,.mp4" multiple>
+        </label>
+        <div id="feed-media"></div>
+        <details class="workspace-options">
+          <summary>{{ ui("Tags and order", "Теги и порядок") }}</summary>
+          <label>{{ ui("Tags separated by commas", "Теги через запятую") }} <input name="tags" maxlength="4096"></label>
+          <label>{{ ui("Order", "Порядок") }} <input name="order" type="number" min="-100000" max="100000" value="0" required></label>
+        </details>
+        <div class="row post-actions">
+          <button class="quiet-button" type="submit">{{ ui("Save draft", "Сохранить черновик") }}</button>
+          <button id="feed-ready" type="submit">{{ ui("Save and mark ready", "Сохранить и отметить готовым") }}</button>
+          <button class="quiet-button" id="feed-new" type="reset">{{ ui("New post", "Новый пост") }}</button>
+        </div>
+      </form>
+      <p id="feed-state" role="status"></p>
+      <div class="row">
+        <button class="quiet-button" id="feed-load" type="button">{{ ui("Show drafts", "Показать черновики") }}</button>
+        <button class="quiet-button" id="feed-preview-targets" type="button">{{ ui("Preview screens", "Предпросмотр экранов") }}</button>
+      </div>
+      <ol id="feed-posts"></ol>
+      <ul id="feed-targets"></ul>
+      <button id="feed-configure" class="hidden quiet-button" type="button">{{ ui("Connect screens to the feed", "Подключить экраны к ленте") }}</button>
       <div id="feed-configure-confirmation" hidden>
         <p>{{ ui("Assign the feed to eligible screens? The display changes after you confirm a release.", "Назначить одну ленту подходящим экранам? Показ изменится только после подтверждения выпуска.") }}</p>
         <button id="feed-configure-apply" type="button">{{ ui("Connect", "Подключить") }}</button>
         <button id="feed-configure-cancel" type="button">{{ ui("Cancel", "Отмена") }}</button>
       </div>
-      <button id="feed-load" type="button">{{ ui("Show drafts", "Показать черновики") }}</button>
-      <ol id="feed-posts"></ol>
-      <form id="feed-draft">
-        <label>{{ ui("Title", "Заголовок") }} <input name="title" maxlength="300" required></label>
-        <label>{{ ui("Text", "Текст") }} <textarea name="description" rows="5" maxlength="16384"></textarea></label>
-        <label>{{ ui("Tags separated by commas", "Теги через запятую") }} <input name="tags" maxlength="4096"></label>
-        <label>{{ ui("Order", "Порядок") }} <input name="order" type="number" min="-100000" max="100000" value="0" required></label>
-        <label>{{ ui("Up to three JPG/PNG images or one MP4", "До трёх JPG/PNG или один MP4") }} <input name="media" type="file" accept=".jpg,.jpeg,.png,.mp4" multiple>
-        </label>
-        <div id="feed-media"></div>
-        <div class="row">
-          <button type="submit">{{ ui("Save draft", "Сохранить черновик") }}</button>
-          <button id="feed-ready" type="button" disabled>{{ ui("Mark ready", "Отметить готовым") }}</button>
-          <button id="feed-new" type="reset">{{ ui("New post", "Новый пост") }}</button>
-        </div>
-      </form>
-      <p id="feed-state" role="status"></p>
-      <button id="feed-preview-targets" type="button">{{ ui("Preview screens", "Предпросмотр экранов") }}</button>
-      <ul id="feed-targets"></ul>
     </article>
-    <article id="feed-inbox" class="hidden">
+    <article id="feed-inbox" class="hidden" data-mvp-panel="feed">
       <h2>{{ ui("Visitor messages", "Сообщения посетителей") }}</h2>
       <button id="feed-inbox-load" type="button">{{ ui("Show messages", "Показать сообщения") }}</button>
       <ul id="feed-inbox-list"></ul>
     </article>
     {% endif %}
 
-    <article id="page-article">
+    <article id="page-article" data-mvp-panel="feed">
       <h2>{% if config.MVP_FEED %}{{ ui("Publish feed", "Публикация ленты") }}{% else %}Page release{% endif %}</h2>
-      <p class="muted">Hosted preview is optional. The built-in native reviewer independently verifies the exact
-        frozen plan and package and signs only after an explicit local confirmation. Staff and administrators use the same review;
-        the server enables it only for an active trusted session with current-group
-        <code>content.publish</code>. This browser never signs.</p>
+      <p class="muted">{{ ui("The installed app checks the exact plan, screens and package. Review them there and confirm the signature.", "Установленное приложение проверяет точный план, экраны и пакет. Сверьте их и подтвердите подпись в приложении.") }}</p>
       <p id="page-release-status" class="muted" role="status"></p>
-      <div class="release-actions">
-        <button id="page-review" type="button" disabled>{{ ui("Review exact page release", "Проверить выпуск") }}</button>
-      </div>
-      <div id="page-review-view"></div>
       <div id="page-native-box" class="hidden">
-        <h3>{{ ui("Native review", "Проверка в приложении") }}</h3>
-        <p class="muted">Prepare the exact handoff, then click its link yourself. Nothing is signed
-          here and the page never opens the native reviewer automatically.</p>
-        <button id="page-native-ticket" type="button" disabled>{{ ui("Prepare native review", "Подготовить проверку") }}</button>
+        <button id="page-native-ticket" type="button" disabled>{{ ui("Prepare release for review", "Подготовить выпуск к проверке") }}</button>
         <div id="native-ticket-view"></div>
       </div>
+      <details>
+        <summary>{{ ui("Optional preview", "Дополнительный предпросмотр") }}</summary>
+        <p class="muted">{{ ui("This browser never signs.", "Подпись выполняется в установленном приложении.") }}</p>
+        <div class="release-actions">
+          <button id="page-review" type="button" disabled>{{ ui("Review exact page release", "Предпросмотр выпуска") }}</button>
+        </div>
+        <div id="page-review-view"></div>
+      </details>
       <section id="page-distribution" class="hidden" aria-labelledby="page-distribution-title">
-        <h3 id="page-distribution-title">{{ ui("My latest page release delivery", "Доставка моего последнего выпуска") }}</h3>
+        <h3 id="page-distribution-title">{{ ui("Delivery of my latest release", "Доставка моего последнего выпуска") }}</h3>
+        <p class="muted">{{ ui("Activation comes from the screen application. Verify actual playback on the screen.", "Об активации сообщает приложение экрана. Фактический показ проверяется на самом экране.") }}</p>
         <button id="page-distribution-refresh" type="button">{{ ui("Refresh delivery status", "Обновить состояние доставки") }}</button>
         <p id="page-distribution-status" role="status"></p>
         <ul id="page-distribution-targets"></ul>
       </section>
     </article>
 
-    <article id="maintenance-article">
+    <article id="maintenance-article" data-mvp-panel="settings">
       <h2>{{ ui("Maintenance cycle", "Обслуживание") }}</h2>
       <div id="maintenance"></div>
       <button id="record-maintenance" class="hidden">{{ ui("Record 90-day maintenance", "Отметить обслуживание на 90 дней") }}</button>
@@ -276,7 +308,7 @@
       <button id="refresh-state">{{ ui("Refresh", "Обновить") }}</button>
     </article>
 
-    <article id="admin-article">
+    <article id="admin-article" data-mvp-panel="settings">
       <h2>{{ ui("People and scoped permissions", "Пользователи и права") }}</h2>
       <p class="muted">A delegated administrator can only grant, block, moderate or enroll inside the
         exact bundles and groups it already holds.</p>

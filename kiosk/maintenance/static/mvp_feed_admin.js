@@ -10,7 +10,8 @@
   const list = el("feed-posts");
   const configure = el("feed-configure");
   const confirmation = el("feed-configure-confirmation");
-  let editing = null, mediaPaths = [], busy = false, canReady = false, account = null, epoch = 0;
+  let editing = null, mediaPaths = [], busy = false, dirty = true, account = null, epoch = 0;
+  let pendingDraftId = null;
   const errors = {
     draft_version_conflict: () => t("Черновик изменился. Текст в форме сохранён. Откройте свежую версию в списке.", "The draft changed. Your text remains in the form. Open the latest version in the list."),
     native_session_required: () => t("Войдите на доверенном устройстве.", "Sign in on a trusted device."),
@@ -22,8 +23,14 @@
   const checkSession = owner => { if (owner !== epoch) throw new Error("session_changed"); };
   const refused = error => note(Object.hasOwn(errors, error.message) ? errors[error.message]() : `${t("Операция не выполнена", "Action failed")} (${error.message}).`);
   const video = path => path.endsWith(".mp4");
+  form.addEventListener("invalid", event => {
+    const options = event.target.closest("details");
+    if (options) options.open = true;
+  }, true);
   function updateControls() {
-    for (const control of form.elements) control.disabled = busy || (control === ready && !canReady);
+    for (const control of form.elements) {
+      control.disabled = busy || (control === ready && Boolean(editing?.ready) && !dirty);
+    }
     for (const control of list.querySelectorAll("button")) control.disabled = busy;
     for (const id of ["feed-configure", "feed-configure-apply", "feed-configure-cancel",
       "feed-load", "feed-preview-targets"]) el(id).disabled = busy;
@@ -32,8 +39,8 @@
     busy = value;
     updateControls();
   }
-  function setReady(value) {
-    canReady = value;
+  function setDirty(value) {
+    dirty = value;
     updateControls();
   }
   const button = (label, action) => {
@@ -56,12 +63,12 @@
       row.append(view);
       if (index > 0) row.append(button(t("Раньше", "Move earlier"), () => {
         [mediaPaths[index - 1], mediaPaths[index]] = [mediaPaths[index], mediaPaths[index - 1]];
-        setReady(false);
+        setDirty(true);
         showMedia();
       }));
       row.append(button(t("Удалить", "Remove"), () => {
         mediaPaths.splice(index, 1);
-        setReady(false);
+        setDirty(true);
         showMedia();
       }));
       media.append(row);
@@ -71,12 +78,13 @@
 
   function edit(item) {
     editing = item;
+    pendingDraftId = null;
     form.elements.title.value = item.payload.title;
     form.elements.description.value = item.payload.full_description || item.payload.short_description;
     form.elements.order.value = item.payload.sort_order;
     form.elements.tags.value = item.payload.tags.join(", ");
     mediaPaths = item.payload.video ? [item.payload.video] : (item.payload.gallery || []).slice();
-    setReady(!item.ready);
+    setDirty(false);
     showMedia();
     form.elements.title.focus();
   }
@@ -145,10 +153,11 @@
       for (const file of files) {
         const path = await upload(file, owner);
         mediaPaths.push(path);
-        setReady(false);
+        setDirty(true);
         showMedia();
       }
-      note(t("Медиа готово. Сохраните черновик.", "Media is ready. Save the draft."));
+      note(t("Медиа готово. Сохраните черновик или отметьте пост готовым.",
+        "Media is ready. Save the draft or mark the post ready."));
     } catch (error) { if (owner === epoch) refused(error); }
     finally { setBusy(false); }
   });
@@ -156,74 +165,90 @@
   form.addEventListener("reset", event => {
     if (busy) { event.preventDefault(); return; }
     editing = null;
+    pendingDraftId = null;
     mediaPaths = [];
-    setReady(false);
+    setDirty(true);
     showMedia();
     note("");
   });
-  form.addEventListener("input", () => { setReady(false); });
+  form.addEventListener("input", () => { setDirty(true); });
+
+  async function saveDraft(owner) {
+    if (editing && !dirty) return;
+    if (!editing && pendingDraftId === null) {
+      const existing = await load(owner);
+      pendingDraftId = String(1 + Math.max(0, ...existing.map(post => Number(post.id))));
+    }
+    const id = editing?.id ?? pendingDraftId;
+    const description = form.elements.description.value;
+    const payload = {
+      title: form.elements.title.value, short_description: description.slice(0, 4096),
+      full_description: description, event_date: editing ? editing.payload.event_date : null,
+      place: editing ? editing.payload.place : "", sort_order: Number(form.elements.order.value),
+      status: "active", images: editing ? editing.payload.images : [],
+      tags: [...new Set(form.elements.tags.value.split(",").map(tag => tag.trim()).filter(Boolean))],
+      gallery: mediaPaths.filter(path => !video(path)), video: mediaPaths.find(video) || null,
+    };
+    const result = await api("/api/feed/draft", {identity: id, expected_version: editing?.version ?? 0, payload});
+    checkSession(owner);
+    editing = {id, version: result.version_number, payload, ready: false};
+    pendingDraftId = null;
+    setDirty(false);
+  }
+
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (busy) return;
+    const markReady = event.submitter === ready;
+    if (markReady && editing?.ready && !dirty) return;
     setBusy(true);
     const owner = epoch;
     try {
-      let id = editing && editing.id;
-      if (!id) {
-        const existing = await load(owner);
-        id = String(1 + Math.max(0, ...existing.map(post => Number(post.id))));
+      await saveDraft(owner);
+      checkSession(owner);
+      if (markReady) {
+        await api("/api/feed/ready", {identity: editing.id, version: editing.version});
+        checkSession(owner);
+        editing.ready = true;
       }
-      const description = form.elements.description.value;
-      const payload = {
-        title: form.elements.title.value, short_description: description.slice(0, 4096),
-        full_description: description, event_date: editing ? editing.payload.event_date : null,
-        place: editing ? editing.payload.place : "", sort_order: Number(form.elements.order.value),
-        status: "active", images: editing ? editing.payload.images : [],
-        tags: [...new Set(form.elements.tags.value.split(",").map(tag => tag.trim()).filter(Boolean))],
-        gallery: mediaPaths.filter(path => !video(path)), video: mediaPaths.find(video) || null,
-      };
-      const result = await api("/api/feed/draft", {identity: id, expected_version: editing ? editing.version : 0, payload});
-      checkSession(owner);
-      editing = {id, version: result.version_number, payload, ready: false};
-      setReady(true);
-      await reloadAfterAction(owner, t("Черновик сохранён.", "Draft saved."));
-    } catch (error) { if (owner === epoch) refused(error); }
-    finally { setBusy(false); }
-  });
-  ready.addEventListener("click", async () => {
-    if (busy || !editing || !canReady) return;
-    setBusy(true);
-    const owner = epoch;
-    try {
-      await api("/api/feed/ready", {identity: editing.id, version: editing.version});
-      checkSession(owner);
-      editing.ready = true;
-      setReady(false);
-      await reloadAfterAction(owner, t("Можно публиковать.", "Ready to publish."));
+      await reloadAfterAction(owner, markReady ? t("Можно публиковать.", "Ready to publish.") :
+        t("Черновик сохранён.", "Draft saved."));
+      if (markReady) {
+        try {
+          if (!await loadTargets(owner)) noTargets();
+        } catch {
+          if (owner === epoch) note(t("Пост готов. Предпросмотр недоступен. Повторите из списка экранов.",
+            "The post is ready. Preview is unavailable. Use Preview screens to retry."));
+        }
+      }
     } catch (error) { if (owner === epoch) refused(error); }
     finally { setBusy(false); }
   });
   el("feed-load").addEventListener("click", () => load().catch(refused));
+  const noTargets = () => note(t("Подключите экраны с версией MVP.", "Connect screens running the MVP."));
+  async function loadTargets(owner) {
+    checkSession(owner);
+    const result = await api("/api/feed/targets");
+    checkSession(owner);
+    const targets = el("feed-targets");
+    targets.replaceChildren();
+    for (const target of result.targets) {
+      const node = document.createElement("li");
+      const link = document.createElement("a");
+      link.className = "button-link";
+      link.href = "/editor/pages/target-preview?" + new URLSearchParams({
+        device: target.device_id, target: target.projection, revision_sha256: result.plan.revision_sha256,
+      });
+      link.textContent = `${target.mode === "tv" ? t("ТВ", "TV") : t("Киоск", "Kiosk")} · ${target.profile_id} · ${target.device_id}`;
+      node.append(link);
+      targets.append(node);
+    }
+    return result.targets.length;
+  }
   el("feed-preview-targets").addEventListener("click", async () => {
-    try {
-      const owner = account;
-      const result = await api("/api/feed/targets");
-      if (account !== owner) return;
-      const targets = el("feed-targets");
-      targets.replaceChildren();
-      for (const target of result.targets) {
-        const node = document.createElement("li");
-        const link = document.createElement("a");
-        link.className = "button-link";
-        link.href = "/editor/pages/target-preview?" + new URLSearchParams({
-          device: target.device_id, target: target.projection, revision_sha256: result.plan.revision_sha256,
-        });
-        link.textContent = `${target.mode === "tv" ? t("ТВ", "TV") : t("Киоск", "Kiosk")} · ${target.profile_id} · ${target.device_id}`;
-        node.append(link);
-        targets.append(node);
-      }
-      if (!result.targets.length) note(t("Подключите экраны с версией MVP.", "Connect screens running the MVP."));
-    } catch (error) { refused(error); }
+    const owner = epoch;
+    try { if (!await loadTargets(owner)) noTargets(); }
+    catch (error) { if (owner === epoch) refused(error); }
   });
   el("feed-inbox-load").addEventListener("click", async () => {
     try {
@@ -265,8 +290,9 @@
       el("feed-targets").replaceChildren();
       el("feed-inbox-list").replaceChildren();
       editing = null;
+      pendingDraftId = null;
       mediaPaths = [];
-      setReady(false);
+      setDirty(true);
       confirmation.hidden = true;
       form.elements.title.value = "";
       form.elements.description.value = "";

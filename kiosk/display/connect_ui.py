@@ -58,9 +58,14 @@ MESSAGES = {
 
 class Window:
     locale = 'ru'
+    simple = False
 
-    def __init__(self, root, connection, *, events=None):
+    def __init__(self, root, connection, *, events=None, simple=False):
         self.root, self.connection, self.events = root, connection, events
+        self.simple = simple
+        self.initial_search = simple
+        self.inspected = False
+        self.clock_required = False
         self.closing, self.saved, self.raw = False, False, None
         self.facts = {}
         self.file_payload = None
@@ -79,8 +84,10 @@ class Window:
         self.locale = load_language(connection.root)
         os.environ['KIOSK_INTERFACE_LANGUAGE'] = self.locale
         root.title(self._text('Kiosk — подключение Windows'))
-        root.geometry(f'900x{min(850, root.winfo_screenheight() - 100)}')
-        root.minsize(780, 550)
+        width, height = (720, 680) if simple else (900, 850)
+        root.geometry(f'{width}x{min(height, root.winfo_screenheight() - 100)}')
+        root.minsize(*(600, 450) if simple else (780, 550))
+        wrap = width - 75
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.address = tk.StringVar()
         self.digest = tk.StringVar()
@@ -89,7 +96,8 @@ class Window:
         self.clock_checked = tk.BooleanVar()
         self.clock = tk.StringVar(value=datetime.now(timezone.utc).isoformat(timespec='seconds'))
         self.mode = tk.StringVar(value='tv')
-        self.status = LocalizedText(self._text, 'Введите адрес и публичные данные от доверенного администратора.')
+        self.status = LocalizedText(self._text, 'Проверяем сохранённое подключение.' if simple else
+                                    'Введите адрес и публичные данные от доверенного администратора.')
         self.code = tk.StringVar(value='—')
         self.details = LocalizedText(self._text, 'Публичные данные ещё не проверены.')
         canvas = tk.Canvas(root, highlightthickness=0)
@@ -106,81 +114,141 @@ class Window:
         language_bar.pack(fill='x', pady=(0, 6))
         self._widget(ttk.Button, language_bar, text='Русский', command=lambda: self._set_language('ru')).pack(side='left')
         self._widget(ttk.Button, language_bar, text='English', command=lambda: self._set_language('en')).pack(side='left', padx=6)
-        self._widget(ttk.Label, box, text='Подключение к серверу Events', font=('Segoe UI', 16)).pack(anchor='w')
-        row = ttk.Frame(box); row.pack(fill='x', pady=5)
-        self.search_button = self._widget(ttk.Button, row, text='Найти сервер в LAN', command=self.search)
-        self.search_button.pack(side='left')
+        title = 'Экран Kiosk' if simple else 'Подключение к серверу Events'
+        self._widget(ttk.Label, box, text=title, font=('Segoe UI', 16)).pack(anchor='w')
+        display_slot = ttk.Frame(box)
+        self.status_label = self._widget(ttk.Label, box, textvariable=self.status.variable, wraplength=wrap,
+                                         justify='left', font=('Segoe UI', 10))
+        if simple:
+            self.status_label.pack(anchor='w', pady=7)
+            display_slot.pack(fill='x')
+        self.display_panel = ttk.Frame(display_slot)
+        connection_slot = ttk.Frame(box)
+        connection_slot.pack(fill='x')
+        self.connection_panel = ttk.Frame(connection_slot)
+        self.connection_panel.pack(fill='x')
+        row = ttk.Frame(self.connection_panel); row.pack(fill='x', pady=5)
+        self.search_button = self._widget(ttk.Button, row, text='Найти сервер' if simple else 'Найти сервер в LAN', command=self.search)
         self.select_button = self._widget(ttk.Button, row, text='Выбрать адрес', command=self.select)
-        self.select_button.pack(side='left', padx=8)
-        self._widget(ttk.Label, box, text='Результаты не проверены: выбор заполняет только адрес.', wraplength=825).pack(anchor='w')
-        self.join_button = self._widget(ttk.Button, row, text='Подключить по QR или коду', command=self.onboard)
-        has_onboarding = self.connection.onboarding_peer.is_file()
-        if has_onboarding:
-            self.join_button.pack(side='left', padx=8)
-        self.results = tk.Listbox(box, height=3, exportselection=False)
-        self.results.pack(fill='x')
-        self._widget(ttk.Label, box, text='HTTPS-адрес сервера с портом').pack(anchor='w', pady=(10, 0))
-        self.address_entry = ttk.Entry(box, textvariable=self.address)
+        if not simple:
+            self.search_button.pack(side='left')
+            self.select_button.pack(side='left', padx=8)
+            self._widget(ttk.Label, self.connection_panel,
+                         text='Результаты не проверены: выбор заполняет только адрес.', wraplength=wrap).pack(anchor='w')
+        self.join_button = self._widget(ttk.Button, row, text='Подключить экран' if simple else 'Подключить по QR или коду', command=self.onboard)
+        self.has_onboarding = self.connection.onboarding_peer.is_file()
+        if self.has_onboarding:
+            self.join_button.pack(side='left', padx=0 if simple else 8)
+        if simple:
+            self.search_button.pack(side='left', padx=8)
+        self.results_slot = ttk.Frame(self.connection_panel)
+        self.results_slot.pack(fill='x')
+        self.results = tk.Listbox(self.results_slot, height=3, exportselection=False)
+        if not simple:
+            self.results.pack(fill='x')
+        self._widget(ttk.Label, self.connection_panel, text='HTTPS-адрес сервера с портом').pack(anchor='w', pady=(10, 0))
+        self.address_entry = ttk.Entry(self.connection_panel, textvariable=self.address)
         self.address_entry.pack(fill='x')
-        self._widget(ttk.Label, box, text='Публичный bootstrap из уже доверенного канала: файл или вставка').pack(anchor='w', pady=(8, 0))
-        self.public = tk.Text(box, height=3, wrap='word')
+        self.advanced = tk.BooleanVar(value=not simple or not self.has_onboarding)
+        if simple:
+            self._widget(ttk.Checkbutton, box, text='Дополнительные настройки', variable=self.advanced,
+                         command=self._render_simple).pack(anchor='w', pady=(8, 0))
+        self.advanced_slot = ttk.Frame(box)
+        self.advanced_slot.pack(fill='x')
+        self.advanced_panel = ttk.Frame(self.advanced_slot)
+        if not simple:
+            self.advanced_panel.pack(fill='x')
+        self._widget(ttk.Label, self.advanced_panel, text='Публичный bootstrap из уже доверенного канала: файл или вставка').pack(anchor='w', pady=(8, 0))
+        self.public = tk.Text(self.advanced_panel, height=3, wrap='word')
         self.public.pack(fill='x')
-        self._widget(ttk.Label, box, text='Или путь к полученному публичному файлу bootstrap').pack(anchor='w')
-        self.file_entry = ttk.Entry(box, textvariable=self.file_name)
+        self._widget(ttk.Label, self.advanced_panel, text='Или путь к полученному публичному файлу bootstrap').pack(anchor='w')
+        self.file_entry = ttk.Entry(self.advanced_panel, textvariable=self.file_name)
         self.file_entry.pack(fill='x')
-        row = ttk.Frame(box); row.pack(fill='x', pady=5)
+        row = ttk.Frame(self.advanced_panel); row.pack(fill='x', pady=5)
         self.load_button = self._widget(ttk.Button, row, text='Открыть публичный файл', command=self.load)
         self.load_button.pack(side='left')
         self.review_button = self._widget(ttk.Button, row, text='Проверить данные', command=self.review)
         self.review_button.pack(side='left', padx=8)
-        self._widget(ttk.Label, box, textvariable=self.details.variable, wraplength=825, justify='left').pack(anchor='w', pady=5)
-        self._widget(ttk.Label, box, text='SHA256 из независимого доверенного источника').pack(anchor='w')
-        self.digest_entry = ttk.Entry(box, textvariable=self.digest); self.digest_entry.pack(fill='x')
-        self.confirm_box = self._widget(ttk.Checkbutton, box, text='Сверены адрес, группа, сервер, ключ и независимый SHA256', variable=self.confirmed)
+        self._widget(ttk.Label, self.advanced_panel, textvariable=self.details.variable, wraplength=wrap, justify='left').pack(anchor='w', pady=5)
+        self._widget(ttk.Label, self.advanced_panel, text='SHA256 из независимого доверенного источника').pack(anchor='w')
+        self.digest_entry = ttk.Entry(self.advanced_panel, textvariable=self.digest); self.digest_entry.pack(fill='x')
+        self.confirm_box = self._widget(ttk.Checkbutton, self.advanced_panel, text='Сверены адрес, группа, сервер, ключ и независимый SHA256', variable=self.confirmed)
         self.confirm_box.pack(anchor='w')
-        self._widget(ttk.Label, box, text='Независимо проверенное время UTC (например 2026-11-06T00:00:00Z)').pack(anchor='w', pady=(6, 0))
-        self.clock_entry = ttk.Entry(box, textvariable=self.clock); self.clock_entry.pack(fill='x')
-        self.clock_box = self._widget(ttk.Checkbutton, box, text='Время проверено независимо; разрешаю явное подтверждение', variable=self.clock_checked)
+        clock_slot = ttk.Frame(box); clock_slot.pack(fill='x')
+        self.clock_panel = ttk.Frame(clock_slot)
+        if not simple:
+            self.clock_panel.pack(fill='x')
+        self._widget(ttk.Label, self.clock_panel, text='Независимо проверенное время UTC (например 2026-11-06T00:00:00Z)').pack(anchor='w', pady=(6, 0))
+        self.clock_entry = ttk.Entry(self.clock_panel, textvariable=self.clock); self.clock_entry.pack(fill='x')
+        self.clock_box = self._widget(ttk.Checkbutton, self.clock_panel, text='Время проверено независимо; разрешаю явное подтверждение', variable=self.clock_checked)
         self.clock_box.pack(anchor='w')
         row = ttk.Frame(box); row.pack(fill='x', pady=6)
-        self.enroll_button = self._widget(ttk.Button, row, text='Подключить / продолжить', command=self.enroll)
-        self.enroll_button.pack(side='left')
-        self.time_button = self._widget(ttk.Button, row, text='Подтвердить время', command=self.time)
-        self.time_button.pack(side='left', padx=6)
+        self.enroll_button = self._widget(ttk.Button, self.advanced_panel if simple else row,
+                                          text='Подключить / продолжить', command=self.enroll)
+        if simple:
+            self.enroll_button.pack(anchor='w', pady=4)
+        else:
+            self.enroll_button.pack(side='left')
+        self.time_button = self._widget(ttk.Button, self.clock_panel if simple else row, text='Подтвердить время', command=self.time)
+        if simple:
+            self.time_button.pack(anchor='w', pady=4)
+        else:
+            self.time_button.pack(side='left', padx=6)
         self.recover_button = self._widget(ttk.Button, row, text='Восстановить сопряжение', command=self.recover,
                                         state='disabled')
-        self.recover_button.pack(side='left', padx=6)
-        self.admin_button = self._widget(ttk.Button, row, text='Администрирование', command=self.admin)
-        self.admin_button.pack(side='left')
-        self.maintenance_button = self._widget(ttk.Button, row, text='Публикация страниц', command=self.maintenance)
-        self.maintenance_button.pack(side='left', padx=(8, 0))
-        self._widget(ttk.Label, box, text='Код сопряжения (действует не более 10 минут)').pack(anchor='w')
-        self._widget(ttk.Label, box, textvariable=self.code, font=('Consolas', 22, 'bold')).pack(anchor='w')
-        self._widget(ttk.Label, box, text='QR для сопряжения со смартфона (тот же код, генерируется локально)').pack(anchor='w')
-        self.qr_label = self._widget(ttk.Label, box, text='QR появится после запроса сопряжения.', anchor='w')
+        self.resume_button = self._widget(ttk.Button, row, text='Продолжить подключение', command=self.enroll)
+        self.admin_button = self._widget(ttk.Button, self.advanced_panel if simple else row,
+                                         text='Администрирование', command=self.admin)
+        self.maintenance_button = self._widget(ttk.Button, self.display_panel if simple else row,
+                                               text='Рабочая область' if simple else 'Публикация страниц', command=self.maintenance)
+        if simple:
+            self.admin_button.pack(anchor='w')
+        else:
+            self.recover_button.pack(side='left', padx=6)
+            self.admin_button.pack(side='left')
+            self.maintenance_button.pack(side='left', padx=(8, 0))
+        pairing_slot = ttk.Frame(box); pairing_slot.pack(fill='x')
+        self.pairing_panel = ttk.Frame(pairing_slot)
+        if not simple:
+            self.pairing_panel.pack(fill='x')
+        self.pairing_offer = ttk.Frame(self.pairing_panel)
+        self.pairing_offer.pack(fill='x')
+        self._widget(ttk.Label, self.pairing_offer, text='Код подключения' if simple else
+                     'Код сопряжения (действует не более 10 минут)').pack(anchor='w')
+        self._widget(ttk.Label, self.pairing_offer, textvariable=self.code, font=('Consolas', 22, 'bold')).pack(anchor='w')
+        if not simple:
+            self._widget(ttk.Label, self.pairing_offer, text='QR для сопряжения со смартфона (тот же код, генерируется локально)').pack(anchor='w')
+        self.qr_label = ttk.Label(self.pairing_offer, anchor='w')
+        self.clear_qr()
         self.qr_label.pack(anchor='w')
-        self.qr_photo = None
-        choices = ttk.Frame(box)
-        if has_onboarding:
+        choices = ttk.Frame(self.pairing_panel)
+        if self.has_onboarding and not simple:
             choices.pack(fill='x', pady=4)
+        self.join_choices = choices
         self.join_buttons = {}
         for choice, caption in (('login', 'Войти'), ('kiosk', 'KIOSK'), ('tv', 'TV')):
             button = self._widget(ttk.Button, choices, text=caption,
                                 command=lambda value=choice: self.finish_onboarding(value), state='disabled')
             self.join_buttons[choice] = button
             button.pack(side='left', padx=(0, 6))
-        row = ttk.Frame(box); row.pack(fill='x', pady=8)
+        row = ttk.Frame(self.display_panel if simple else box); row.pack(fill='x', pady=8)
         self.mode_box = ttk.Combobox(row, textvariable=self.mode, values=('tv', 'kiosk'), width=9, state='readonly')
         self.mode_box.pack(side='left')
-        self.run_button = self._widget(ttk.Button, row, text='Запустить с синхронизацией', command=lambda: self.run(True))
+        self.run_button = self._widget(ttk.Button, row, text='Открыть экран' if simple else 'Запустить с синхронизацией', command=lambda: self.run(True))
         self.run_button.pack(side='left', padx=7)
         self.offline_button = self._widget(ttk.Button, row, text='Открыть сохранённое без сети', command=lambda: self.run(False))
-        self.offline_button.pack(side='left')
-        self.cancel_button = self._widget(ttk.Button, row, text='Остановить / назад', command=self.cancel)
-        self.cancel_button.pack(side='left', padx=7)
-        self._widget(ttk.Label, box, textvariable=self.status.variable, wraplength=825, justify='left', font=('Segoe UI', 10)).pack(anchor='w', pady=7)
-        self._widget(ttk.Label, box, text='Поиск LAN — только подсказка. Доверие и сопряжение проверяются отдельно.', wraplength=825).pack(anchor='w')
-        self.update_button = self._widget(ttk.Button, box, text='Обновление из файла', command=self.update_from_file)
+        if simple:
+            self.maintenance_button.pack(anchor='w', pady=(0, 5))
+        else:
+            self.offline_button.pack(side='left')
+        self.cancel_button = self._widget(ttk.Button, box if simple else row, text='Остановить / назад', command=self.cancel)
+        if simple:
+            self.cancel_button.pack(anchor='w', pady=4)
+        else:
+            self.cancel_button.pack(side='left', padx=7)
+            self.status_label.pack(anchor='w', pady=7)
+            self._widget(ttk.Label, box, text='Поиск LAN — только подсказка. Доверие и сопряжение проверяются отдельно.', wraplength=wrap).pack(anchor='w')
+        self.update_button = self._widget(ttk.Button, self.advanced_panel if simple else box, text='Обновление из файла', command=self.update_from_file)
         self.update_button.pack(anchor='w', pady=(6, 0))
         self.editables = [self.address_entry, self.public, self.file_entry, self.load_button, self.review_button,
                           self.digest_entry, self.confirm_box, self.clock_entry, self.clock_box,
@@ -188,6 +256,8 @@ class Window:
                           self.offline_button,
                           self.search_button, self.select_button, self.results, self.update_button]
         self._refresh_language()
+        if simple:
+            self._render_simple(busy=True)
         connection.start('inspect')
         root.after(100, self.tick)
 
@@ -207,6 +277,41 @@ class Window:
             widget.configure(text=self._text(label))
         self.status.retranslate()
         self.details.retranslate()
+        if self.qr_photo is None:
+            self.clear_qr()
+
+    def _render_simple(self, *, busy=None):
+        """Keep connection, playback and recovery accessible without showing every control."""
+        if busy is None:
+            busy = self.connection.busy or self.updating
+
+        def display(widget, visible, **options):
+            packed = widget.winfo_manager() == 'pack'
+            if visible and not packed:
+                widget.pack(**options)
+            elif packed and not visible:
+                widget.pack_forget()
+
+        advanced = self.advanced.get()
+        approved = self.facts.get('approved')
+        cached = bool(self.facts.get('content'))
+        display(self.display_panel, self.saved and (approved or cached), fill='x')
+        display(self.connection_panel, not self.saved or advanced, fill='x')
+        choose = bool(self.hints and (len(self.hints) > 1 or self.address.get() != self.hints[0]['origin']))
+        display(self.results, choose, fill='x')
+        display(self.select_button, choose, side='left')
+        display(self.advanced_panel, advanced, fill='x')
+        display(self.clock_panel, advanced or self.clock_required, fill='x')
+        display(self.pairing_panel, self.code.get() != '—' or bool(self.join_actions), fill='x')
+        display(self.pairing_offer, self.code.get() != '—', fill='x')
+        display(self.join_choices, bool(self.join_actions), fill='x', pady=4)
+        display(self.recover_button, self.restart_join or self.facts.get('recovery') in ('expired', 'revoked_or_replaced'),
+                side='left', padx=6)
+        display(self.resume_button, self.saved and not approved and not self.restart_join, side='left')
+        self.resume_button.configure(state='disabled' if busy else 'normal')
+        display(self.offline_button, cached, side='left')
+        display(self.cancel_button, busy or bool(self.join_actions), anchor='w', pady=4)
+        self.maintenance_button.configure(state='normal' if self.saved else 'disabled')
 
     def _set_language(self, language):
         if self.locale == language:
@@ -233,11 +338,17 @@ class Window:
         if not selected or selected[0] >= len(self.hints):
             self.status.set('Выберите строку или введите адрес вручную.')
             return
-        self.address.set(self.hints[selected[0]]['origin'])
+        self._fill_address(self.hints[selected[0]]['origin'])
+
+    def _fill_address(self, address):
+        self.address.set(address)
         self.confirmed.set(False)
         self.raw = None
         self.details.set('Адрес выбран из непроверенной подсказки. Сверьте независимые публичные данные.')
-        self.status.set('Заполнен только адрес. Подключение не начато; нужны независимые данные доверия.')
+        if self.simple and self.has_onboarding:
+            self.status.set('Адрес найден. Нажмите «Подключить экран».')
+        else:
+            self.status.set('Заполнен только адрес. Подключение не начато; нужны независимые данные доверия.')
 
     def onboard(self):
         if self.saved or self.connection.busy:
@@ -437,7 +548,7 @@ class Window:
 
     def clear_qr(self):
         self.qr_photo = None
-        self.qr_label.configure(image='', text='QR появится после запроса сопряжения.')
+        self.qr_label.configure(image='', text=self._text('QR появится после запроса сопряжения.'))
 
     def run(self, online):
         self.connection.start('display', mode=self.mode.get(), online=online)
@@ -521,6 +632,9 @@ class Window:
                         self.results.insert('end', f"{hint['label']} | {hint['origin']}")
                     self.status.set('Выберите сервер и отдельно проверьте доверие.' if self.hints else
                                     'Ответов нет. Это не доказывает отсутствие сервера; введите адрес вручную.')
+                    if self.simple and not self.saved and len(self.hints) == 1 and not self.address.get().strip():
+                        self.results.selection_set(0)
+                        self._fill_address(self.hints[0]['origin'])
                 elif state == 'discovery_cancelled':
                     self.hints = []
                     self.results.configure(state='normal')
@@ -545,9 +659,17 @@ class Window:
                                           + (f"\nСостояние доступа: {value['recovery']} ({value['recovery_code']})" if value.get('recovery') else ''))
                         self.recover_button.configure(
                             state='normal' if value.get('recovery') in ('expired', 'revoked_or_replaced') else 'disabled')
+                if self.simple:
+                    if state == 'saved':
+                        self.inspected = True
+                    if state == 'time_required' and not self.clock_required:
+                        self.clock_required = True
+                        self.clock_checked.set(False)
+                    elif state == 'time_confirmed':
+                        self.clock_required = False
                 if state == 'onboarding_wait':
                     code = value['code']
-                    self.code.set(code[:2] + ' ' + code[2:])
+                    self.code.set(code[:3] + '-' + code[3:] if self.simple and len(code) == 6 else code[:2] + ' ' + code[2:])
                     self.show_join_qr(code, value['join_request_id'])
                 elif state == 'onboarding_ready':
                     self.code.set('—')
@@ -572,6 +694,8 @@ class Window:
                     text = MESSAGES[state]
                     if state == 'saved' and value.get('saved'):
                         text = 'Сохранённое подключение загружено. Для принятого содержимого сеть не нужна.'
+                    elif state == 'saved' and self.simple and self.has_onboarding:
+                        text = 'Подключите экран к серверу в локальной сети.'
                     if value.get('wait'):
                         text += f" Повтор через {value['wait']} с."
                     if value.get('http'):
@@ -582,6 +706,11 @@ class Window:
         except queue.Empty:
             pass
         busy = self.connection.busy or self.updating
+        if self.simple and self.initial_search and self.inspected and not busy and not self.closing:
+            self.initial_search = False
+            if not self.saved and not self.address.get().strip():
+                self.search()
+                busy = self.connection.busy
         if self.admin_session is not None:
             code = self.admin_session.poll()
             if code is not None:
@@ -623,6 +752,8 @@ class Window:
             for widget in (self.address_entry, self.public, self.file_entry, self.load_button, self.review_button,
                            self.digest_entry, self.confirm_box, self.search_button, self.select_button, self.results):
                 widget.configure(state='disabled')
+        if self.simple:
+            self._render_simple(busy=busy)
         if self.closing and not busy:
             self.root.destroy()
             return
@@ -635,6 +766,7 @@ def main():
         return publisher_main(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'KioskConnect')
+    parser.add_argument('--simple', action='store_true', help='Show the screen connection and workspace first')
     parser.add_argument('--shell', type=Path)
     parser.add_argument('--audit', type=Path)
     parser.add_argument('--events', type=Path, help='Fixed public UI states only; never native private state')
@@ -699,7 +831,7 @@ def main():
                 stream.write(json.dumps(value) + '\n')
 
     root = tk.Tk()
-    Window(root, Connection(args.root, shell, audit=audit), events=args.events)
+    Window(root, Connection(args.root, shell, audit=audit), events=args.events, simple=args.simple)
     root.mainloop()
     return 0
 

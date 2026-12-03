@@ -1,5 +1,11 @@
 # MVP progress
 
+## Usability candidate on mvp-automation
+
+Owner-selected work starts from `719a664` (`mvp-ready-2026-12-03`) in the same checkout. The accepted installation and original kit remain the rollback point. The new Windows entry packages the two Windows roles together and uses the existing Android v15, native renderer, TLS, pairing and signing contracts. [Workflow, design references, verification and rollback](MVP_AUTOMATION.md) · [Russian quick start](MVP_AUTOMATION_START_RU.md) · [Russian publisher setup](MVP_AUTOMATION_PUBLISHER_RU.md).
+
+Candidate results and artifacts are stored under `logs/mvp-automation/`. The retained PC4/PC5 installations are outside this run. The acceptance below belongs to the tagged MVP and keeps its original artifact and environment bounds.
+
 ## Active checkout
 
 - Use branch MVP in C:/Users/-/PycharmProjects/Kiosk_v001 for further work. The exact candidate and its acceptance evidence are under `logs/`. The preserved workspace archive is under `logs/archive/workspace`.

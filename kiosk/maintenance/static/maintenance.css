@@ -71,10 +71,46 @@ dd { margin: 0; overflow-wrap: anywhere; }
   background: #28313d; color: #8f9baa; cursor: not-allowed;
 }
 .mvp-mode #software-updates,
-.mvp-mode #pages-article,
 .mvp-mode #publish-article {
   display: none;
 }
+
+.mvp-mode .workspace-nav { margin-block: 1rem .5rem; }
+.mvp-mode #workspace-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.mvp-mode .workspace-nav button[aria-pressed="false"] {
+  background: #222c3a;
+  border-color: #445369;
+}
+.mvp-mode .workspace-nav button[aria-pressed="false"]:hover { background: #2b3b50; }
+.mvp-mode .workspace-options { margin-block: .8rem; }
+.mvp-mode .workspace-options summary { cursor: pointer; color: #b7c8df; }
+.mvp-mode [data-active-area="feed"] > [data-mvp-panel]:not([data-mvp-panel="feed"]),
+.mvp-mode [data-active-area="screens"] > [data-mvp-panel]:not([data-mvp-panel="screens"]),
+.mvp-mode [data-active-area="settings"] > [data-mvp-panel]:not([data-mvp-panel="settings"]) {
+  display: none;
+}
+.mvp-mode #device-access-code {
+  font: 1.2rem ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: .075em;
+}
+.mvp-mode #device-access-decision:not(:empty) {
+  background: #131922;
+  border: 1px solid #37424f;
+  border-radius: 8px;
+  margin: .7rem 0;
+  padding: .6rem .8rem;
+}
+.mvp-mode .quiet-button:not(:disabled) {
+  background: #222c3a;
+  border-color: #445369;
+}
+.mvp-mode .quiet-button:not(:disabled):hover { background: #2b3b50; }
+#feed-draft { gap: .75rem; }
+#feed-draft textarea {
+  width: 100%; padding: .7rem; font: inherit; color: inherit; resize: vertical;
+  background: #0f141a; border: 1px solid #37424f; border-radius: 7px;
+}
+#feed-draft .post-actions { margin-block: .25rem; }
 
 .mvp-mode button,
 .mvp-mode input,

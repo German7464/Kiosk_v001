@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from kiosk.maintenance.serve import CADDY_SHA256, verify_caddy
 from kiosk.core.update import DATA_SCHEMA_VERSION
 from kiosk.features.events import DATA_VERSION, FEATURE_VERSION
 from kiosk.version import VERSION
+from tools.build_windows_delivery import check_tk_bundle, check_tk_runtime
 
 DATA = ('kiosk/maintenance/templates', 'kiosk/maintenance/static', 'kiosk/templates',
         'kiosk/static', 'kiosk/translations', 'kiosk/publication/renderer_assets')
@@ -34,6 +36,10 @@ def main():
     if output.exists():
         raise SystemExit('Build destination already exists.')
     output.mkdir(parents=True)
+    scratch = output / 'tmp'
+    scratch.mkdir()
+    environment = dict(os.environ, TEMP=str(scratch), TMP=str(scratch))
+    tk = check_tk_runtime(environment)
     sources = [p for folder in DATA for p in (ROOT / folder).rglob('*') if p.is_file()]
     sources += sorted((ROOT / 'kiosk/maintenance').glob('*.py')) + [Path(__file__)]
     sources += sorted((ROOT / 'kiosk/publication').glob('*.py'))
@@ -46,6 +52,9 @@ def main():
                                         'kiosk/delivery/profiles.py', 'kiosk/delivery/onboarding.py',
                                         'kiosk/delivery/publication.py', 'kiosk/delivery/routes.py')]
     sources += sorted((ROOT / 'kiosk/core').glob('update*.py')) + [ROOT / 'kiosk/version.py']
+    sources += [ROOT / name for name in ('kiosk/launcher/windows.py', 'kiosk/launcher/storage.py',
+                                        'kiosk/transport/profile_operations.py', 'kiosk/transport/windows.py',
+                                        'tools/build_windows_delivery.py')]
     before = {p.relative_to(ROOT).as_posix(): digest(p) for p in sources}
     entry = output / 'host_entry.py'
     entry.write_text('from kiosk.maintenance.host import main\nraise SystemExit(main())\n',
@@ -73,10 +82,13 @@ def main():
             raise SystemExit('Onboarding helper files do not match their manifest.')
     command.append(str(entry))
     with (output / 'build.log').open('wb') as log:
-        result = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+        result = subprocess.run(command, cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT,
                                 timeout=900)
     result.check_returncode()
     bundle = output / 'dist' / 'KioskMaintenanceHost'
+    check_tk_bundle(bundle)
+    (bundle / 'Setup-Kiosk.cmd').write_text(
+        '@echo off\nstart "" "%~dp0KioskMaintenanceHost.exe" site-setup\n', encoding='ascii')
     (bundle / 'caddy').mkdir()
     shutil.copy2(args.caddy, bundle / 'caddy' / 'caddy.exe')
     verify_caddy(bundle / 'caddy' / 'caddy.exe')
@@ -97,7 +109,7 @@ def main():
         raise SystemExit('Source changed during build; reject mixed evidence.')
     files = {p.relative_to(bundle).as_posix(): digest(p)
              for p in sorted(bundle.rglob('*')) if p.is_file()}
-    identity = {'version': VERSION, 'sources': before, 'files': files, 'python': sys.version,
+    identity = {'version': VERSION, 'sources': before, 'files': files, 'python': sys.version, 'tk_runtime': tk,
                 'caddy_sha256': CADDY_SHA256}
     (output / 'identities.json').write_text(json.dumps(identity, indent=2), encoding='utf-8')
     exe = 'KioskMaintenanceHost.exe'

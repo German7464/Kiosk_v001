@@ -496,15 +496,22 @@ function updatePageControls() {
   const native = el('page-native-ticket');
   if (!review || !native) return;
   const profile = document.body.dataset.kioskApp === 'publication-v1';
-  review.disabled = state.pagePublish !== true;
-  native.disabled = state.pagePublish !== true || !profile;
+  review.disabled = state.pagePublish !== true || pagePreviewLoading;
+  native.disabled = state.pagePublish !== true || !profile || pageNativePreparing;
   const status = el('page-release-status');
   if (state.pagePublish !== true) {
-    status.textContent = 'Unavailable: page publication needs an active trusted session with content.publish in this group.';
+    status.textContent = uiText('Sign in as a publisher on a trusted device in this group.',
+      'Войдите как издатель этой группы на доверенном устройстве.');
   } else if (!profile) {
-    status.textContent = 'Open the exact publication profile /?kiosk_app=publication-v1 to prepare the native handoff.';
+    status.textContent = uiText('Open Publication in the installed app to sign a release.',
+      'Откройте раздел публикации в установленном приложении, чтобы подписать выпуск.');
+  } else if (pageNativePreparing) {
+    status.textContent = uiText('Preparing the release for review…', 'Готовим выпуск к проверке…');
+  } else if (state.pageTicket) {
+    status.textContent = uiText('Review link ready. Open it to check the plan.',
+      'Ссылка готова. Откройте её и проверьте план.');
   } else {
-    status.textContent = 'Hosted preview is optional; the native reviewer independently verifies the final plan, targets and package before any signature.';
+    status.textContent = '';
   }
   setVisible('page-native-box', state.pagePublish === true && profile);
   setVisible('page-distribution', state.pagePublish === true);
@@ -628,20 +635,54 @@ function watchEditorAdmission() {
 }
 
 const pageTransferLabels = {
-  waiting: 'Pending', downloading: 'Receiving data', downloaded: 'Downloaded',
-  verified: 'Verified', error: 'Error', incompatible: 'Incompatible version',
+  waiting: ['Waiting for download', 'Ожидает загрузки'],
+  downloading: ['Release downloading', 'Выпуск загружается'],
+  downloaded: ['Downloaded; verification pending', 'Загружен, ожидает проверки'],
+  verified: ['Verified; activation pending', 'Проверен, ожидает активации'],
+  error: ['Transfer failed', 'Сбой передачи'],
+  incompatible: ['Client update required', 'Требуется обновить клиент'],
 };
+const pageTransferReasons = {
+  connection: ['Connection lost', 'Связь прервалась'],
+  storage: ['Check free space and storage access', 'Проверьте свободное место и доступ к хранилищу'],
+  integrity: ['Package integrity check failed', 'Пакет не прошёл проверку целостности'],
+  assignment_changed: ['A different release was assigned', 'Назначен другой выпуск'],
+  candidate_refused: ['The screen rejected this package', 'Экран отклонил пакет'],
+};
+const pageDistributionSessionErrors = new Set([
+  'session_required', 'session_ended', 'session_expired', 'session_locked', 'trusted_session_required',
+  'permission_required', 'http_401', 'http_403',
+]);
 let pageDistributionRequest = 0;
+let pageDistributionTimeout = 0;
+let pageDistributionLoading = false;
+let pageReleaseEpoch = 0;
+let pageNativePreparing = false;
+let pagePreviewLoading = false;
 
 function clearPageDistribution() {
   ++pageDistributionRequest;
+  clearTimeout(pageDistributionTimeout);
+  pageDistributionTimeout = 0;
   el('page-distribution-status').textContent = '';
   el('page-distribution-targets').replaceChildren();
 }
 
+function schedulePageDistribution(delay) {
+  if (!state.pagePublish || document.hidden || pageDistributionTimeout || pageDistributionLoading) return;
+  pageDistributionTimeout = setTimeout(() => {
+    pageDistributionTimeout = 0;
+    void loadPageDistribution();
+  }, delay);
+}
+
 async function loadPageDistribution() {
-  if (!state.pagePublish) return;
-  const request = ++pageDistributionRequest;
+  if (!state.pagePublish || document.hidden || pageDistributionLoading) return;
+  clearTimeout(pageDistributionTimeout);
+  pageDistributionTimeout = 0;
+  pageDistributionLoading = true;
+  const request = pageDistributionRequest;
+  let delay = 15_000;
   try {
     const result = await api('/api/page/distribution');
     if (request !== pageDistributionRequest || !state.pagePublish) return;
@@ -650,30 +691,58 @@ async function loadPageDistribution() {
     const targets = el('page-distribution-targets');
     targets.replaceChildren();
     if (!activation) {
-      status.textContent = 'No approved page release to track.';
+      status.textContent = uiText('Your signed release will appear here.', 'Здесь появится ваш подписанный выпуск.');
       return;
     }
-    status.textContent = `Generation ${activation.generation}: Updated ${activation.activated} of ${activation.targets} devices. ` +
-      'Activation is reported by the client application.';
+    status.textContent = uiText(
+      `Release ${activation.generation} · Activated on ${activation.activated} of ${activation.targets} screens`,
+      `Выпуск ${activation.generation} · Активирован на ${activation.activated} из ${activation.targets} экранов`);
     for (const target of activation.target_status) {
       const transfer = target.transfer;
-      const states = [target.activated ? 'Activated by client' :
-        (pageTransferLabels[transfer && transfer.state] || 'Pending')];
-      if (!target.activated && transfer && transfer.state === 'downloading') {
-        states[0] += ` (${transfer.completed_bytes} / ${transfer.total_bytes} bytes)`;
+      const contact = target.last_contact == null ? uiText('No contact recorded', 'Связь ещё не зарегистрирована') :
+        target.offline ? uiText('Screen offline', 'Экран не на связи') : uiText('Screen online', 'Экран на связи');
+      const phase = target.activated ? uiText('Release activated', 'Выпуск активирован') :
+        uiText(...(pageTransferLabels[transfer?.state] || pageTransferLabels.waiting));
+      const states = [contact, phase];
+      if (!target.activated && transfer?.state === 'downloading') {
+        states[1] += ` (${transfer.completed_bytes} / ${transfer.total_bytes} ${uiText('bytes', 'байт')})`;
       }
-      if (target.offline) states.push('Device offline');
+      if (!target.activated && Object.hasOwn(pageTransferReasons, transfer?.error)) {
+        states.push(uiText(...pageTransferReasons[transfer.error]));
+      }
       line(targets, `${target.device_id} — ${states.join(' · ')}`);
     }
-  } catch {
+  } catch (error) {
     if (request !== pageDistributionRequest || !state.pagePublish) return;
     el('page-distribution-targets').replaceChildren();
-    el('page-distribution-status').textContent = 'Delivery status unavailable.';
+    if (pageDistributionSessionErrors.has(error.message)) {
+      delay = null;
+      el('page-distribution-status').textContent = uiText(
+        'Delivery status requires an active publisher session. Sign in again.',
+        'Для проверки доставки нужен активный сеанс издателя. Войдите снова.');
+    } else if (error.message === 'native_chain_refused') {
+      delay = null;
+      el('page-distribution-status').textContent = uiText(
+        'The publisher authorization is no longer valid. Ask your administrator to check it.',
+        'Допуск издателя недействителен. Обратитесь к администратору.');
+    } else {
+      delay = 30_000;
+      el('page-distribution-status').textContent = uiText(
+        'Delivery status unavailable. Check the connection or refresh now.',
+        'Состояние доставки недоступно. Проверьте связь или обновите статус.');
+    }
+  } finally {
+    pageDistributionLoading = false;
+    if (request !== pageDistributionRequest) schedulePageDistribution(0);
+    else if (delay !== null) schedulePageDistribution(delay);
   }
 }
 
 function clearPageRelease() {
   clearPageDistribution();
+  ++pageReleaseEpoch;
+  pageNativePreparing = false;
+  pagePreviewLoading = false;
   state.pageReview = null;
   state.pageTicket = null;
   el('page-review-view').replaceChildren();
@@ -790,21 +859,17 @@ function renderNativeTicket(ticket) {
   state.pageTicket = ticket;
   const box = el('native-ticket-view');
   box.replaceChildren();
-  detail(box, 'Content origin', ticket.content_origin);
-  detail(box, 'Maintenance origin', ticket.maintenance_origin);
-  detail(box, 'Expires', date(ticket.expires));
+  detail(box, uiText('Expires', 'Действует до'), date(ticket.expires));
   const link = document.createElement('a');
   link.id = 'page-native-open';
   link.href = ticket.handoff;
   link.rel = 'noopener noreferrer';
   link.referrerPolicy = 'no-referrer';
-  link.textContent = 'Open exact native review';
+  link.textContent = uiText('Open exact native review', 'Открыть проверку точного выпуска');
   box.appendChild(link);
-  const note = document.createElement('p');
-  note.className = 'muted';
-  note.textContent = 'Your click is required. The in-app host validates this exact path and opens ' +
-    'the native reviewer; this page never opens it automatically.';
-  box.appendChild(note);
+  if (document.activeElement === el('page-native-ticket') || document.activeElement === document.body) {
+    link.focus();
+  }
 }
 
 // -- API-driven flows ------------------------------------------------------
@@ -922,7 +987,7 @@ async function refresh() {
   updateReviewButton();
   updatePageControls();
   updatePagesControls();
-  if (state.pagePublish) void loadPageDistribution();
+  schedulePageDistribution(0);
 }
 
 async function loadDrafts() {
@@ -1202,40 +1267,65 @@ el('review').addEventListener('click', async () => {
 
 el('page-review').addEventListener('click', async () => {
   if (state.pagePublish !== true) {
-    message('Page publication needs a trusted session with content.publish in this group.');
+    message(uiText('Sign in as a publisher in this group.', 'Войдите как издатель этой группы.'));
     return;
   }
-  clearPageRelease();
+  if (pagePreviewLoading) return;
+  pagePreviewLoading = true;
+  el('page-review-view').replaceChildren();
+  const request = pageReleaseEpoch;
   const button = el('page-review');
   button.disabled = true;
   try {
     const result = await api('/api/page/review', { parents: [] });
+    if (request !== pageReleaseEpoch || !state.pagePublish) return;
     renderPageReview(result.review);
-    message('Exact page release reviewed. Nothing is signed until native local confirmation.');
+    message(uiText('Review the plan in the installed app before signing.',
+      'Перед подписью сверьте план в установленном приложении.'));
   } catch (error) {
-    message(error.message);
-    updatePageControls();
+    if (request === pageReleaseEpoch && state.pagePublish) message(error.message);
+  } finally {
+    if (request === pageReleaseEpoch) {
+      pagePreviewLoading = false;
+      updatePageControls();
+    }
   }
 });
 
 el('page-distribution-refresh').addEventListener('click', loadPageDistribution);
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(pageDistributionTimeout);
+  pageDistributionTimeout = 0;
+  schedulePageDistribution(0);
+});
 
 el('page-native-ticket').addEventListener('click', async () => {
   if (state.pagePublish !== true
       || document.body.dataset.kioskApp !== 'publication-v1') {
-    message('Prepare the exact native handoff from the publication profile.');
+    message(uiText('Open the installed publication window to review a release.',
+      'Откройте окно публикации в установленном приложении.'));
     return;
   }
-  const button = el('page-native-ticket');
-  button.disabled = true;
+  if (pageNativePreparing) return;
+  pageNativePreparing = true;
+  state.pageTicket = null;
+  el('native-ticket-view').replaceChildren();
+  const request = pageReleaseEpoch;
+  updatePageControls();
   try {
     const result = await api('/api/page/native-ticket', { parents: [] });
+    if (request !== pageReleaseEpoch || !state.pagePublish) return;
     renderNativeTicket(result);
-    message('Native review link ready. Click the link yourself to open the built-in reviewer.');
   } catch (error) {
-    message(error.message);
+    if (request === pageReleaseEpoch && state.pagePublish) {
+      message(uiText('Could not prepare review. Check the connection and try again.',
+        'Не удалось подготовить проверку. Проверьте связь и повторите.') + ` (${error.message})`);
+    }
   } finally {
-    updatePageControls();
+    if (request === pageReleaseEpoch) {
+      pageNativePreparing = false;
+      updatePageControls();
+    }
   }
 });
 

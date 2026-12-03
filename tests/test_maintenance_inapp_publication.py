@@ -823,6 +823,26 @@ class InAppPublicationTests(unittest.TestCase):
         self.assertEqual((refused.status_code, refused.get_json()['error']),
                          (403, 'native_chain_refused'))
 
+    def test_delivery_reads_do_not_extend_the_publisher_idle_deadline(self):
+        admin, _ = self._admin()
+
+        def session_times():
+            with self.store.connection(write=False) as db:
+                row = db.execute('SELECT touched,last_contact,idle_deadline FROM sessions '
+                                 'WHERE user_id=? AND state=?', (ADMIN, 'active')).fetchone()
+                return tuple(row)
+
+        baseline = session_times()
+        for timestamp in (baseline[0] + 15, baseline[2] - 1):
+            self.store.clock = lambda: timestamp
+            result = admin.get('/api/page/distribution', base_url=MAINTENANCE_ORIGIN)
+            self.assertEqual(result.status_code, 200, result.get_data(as_text=True))
+            self.assertEqual(session_times(), baseline)
+        self.store.clock = lambda: baseline[2]
+        expired = admin.get('/api/page/distribution', base_url=MAINTENANCE_ORIGIN)
+        self.assertEqual((expired.status_code, expired.get_json()['error']),
+                         (401, 'session_expired'))
+
     def test_native_content_session_reuse_and_single_concurrent_refresh(self):
         self._devices()
         self._graph()

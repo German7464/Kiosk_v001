@@ -129,7 +129,7 @@ https://{authority} {{
 class Runtime:
     """One side: Caddy in front of an in-process Waitress application."""
 
-    def __init__(self, config_path, side, *, caddy_path, log_path=None, logger=None):
+    def __init__(self, config_path, side, *, caddy_path, log_path=None, logger=None, job=None):
         self.config_path = Path(config_path)
         self.side = side
         self.logger = logger or logging.getLogger('kiosk.maintenance.host.' + side)
@@ -160,6 +160,7 @@ class Runtime:
                      if self.config_path.parent.name == 'config'
                      else self.config_path.parent)
         self.caddy_path = Path(caddy_path)
+        self.job = job
         self.caddy = None
         self.server = None
         self.thread = None
@@ -233,6 +234,12 @@ class Runtime:
             [str(self.caddy_path), 'run', '--config', str(config), '--adapter', 'caddyfile'],
             cwd=str(self.root), stdout=self.caddy_log, stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if self.job is not None:
+            try:
+                self.job.assign(self.caddy)
+            except OSError:
+                self._stop_edge()
+                raise
 
     def _stop_edge(self):
         if self.caddy is not None and self.caddy.poll() is None:

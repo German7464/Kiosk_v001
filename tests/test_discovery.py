@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from kiosk import discovery as d
 from kiosk.delivery.protocol import encode
@@ -205,6 +205,93 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(str(window.search_button['state']),'disabled');self.assertEqual(window.address.get(),ADDRESS)
             window.close();connection.cancel.assert_called_once()
         finally: root.destroy()
+
+    def test_tk_simple_search_fills_only_one_unconfirmed_hint_without_starting_pairing(self):
+        import tkinter as tk
+        from kiosk.display.connect_ui import Window
+
+        root = tk.Tk()
+        root.withdraw()
+        connection = Mock(busy=False, events=queue.Queue())
+        try:
+            window = Window(root, connection, simple=True)
+            connection.start.assert_called_once_with('inspect')
+            self.assertEqual(window.advanced_panel.winfo_manager(), '')
+            self.assertEqual(window.pairing_panel.winfo_manager(), '')
+            connection.events.put({'state': 'saved', 'saved': False})
+            window.tick()
+            self.assertEqual(connection.start.call_args_list, [call('inspect'), call('discover')])
+            hint = {'origin': ADDRESS, 'label': 'Candidate'}
+            other = {'origin': 'https://other:9443', 'label': 'Other'}
+            connection.events.put({'state': 'discovered', 'hints': [hint, other]})
+            window.tick()
+            self.assertEqual(window.address.get(), '')
+            self.assertEqual(window.results.winfo_manager(), 'pack')
+            window.confirmed.set(True)
+            connection.events.put({'state': 'discovered', 'hints': [hint]})
+            window.tick()
+            self.assertEqual(window.address.get(), ADDRESS)
+            self.assertEqual(window.results.curselection(), (0,))
+            self.assertFalse(window.confirmed.get())
+            self.assertEqual(window.results.winfo_manager(), '')
+            window.address.set('https://manual:9443')
+            connection.events.put({'state': 'discovered', 'hints': [other]})
+            window.tick()
+            self.assertEqual(window.address.get(), 'https://manual:9443')
+            self.assertEqual(connection.start.call_args_list, [call('inspect'), call('discover')])
+            window.onboard()
+            self.assertEqual(connection.start.call_args.args, ('onboard',))
+            self.assertEqual(connection.start.call_args.kwargs['address'], 'https://manual:9443')
+            code, identity = '07K7XM', 'a' * 32
+            connection.events.put({'state': 'onboarding_wait', 'code': code, 'join_request_id': identity})
+            with patch.object(window, 'show_join_qr') as show_qr:
+                window.tick()
+            self.assertEqual(window.code.get(), '07K-7XM')
+            self.assertEqual(window.pairing_panel.winfo_manager(), 'pack')
+            show_qr.assert_called_once_with(code, identity)
+        finally:
+            root.destroy()
+
+    def test_tk_simple_retained_connection_has_workspace_and_required_recovery_controls(self):
+        import tkinter as tk
+        from kiosk.display.connect_ui import Window
+
+        root = tk.Tk()
+        root.withdraw()
+        connection = Mock(busy=False, events=queue.Queue())
+        try:
+            window = Window(root, connection, simple=True)
+            facts = dict(state='saved', saved=True, approved=True, mode='kiosk', origin=ADDRESS,
+                         group='g', server='s', device='d', request='r', nonce='n', profile='p',
+                         content='last-verified', revoked=False)
+            connection.events.put(facts)
+            window.tick()
+            connection.start.assert_called_once_with('inspect')
+            self.assertEqual(window.display_panel.winfo_manager(), 'pack')
+            self.assertEqual(window.maintenance_button['text'], 'Рабочая область')
+            self.assertEqual(window.offline_button.winfo_manager(), 'pack')
+            self.assertEqual(window.connection_panel.winfo_manager(), '')
+            self.assertEqual(window.clock_panel.winfo_manager(), '')
+            window.clock_checked.set(True)
+            connection.events.put({'state': 'time_required'})
+            window.tick()
+            self.assertEqual(window.clock_panel.winfo_manager(), 'pack')
+            self.assertFalse(window.clock_checked.get())
+            connection.events.put({'state': 'time_confirmed'})
+            connection.events.put(dict(facts, recovery='expired', recovery_code='credential_expired'))
+            window.tick()
+            self.assertEqual(window.clock_panel.winfo_manager(), '')
+            self.assertEqual(window.recover_button.winfo_manager(), 'pack')
+            self.assertEqual(str(window.recover_button['state']), 'normal')
+            self.assertEqual(window.advanced_panel.winfo_manager(), '')
+            window.advanced.set(True)
+            window._render_simple()
+            self.assertEqual(window.advanced_panel.winfo_manager(), 'pack')
+            window.locale = 'en'
+            window._refresh_language()
+            self.assertEqual(window.maintenance_button['text'], 'Workspace')
+        finally:
+            root.destroy()
 
     def test_discovered_wrong_origin_rejected_before_existing_pairing(self):
         raw=Path('tests/fixtures/device-delivery-v1-public.json').read_bytes()

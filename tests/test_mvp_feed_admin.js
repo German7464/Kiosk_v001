@@ -14,7 +14,7 @@ class Element {
     this.listeners = new Map();
   }
   addEventListener(type, handler) { this.listeners.set(type, handler); }
-  emit(type) { return this.listeners.get(type)({target: this, preventDefault() {}}); }
+  emit(type, fields = {}) { return this.listeners.get(type)({target: this, preventDefault() {}, ...fields}); }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = nodes; }
   querySelectorAll() { return this.children.flatMap(node => [node, ...(node.children || [])]).filter(node => node.type === "button"); }
@@ -34,7 +34,7 @@ function setup(api) {
   form.elements = [form.title, form.description, form.tags, form.order, form.media, el("feed-ready"), el("feed-new")];
   for (const name of ["title", "description", "tags", "order", "media"]) form.elements[name] = form[name];
   const window = {};
-  runInNewContext(script, {el, api, window, setVisible() {}, document: {
+  runInNewContext(script, {el, api, window, URLSearchParams, setVisible() {}, document: {
     createElement: () => new Element(),
     createTextNode: (textContent) => ({textContent}),
   }});
@@ -74,23 +74,72 @@ test("Ready is single flight and a refusal leaves the saved draft available for 
   const response = new Promise((resolve, reject) => { fail = reject; });
   const {el, form} = setup((path) => {
     if (path === "/api/drafts") return {objects: []};
+    if (path === "/api/feed/targets") return {targets: []};
     if (path === "/api/feed/draft") return {version_number: 2};
     calls += 1;
     return calls === 1 ? response : {};
   });
   await form.emit("submit");
   const ready = el("feed-ready");
-  const done = ready.emit("click");
+  const done = form.emit("submit", {submitter: ready});
   assert.equal(ready.disabled, true);
-  await ready.emit("click");
+  await form.emit("submit", {submitter: ready});
+  await Promise.resolve();
   assert.equal(calls, 1);
   fail(new Error("draft_version_conflict"));
   await done;
   assert.equal(form.title.value, "Draft");
   assert.equal(ready.disabled, false);
-  await ready.emit("click");
+  await form.emit("submit", {submitter: ready});
   assert.equal(calls, 2);
   assert.equal(ready.disabled, true);
+});
+
+test("combined save and ready retries only the saved version after a refusal", async () => {
+  const writes = [];
+  const {el, form} = setup((path, value) => {
+    if (path === "/api/drafts") return {objects: []};
+    if (path === "/api/feed/targets") return {
+      plan: {revision_sha256: "layout-hash"},
+      targets: [{device_id: "screen-tv", profile_id: "screen-profile", mode: "tv", projection: "tv-landscape"}],
+    };
+    writes.push({path, value});
+    if (path === "/api/feed/draft") return {version_number: 1};
+    if (writes.length === 2) throw new Error("feed_targets_not_configured");
+    return {};
+  });
+  const ready = el("feed-ready");
+  await form.emit("submit", {submitter: ready});
+  assert.equal(ready.disabled, false);
+  await form.emit("submit", {submitter: ready});
+  await form.emit("submit", {submitter: ready});
+  assert.deepEqual(writes.map(item => item.path),
+    ["/api/feed/draft", "/api/feed/ready", "/api/feed/ready"]);
+  assert.equal(writes[1].value.identity, writes[0].value.identity);
+  assert.equal(writes[1].value.version, 1);
+  assert.deepEqual(writes[2].value, writes[1].value);
+  assert.equal(ready.disabled, true);
+  const preview = el("feed-targets").children[0].children[0];
+  assert.equal(preview.textContent, "ТВ · screen-profile · screen-tv");
+  assert.match(preview.href, /device=screen-tv&target=tv-landscape&revision_sha256=layout-hash/);
+});
+
+test("an uncertain new draft save never assigns a second post identity on retry", async () => {
+  const writes = [];
+  let listReads = 0;
+  const {el, form} = setup((path, value) => {
+    if (path === "/api/drafts") return {objects: ++listReads > 1 ? [{id: "1"}] : []};
+    assert.equal(path, "/api/feed/draft");
+    writes.push(value);
+    throw new Error(writes.length === 1 ? "offline" : "draft_version_conflict");
+  });
+  await form.emit("submit");
+  await form.emit("submit");
+  assert.equal(listReads, 1);
+  assert.equal(writes[0].identity, writes[1].identity);
+  assert.equal(writes[1].expected_version, 0);
+  assert.equal(form.title.value, "Draft");
+  assert.match(el("feed-state").textContent, /Черновик изменился/);
 });
 
 test("screen configuration requires an explicit in-page confirmation", async () => {

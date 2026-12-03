@@ -1,5 +1,5 @@
 """Explicit LAN listener scope and exact, opt-in local peer routing."""
-from ipaddress import IPv4Address, IPv4Network
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 import json
 import os
 from pathlib import Path
@@ -68,8 +68,8 @@ def local_peer_route(config, origin, placement_mode):
     return LOOPBACK if placement_mode == 'combined' and peer == origin else None
 
 
-def attached_networks():
-    """Use Windows' live adapter addresses and netmasks, with no DNS dependency."""
+def attached_interfaces():
+    """Read private IPv4 addresses and netmasks from active Windows adapters."""
     if os.name != 'nt':
         return ()
     powershell = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -87,8 +87,14 @@ def attached_networks():
     values = json.loads(response.stdout)
     if not isinstance(values, list) or len(values) > 256:
         raise ValueError('lan_adapter_observation_refused')
-    networks = {IPv4Network(value, strict=False) for value in values}
-    return tuple(sorted(net for net in networks if any(net.subnet_of(parent) for parent in _PRIVATE)))
+    interfaces = (IPv4Interface(value) for value in values)
+    return tuple(sorted({(interface.ip, interface.network) for interface in interfaces
+                         if any(interface.network.subnet_of(parent) for parent in _PRIVATE)}))
+
+
+def attached_networks():
+    """Use Windows' live adapter addresses and netmasks, with no DNS dependency."""
+    return tuple(sorted({network for _, network in attached_interfaces()}))
 
 
 class AttachedLan:

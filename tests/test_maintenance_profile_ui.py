@@ -20,8 +20,9 @@ PAGE_LIBRARY = ROOT / 'kiosk' / 'templates' / 'page_library.html'
 PAGE_PREVIEW = ROOT / 'kiosk' / 'templates' / 'page_target_preview.html'
 
 
-def render_page(path):
+def render_page(path, *, mvp_feed=False):
     app = Flask(__name__, template_folder=str(TEMPLATE.parent))
+    app.config['MVP_FEED'] = mvp_feed
     with app.test_request_context(path):
         return render_template('maintenance.html', csrf='test-csrf')
 
@@ -34,6 +35,23 @@ def function_source(name, following):
 
 
 class MaintenanceProfileUiTests(unittest.TestCase):
+    def test_mvp_role_navigation_and_code_help_are_presentation_only(self):
+        page = render_page('/?kiosk_app=publication-v1', mvp_feed=True)
+        for area, panel in (('feed', 'feed-article'), ('screens', 'connections-article'),
+                            ('settings', 'maintenance-article')):
+            with self.subTest(area=area):
+                self.assertIn(f'id="mvp-area-{area}"', page)
+                self.assertRegex(page, rf'id="{panel}"[^>]+data-mvp-panel="{area}"')
+        self.assertIn('placeholder="XXX-XXX"', page)
+        self.assertIn('href="kiosk://device-access/scan"', page)
+        self.assertIn('Сеансы и подключения браузера', page)
+        compatible = render_page('/?kiosk_app=publication-v1')
+        self.assertNotIn('id="mvp-workspace-nav"', compatible)
+        self.assertNotIn('placeholder="XXX-XXX"', compatible)
+        self.assertIn('id="review-connection-form"', compatible)
+        self.assertIn('id="mvp-pages-panel"', page)
+        self.assertIn('id="pages-open"', page)
+
     def test_exact_marker_is_presentation_only(self):
         exact = render_page('/?kiosk_app=publication-v1')
         self.assertIn('data-kiosk-app="publication-v1"', exact)
@@ -69,14 +87,14 @@ class MaintenanceProfileUiTests(unittest.TestCase):
         source = SCRIPT.read_text(encoding='utf-8')
         controls = function_source('updatePageControls', 'function updatePagesControls(')
         self.assertNotIn('!state.pageReview', controls)
-        self.assertIn('native.disabled = state.pagePublish !== true || !profile;', controls)
+        self.assertIn('native.disabled = state.pagePublish !== true || !profile || pageNativePreparing;', controls)
         self.assertIn('setVisible(', controls)
         self.assertIn('page-native-box', controls)
         start = source.index('page-native-ticket')
         end = source.index('record-maintenance', start)
         handler = source[start:end]
         self.assertNotIn('!state.pageReview', handler)
-        self.assertIn('Prepare the exact native handoff', handler)
+        self.assertIn("api('/api/page/native-ticket', { parents: [] })", handler)
 
     def test_pages_entry_is_shared_and_server_gated(self):
         page = render_page('/?kiosk_app=publication-v1')

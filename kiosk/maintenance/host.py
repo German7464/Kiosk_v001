@@ -553,6 +553,11 @@ def _emit(args, value):
 def main(argv=None):
     """Entry point with bounded diagnostics for non-interactive service runs."""
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv and getattr(sys, 'frozen', False) and Path(sys.executable).stem.lower() == 'kiosk':
+        import ctypes
+        from .site_ui import home
+        ctypes.windll.kernel32.FreeConsole()
+        return home(Path(sys.executable).parent)
     result_path = _option(argv, '--result')
     log_path = _option(argv, '--log') or (result_path + '.log' if result_path else None)
     stream = None
@@ -601,8 +606,13 @@ def _main(argv=None):
         'service-start', 'service-stop', 'service-status', 'service-delete',
         'trust-update-release', 'revoke-update-release', 'update-release-status',
         'apply-update-release', 'recover-update-release',
-        'stage-remote', 'trust-status', 'install-tls-issuer', 'export-lan-request', 'recover-lan', 'run'))
+        'stage-remote', 'trust-status', 'install-tls-issuer', 'export-lan-request', 'recover-lan', 'run',
+        'site-setup', 'site-prepare', 'site-run'))
     parser.add_argument('--root')
+    parser.add_argument('--site-ip')
+    parser.add_argument('--content-port', type=int, default=29543)
+    parser.add_argument('--maintenance-port', type=int, default=29553)
+    parser.add_argument('--media-dir', type=Path)
     parser.add_argument('--mode', choices=('combined', 'separated'), default='combined')
     parser.add_argument('--content-origin')
     parser.add_argument('--maintenance-origin')
@@ -789,6 +799,26 @@ def _main(argv=None):
         _emit(args, dict(version=1, diagnostic=True,
                          simulated_time=args.fixture_now,
                          authority_lifecycle=cycle.authority_status(store, value, args.fixture_now)))
+        return 0
+
+    if args.command.startswith('site-'):
+        if os.name != 'nt':
+            raise DeploymentError('site_windows_required')
+        from . import site_setup
+        caddy = Path(args.caddy) if args.caddy else Path(sys.executable).parent / 'caddy' / 'caddy.exe'
+        if args.command == 'site-setup':
+            from .site_ui import wizard
+            return wizard(args.root, caddy)
+        if not args.root:
+            parser.error('--root is required')
+        if args.command == 'site-run':
+            return site_setup.run_site(args.root, caddy)
+        if not args.group or not args.site_ip:
+            parser.error('--group and --site-ip are required')
+        site_setup.prepare_site(args.root, address=args.site_ip, group=args.group,
+                                password=os.environ.get(args.admin_password_env, ''), caddy=caddy,
+                                ports=(args.content_port, args.maintenance_port), media_dir=args.media_dir)
+        _emit(args, {'state': 'configured'})
         return 0
 
     if args.command == 'create-lab':

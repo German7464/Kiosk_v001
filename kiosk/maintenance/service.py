@@ -166,8 +166,8 @@ def session_row(*, touch=True):
     return row
 
 
-def require(permission=None, *, trusted=True, group=None):
-    row = session_row()
+def require(permission=None, *, trusted=True, group=None, touch=True):
+    row = session_row(touch=touch)
     if row['state'] != 'active':
         raise MaintenanceError('session_locked', 403)
     if trusted and not row['trusted']:
@@ -1808,7 +1808,8 @@ def create_maintenance_app(settings):
     @app.get('/api/page/distribution', endpoint='service.page_distribution')
     @_guard
     def page_distribution():
-        row = require(permission=permissions.CONTENT_PUBLISH, group=_authority().group_id)
+        row = require(permission=permissions.CONTENT_PUBLISH, group=_authority().group_id,
+                      touch=False)
         with store.connection(write=False) as db:
             released = db.execute("""SELECT * FROM page_native_tickets
                 WHERE user_id=? AND state='approved' AND plan_id IS NOT NULL
