@@ -42,6 +42,10 @@ Install the diagnostic build on both the server and the clients to collect their
 
 Typical entries include Windows publisher worker failures and WebView2 errors, Android renderer failures and crash or ANR reports when Android reports them, and server review, approval or runtime outcomes. Some failures, including a sudden loss of power, can leave only the preceding events. The technical journal retains recent events for up to 30 days within its size limits. Use the existing publication history and delivery receipts to verify what was signed and shown. See [server and client logging details](../kiosk/maintenance/README.md#technical-diagnostics).
 
+For a Windows media upload refusal, check `last_media_request_failure` in the active profile's `maintenance-webview/admin-status.json`. Compare its UTC time, phase and HTTP status with the server journal. For an Android restart during delivery, look for `uncaught_exception` and `previous_process_exit` under that device in Diagnostics. The app forwards the retained events when it next reaches verified Content.
+
+For `publisher_authority_expired` during `review_plan`, compare the review ticket and plan timestamps, the retained grant's validity, and client UTC. Windows 3.0.19 waits up to 30 seconds for a newly issued plan and checks the same plan again before opening review. If Connect reports `time_required`, it retains the last verified display. Use the independent UTC reference and KioskConnect's normal confirmation control to restore online processing.
+
 ## Interface language
 
 For current MVP work, Russian is the default when no preference has been set. The language control offers **Русский** and **English**. Keep the preference with the current device or browser profile. It changes interface labels independently of site content, other clients and already signed data. On TV, set the language from the app controls and reopen the display to apply it. Use the candidate's ledger and instructions to confirm support in the installed build.
