@@ -3,6 +3,7 @@ from tkinter import ttk
 
 from kiosk.app import create_app
 from kiosk.core.credentials import admin_mode, save_admin_password, validate_password
+from kiosk.core.diagnostics import error_code, error_reason
 from kiosk.launcher.settings import BROWSERS, Settings, available_browsers
 from kiosk.launcher.windows import set_startup, startup_enabled
 
@@ -160,7 +161,8 @@ class AccessPanel(ttk.Frame):
         self.busy = False
         self.update_mode(mode)
 
-    def database_error(self, _error):
+    def database_error(self, error):
+        self.app.journal.record("database_failed", error_reason(error), error_code(error))
         self.busy = False
         self.update_mode("error")
         self.status.set("Не удалось проверить локальную базу. Повторите после восстановления доступа.")
@@ -203,7 +205,8 @@ class AccessPanel(ttk.Frame):
             self.status.set("Администратор создан. Войдите в панель управления." if mode == "setup"
                             else "Пароль изменён. Прежние сеансы admin завершены.")
 
-        def failed(_error):
+        def failed(error):
+            self.app.journal.record("database_failed", error_reason(error), error_code(error))
             self.busy = False
             self.update_mode(mode)
             self.status.set("Пароль не сохранён. Проверьте доступ к базе и свободное место, затем повторите.")

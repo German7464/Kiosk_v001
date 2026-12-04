@@ -8,7 +8,8 @@ from pathlib import Path
 from tkinter import ttk
 
 from kiosk.config import Config
-from kiosk.launcher.browser import KioskBrowser
+from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
+from kiosk.launcher.browser import BrowserLaunchError, KioskBrowser
 from kiosk.launcher.panels import AccessPanel, SettingsPanel
 from kiosk.launcher.service import ServerProcess
 from kiosk.launcher.settings import SettingsFile
@@ -60,7 +61,11 @@ class Launcher:
         self.identity = identity
         self.settings_file = SettingsFile(Config.INSTANCE_DIR / "launcher.json")
         self.notices = queue.Queue()
-        self.server = ServerProcess(self.notices)
+        self.journal = DiagnosticJournal(
+            Config.INSTANCE_DIR / "logs", "launcher", lambda: self.notices.put(("journal_unavailable",))
+        )
+        self.journal.record("launcher_started")
+        self.server = ServerProcess(self.notices, self.journal)
         self.browser = KioskBrowser()
         self.bind = None
         self.target = None
@@ -73,12 +78,12 @@ class Launcher:
         self.lan_hosts = []
         self.targets = {}
         self.urls = []
-        self.diagnostic = ""
         self.state = ""
         self.status = tk.StringVar()
         self.connection = tk.StringVar()
         self.timer_label = tk.StringVar()
         self.problem = tk.StringVar()
+        self.diagnostic_warning = tk.StringVar()
         self.address_group = tk.StringVar()
         self.feedback = tk.StringVar()
         self.settings_recovery = False
@@ -87,7 +92,8 @@ class Launcher:
             self.settings = self.settings_file.load()
             if not self.settings_file.path.exists():
                 self.settings_file.save(self.settings)
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError) as error:
+            self.journal.record("settings_read_failed", error_reason(error), error_code(error))
             self.settings = replace(self.settings_file.defaults(), host="127.0.0.1", auto_kiosk=False)
             self.settings_recovery = True
             initial_error = "Сервер остановлен. Проверьте и сохраните настройки, затем запустите сервер."
@@ -121,6 +127,7 @@ class Launcher:
         ttk.Label(header, text="Kiosk", style="Header.TLabel").pack(side="left")
         ttk.Label(header, text="Управление сервером", style="HeaderCaption.TLabel").pack(side="left", padx=13, pady=(6, 0))
         ttk.Button(header, text="Выйти", command=self.request_exit).pack(side="right")
+        ttk.Button(header, text="Скопировать диагностику", command=self.copy_diagnostics).pack(side="right", padx=(0, 8))
 
         self.tabs = ttk.Notebook(self.root, padding=(12, 10))
         self.tabs.pack(expand=True, fill="both")
@@ -156,8 +163,10 @@ class Launcher:
         ttk.Label(self.alert, textvariable=self.problem, style="Error.TLabel", wraplength=525).grid(
             row=0, column=0, columnspan=2, sticky="w"
         )
-        self.copy_diagnostic = ttk.Button(self.alert, text="Копировать ошибку", command=lambda: self.copy(self.diagnostic))
         self.browser_settings = ttk.Button(self.alert, text="Выбрать браузер", command=lambda: self.tabs.select(self.preferences))
+        ttk.Label(self.alert, textvariable=self.diagnostic_warning, style="Muted.TLabel", wraplength=525).grid(
+            row=2, column=0, columnspan=2, sticky="w"
+        )
 
         links = ttk.LabelFrame(self.dashboard, text="Адреса страниц", padding=(10, 7))
         links.pack(fill="both", expand=True)
@@ -204,7 +213,11 @@ class Launcher:
         self.update_timer()
 
     def save_settings(self, settings):
-        self.settings_file.save(settings)
+        try:
+            self.settings_file.save(settings)
+        except OSError as error:
+            self.journal.record("settings_write_failed", error_reason(error), error_code(error))
+            raise
         self.settings = settings
         if self.settings_recovery:
             self.settings_recovery = False
@@ -233,7 +246,10 @@ class Launcher:
             self.update_state("stopping")
 
     def server_notice(self, event, *values):
-        if event == "running":
+        if event == "journal_unavailable":
+            self.journal.record("journal_unavailable", "storage")
+            self.diagnostic_warning.set("Локальный журнал недоступен. Управление сервером доступно.")
+        elif event == "running":
             if self.state != "starting":
                 return
             self.bind = (values[0], values[1])
@@ -317,6 +333,9 @@ class Launcher:
             self.root.clipboard_append(value)
             self.feedback.set("Скопировано.")
 
+    def copy_diagnostics(self):
+        self.copy(self.journal.summary())
+
     def update_timer(self):
         self.open_kiosk_button.state(["!disabled" if self.state == "running" and not self.opening_browser else "disabled"])
         self.open_kiosk_button["text"] = "Открыть сейчас" if self.countdown is not None else "Открыть киоск"
@@ -347,6 +366,9 @@ class Launcher:
 
         def failed(error):
             opened(None)
+            reason = error.reason if isinstance(error, BrowserLaunchError) else error_reason(error)
+            code = error.code if isinstance(error, BrowserLaunchError) else error_code(error)
+            self.journal.record("browser_start_failed", reason, code)
             message = str(error) if isinstance(error, RuntimeError) else "Браузер не открылся. Выберите другой браузер в настройках."
             self.show_problem(message, browser=True)
             self.tabs.select(self.dashboard)
@@ -356,17 +378,13 @@ class Launcher:
 
     def show_problem(self, message, browser=False):
         self.problem.set(message)
-        address = self.bind or self.target or (self.settings.host, self.settings.port)
-        self.diagnostic = f"Kiosk · {STATUS[self.state][0]}\n{address[0]}:{address[1]}\n{message}"
-        self.copy_diagnostic.grid(row=1, column=0, sticky="w", pady=(4, 0))
         if browser:
-            self.browser_settings.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(4, 0))
+            self.browser_settings.grid(row=1, column=0, sticky="w", pady=(4, 0))
         else:
             self.browser_settings.grid_remove()
 
     def clear_problem(self):
         self.problem.set("")
-        self.copy_diagnostic.grid_remove()
         self.browser_settings.grid_remove()
 
     def hide(self):
@@ -429,6 +447,7 @@ class Launcher:
         self.closed = True
         if self.tray:
             self.tray.close()
+        self.journal.close()
         self.root.destroy()
 
     def background(self, function, success, failure):
@@ -473,6 +492,7 @@ class Launcher:
                 self.root.after(70, self.poll)
 
     def ui_error(self, exception, _value, _traceback):
+        self.journal.record("ui_callback_failed", error_reason(_value), error_code(_value))
         self.show_problem(f"Не удалось выполнить действие. Повторите его. ({exception.__name__})")
         self.show()
 

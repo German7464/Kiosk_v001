@@ -2,6 +2,7 @@
 
 ## 2026-12-05
 
+- Added bounded local diagnostic journals for the launcher and managed server, with sanitized clipboard export available while the server is stopped.
 - Kept launcher notifications running after a callback error, preserved terminal server status after expected pipe cleanup failures, and required a valid settings save before starting with damaged preferences.
 - Fixed display recovery after an initial request failure and kept the last applied cards during later HTTP failures. TV and kiosk events now load content, tags and version in one read transaction through `/api/display`. Existing public API response shapes remain compatible.
 

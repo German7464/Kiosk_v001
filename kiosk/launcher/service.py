@@ -11,11 +11,14 @@ import time
 from pathlib import Path
 
 from kiosk.app import create_app
+from kiosk.config import Config
+from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
 from kiosk.server import create_managed_server, detected_lan_addresses, launch_host
 
 
 PROBE_HEADER = "X-Kiosk-Launcher-Probe"
 WORKER_TOKEN = "KIOSK_LAUNCHER_WORKER_TOKEN"
+LOG_UNAVAILABLE = "KIOSK_LOG_UNAVAILABLE"
 
 
 def close_pipe(stream):
@@ -40,10 +43,16 @@ def managed_listener(host, port):
         raise
 
 
-def identify_probe(app, token):
+def identify_probe(app, token, on_ready=lambda: None):
+    seen = False
+
     def application(environ, start_response):
         if environ.get("PATH_INFO") == "/api/version" and environ.get("HTTP_X_KIOSK_LAUNCHER_PROBE") == token:
             def identify(status, headers, exc_info=None):
+                nonlocal seen
+                if not seen and status.startswith("200 "):
+                    seen = True
+                    on_ready()
                 return start_response(status, [*headers, (PROBE_HEADER, token)], exc_info)
 
             return app(environ, identify)
@@ -60,21 +69,33 @@ def worker(host, port):
 
         control = inherited_stream(-10, "rb")
         report = inherited_stream(-11, "w")
+        warnings = inherited_stream(-12, "w")
     else:
         control = sys.stdin.buffer
         report = sys.stdout
+        warnings = sys.stderr
+
+    def report_unavailable():
+        try:
+            print(LOG_UNAVAILABLE, file=warnings, flush=True)
+        except (OSError, ValueError):
+            pass
+
+    journal = DiagnosticJournal(Config.INSTANCE_DIR / "logs", "server", report_unavailable)
+    journal.record("worker_started")
     stage = "bind"
     try:
         with managed_listener(host, int(port)) as listener:
             host, port = listener.getsockname()
             stage = "database"
-            app = create_app({"SERVER_HOST": host, "SERVER_PORT": port})
-            app.wsgi_app = identify_probe(app.wsgi_app, token)
+            app = create_app({"SERVER_HOST": host, "SERVER_PORT": port}, diagnostics=journal)
+            app.wsgi_app = identify_probe(app.wsgi_app, token, lambda: journal.record("server_ready"))
             stage = "waitress"
             socket_map = {}
             server = create_managed_server(app, listener, socket_map)
 
             def close_server():
+                journal.record("server_stop_requested")
                 server.close()
                 server.task_dispatcher.shutdown(timeout=4)
                 for channel in list(socket_map.values()):
@@ -89,14 +110,23 @@ def worker(host, port):
             threading.Thread(target=watch_parent, daemon=True).start()
             print(json.dumps({"host": host, "port": port}), file=report, flush=True)
             server.run()
+            journal.record("server_stopped")
             return 0
     except Exception as error:
+        code = error_code(error)
+        if stage == "database":
+            journal.record("database_failed", error_reason(error), code)
+        else:
+            reason = "port_unavailable" if stage == "bind" and code in {98, 10013, 10048} else stage
+            journal.record("server_start_failed", reason, code)
         print(json.dumps({
             "stage": stage,
             "error": type(error).__name__,
             "code": getattr(error, "winerror", None) or getattr(error, "errno", None),
         }), file=report, flush=True)
         return 1
+    finally:
+        journal.close()
 
 
 def ready(host, port, token):
@@ -123,8 +153,9 @@ def startup_error(report, host, port):
 
 
 class ServerProcess:
-    def __init__(self, notices):
+    def __init__(self, notices, journal=None):
         self.notices = notices
+        self.journal = journal
         self.thread = None
         self.stop_requested = threading.Event()
 
@@ -132,12 +163,18 @@ class ServerProcess:
         if self.thread and self.thread.is_alive():
             return False
         self.stop_requested.clear()
+        self.log("server_start_requested")
         self.thread = threading.Thread(target=self.supervise, args=(settings,), daemon=True)
         self.thread.start()
         return True
 
     def stop(self):
         self.stop_requested.set()
+        self.log("server_stop_requested")
+
+    def log(self, event, reason="normal", code=None):
+        if self.journal is not None:
+            self.journal.record(event, reason, code)
 
     def report(self, event, *values):
         self.notices.put((event, *values))
@@ -150,17 +187,22 @@ class ServerProcess:
             if not self.stop_requested.is_set():
                 process, token = self.spawn(host, settings.port)
                 terminal = self.monitor(process, token, host, settings.port)
-        except socket.gaierror:
+        except socket.gaierror as error:
+            self.log("server_start_failed", "address_resolution", error_code(error))
             terminal = ("server_error", f"Адрес «{settings.host}» не найден. Укажите IPv4-адрес этого компьютера.")
         except Exception as error:
+            self.log("server_start_failed", "spawn", error_code(error))
             terminal = ("server_error", f"Не удалось запустить процесс Kiosk. ({type(error).__name__})")
         finally:
             if process is not None:
                 try:
                     self.release(process)
-                except Exception:
+                except Exception as error:
+                    self.log("server_stop_failed", error_reason(error), error_code(error))
                     self.report("stop_error", "Не удалось проверить завершение процесса Kiosk.")
                     process.wait()
+            if terminal[0] == "stopped":
+                self.log("server_stopped")
             self.report(*terminal)
 
     def spawn(self, host, port):
@@ -171,7 +213,7 @@ class ServerProcess:
         command.extend(["--launcher-worker", host, str(port)])
         process = subprocess.Popen(
             command,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env={**os.environ, WORKER_TOKEN: token},
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
@@ -182,11 +224,23 @@ class ServerProcess:
 
         def read_report():
             try:
-                reports.put(json.loads(process.stdout.readline()))
+                first = json.loads(process.stdout.readline())
+                if not isinstance(first, dict):
+                    first = {}
+                reports.put(first)
             except (OSError, ValueError):
                 reports.put({})
 
+        def read_diagnostic_signal():
+            try:
+                for line in process.stderr:
+                    if line.strip() == LOG_UNAVAILABLE.encode("ascii"):
+                        self.report("journal_unavailable")
+            except (OSError, ValueError):
+                pass
+
         threading.Thread(target=read_report, daemon=True).start()
+        threading.Thread(target=read_diagnostic_signal, daemon=True).start()
         published = False
         bound = None
         deadline = time.monotonic() + 16
@@ -198,15 +252,23 @@ class ServerProcess:
                     pass
                 else:
                     if "host" not in bound:
+                        reason = bound.get("stage", "protocol")
+                        code = bound.get("code")
+                        if reason == "bind" and code in {98, 10013, 10048}:
+                            reason = "port_unavailable"
+                        self.log("server_start_failed", reason, code)
                         return ("server_error", startup_error(bound, host, port))
             if not published and bound and ready(bound["host"], bound["port"], token):
                 published = True
+                self.log("server_ready")
                 self.report("running", bound["host"], bound["port"])
                 if bound["host"] == "0.0.0.0":
                     threading.Thread(target=self.report_lan, args=(bound["port"],), daemon=True).start()
             if process.poll() is not None and (bound or published):
+                self.log("server_exited", "unexpected", process.returncode)
                 return ("server_error", f"Сервер завершился. Запустите его снова. (код {process.returncode})")
             if not published and time.monotonic() >= deadline:
+                self.log("server_start_failed", "readiness_timeout")
                 return ("server_error", "Сервер не подтвердил готовность. Повторите запуск и проверьте доступ к данным.")
         return ("stopped",)
 
@@ -215,7 +277,8 @@ class ServerProcess:
 
     def release(self, process):
         try:
-            close_pipe(process.stdin)
+            if not close_pipe(process.stdin):
+                self.log("pipe_failed", "close")
             while process.poll() is None:
                 try:
                     try:
@@ -223,10 +286,14 @@ class ServerProcess:
                     except subprocess.TimeoutExpired:
                         process.terminate()
                         process.wait(timeout=4)
-                except (OSError, subprocess.TimeoutExpired):
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    self.log("server_stop_failed", error_reason(error), error_code(error))
                     self.stop_requested.clear()
                     self.report("stop_error", "Не удалось завершить процесс Kiosk. Повторите остановку.")
                     while process.poll() is None and not self.stop_requested.wait(0.2):
                         pass
         finally:
-            close_pipe(process.stdout)
+            if not close_pipe(process.stdout):
+                self.log("pipe_failed", "close")
+            if not close_pipe(process.stderr):
+                self.log("pipe_failed", "close")

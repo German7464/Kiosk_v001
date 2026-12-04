@@ -61,6 +61,7 @@ class LauncherTests(unittest.TestCase):
                 patch.object(window.tk, "StringVar", return_value=Mock()),
                 patch.object(window.tk, "PhotoImage"),
                 patch.object(window, "Tray"),
+                patch.object(window, "DiagnosticJournal"),
                 patch.object(window, "configure_style"),
                 patch.object(window.Launcher, "build", widgets),
                 patch.object(window.Launcher, "update_state"),

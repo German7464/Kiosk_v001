@@ -1,6 +1,9 @@
-from flask import Flask, render_template, send_from_directory
+import sqlite3
+
+from flask import Flask, got_request_exception, render_template, send_from_directory
 
 from kiosk.config import Config
+from kiosk.core.diagnostics import error_code, error_reason
 from kiosk.core.i18n import translate
 from kiosk.core.request_security import configure_request_security
 from kiosk.core.security import configure_session_security
@@ -9,7 +12,7 @@ from kiosk.features.admin import admin_blueprint
 from kiosk.features.api import api_blueprint
 
 
-def create_app(config_overrides=None):
+def create_app(config_overrides=None, diagnostics=None):
     app = Flask(
         __name__,
         static_folder=None,
@@ -32,6 +35,15 @@ def create_app(config_overrides=None):
     configure_request_security(app)
     app.register_blueprint(admin_blueprint)
     app.register_blueprint(api_blueprint)
+
+    if diagnostics is not None:
+        def record_request_failure(_app, exception):
+            if isinstance(exception, sqlite3.Error):
+                diagnostics.record("database_failed", error_reason(exception), error_code(exception))
+            elif isinstance(exception, OSError):
+                diagnostics.record("file_write_failed", error_reason(exception), error_code(exception))
+
+        got_request_exception.connect(record_request_failure, sender=app, weak=False)
 
     @app.get("/static/<path:filename>", endpoint="static")
     def static_file(filename):

@@ -33,6 +33,14 @@ The browser launch checks the process associated with the dedicated Chromium pro
 
 Administrator operations run locally against the existing database. Both entries are masked. The password stays out of command arguments, diagnostics and the HTTP interface. Reset changes the existing credential token used to validate old admin sessions.
 
+## Local diagnostic journal
+
+Choose **Copy diagnostics** (`Скопировать диагностику`) in the launcher header, including while the server is stopped. The clipboard receives the application version and up to 16 recent validated technical events. The files are `instance/logs/launcher.log` and `instance/logs/server.log`. Each holds up to 2 MiB and retains up to two archives. The launcher and managed worker take separate writer leases. Correlated errors with the same event and reason are summarized with a repeat count.
+
+Records contain UTC time, build version, component, event and optional predefined reason, numeric error code or repeat count. Application requests can record storage and database failures using those fields. The startup-report JSON on stdout is unchanged. The parent accepts a fixed log-availability notification on a separate pipe and discards other content from that pipe. If the journal is unavailable, the launcher shows a warning and keeps server controls available. It can copy recent launcher events from memory. Legacy standalone CLI commands keep their previous behavior.
+
+For an occupied port, look for `server_start_failed` with `reason=port_unavailable` and Windows code `10048` or `10013`. A successful stop ends with a `server_stopped` event. An unexpected worker exit is recorded by the launcher.
+
 ## Build and CLI
 
 From the branch worktree, use the Windows x64 CPython 3.14.5 project environment documented in the [root README](../README.md#verified-dependency-installation).
