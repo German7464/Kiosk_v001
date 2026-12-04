@@ -41,7 +41,7 @@ Records contain UTC time, build version, component, event and optional predefine
 
 For an occupied port, look for `server_start_failed` with `reason=port_unavailable` and Windows code `10048` or `10013`. A successful stop ends with a `server_stopped` event. An unexpected worker exit is recorded by the launcher.
 
-The PC5 interactive EXE check verified these records, a normal stop with port release, clipboard export after Stop, restart persistence, rotation of both files, invalid preferences, browser failure, and operations with the journal directory unavailable. The injected queue failure and pipe close failure were checked against the launcher source. See the [before/after verification](TZ_PROGRESS.md#kiosk-light-v1-audit-fixes---2026-12-05).
+The interactive PC5 check of the diagnostics checkpoint (`7ba2be7`) verified these records, a normal stop with port release, clipboard export after Stop, restart persistence, rotation of both files, invalid preferences, browser failure, and operations with the journal directory unavailable. The final package started on PC4 and PC5. On PC4 a real Tk source window supervised the same packaged worker through the injected queue failure, Stop and clipboard export. See the [before/after verification](TZ_PROGRESS.md#kiosk-light-v1-audit-fixes---2026-12-05).
 
 ## Build and CLI
 
