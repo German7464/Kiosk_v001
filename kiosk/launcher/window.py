@@ -3,6 +3,7 @@ import queue
 import threading
 import time
 import tkinter as tk
+from dataclasses import replace
 from pathlib import Path
 from tkinter import ttk
 
@@ -80,14 +81,16 @@ class Launcher:
         self.problem = tk.StringVar()
         self.address_group = tk.StringVar()
         self.feedback = tk.StringVar()
+        self.settings_recovery = False
         initial_error = ""
         try:
             self.settings = self.settings_file.load()
             if not self.settings_file.path.exists():
                 self.settings_file.save(self.settings)
         except (OSError, ValueError, TypeError):
-            self.settings = self.settings_file.defaults()
-            initial_error = "Не удалось загрузить или записать настройки. Проверьте instance/launcher.json."
+            self.settings = replace(self.settings_file.defaults(), host="127.0.0.1", auto_kiosk=False)
+            self.settings_recovery = True
+            initial_error = "Сервер остановлен. Проверьте и сохраните настройки, затем запустите сервер."
 
         configure_style(root)
         root.title("Kiosk · Лаунчер")
@@ -108,7 +111,8 @@ class Launcher:
             self.show_problem(initial_error)
             self.preferences.status.set(initial_error)
         root.after(70, self.poll)
-        root.after(100, self.start_server)
+        if not self.settings_recovery:
+            root.after(100, self.start_server)
         root.after(250, self.access.refresh)
 
     def build(self):
@@ -191,7 +195,7 @@ class Launcher:
         name, color = STATUS[state]
         self.status.set(name)
         self.status_widget.configure(foreground=color)
-        self.start_button.state(["!disabled" if not self.worker_active else "disabled"])
+        self.start_button.state(["disabled" if self.worker_active or self.settings_recovery else "!disabled"])
         self.stop_button.state(["!disabled" if self.worker_active and state != "stopping" else "disabled"])
         address = self.bind or self.target or (self.settings.host, self.settings.port)
         caption = "Привязка" if self.bind else "Настроено"
@@ -202,6 +206,9 @@ class Launcher:
     def save_settings(self, settings):
         self.settings_file.save(settings)
         self.settings = settings
+        if self.settings_recovery:
+            self.settings_recovery = False
+            self.clear_problem()
         if not settings.auto_kiosk:
             self.cancel_countdown()
         if not self.worker_active:
@@ -209,7 +216,7 @@ class Launcher:
             self.update_state(self.state)
 
     def start_server(self):
-        if self.worker_active or self.quit_pending:
+        if self.worker_active or self.quit_pending or self.settings_recovery:
             return
         self.clear_problem()
         self.bind = None
@@ -243,7 +250,7 @@ class Launcher:
             self.show_problem(values[0])
             self.tabs.select(self.dashboard)
             self.show()
-        else:
+        elif event in ("stopped", "server_error"):
             self.worker_active = False
             self.bind = None
             self.cancel_countdown()
@@ -440,24 +447,30 @@ class Launcher:
         self.notices.put(("action", action))
 
     def poll(self):
-        while True:
-            try:
-                event, *values = self.notices.get_nowait()
-            except queue.Empty:
-                break
-            if event == "callback":
-                values[0](values[1])
-            elif event == "action":
-                values[0]()
-            else:
-                self.server_notice(event, *values)
-            if self.closed:
-                return
-        if self.countdown is not None:
-            self.update_timer()
-            if time.monotonic() >= self.countdown and not self.exit_dialog:
-                self.open_kiosk()
-        self.root.after(70, self.poll)
+        try:
+            for _ in range(64):
+                try:
+                    event, *values = self.notices.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    if event == "callback":
+                        values[0](values[1])
+                    elif event == "action":
+                        values[0]()
+                    else:
+                        self.server_notice(event, *values)
+                except Exception as error:
+                    self.ui_error(type(error), error, None)
+                if self.closed:
+                    return
+            if self.countdown is not None:
+                self.update_timer()
+                if time.monotonic() >= self.countdown and not self.exit_dialog:
+                    self.open_kiosk()
+        finally:
+            if not self.closed:
+                self.root.after(70, self.poll)
 
     def ui_error(self, exception, _value, _traceback):
         self.show_problem(f"Не удалось выполнить действие. Повторите его. ({exception.__name__})")

@@ -1,17 +1,85 @@
+import os
+import queue
 import socket
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from flask import Flask
 from werkzeug.test import Client
 
-from kiosk.launcher.service import PROBE_HEADER, identify_probe, managed_listener
+from kiosk.launcher.service import PROBE_HEADER, ServerProcess, identify_probe, managed_listener
 from kiosk.launcher.settings import Settings, SettingsFile
 
 
 class LauncherTests(unittest.TestCase):
+    def test_pipe_close_failure_still_publishes_stopped(self):
+        notices = queue.Queue()
+        server = ServerProcess(notices)
+        process = Mock()
+        process.poll.return_value = 0
+        process.stdin.close.side_effect = OSError("pipe")
+        process.stdout.close.side_effect = OSError("pipe")
+        with patch.object(server, "spawn", return_value=(process, "probe")), patch.object(server, "monitor", return_value=("stopped",)):
+            server.supervise(Settings(host="127.0.0.1"))
+        self.assertEqual(notices.get_nowait(), ("stopped",))
+
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_bad_callback_does_not_block_terminal_notice_or_next_poll(self):
+        from kiosk.launcher.window import Launcher
+
+        launcher = Launcher.__new__(Launcher)
+        launcher.root = Mock()
+        launcher.ui_error = Mock()
+        launcher.server_notice = Mock()
+        launcher.notices = queue.Queue()
+        launcher.countdown = None
+        launcher.closed = False
+        launcher.notices.put(("callback", Mock(side_effect=RuntimeError("test")), None))
+        launcher.notices.put(("stopped",))
+        launcher.poll()
+        launcher.ui_error.assert_called_once()
+        launcher.server_notice.assert_called_once_with("stopped")
+        launcher.root.after.assert_called_once_with(70, launcher.poll)
+
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_damaged_preferences_require_save_and_explicit_start(self):
+        from kiosk.launcher import window
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "launcher.json"
+            path.write_text("{", encoding="utf-8")
+            root = Mock()
+
+            def widgets(launcher):
+                launcher.preferences = Mock()
+                launcher.access = Mock()
+
+            with (
+                patch.object(window.Config, "INSTANCE_DIR", path.parent),
+                patch.object(window.tk, "StringVar", return_value=Mock()),
+                patch.object(window.tk, "PhotoImage"),
+                patch.object(window, "Tray"),
+                patch.object(window, "configure_style"),
+                patch.object(window.Launcher, "build", widgets),
+                patch.object(window.Launcher, "update_state"),
+                patch.object(window.Launcher, "show_problem"),
+                patch.object(window.Launcher, "clear_problem"),
+                patch.object(window.Launcher, "cancel_countdown"),
+                patch.object(window.ServerProcess, "start", return_value=True) as start,
+            ):
+                launcher = window.Launcher(root, "test")
+                launcher.start_server()
+                start.assert_not_called()
+                self.assertEqual(path.read_text(encoding="utf-8"), "{")
+                self.assertEqual(launcher.settings.host, "127.0.0.1")
+                self.assertFalse(launcher.settings.auto_kiosk)
+                self.assertNotIn((100, launcher.start_server), [call.args for call in root.after.call_args_list])
+                launcher.save_settings(launcher.settings)
+                start.assert_not_called()
+                launcher.start_server()
+                start.assert_called_once_with(launcher.settings)
     def test_existing_listener_survives_managed_bind_failure(self):
         with socket.socket() as foreign:
             foreign.bind(("127.0.0.1", 0))

@@ -18,6 +18,14 @@ PROBE_HEADER = "X-Kiosk-Launcher-Probe"
 WORKER_TOKEN = "KIOSK_LAUNCHER_WORKER_TOKEN"
 
 
+def close_pipe(stream):
+    try:
+        stream.close()
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def managed_listener(host, port):
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -144,11 +152,15 @@ class ServerProcess:
                 terminal = self.monitor(process, token, host, settings.port)
         except socket.gaierror:
             terminal = ("server_error", f"Адрес «{settings.host}» не найден. Укажите IPv4-адрес этого компьютера.")
-        except (OSError, ValueError, RuntimeError) as error:
+        except Exception as error:
             terminal = ("server_error", f"Не удалось запустить процесс Kiosk. ({type(error).__name__})")
         finally:
-            if process:
-                self.release(process)
+            if process is not None:
+                try:
+                    self.release(process)
+                except Exception:
+                    self.report("stop_error", "Не удалось проверить завершение процесса Kiosk.")
+                    process.wait()
             self.report(*terminal)
 
     def spawn(self, host, port):
@@ -203,9 +215,9 @@ class ServerProcess:
 
     def release(self, process):
         try:
+            close_pipe(process.stdin)
             while process.poll() is None:
                 try:
-                    process.stdin.close()
                     try:
                         process.wait(timeout=6)
                     except subprocess.TimeoutExpired:
@@ -217,5 +229,4 @@ class ServerProcess:
                     while process.poll() is None and not self.stop_requested.wait(0.2):
                         pass
         finally:
-            process.stdin.close()
-            process.stdout.close()
+            close_pipe(process.stdout)
