@@ -7,6 +7,7 @@
     aria-labelledby="kiosk-title"
     data-kiosk-home
     data-version-poll-interval="5000"
+    data-content-version="{{ settings.content_version }}"
     data-update-delay-max="10000">
     <div class="kiosk-brand">
         {% if settings.site_icon %}
@@ -57,5 +58,6 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/display_poll.js') }}"></script>
 <script src="{{ url_for('static', filename='js/kiosk_home.js') }}"></script>
 {% endblock %}

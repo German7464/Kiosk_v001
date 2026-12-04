@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-05
+
+- Fixed display recovery after an initial request failure and kept the last applied cards during later HTTP failures. TV and kiosk events now load content, tags and version in one read transaction through `/api/display`. Existing public API response shapes remain compatible.
+
 ## 2026-12-04
 
 - Recorded a [code audit of Kiosk Light v1](CODE_AUDIT.md) with prioritized findings, proposed fixes and verification on PC4 and PC5.

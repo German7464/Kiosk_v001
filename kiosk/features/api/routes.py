@@ -21,7 +21,7 @@ def get_event_tags(database, event_id):
     return [row_to_tag(row) for row in rows]
 
 
-def row_to_event(row, database):
+def row_to_event(row, tags):
     return {
         "id": row["id"],
         "title": row["title"],
@@ -37,7 +37,7 @@ def row_to_event(row, database):
         "sort_order": row["sort_order"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
-        "tags": get_event_tags(database, row["id"]),
+        "tags": tags,
     }
 
 
@@ -50,9 +50,7 @@ def row_to_tag(row):
     }
 
 
-@api_blueprint.get("/version")
-def get_version():
-    database = get_database()
+def content_version(database):
     row = database.execute(
         """
         SELECT value
@@ -62,14 +60,15 @@ def get_version():
         ("content_version",),
     ).fetchone()
 
-    version = int(row["value"]) if row is not None else 1
-
-    return {"content_version": version}
+    return int(row["value"]) if row is not None else 1
 
 
-@api_blueprint.get("/events")
-def get_events():
-    database = get_database()
+@api_blueprint.get("/version")
+def get_version():
+    return {"content_version": content_version(get_database())}
+
+
+def active_events(database):
     rows = database.execute(
         """
         SELECT id, title, short_description, full_description, event_date, place,
@@ -82,7 +81,29 @@ def get_events():
         ("active",),
     ).fetchall()
 
-    return {"events": [row_to_event(row, database) for row in rows]}
+    all_event_tags = database.execute(
+        """
+        SELECT event_tags.event_id, tags.id, tags.name, tags.created_at, tags.updated_at
+        FROM event_tags
+        JOIN events ON events.id = event_tags.event_id
+        JOIN tags ON tags.id = event_tags.tag_id
+        WHERE events.status = ?
+        ORDER BY tags.name ASC, tags.id ASC
+        """,
+        ("active",),
+    )
+    tags_by_event = {}
+    for tag in all_event_tags:
+        tags_by_event.setdefault(tag["event_id"], []).append(row_to_tag(tag))
+    return [row_to_event(row, tags_by_event.get(row["id"], [])) for row in rows]
+
+
+@api_blueprint.get("/events")
+def get_events():
+    database = get_database()
+    with database:
+        database.execute("BEGIN")
+        return {"events": active_events(database)}
 
 
 @api_blueprint.get("/events/<int:event_id>")
@@ -102,12 +123,10 @@ def get_event(event_id):
     if row is None:
         return {"error": "Event not found"}, 404
 
-    return {"event": row_to_event(row, database)}
+    return {"event": row_to_event(row, get_event_tags(database, event_id))}
 
 
-@api_blueprint.get("/tags")
-def get_tags():
-    database = get_database()
+def all_tags(database):
     rows = database.execute(
         """
         SELECT id, name, created_at, updated_at
@@ -116,4 +135,21 @@ def get_tags():
         """
     ).fetchall()
 
-    return {"tags": [row_to_tag(row) for row in rows]}
+    return [row_to_tag(row) for row in rows]
+
+
+@api_blueprint.get("/tags")
+def get_tags():
+    return {"tags": all_tags(get_database())}
+
+
+@api_blueprint.get("/display")
+def get_display():
+    database = get_database()
+    with database:
+        database.execute("BEGIN")
+        return {
+            "content_version": content_version(database),
+            "events": active_events(database),
+            "tags": all_tags(database),
+        }

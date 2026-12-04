@@ -10,7 +10,7 @@ async function run() {
     const error = { hidden: true, textContent: "", dataset: { invalidMessage: "Invalid password" } };
     const password = { value: "test-password", focus() {} };
     const elements = {
-        "[data-kiosk-home]": { dataset: { versionPollInterval: "1000", updateDelayMax: "10" } },
+        "[data-kiosk-home]": { dataset: { versionPollInterval: "1000", updateDelayMax: "10", contentVersion: "1" } },
         "[data-kiosk-unlock-modal]": { hidden: false },
         "[data-kiosk-unlock-form]": { addEventListener() {}, reset() {} },
         "[data-kiosk-unlock-error]": error,
@@ -26,14 +26,17 @@ async function run() {
             fullscreenElement: {},
             exitFullscreen() { exits += 1; },
         },
-        window: { setInterval() {}, setTimeout() {}, location: { reload() {} } },
+        window: { setTimeout() {}, clearTimeout() {}, location: { reload() {} } },
+        AbortController,
         fetch: async (url, options) => {
-            if (url === "/api/version") return { json: async () => ({ content_version: 1 }) };
+            if (url === "/api/version") return { ok: true, json: async () => ({ content_version: 1 }) };
             lastRequest = { url, options };
             return { json: async () => reply };
         },
     });
-    vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js/kiosk_home.js"), "utf8"), context);
+    for (const script of ["display_poll.js", "kiosk_home.js"]) {
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js", script), "utf8"), context);
+    }
     for (const message of ["Request expired", "Too many password checks"]) {
         reply = { success: false, error: message };
         assert.equal(await vm.runInContext("requestKioskFullscreenExit()", context), false);

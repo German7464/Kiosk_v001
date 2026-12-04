@@ -1,5 +1,9 @@
 # Technical Specification Progress
 
+## Display recovery and coherent snapshots - 2026-12-05
+
+Audit A01 and A10, scoped to Kiosk Light v1. PC4 and PC5 passed the TV outage and timeout regression, kiosk credential JavaScript test, Flask route smoke test, and a concurrent SQLite write test for the display snapshot. This covers recovery in a loaded page with temporary connectivity loss. Persistent offline content and physical TV acceptance remain pending.
+
 Source: [TZ.md](TZ.md). Updated: 2026-10-19. This ledger records evidence, not promises.
 
 ## Status rules

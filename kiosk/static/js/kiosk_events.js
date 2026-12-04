@@ -16,8 +16,6 @@ const inactivityWarningCountdown = document.querySelector("[data-inactivity-warn
 const inactivityWarningMessage = document.querySelector("[data-inactivity-warning-message]");
 const inactivityWarningDelaySeconds = 120;
 const inactivityWarningCountdownSeconds = 30;
-const versionPollInterval = Number(eventsScreen.dataset.versionPollInterval);
-const updateDelayMax = Number(eventsScreen.dataset.updateDelayMax);
 const labels = eventsScreen.dataset;
 
 let allEvents = [];
@@ -28,8 +26,6 @@ let inactivityTimer = null;
 let inactivityWarningTimer = null;
 let inactivityCountdownTimer = null;
 let inactivityWarningDeadline = null;
-let currentContentVersion = null;
-let updatePending = false;
 let selectedTagId = "all";
 
 function hideInactivityWarning() {
@@ -222,15 +218,10 @@ function moveEvent(direction) {
     resetInactivityTimer();
 }
 
-function randomUpdateDelay() {
-    return Math.floor(Math.random() * (updateDelayMax + 1));
-}
-
-function applyEventsData(versionData, eventsData, tagsData) {
-    allEvents = eventsData.events || [];
-    tags = tagsData.tags || [];
-    currentContentVersion = versionData.content_version;
-    contentVersion.textContent = `${labels.versionLabel} ${currentContentVersion}`;
+function applyEventsData(data) {
+    allEvents = data.events;
+    tags = data.tags;
+    contentVersion.textContent = `${labels.versionLabel} ${data.content_version}`;
 
     if (!tagExists(selectedTagId)) {
         selectedTagId = "all";
@@ -238,42 +229,6 @@ function applyEventsData(versionData, eventsData, tagsData) {
 
     renderTags(tags);
     applySelectedFilter(false);
-}
-
-async function loadKioskEventsPage() {
-    const [versionResponse, eventsResponse, tagsResponse] = await Promise.all([
-        fetch("/api/version"),
-        fetch("/api/events"),
-        fetch("/api/tags"),
-    ]);
-
-    const versionData = await versionResponse.json();
-    const eventsData = await eventsResponse.json();
-    const tagsData = await tagsResponse.json();
-
-    applyEventsData(versionData, eventsData, tagsData);
-}
-
-async function pollKioskVersion() {
-    if (updatePending) {
-        return;
-    }
-
-    const versionResponse = await fetch("/api/version");
-    const versionData = await versionResponse.json();
-
-    if (currentContentVersion !== null && versionData.content_version !== currentContentVersion) {
-        updatePending = true;
-        window.setTimeout(() => {
-            loadKioskEventsPage()
-                .catch(() => {
-                    contentVersion.textContent = labels.versionUnavailable;
-                })
-                .finally(() => {
-                    updatePending = false;
-                });
-        }, randomUpdateDelay());
-    }
 }
 
 previousButton.addEventListener("click", () => moveEvent(-1));
@@ -292,13 +247,12 @@ closeTagsButton.addEventListener("click", () => {
     window.addEventListener(eventName, resetInactivityTimer, { passive: true });
 });
 
-loadKioskEventsPage().catch(() => {
-    contentVersion.textContent = labels.versionUnavailable;
-    renderEvent();
-});
-window.setInterval(() => {
-    pollKioskVersion().catch(() => {
+watchDisplay(labels, {
+    snapshot: true,
+    apply: applyEventsData,
+    onError() {
         contentVersion.textContent = labels.versionUnavailable;
-    });
-}, versionPollInterval);
+        renderEvent();
+    },
+});
 resetInactivityTimer();

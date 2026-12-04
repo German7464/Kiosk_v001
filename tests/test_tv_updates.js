@@ -7,8 +7,10 @@ function event(id, title, image = "") {
     return { id, title, image_tv: image, event_date: "2026-11-01", place: "Hall", short_description: "Description" };
 }
 
-async function display(initialEvents) {
+async function display(initialEvents, offline = false) {
     let version = 1;
+    let advertisedVersion = null;
+    let stalled = false;
     let events = initialEvents;
     let timerId = 0;
     const timers = new Map();
@@ -18,7 +20,7 @@ async function display(initialEvents) {
     ]));
     elements[".tv-screen"] = {
         classList: classes(),
-        dataset: { slideDuration: "10000", versionPollInterval: "10000", updateDelayMax: "0", versionLabel: "Version", imageArea: "Image area" },
+        dataset: { slideDuration: "10000", versionPollInterval: "10000", updateDelayMax: "0", versionLabel: "Version", versionUnavailable: "Unavailable", imageArea: "Image area" },
     };
     const context = vm.createContext({
         document: { querySelector: selector => elements[selector] || null, addEventListener() {} },
@@ -30,7 +32,18 @@ async function display(initialEvents) {
         Image: class {
             set src(value) { this.onload(); }
         },
-        fetch: async url => ({ json: async () => url === "/api/version" ? { content_version: version } : { events } }),
+        AbortController,
+        async fetch(url, { signal }) {
+            if (offline) {
+                throw new Error("Offline");
+            }
+            if (stalled) {
+                await new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("Timeout")), { once: true }));
+            }
+            assert.ok(["/api/version", "/api/display"].includes(url));
+            const data = url === "/api/version" ? { content_version: advertisedVersion ?? version } : { content_version: version, events, tags: [] };
+            return { ok: true, json: async () => data };
+        },
     });
     async function settle() {
         for (let index = 0; index < 20; index += 1) await Promise.resolve();
@@ -43,22 +56,26 @@ async function display(initialEvents) {
         }
         await settle();
     }
-    vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js/tv.js"), "utf8"), context);
+    for (const script of ["display_poll.js", "tv.js"]) {
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js", script), "utf8"), context);
+    }
     await settle();
     await advance(220);
     return {
         elements,
         timers,
         advance,
-        async update(nextEvents) {
+        async update(nextEvents, nextVersion = version + 1) {
             events = nextEvents;
-            version += 1;
-            await vm.runInContext("pollTvVersion()", context);
-            await advance(0);
+            version = nextVersion;
+            await advance(10000);
             await advance(220);
         },
+        advertise(value) { advertisedVersion = value; },
+        setOffline(value) { offline = value; },
+        setStalled(value) { stalled = value; },
         async nextSlide() {
-            const timer = [...timers.values()].find(value => value.delay >= 8000);
+            const timer = [...timers.values()].find(value => value.delay > 10000);
             assert.ok(timer, "A slideshow timer must be scheduled");
             await advance(timer.delay);
             await advance(220);
@@ -87,11 +104,32 @@ async function run() {
     await multiple.update([]);
     assert.equal(multiple.elements["[data-tv-card]"].hidden, true);
     assert.equal(multiple.elements["[data-tv-empty-state]"].hidden, false);
-    assert.equal([...multiple.timers.values()].filter(timer => timer.delay >= 8000).length, 0);
+    assert.equal([...multiple.timers.values()].filter(timer => timer.delay > 10000).length, 0);
     await multiple.update([event(4, "Restored")]);
     assert.equal(multiple.elements["[data-tv-title]"].textContent, "Restored");
     assert.equal(multiple.elements["[data-tv-card]"].hidden, false);
     assert.equal(multiple.elements["[data-tv-empty-state]"].hidden, true);
+
+    const recovering = await display([event(1, "After outage")], true);
+    assert.equal(recovering.elements["[data-tv-version]"].textContent, "Unavailable");
+    recovering.setOffline(false);
+    await recovering.update([event(1, "After outage")], 1);
+    assert.equal(recovering.elements["[data-tv-title]"].textContent, "After outage");
+    recovering.advertise(3);
+    await recovering.update([event(1, "Snapshot two")], 2);
+    assert.equal(recovering.elements["[data-tv-version]"].textContent, "Version 2");
+    await recovering.update([event(1, "Snapshot three")], 3);
+    assert.equal(recovering.elements["[data-tv-title]"].textContent, "Snapshot three");
+    recovering.setStalled(true);
+    await recovering.advance(10000);
+    assert.equal([...recovering.timers.values()].filter(timer => timer.delay === 10000).length, 0);
+    await recovering.advance(5000);
+    assert.equal(recovering.elements["[data-tv-title]"].textContent, "Snapshot three");
+    assert.equal(recovering.elements["[data-tv-version]"].textContent, "Version 3");
+    recovering.setStalled(false);
+    recovering.advertise(null);
+    await recovering.update([event(1, "After timeout")], 4);
+    assert.equal(recovering.elements["[data-tv-title]"].textContent, "After timeout");
     console.log("TV edits, image updates, slideshow transitions, hidden events, and empty-state recovery passed.");
 }
 

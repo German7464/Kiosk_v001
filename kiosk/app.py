@@ -45,7 +45,7 @@ def create_app(config_overrides=None):
             """
             SELECT key, value
             FROM settings
-            WHERE key IN (?, ?, ?, ?, ?, ?, ?)
+            WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 "site_title",
@@ -55,6 +55,7 @@ def create_app(config_overrides=None):
                 "kiosk_label",
                 "kiosk_heading",
                 "kiosk_description",
+                "content_version",
             ),
         ).fetchall()
         settings = {row["key"]: row["value"] for row in rows}
@@ -66,6 +67,7 @@ def create_app(config_overrides=None):
             "kiosk_label": settings.get("kiosk_label", ""),
             "kiosk_heading": settings.get("kiosk_heading", ""),
             "kiosk_description": settings.get("kiosk_description", ""),
+            "content_version": settings.get("content_version", "1"),
         }
 
     @app.context_processor

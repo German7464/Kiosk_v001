@@ -11,16 +11,13 @@ const tvFullscreenButton = document.querySelector("[data-tv-fullscreen]");
 const baseSlideDuration = Number(tvScreen.dataset.slideDuration);
 const minSlideDuration = 8000;
 const maxSlideDuration = 24000;
-const versionPollInterval = Number(tvScreen.dataset.versionPollInterval);
-const updateDelayMax = Number(tvScreen.dataset.updateDelayMax);
 const labels = tvScreen.dataset;
 
 let tvEvents = [];
 let tvEventIndex = 0;
-let currentContentVersion = null;
-let updatePending = false;
-let transitionActive = false;
+let transitionTimer = null;
 let slideTimer = null;
+let imageRequest = 0;
 
 function fullscreenElement() {
     return document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
@@ -130,10 +127,10 @@ function scheduleNextTvEvent(event) {
 }
 
 function applyTvEvent(event) {
-    transitionActive = true;
+    window.clearTimeout(transitionTimer);
     tvCard.classList.remove("is-visible");
 
-    window.setTimeout(() => {
+    transitionTimer = window.setTimeout(() => {
         tvDate.textContent = event.event_date || labels.datePlaceholder;
         tvTitle.textContent = event.title;
         tvPlace.textContent = event.place || labels.placePlaceholder;
@@ -142,7 +139,6 @@ function applyTvEvent(event) {
         setTvImage(event.image_tv || event.image_kiosk);
 
         tvCard.classList.add("is-visible");
-        transitionActive = false;
         scheduleNextTvEvent(event);
     }, 220);
 }
@@ -153,6 +149,7 @@ function showTvImagePlaceholder() {
 }
 
 function setTvImage(imageUrl) {
+    const request = ++imageRequest;
     if (!imageUrl) {
         showTvImagePlaceholder();
         return;
@@ -160,10 +157,17 @@ function setTvImage(imageUrl) {
 
     const image = new Image();
     image.onload = () => {
+        if (request !== imageRequest) {
+            return;
+        }
         tvImage.innerHTML = "";
         tvImage.style.backgroundImage = `url("${imageUrl}")`;
     };
-    image.onerror = showTvImagePlaceholder;
+    image.onerror = () => {
+        if (request === imageRequest) {
+            showTvImagePlaceholder();
+        }
+    };
     image.src = imageUrl;
 }
 
@@ -176,18 +180,15 @@ function showNextTvEvent() {
     tvEventIndex = (tvEventIndex + 1) % tvEvents.length;
 }
 
-function randomUpdateDelay() {
-    return Math.floor(Math.random() * (updateDelayMax + 1));
-}
-
-function applyTvData(versionData, eventsData, showCurrentEvent) {
+function applyTvData(data) {
     const currentEvent = tvEvents[(tvEventIndex + tvEvents.length - 1) % tvEvents.length];
-    tvEvents = eventsData.events || [];
-    currentContentVersion = versionData.content_version;
-    tvVersion.textContent = `${labels.versionLabel} ${currentContentVersion}`;
+    tvEvents = data.events;
+    tvVersion.textContent = `${labels.versionLabel} ${data.content_version}`;
+    window.clearTimeout(slideTimer);
 
     if (tvEvents.length === 0) {
-        window.clearTimeout(slideTimer);
+        window.clearTimeout(transitionTimer);
+        imageRequest += 1;
         tvCard.hidden = true;
         tvEmptyState.hidden = false;
         setTvEmptyMode(true);
@@ -201,68 +202,22 @@ function applyTvData(versionData, eventsData, showCurrentEvent) {
     const currentIndex = currentEvent ? tvEvents.findIndex((event) => event.id === currentEvent.id) : -1;
     tvEventIndex = currentIndex >= 0 ? (currentIndex + 1) % tvEvents.length : 0;
 
-    if (showCurrentEvent || currentIndex < 0) {
+    if (currentIndex < 0) {
         showNextTvEvent();
     } else {
         applyTvEvent(tvEvents[currentIndex]);
     }
 }
 
-async function loadTvData(showCurrentEvent) {
-    const [versionResponse, eventsResponse] = await Promise.all([
-        fetch("/api/version"),
-        fetch("/api/events"),
-    ]);
-
-    const versionData = await versionResponse.json();
-    const eventsData = await eventsResponse.json();
-
-    applyTvData(versionData, eventsData, showCurrentEvent);
-}
-
-function refreshTvWhenSafe() {
-    if (transitionActive) {
-        window.setTimeout(refreshTvWhenSafe, 250);
-        return;
-    }
-
-    loadTvData(false)
-        .catch(() => {
-            tvVersion.textContent = labels.versionUnavailable;
-        })
-        .finally(() => {
-            updatePending = false;
-        });
-}
-
-async function pollTvVersion() {
-    if (updatePending) {
-        return;
-    }
-
-    const versionResponse = await fetch("/api/version");
-    const versionData = await versionResponse.json();
-
-    if (currentContentVersion !== null && versionData.content_version !== currentContentVersion) {
-        updatePending = true;
-        window.setTimeout(refreshTvWhenSafe, randomUpdateDelay());
-    }
-}
-
-async function loadTvDisplay() {
-    await loadTvData(true);
-}
-
 setupTvFullscreenButton();
 
-loadTvDisplay().catch(() => {
-    tvVersion.textContent = labels.versionUnavailable;
-    tvCard.hidden = true;
-    tvEmptyState.hidden = false;
-    setTvEmptyMode(true);
-});
-window.setInterval(() => {
-    pollTvVersion().catch(() => {
+watchDisplay(labels, {
+    snapshot: true,
+    apply: applyTvData,
+    onError() {
         tvVersion.textContent = labels.versionUnavailable;
-    });
-}, versionPollInterval);
+        tvCard.hidden = true;
+        tvEmptyState.hidden = false;
+        setTvEmptyMode(true);
+    },
+});

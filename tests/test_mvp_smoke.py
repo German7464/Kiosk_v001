@@ -1,6 +1,7 @@
 from tests.browser_client import browser_client
 import io
 import json
+import sqlite3
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -12,7 +13,8 @@ from werkzeug.security import check_password_hash
 
 from kiosk.app import create_app
 from kiosk.core.credentials import save_admin_password
-from kiosk.database import get_database
+from kiosk.database import get_database, increase_content_version
+from kiosk.features.api import routes as api_routes
 from kiosk.server import find_clientkiosk_executable, launch_clientkiosk, local_server_is_ready, reset_admin_password_command, startup_launch_lines, startup_message, run_waitress_with_launcher
 from serve import parse_args
 
@@ -50,6 +52,7 @@ class MvpSmokeTests(unittest.TestCase):
             "/admin": 302,
             "/admin/login": 200,
             "/api/version": 200,
+            "/api/display": 200,
             "/api/events": 200,
             "/api/tags": 200,
         }
@@ -74,6 +77,39 @@ class MvpSmokeTests(unittest.TestCase):
         logout = self.client.post("/admin/logout")
         self.assertEqual(logout.status_code, 302)
         self.assertEqual(self.client.get("/admin").status_code, 302)
+
+    def test_display_snapshot_keeps_version_and_rows_in_the_same_read_transaction(self):
+        self.login()
+        event_id = self.create_event("Original snapshot")
+        self.client.post(f"/admin/events/{event_id}/toggle")
+        tag_id = self.create_tag("Original tag")
+        self.assign_tag(event_id, tag_id)
+        previous = self.client.get("/api/display").json
+        self.assertEqual(previous["events"], self.client.get("/api/events").json["events"])
+        self.assertEqual(previous["tags"], self.client.get("/api/tags").json["tags"])
+        self.assertEqual(previous["events"][0]["tags"][0]["name"], "Original tag")
+        writer = sqlite3.connect(self.app.config["DATABASE_PATH"])
+        try:
+            writer.execute("PRAGMA journal_mode = WAL")
+            active_events = api_routes.active_events
+
+            def commit_concurrent_update(reader):
+                writer.execute("UPDATE events SET title = ? WHERE id = ?", ("New snapshot", event_id))
+                writer.execute("UPDATE tags SET name = ? WHERE id = ?", ("New tag", tag_id))
+                increase_content_version(writer)
+                writer.commit()
+                return active_events(reader)
+
+            writer.row_factory = sqlite3.Row
+            with patch.object(api_routes, "active_events", side_effect=commit_concurrent_update):
+                self.assertEqual(self.client.get("/api/display").json, previous)
+            current = self.client.get("/api/display").json
+            self.assertEqual(current["content_version"], previous["content_version"] + 1)
+            self.assertEqual(current["events"][0]["title"], "New snapshot")
+            self.assertEqual(current["events"][0]["tags"][0]["name"], "New tag")
+            self.assertEqual(current["tags"][0]["name"], "New tag")
+        finally:
+            writer.close()
 
     def test_serve_cli_arguments_and_startup_message(self):
         default_args = parse_args([])

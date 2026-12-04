@@ -28,6 +28,7 @@ Provides read-only public JSON endpoints for MVP display clients.
 - `GET /api/events`
 - `GET /api/events/<id>`
 - `GET /api/tags`
+- `GET /api/display` returns `content_version`, active `events` with their tags, and global `tags` from one SQLite read transaction. Existing endpoints retain their response shapes.
 
 ## How the Feature Updates Content Version
 
@@ -35,11 +36,11 @@ This feature does not update content version. It only reads the current version 
 
 ## How the Feature Is Shown in Kiosk Mode
 
-Kiosk mode uses `/api/version` every 5 seconds to detect content changes. The kiosk home screen waits a random 0 to 10 second delay, then reloads so editable system text is refreshed. The kiosk events screen waits the same random delay, then refreshes active events and tags through `/api/events` and `/api/tags` without a full page reload.
+Kiosk mode polls `/api/version` at 5-second intervals. The home screen compares with the version in the rendered page, then reloads after a random delay of up to 10 seconds when the version changes. The events screen loads `/api/display` initially and after a detected change. It records the version attached to the applied snapshot.
 
 ## How the Feature Is Shown in TV Mode
 
-TV mode uses `/api/version` every 10 seconds to detect content changes. When a new version is found, the client waits a random 0 to 10 second delay, waits until the slide transition is safe, then refreshes active events through `/api/events` without a full page reload.
+TV mode loads `/api/display` initially, then polls `/api/version` at 10-second intervals. A version change triggers a staggered snapshot refresh and retains the current card when it still exists. Display requests have a five-second timeout and run one at a time. A failed initial load is retried and a later request failure preserves the last applied cards for the current page lifetime.
 
 ## How the Feature Is Shown in Preview Mode
 
