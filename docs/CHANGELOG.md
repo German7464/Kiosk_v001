@@ -2,6 +2,7 @@
 
 ## 2026-12-04
 
+- Documented standing authorization and verification for [GitHub checkpoints and rollbacks](CODEX_WORKFLOW.md#git-rules) on `origin/kiosk-light-v1`.
 - Added the standalone Windows launcher on `kiosk-light-v1`, with server status and links, tray controls, separate Windows-startup and kiosk-opening settings, and local administrator setup and recovery. The Windows build includes the graphical EXE and a console EXE for existing technical commands. See the [launcher guide](LAUNCHER.md) for entry points and validation.
 
 ## 2026-10-19

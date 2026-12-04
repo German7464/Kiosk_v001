@@ -126,6 +126,10 @@ When communicating with the user, answer in Russian.
 
 Project documentation, file names, code identifiers, commit messages, and README files must remain in English.
 
+## Git and checkpoints
+
+The owner grants standing permission for ordinary commits and pushes for assigned tasks on `origin/kiosk-light-v1`. An owner grant can extend this permission to another exact remote and branch. Check the Git root, metadata location, branch, HEAD, index, worktree and upstream before editing. When contributors share a branch, assign one owner to integrate and publish. Publish meaningful checkpoints as work progresses and the verified result before closing the task. Follow the [Git workflow](docs/CODEX_WORKFLOW.md#git-rules) for full-range review, remote SHA verification and rollback.
+
 ## Testing and report rules
 
 After each implementation step, run required technical checks.
@@ -144,5 +148,5 @@ After each implementation step, include in the final report:
 - Technical checks and results
 - Flask test client status codes
 - Git status
-- Local commit hash and message
+- Local commit SHA and message, confirmed GitHub branch SHA, and the precise cause of any publication blocker
 - Manual visual check URLs for affected pages
