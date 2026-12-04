@@ -119,7 +119,13 @@ node tests/test_tv_updates.js
 node tests/test_kiosk_request_security.js
 ```
 
-The existing maintenance editor informed the thumbnail list and move/remove controls. Swiper Autoplay was reviewed for timer, progress events, navigation, and teardown. Embla Autoplay provides a reusable timer and reset, with separate progress rendering. Zuck.js uses a body-level story modal. A shared embedded player keeps the card, next-image loading, audio and TV transition in the same lifecycle. See [Swiper Autoplay](https://swiperjs.com/swiper-api#autoplay), [Embla Autoplay source](https://github.com/davidjerleke/embla-carousel/blob/master/packages/embla-carousel-autoplay/src/components/Autoplay.ts), and [Zuck.js modal source](https://raw.githubusercontent.com/ramonszo/zuck.js/master/src/modal.ts).
+The existing maintenance editor informed the thumbnail list and move/remove controls. The selected shared player keeps slide timing, next-image loading, audio, and the TV transition in the active card's lifecycle.
+
+| Candidate | What it provides | Work required in Kiosk |
+| --- | --- | --- |
+| [Swiper Autoplay](https://swiperjs.com/swiper-api#autoplay) | Countdown and progress events, manual slide APIs, and stop/destroy | Add carousel markup, draw the progress bar, and coordinate the TV card change and shared audio. |
+| [Embla Autoplay](https://github.com/davidjerleke/embla-carousel/blob/master/packages/embla-carousel-autoplay/src/components/Autoplay.ts) | Countdown, pause/reset/stop, and navigation through Embla core | Add the carousel core and autoplay plugin, render progress, and link their lifecycle to the active card. |
+| [Zuck.js](https://raw.githubusercontent.com/ramonszo/zuck.js/master/src/modal.ts) | Timed stories with progress, manual navigation, and a close action | Adapt the body-level modal to render inside each card and coordinate TV transitions and story audio. |
 
 ## Uploaded media retention
 
