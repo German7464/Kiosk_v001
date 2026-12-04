@@ -150,3 +150,10 @@ References: local subsets of sections 17 and 21, stage 2 of section 22. Commit s
 - Verification-harness correction: its initial empty toggle form lacked a generated Content-Type and stopped the temporary server before that request reached the application. The harness was corrected and the isolated scenario repeated on a new free port; this was not an application failure. The earlier separate dependency-check venv was inaccessible during this session, so checks used the existing working `.venv` with CPython 3.14.5 without modifying it or installing dependencies.
 - Cleanup verified: closed the task's Chrome tab, stopped the isolated server gracefully with exit code 0, and confirmed its temporary runtime directories were removed. Its sanitized state reports zero HTTP preparation/control errors after the harness correction. Verification scripts/state under ignored `logs/` are not committed; no temporary credentials or runtime content are retained in the commit.
 - Physical Android TV, physical touch/portrait devices, viewing-distance legibility, LAN transport, offline display, EXE installation, endurance, and 100-device acceptance remain pending. The HTTP baseline was not repeated. Next: agree the LAN transport protection deployment/trust design and retain the long-content readability decision for a bounded follow-up.
+
+## Standalone Windows launcher - 2026-12-04
+
+The `kiosk-light-v1` worktree starts from `6086b5d21c043f6c0a7f71e263953db1618d4f6e`. See the [launcher guide](LAUNCHER.md) for scenario entry points, implementation, build commands, isolated checks, and final package identity.
+
+- PC4 and PC5 ran the same packaged Windows GUI and technical CLI. Both passed 53 Python tests, two JavaScript checks, interactive launcher behavior, and a fresh launcher process using saved settings.
+- Windows startup registration was exercised independently of kiosk auto-open. A fresh sign-in on PC5 started the test EXE in the new interactive session and returned HTTP 200 on `/api/version`. A LAN connection from a separate device remains pending.

@@ -2,6 +2,8 @@
 
 Kiosk_v001 is a diploma project for a local client-server kiosk system that displays event cards on kiosks, Smart TV screens, preview screens, and an admin panel.
 
+The [Windows launcher guide](docs/LAUNCHER.md) maps launcher scenarios to source and checks and covers packaging, settings, and local recovery.
+
 ## Technology Stack
 
 - Python
@@ -62,11 +64,11 @@ To update dependencies, select versions deliberately in a separate environment, 
 
 ## Running Locally
 
-First create the administrator in a local interactive terminal (no default account is created):
+In the Windows build, double-click `Kiosk_v001.exe` to start the launcher, then use its **Administrator** tab to create the account. For source use or terminal operation, first create the administrator in a local interactive terminal:
 
 ```bash
 python serve.py --setup-admin
-Kiosk_v001.exe --setup-admin
+Kiosk_v001_cli.exe --setup-admin
 ```
 
 Use only the command matching your installation. Enter and confirm a password of 12 to 128 characters. Input is hidden; do not supply passwords as command arguments or through a pipe. This command refuses to run when accounts already exist and does not launch the server or browser.
@@ -83,13 +85,13 @@ Waitress mode for local production-style testing:
 python serve.py
 ```
 
-By default, `python serve.py` and the packaged `Kiosk_v001.exe` bind to `0.0.0.0`, start the server, and then try to launch `ClientKiosk.exe` from the same folder. If `ClientKiosk.exe` is missing or fails, the launcher falls back to the default browser and still keeps the server running.
+By default, `python serve.py` and `Kiosk_v001_cli.exe` bind to `0.0.0.0`, start the server, and then try to launch `ClientKiosk.exe` from the same folder. If `ClientKiosk.exe` is missing or fails, the CLI falls back to opening a browser and keeps the server running.
 
 Disable automatic client and browser launching when you only want the server:
 
 ```bash
 python serve.py --no-client
-Kiosk_v001.exe --no-client
+Kiosk_v001_cli.exe --no-client
 ```
 
 Launcher mode for opening kiosk or TV after startup:
@@ -149,23 +151,23 @@ python serve.py --reset-admin-password
 The packaged EXE supports the same reset mode:
 
 ```text
-Kiosk_v001.exe --reset-admin-password
+Kiosk_v001_cli.exe --reset-admin-password
 ```
 
 The reset command requires a local interactive terminal, asks for a new password twice with hidden input, updates only the existing `admin` password hash and timestamp, and exits without starting the server. It does not print the password. If no accounts exist, use `--setup-admin` instead. Passwords must contain 12 to 128 characters.
 
 Existing `admin / admin` credentials are blocked for login, administrative actions, and kiosk fullscreen unlock until replaced locally. Startup does not replace existing hashes. Other existing credentials remain unchanged. Sessions from earlier releases require a new login; changing or resetting a password invalidates all previous sessions for that account. A valid session survives server restart when credentials and the installation key remain unchanged. Browser password changes return to login.
 
-These commands are a temporary local setup path before the v2 Launcher. They require OS access to the installation and do not provide a web recovery endpoint. Administrative forms now require a session CSRF token, and password checks share per-source limits (10 per username and 40 total in 60 seconds). Errors return 403 or 429; reload stale forms or wait for the Retry-After interval. Counters reset on restart and are scoped to one server process. See the admin feature README for limits. LAN transport protection remains pending security work.
+Password setup and reset are local operations available in the launcher and the technical CLI. Administrative forms require a session CSRF token, and password checks share per-source limits (10 per username and 40 total in 60 seconds). Errors return 403 or 429. Reload stale forms or wait for the Retry-After interval. Counters reset on restart and are scoped to one server process. See the admin feature README for limits.
 
-To launch the packaged kiosk client automatically, place `ClientKiosk.exe` next to `Kiosk_v001.exe`. If it is not present, the launcher falls back to the default browser. If both launch attempts fail, the server still starts and prints the manual URLs.
+The technical CLI can launch `ClientKiosk.exe` next to the executable. If the client fails to start or is absent, the CLI tries a browser and prints the manual URLs.
 
 ## Building The Windows EXE
 
-Build the local Waitress server executable with PyInstaller:
+Build the Windows launcher and the technical CLI with PyInstaller:
 
 ```bash
-python -m PyInstaller --clean --noconfirm Kiosk_v001.spec
+python -m PyInstaller --noconfirm --distpath dist --workpath build/launcher Kiosk_v001.spec
 ```
 
 The output folder is:
@@ -180,7 +182,7 @@ Start the packaged app with:
 dist/Kiosk_v001/Kiosk_v001.exe
 ```
 
-The EXE starts the Waitress server and prints the kiosk URL. Runtime data stays outside the executable in the output folder, including `instance/kiosk.sqlite`, `instance/uploads/`, and `kiosk/static/uploads/`.
+The EXE opens the control window and starts Waitress. Keep `_internal` and both executables in the application folder. Runtime data stays outside the executable, including `instance/kiosk.sqlite`, `instance/uploads/`, and `kiosk/static/uploads/`. Use the [launcher guide](docs/LAUNCHER.md#isolated-verification) for an isolated test run.
 
 Do not commit generated packaging or runtime data:
 

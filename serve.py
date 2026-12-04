@@ -1,5 +1,6 @@
 import argparse
 import sys
+from pathlib import Path
 
 from kiosk.config import Config
 from kiosk.server import reset_admin_password_command, run_waitress_with_launcher, setup_admin_command
@@ -7,6 +8,7 @@ from kiosk.server import reset_admin_password_command, run_waitress_with_launche
 
 def build_parser():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--launcher", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=Config.SERVER_PORT)
     parser.add_argument("--no-client", action="store_true")
@@ -24,7 +26,26 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
-    args = parse_args(argv)
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    frozen = getattr(sys, "frozen", False)
+    windowed = frozen and Path(sys.executable).stem.lower() == "kiosk_v001"
+
+    if arguments[:1] == ["--launcher-worker"]:
+        from kiosk.launcher.service import worker
+
+        return worker(*arguments[1:])
+
+    if (windowed and not arguments) or arguments == ["--launcher"]:
+        from kiosk.launcher.window import launch
+
+        return launch()
+
+    if windowed:
+        from kiosk.launcher.windows import attach_cli_console
+
+        attach_cli_console()
+
+    args = parse_args(arguments)
 
     if args.reset_admin_password:
         return reset_admin_password_command()

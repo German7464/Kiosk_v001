@@ -1,7 +1,16 @@
 from pathlib import Path
 
+from PyInstaller.utils.hooks.tcl_tk import tcltk_info
+
 
 project_root = Path(SPECPATH)
+icon = str(project_root / "kiosk" / "static" / "img" / "site_icon.png")
+output = Path(DISTPATH) / "Kiosk_v001"
+
+if not tcltk_info.available:
+    raise SystemExit("Tkinter could not initialize Tcl/Tk. Build with a working Windows Python Tcl/Tk installation.")
+if any((output / relative).exists() for relative in ("instance", "kiosk/static/uploads")):
+    raise SystemExit("The output folder contains runtime data. Choose a fresh --distpath.")
 
 
 a = Analysis(
@@ -35,15 +44,26 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=True,
+    console=False,
+    icon=icon,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
 )
+cli = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="Kiosk_v001_cli",
+    console=True,
+    icon=icon,
+)
 coll = COLLECT(
     exe,
+    cli,
     a.binaries,
     a.datas,
     strip=False,

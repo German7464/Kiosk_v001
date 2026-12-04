@@ -1,0 +1,480 @@
+import os
+import queue
+import threading
+import time
+import tkinter as tk
+from pathlib import Path
+from tkinter import ttk
+
+from kiosk.config import Config
+from kiosk.launcher.browser import KioskBrowser
+from kiosk.launcher.panels import AccessPanel, SettingsPanel
+from kiosk.launcher.service import ServerProcess
+from kiosk.launcher.settings import SettingsFile
+from kiosk.launcher.windows import Tray, close_handle, installation_id, lock_instance
+from kiosk.server import active_urls, display_url, launch_host
+
+
+STATUS = {
+    "starting": ("Запускается", "#815006"),
+    "running": ("Работает", "#146346"),
+    "stopping": ("Останавливается", "#815006"),
+    "stopped": ("Остановлен", "#4b5c72"),
+    "error": ("Ошибка", "#9d2c2c"),
+}
+DESTINATIONS = ("Киоск", "События", "ТВ", "Предпросмотр", "Вход в админку", "/api/version")
+LOCAL = "Этот компьютер"
+
+
+def configure_style(root):
+    root.option_add("*Font", ("Segoe UI", 10))
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    root.configure(background="#eef2f7")
+    style.configure(".", font=("Segoe UI", 10), background="#f7f9fc", foreground="#17263a")
+    style.configure("TFrame", background="#f7f9fc")
+    style.configure("Header.TFrame", background="#172c44")
+    style.configure("Header.TLabel", background="#172c44", foreground="#ffffff", font=("Segoe UI", 22, "bold"))
+    style.configure("HeaderCaption.TLabel", background="#172c44", foreground="#d8e6f4")
+    style.configure("Heading.TLabel", font=("Segoe UI", 15, "bold"))
+    style.configure("Muted.TLabel", foreground="#4b5c72")
+    style.configure("Error.TLabel", foreground="#9d2c2c")
+    style.configure("TNotebook", background="#eef2f7", borderwidth=0)
+    style.configure("TNotebook.Tab", padding=(17, 8), background="#e5ebf3")
+    style.map("TNotebook.Tab", background=[("selected", "#f7f9fc"), ("active", "#edf3fa")])
+    style.configure("TButton", padding=(12, 6), bordercolor="#a4b3c5", background="#edf2f8")
+    style.map("TButton", background=[("pressed", "#d4e2f1"), ("active", "#e2ebf6")],
+              bordercolor=[("focus", "#246ab5")], foreground=[("disabled", "#617288")])
+    style.configure("Primary.TButton", background="#1c5795", foreground="#ffffff", bordercolor="#174677")
+    style.map("Primary.TButton", background=[("disabled", "#e4e9ef"), ("pressed", "#124374"), ("active", "#2268ab")],
+              foreground=[("disabled", "#617288"), ("!disabled", "#ffffff")])
+    style.configure("TEntry", padding=4)
+    style.configure("Treeview", rowheight=max(23, int(root.winfo_fpixels("0.27i"))), fieldbackground="#ffffff", background="#ffffff")
+    style.configure("Treeview.Heading", padding=(6, 4))
+
+
+class Launcher:
+    def __init__(self, root, identity):
+        self.root = root
+        self.identity = identity
+        self.settings_file = SettingsFile(Config.INSTANCE_DIR / "launcher.json")
+        self.notices = queue.Queue()
+        self.server = ServerProcess(self.notices)
+        self.browser = KioskBrowser()
+        self.bind = None
+        self.target = None
+        self.worker_active = False
+        self.closed = False
+        self.quit_pending = False
+        self.exit_dialog = None
+        self.opening_browser = False
+        self.countdown = None
+        self.lan_hosts = []
+        self.targets = {}
+        self.urls = []
+        self.diagnostic = ""
+        self.state = ""
+        self.status = tk.StringVar()
+        self.connection = tk.StringVar()
+        self.timer_label = tk.StringVar()
+        self.problem = tk.StringVar()
+        self.address_group = tk.StringVar()
+        self.feedback = tk.StringVar()
+        initial_error = ""
+        try:
+            self.settings = self.settings_file.load()
+            if not self.settings_file.path.exists():
+                self.settings_file.save(self.settings)
+        except (OSError, ValueError, TypeError):
+            self.settings = self.settings_file.defaults()
+            initial_error = "Не удалось загрузить или записать настройки. Проверьте instance/launcher.json."
+
+        configure_style(root)
+        root.title("Kiosk · Лаунчер")
+        root.geometry("770x625")
+        root.minsize(655, 595)
+        icon_path = Config.RESOURCE_STATIC_DIR / "img" / "site_icon.png"
+        self.icon = tk.PhotoImage(file=str(icon_path))
+        root.iconphoto(True, self.icon)
+        self.build()
+        try:
+            self.tray = Tray(identity, lambda: self.post_action(self.show), lambda: self.post_action(self.request_exit))
+        except OSError:
+            self.tray = None
+        root.protocol("WM_DELETE_WINDOW", self.hide)
+        root.report_callback_exception = self.ui_error
+        self.update_state("stopped")
+        if initial_error:
+            self.show_problem(initial_error)
+            self.preferences.status.set(initial_error)
+        root.after(70, self.poll)
+        root.after(100, self.start_server)
+        root.after(250, self.access.refresh)
+
+    def build(self):
+        header = ttk.Frame(self.root, style="Header.TFrame", padding=(22, 12))
+        header.pack(fill="x")
+        ttk.Label(header, text="Kiosk", style="Header.TLabel").pack(side="left")
+        ttk.Label(header, text="Управление сервером", style="HeaderCaption.TLabel").pack(side="left", padx=13, pady=(6, 0))
+        ttk.Button(header, text="Выйти", command=self.request_exit).pack(side="right")
+
+        self.tabs = ttk.Notebook(self.root, padding=(12, 10))
+        self.tabs.pack(expand=True, fill="both")
+        self.tabs.enable_traversal()
+        self.dashboard = ttk.Frame(self.tabs, padding=(17, 12))
+        self.tabs.add(self.dashboard, text="Сервер")
+        self.preferences = SettingsPanel(self.tabs, self)
+        self.tabs.add(self.preferences, text="Настройки")
+
+        summary = ttk.Frame(self.dashboard)
+        summary.pack(fill="x", pady=(0, 9))
+        summary.columnconfigure(0, weight=1)
+        self.status_widget = ttk.Label(summary, textvariable=self.status, style="Heading.TLabel")
+        self.status_widget.grid(row=0, column=0, sticky="w")
+        self.start_button = ttk.Button(summary, text="Запустить сервер", command=self.start_server)
+        self.start_button.grid(row=0, column=1, padx=(8, 0))
+        self.stop_button = ttk.Button(summary, text="Остановить сервер", command=self.stop_server)
+        self.stop_button.grid(row=0, column=2, padx=(8, 0))
+        ttk.Label(summary, textvariable=self.connection, style="Muted.TLabel").grid(row=1, column=0, columnspan=3, sticky="w")
+
+        kiosk = ttk.Frame(self.dashboard)
+        kiosk.pack(fill="x", pady=(0, 10))
+        self.open_kiosk_button = ttk.Button(kiosk, text="Открыть киоск", command=self.open_kiosk, style="Primary.TButton")
+        self.open_kiosk_button.pack(side="left")
+        self.cancel_button = ttk.Button(kiosk, text="Отменить", command=self.cancel_countdown)
+        self.cancel_button.pack(side="left", padx=(7, 0))
+        ttk.Label(kiosk, textvariable=self.timer_label, style="Muted.TLabel").pack(side="left", padx=11)
+
+        self.access_hint = ttk.Button(self.dashboard, text="Первый запуск · создать администратора",
+                                      command=lambda: self.tabs.select(self.access))
+        self.alert = ttk.Frame(self.dashboard)
+        self.alert.pack(fill="x", pady=(0, 6))
+        ttk.Label(self.alert, textvariable=self.problem, style="Error.TLabel", wraplength=525).grid(
+            row=0, column=0, columnspan=2, sticky="w"
+        )
+        self.copy_diagnostic = ttk.Button(self.alert, text="Копировать ошибку", command=lambda: self.copy(self.diagnostic))
+        self.browser_settings = ttk.Button(self.alert, text="Выбрать браузер", command=lambda: self.tabs.select(self.preferences))
+
+        links = ttk.LabelFrame(self.dashboard, text="Адреса страниц", padding=(10, 7))
+        links.pack(fill="both", expand=True)
+        self.groups = ttk.Combobox(links, state="readonly", textvariable=self.address_group, width=35)
+        self.groups.pack(anchor="w", pady=(0, 6))
+        self.groups.bind("<<ComboboxSelected>>", lambda _: self.update_links())
+        self.link_table = ttk.Treeview(links, columns=("page", "url"), show="headings", selectmode="browse", height=6)
+        self.link_table.heading("page", text="Страница", anchor="w")
+        self.link_table.heading("url", text="URL", anchor="w")
+        self.link_table.column("page", width=140, stretch=False, minwidth=116)
+        self.link_table.column("url", width=350, minwidth=150)
+        self.link_table.pack(fill="both", expand=True)
+        self.link_table.bind("<<TreeviewSelect>>", lambda _: self.link_actions())
+        self.link_table.bind("<Double-1>", self.open_link)
+        self.link_table.bind("<Return>", self.open_link)
+        self.link_table.bind("<Control-c>", lambda _: self.copy(self.selected_link()))
+        controls = ttk.Frame(links)
+        controls.pack(fill="x", pady=(6, 0))
+        self.open_link_button = ttk.Button(controls, text="Открыть ссылку", command=self.open_link)
+        self.open_link_button.pack(side="left")
+        self.copy_link_button = ttk.Button(controls, text="Копировать ссылку", command=lambda: self.copy(self.selected_link()))
+        self.copy_link_button.pack(side="left", padx=7)
+        ttk.Label(controls, textvariable=self.feedback, style="Muted.TLabel").pack(side="left", fill="x", padx=7)
+        self.access = AccessPanel(self.tabs, self)
+        self.tabs.add(self.access, text="Администратор")
+
+    def show_access_hint(self, visible):
+        if visible:
+            self.access_hint.pack(anchor="w", before=self.alert, pady=(0, 5))
+        else:
+            self.access_hint.pack_forget()
+
+    def update_state(self, state):
+        self.state = state
+        name, color = STATUS[state]
+        self.status.set(name)
+        self.status_widget.configure(foreground=color)
+        self.start_button.state(["!disabled" if not self.worker_active else "disabled"])
+        self.stop_button.state(["!disabled" if self.worker_active and state != "stopping" else "disabled"])
+        address = self.bind or self.target or (self.settings.host, self.settings.port)
+        caption = "Привязка" if self.bind else "Настроено"
+        self.connection.set(f"{caption}  {address[0]}:{address[1]}")
+        self.update_groups()
+        self.update_timer()
+
+    def save_settings(self, settings):
+        self.settings_file.save(settings)
+        self.settings = settings
+        if not settings.auto_kiosk:
+            self.cancel_countdown()
+        if not self.worker_active:
+            self.target = None
+            self.update_state(self.state)
+
+    def start_server(self):
+        if self.worker_active or self.quit_pending:
+            return
+        self.clear_problem()
+        self.bind = None
+        self.lan_hosts = []
+        self.target = (self.settings.host, self.settings.port)
+        if self.server.start(self.settings):
+            self.worker_active = True
+            self.update_state("starting")
+
+    def stop_server(self):
+        if self.worker_active:
+            self.cancel_countdown()
+            self.server.stop()
+            self.update_state("stopping")
+
+    def server_notice(self, event, *values):
+        if event == "running":
+            if self.state != "starting":
+                return
+            self.bind = (values[0], values[1])
+            if self.settings.auto_kiosk:
+                self.countdown = time.monotonic() + self.settings.delay
+            self.update_state("running")
+        elif event == "lan":
+            if self.state == "running" and self.bind == ("0.0.0.0", values[0]):
+                self.lan_hosts = values[1]
+                self.update_groups()
+        elif event == "stop_error":
+            self.quit_pending = False
+            self.update_state("error")
+            self.show_problem(values[0])
+            self.tabs.select(self.dashboard)
+            self.show()
+        else:
+            self.worker_active = False
+            self.bind = None
+            self.cancel_countdown()
+            if self.quit_pending:
+                self.finish()
+                return
+            if event == "stopped":
+                self.target = None
+            self.update_state("stopped" if event == "stopped" else "error")
+            if event == "server_error":
+                self.show_problem(values[0])
+                self.tabs.select(self.dashboard)
+                self.show()
+
+    def update_groups(self):
+        self.targets = {}
+        if self.state == "running":
+            host, _port = self.bind
+            self.targets = {LOCAL: launch_host(host)}
+            addresses = self.lan_hosts if host == "0.0.0.0" else ([] if host.startswith("127.") else [host])
+            self.targets.update({f"Локальная сеть · {address}": address for address in addresses})
+        self.groups.configure(values=tuple(self.targets), state="readonly" if self.targets else "disabled")
+        if self.address_group.get() not in self.targets:
+            self.address_group.set(LOCAL if self.targets else "")
+        self.update_links()
+
+    def update_links(self):
+        selected = self.link_table.selection()
+        self.link_table.delete(*self.link_table.get_children())
+        address = self.targets.get(self.address_group.get())
+        self.urls = active_urls(address, self.bind[1]) if address else []
+        for index, (name, url) in enumerate(zip(DESTINATIONS, self.urls)):
+            self.link_table.insert("", "end", iid=str(index), values=(name, url))
+        if self.urls:
+            self.link_table.selection_set(selected[0] if selected else "0")
+        self.link_actions()
+        self.feedback.set("")
+
+    def selected_link(self):
+        selected = self.link_table.selection()
+        return self.urls[int(selected[0])] if selected and self.urls else ""
+
+    def link_actions(self):
+        for button in (self.open_link_button, self.copy_link_button):
+            button.state(["!disabled" if self.selected_link() else "disabled"])
+
+    def open_link(self, event=None):
+        if event is not None and event.type == tk.EventType.ButtonPress and not self.link_table.identify_row(event.y):
+            return
+        url = self.selected_link()
+        if url:
+            if self.link_table.selection() == ("0",):
+                self.open_kiosk(url)
+                return
+            try:
+                os.startfile(url)
+                self.feedback.set("Ссылка открыта.")
+            except OSError:
+                self.show_problem("Windows не открыла ссылку. Скопируйте её и откройте в браузере.")
+
+    def copy(self, value):
+        if value:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(value)
+            self.feedback.set("Скопировано.")
+
+    def update_timer(self):
+        self.open_kiosk_button.state(["!disabled" if self.state == "running" and not self.opening_browser else "disabled"])
+        self.open_kiosk_button["text"] = "Открыть сейчас" if self.countdown is not None else "Открыть киоск"
+        self.cancel_button.state(["!disabled" if self.countdown is not None else "disabled"])
+        if self.countdown is not None:
+            remaining = max(0, int(self.countdown - time.monotonic() + 0.999))
+            self.timer_label.set(f"Автооткрытие через {remaining} с")
+        else:
+            self.timer_label.set("Открывается браузер…" if self.opening_browser else "")
+
+    def cancel_countdown(self):
+        self.countdown = None
+        self.update_timer()
+
+    def open_kiosk(self, url=None):
+        if self.state != "running" or self.opening_browser:
+            return
+        host, port = self.bind
+        url = url or display_url(port, "/kiosk", launch_host(host))
+        selected = self.settings.browser
+        self.opening_browser = True
+        self.cancel_countdown()
+        self.clear_problem()
+
+        def opened(_result):
+            self.opening_browser = False
+            self.update_timer()
+
+        def failed(error):
+            opened(None)
+            message = str(error) if isinstance(error, RuntimeError) else "Браузер не открылся. Выберите другой браузер в настройках."
+            self.show_problem(message, browser=True)
+            self.tabs.select(self.dashboard)
+            self.show()
+
+        self.background(lambda: self.browser.open(selected, url), opened, failed)
+
+    def show_problem(self, message, browser=False):
+        self.problem.set(message)
+        address = self.bind or self.target or (self.settings.host, self.settings.port)
+        self.diagnostic = f"Kiosk · {STATUS[self.state][0]}\n{address[0]}:{address[1]}\n{message}"
+        self.copy_diagnostic.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        if browser:
+            self.browser_settings.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(4, 0))
+        else:
+            self.browser_settings.grid_remove()
+
+    def clear_problem(self):
+        self.problem.set("")
+        self.copy_diagnostic.grid_remove()
+        self.browser_settings.grid_remove()
+
+    def hide(self):
+        if self.tray and self.tray.available:
+            self.root.withdraw()
+        else:
+            self.show_problem("Значок в области уведомлений недоступен. Окно свёрнуто на панель задач.")
+            self.root.iconify()
+
+    def show(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def request_exit(self):
+        if self.quit_pending or self.exit_dialog:
+            return
+        if not self.worker_active:
+            self.finish()
+            return
+        self.show()
+        dialog = self.exit_dialog = tk.Toplevel(self.root)
+        dialog.title("Выход из Kiosk")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        body = ttk.Frame(dialog, padding=22)
+        body.pack()
+        ttk.Label(body, text="Остановить сервер и выйти?", style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(body, text="После остановки подключённые устройства потеряют доступ.",
+                  style="Muted.TLabel").pack(anchor="w", pady=(6, 15))
+
+        def close_dialog(confirmed=False):
+            self.exit_dialog = None
+            dialog.destroy()
+            if confirmed:
+                if self.worker_active:
+                    self.quit_pending = True
+                    self.stop_server()
+                else:
+                    self.finish()
+
+        actions = ttk.Frame(body)
+        actions.pack(fill="x")
+        ttk.Button(actions, text="Остановить сервер и выйти", command=lambda: close_dialog(True),
+                   style="Primary.TButton").pack(side="left")
+        cancel = ttk.Button(actions, text="Отмена", command=close_dialog)
+        cancel.pack(side="right")
+        dialog.protocol("WM_DELETE_WINDOW", close_dialog)
+        dialog.bind("<Escape>", lambda _: close_dialog())
+        dialog.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_reqwidth()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_reqheight()) // 2
+        dialog.geometry(f"{x:+d}{y:+d}")
+        dialog.grab_set()
+        cancel.focus_set()
+
+    def finish(self):
+        if self.closed:
+            return
+        self.closed = True
+        if self.tray:
+            self.tray.close()
+        self.root.destroy()
+
+    def background(self, function, success, failure):
+        def run():
+            try:
+                result = function()
+            except Exception as error:
+                error = error.with_traceback(None)
+                self.notices.put(("callback", failure, error))
+            else:
+                self.notices.put(("callback", success, result))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def post_action(self, action):
+        self.notices.put(("action", action))
+
+    def poll(self):
+        while True:
+            try:
+                event, *values = self.notices.get_nowait()
+            except queue.Empty:
+                break
+            if event == "callback":
+                values[0](values[1])
+            elif event == "action":
+                values[0]()
+            else:
+                self.server_notice(event, *values)
+            if self.closed:
+                return
+        if self.countdown is not None:
+            self.update_timer()
+            if time.monotonic() >= self.countdown and not self.exit_dialog:
+                self.open_kiosk()
+        self.root.after(70, self.poll)
+
+    def ui_error(self, exception, _value, _traceback):
+        self.show_problem(f"Не удалось выполнить действие. Повторите его. ({exception.__name__})")
+        self.show()
+
+
+def launch():
+    if os.name != "nt":
+        raise RuntimeError("The graphical launcher requires Windows.")
+    identity = installation_id(Path(Config.BASE_DIR))
+    mutex = lock_instance(identity)
+    if not mutex:
+        return 0
+    try:
+        root = tk.Tk()
+        Launcher(root, identity)
+        root.mainloop()
+        return 0
+    finally:
+        close_handle(mutex)

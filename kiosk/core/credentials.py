@@ -29,6 +29,14 @@ def session_credential_token(user):
     return hmac.new(key, value, hashlib.sha256).hexdigest()
 
 
+def admin_mode(app):
+    with app.app_context():
+        database = get_database()
+        if database.execute("SELECT 1 FROM users WHERE username = ?", ("admin",)).fetchone():
+            return "reset"
+        return "unavailable" if database.execute("SELECT 1 FROM users LIMIT 1").fetchone() else "setup"
+
+
 def save_admin_password(app, password, setup=False):
     validate_password(password)
     password_hash = generate_password_hash(password)

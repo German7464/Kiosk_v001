@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04
+
+- Added the standalone Windows launcher on `kiosk-light-v1`, with server status and links, tray controls, separate Windows-startup and kiosk-opening settings, and local administrator setup and recovery. The Windows build includes the graphical EXE and a console EXE for existing technical commands. See the [launcher guide](LAUNCHER.md) for entry points and validation.
+
 ## 2026-10-19
 
 - Fixed TV refresh when only one event is active: apply current text/image edits without waiting for a nonexistent next-slide timer, start rotation when more events appear, and replace a removed current event. Added a JavaScript regression check covering these transitions, ordering, empty-state cleanup, and recovery. API/schema and refresh intervals are unchanged.

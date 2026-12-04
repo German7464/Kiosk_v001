@@ -10,7 +10,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from waitress import serve
+from waitress import create_server, serve
 
 from kiosk.app import create_app
 from kiosk.core.credentials import admin_password_command
@@ -317,6 +317,17 @@ def reset_admin_password_command(app=None):
 
 def setup_admin_command(app=None):
     return admin_password_command(lambda: app if app is not None else create_app(), setup=True)
+
+
+def create_managed_server(app, listener, socket_map):
+    return create_server(
+        app,
+        map=socket_map,
+        sockets=[listener],
+        max_request_body_size=app.config["MAX_CONTENT_LENGTH"],
+        expose_tracebacks=False,
+        asyncore_loop_timeout=0.25,
+    )
 
 
 def run_waitress(host=None, port=None):
