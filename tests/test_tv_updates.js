@@ -133,4 +133,68 @@ async function run() {
     console.log("TV edits, image updates, slideshow transitions, hidden events, and empty-state recovery passed.");
 }
 
-run().catch(error => { console.error(error); process.exitCode = 1; });
+async function otherDisplays() {
+    for (const [file, versionSelector] of [
+        ["kiosk_home.js", null],
+        ["kiosk_events.js", "[data-content-version]"],
+        ["preview.js", "[data-preview-version]"],
+    ]) {
+        const elements = new Map();
+        const timers = new Map();
+        let nextTimer = 0;
+        let offline = true;
+        let reloads = 0;
+        const element = () => ({
+            dataset: { versionPollInterval: "5000", updateDelayMax: "0", contentVersion: "1",
+                versionLabel: "Version", versionUnavailable: "Unavailable" },
+            addEventListener() {}, appendChild() {},
+        });
+        const context = vm.createContext({
+            AbortController,
+            document: {
+                querySelector(selector) {
+                    if (selector.includes("fullscreen") || selector.includes("unlock")) return null;
+                    if (!elements.has(selector)) elements.set(selector, element());
+                    return elements.get(selector);
+                },
+                querySelectorAll: () => [],
+                createElement: element,
+            },
+            window: {
+                setTimeout(callback, delay) { timers.set(++nextTimer, { callback, delay }); return nextTimer; },
+                clearTimeout(id) { timers.delete(id); },
+                clearInterval() {},
+                addEventListener() {},
+                location: { reload() { reloads += 1; } },
+            },
+            fetch: async () => ({ ok: !offline, json: async () => ({ content_version: 2, events: [event(1, "Recovered")], tags: [] }) }),
+        });
+        const settle = async () => {
+            for (let index = 0; index < 20; index += 1) await Promise.resolve();
+        };
+        async function poll() {
+            const [id, timer] = [...timers.entries()].find(([, timer]) => timer.delay === 5000);
+            timers.delete(id);
+            timer.callback();
+            await settle();
+        }
+        for (const script of ["display_poll.js", file]) {
+            vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js", script), "utf8"), context);
+        }
+        await settle();
+        if (versionSelector) assert.equal(elements.get(versionSelector).textContent, "Unavailable");
+        offline = false;
+        await poll();
+        offline = true;
+        await poll();
+        if (versionSelector) {
+            assert.equal(elements.get(versionSelector).textContent, "Version 2");
+        } else {
+            assert.equal(reloads, 1);
+        }
+        if (file === "kiosk_events.js") assert.equal(elements.get("[data-card-counter]").textContent, "1 / 1");
+    }
+    console.log("Home, kiosk events and preview recovered after an initial HTTP failure.");
+}
+
+run().then(otherDisplays).catch(error => { console.error(error); process.exitCode = 1; });

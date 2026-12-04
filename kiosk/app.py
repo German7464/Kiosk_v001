@@ -37,6 +37,8 @@ def create_app(config_overrides=None, diagnostics=None):
     app.register_blueprint(api_blueprint)
 
     if diagnostics is not None:
+        app.extensions["diagnostics"] = diagnostics
+
         def record_request_failure(_app, exception):
             if isinstance(exception, sqlite3.Error):
                 diagnostics.record("database_failed", error_reason(exception), error_code(exception))

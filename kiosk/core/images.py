@@ -6,6 +6,8 @@ from PIL import Image, ImageOps
 from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
+from kiosk.core.diagnostics import error_code, error_reason
+
 
 IMAGE_SIZES = {
     "kiosk": (1400, 900),
@@ -16,6 +18,16 @@ IMAGE_SIZES = {
 
 class InvalidImage(BadRequest):
     pass
+
+
+def discard_images(paths):
+    journal = current_app.extensions.get("diagnostics")
+    for path in paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            if journal is not None:
+                journal.record("file_write_failed", error_reason(error), error_code(error))
 
 
 def save_uploaded_original(uploaded_file, path):
@@ -58,8 +70,7 @@ def process_image(uploaded_file, category):
             else:
                 save_optimized_icon(original_path, output_path)
     except Exception:
-        for path in paths:
-            path.unlink(missing_ok=True)
+        discard_images(paths)
         raise
     if category == "icons":
         return {"icon_original": private_path_value(original_path), "site_icon": public_path_value(outputs["icon"])}

@@ -161,3 +161,21 @@ The `kiosk-light-v1` worktree starts from `6086b5d21c043f6c0a7f71e263953db1618d4
 
 - PC4 and PC5 ran the same packaged Windows GUI and technical CLI. Both passed 53 Python tests, two JavaScript checks, interactive launcher behavior, and a fresh launcher process using saved settings.
 - Windows startup registration was exercised independently of kiosk auto-open. A fresh sign-in on PC5 started the test EXE in the new interactive session and returned HTTP 200 on `/api/version`. A LAN connection from a separate device remains pending.
+
+## Kiosk Light v1 audit fixes - 2026-12-05
+
+References: audit A01, A02, A03, A04, A10 and terminal server status from A08. The baseline is the [published audit](CODE_AUDIT.md). The screen and launcher fixes already in progress were preserved when the logging phase was requested. The queue baseline was retested by running its original method with the same instrumented error handler.
+
+| Scenario | Before | After and diagnostic evidence |
+| --- | --- | --- |
+| First display request fails | All four screens left their initial version unset after three successful polls in the audit. | All four client scripts recovered. Later fetch failure or timeout kept previously applied content. The server journal covers only requests that reached the server. |
+| Card changes during load | Version and content came from separate requests. | The Flask regression commits a concurrent change after the version read and gets a complete old snapshot followed by a complete new snapshot. |
+| Launcher callback raises | On PC5, the original queue method handled 0 terminal events, scheduled 0 polls and left 1 event pending. The diagnostic handler recorded `ui_callback_failed`. | With the same injected error, it handled 1 terminal event, scheduled 1 poll and left 0 pending. The log still recorded `ui_callback_failed`. Managed-process tests separately verify `server_stopped` and port release. |
+| Pipe close fails | Earlier source could skip terminal notification after a close exception. | A simulated pipe close failure still delivers `stopped`. The real managed process checks cover successful stop, port reuse and unexpected exit. |
+| Damaged saved settings | The original code fell back to automatic startup with all IPv4 interfaces. | The same invalid file is preserved. The safe draft uses loopback with auto-open off, and startup requires save followed by explicit Start. Log event `settings_read_failed` has reason `invalid`. |
+| Delete or replace media | The deleted record returned 404 while its former image still returned 200. | The former image returns 404 after the last reference is removed. Shared refs still return 200. Failed event and icon updates preserve the previous image and discard new staged files. The legacy inventory lists a test orphan without touching it. |
+| Port occupied or browser missing | The launcher showed an error in the original build. | The same conditions produce `server_start_failed` with `port_unavailable` and `browser_start_failed` with `browser_unavailable`. The port remains owned by the independent listener and a browser failure leaves the server usable. |
+
+PC4 and PC5 passed 64 Python tests, both checked-in JavaScript tests and compilation on disposable copies. The Flask smoke checks returned HTTP 200 on display routes, login and public APIs including `/api/display`. Admin access returned 302 before login and 200 after login. The upload-limit HTTP test returned 413 on both VMs, including standalone checks. The reported `WinError 10054` did not recur in these runs, so its underlying cause remains unconfirmed.
+
+Saved journals, per-file writer exclusivity, rotation, secret exclusion, log-unavailable and simulated disk-full behavior, and diagnostic copy with the server stopped were exercised on both VMs. The account and LAN transport decisions from A06, physical kiosks and Xiaomi TV remain pending.

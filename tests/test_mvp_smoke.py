@@ -13,6 +13,7 @@ from werkzeug.security import check_password_hash
 
 from kiosk.app import create_app
 from kiosk.core.credentials import save_admin_password
+from kiosk.core.media import IMAGE_KEYS, media_path, orphan_media
 from kiosk.database import get_database, increase_content_version
 from kiosk.features.api import routes as api_routes
 from kiosk.server import find_clientkiosk_executable, launch_clientkiosk, local_server_is_ready, reset_admin_password_command, startup_launch_lines, startup_message, run_waitress_with_launcher
@@ -380,6 +381,70 @@ class MvpSmokeTests(unittest.TestCase):
 
         self.assertEqual(settings["site_title"], "Smoke Test Kiosk")
         self.assertEqual(settings["interface_language"], "ru")
+
+    def test_event_media_replacement_rollback_and_shared_reference(self):
+        self.login()
+        event_id = self.create_event("Media under edit")
+        shared_id = self.create_event("Shared media")
+        earlier = self.fetch_event(event_id)
+        previous_files = self.media_files()
+        body = lambda: {"title": "Changed", "event_image": (self.create_image_file(), "new.png")}
+
+        with patch("kiosk.core.media.increase_content_version", side_effect=sqlite3.OperationalError("test rollback")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.client.post(f"/admin/events/{event_id}/edit", data=body())
+        self.assertEqual(self.fetch_event(event_id)["image_kiosk"], earlier["image_kiosk"])
+        self.assertEqual(self.media_files(), previous_files)
+
+        with self.app.app_context():
+            database = get_database()
+            database.execute("UPDATE events SET image_kiosk = ? WHERE id = ?", (earlier["image_kiosk"], shared_id))
+            database.commit()
+        self.assertEqual(self.client.post(f"/admin/events/{event_id}/edit", data=body()).status_code, 302)
+        for key in IMAGE_KEYS:
+            candidate = media_path(earlier[key], self.app.config)
+            self.assertEqual(candidate.is_file(), key == "image_kiosk")
+        current = self.fetch_event(event_id)
+        self.assert_image_outputs_exist(current)
+        self.assertEqual(self.client.get(earlier["image_kiosk"], buffered=True).status_code, 200)
+        self.assertEqual(self.client.post(f"/admin/events/{shared_id}/delete").status_code, 302)
+        self.assertEqual(self.client.get(earlier["image_kiosk"]).status_code, 404)
+        self.assertEqual(self.client.post(f"/admin/events/{event_id}/delete").status_code, 302)
+        self.assertEqual(self.client.get(current["image_kiosk"]).status_code, 404)
+        self.assertFalse(media_path(current["image_original"], self.app.config).exists())
+
+    def test_legacy_icon_replacement_and_read_only_orphan_inventory(self):
+        self.login()
+
+        def upload():
+            return self.client.post("/admin/settings", data={"site_icon": (self.create_image_file(), "test.png")})
+
+        self.assertEqual(upload().status_code, 302)
+        with self.app.app_context():
+            database = get_database()
+            icon_settings = dict(database.execute("SELECT key, value FROM settings WHERE key LIKE 'site_icon%'").fetchall())
+            database.execute("DELETE FROM settings WHERE key = 'site_icon_original'")
+            database.commit()
+            original = media_path(icon_settings["site_icon_original"], self.app.config)
+            orphan = original.with_name("a" * 32 + ".png")
+            orphan.write_bytes(b"synthetic stale original")
+            self.assertEqual(orphan_media(database, self.app.config), [orphan])
+            self.assertTrue(orphan.exists())
+
+        previous_files = self.media_files()
+        with patch("kiosk.core.media.increase_content_version", side_effect=sqlite3.OperationalError("test rollback")):
+            with self.assertRaises(sqlite3.OperationalError):
+                upload()
+        self.assertEqual(self.media_files(), previous_files)
+        self.assertEqual(self.client.get(icon_settings["site_icon"], buffered=True).status_code, 200)
+        self.assertEqual(upload().status_code, 302)
+        self.assertFalse(original.exists())
+        self.assertEqual(self.client.get(icon_settings["site_icon"]).status_code, 404)
+        self.assertTrue(orphan.exists())
+
+    def media_files(self):
+        return {path for root in (self.instance_dir / "uploads", self.static_dir / "uploads")
+                for path in root.rglob("*") if path.is_file()}
 
     def test_admin_password_reset_uses_temporary_database(self):
         temporary_password = "replacement-test-password"

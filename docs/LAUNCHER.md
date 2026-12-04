@@ -41,6 +41,8 @@ Records contain UTC time, build version, component, event and optional predefine
 
 For an occupied port, look for `server_start_failed` with `reason=port_unavailable` and Windows code `10048` or `10013`. A successful stop ends with a `server_stopped` event. An unexpected worker exit is recorded by the launcher.
 
+The PC5 interactive EXE check verified these records, a normal stop with port release, clipboard export after Stop, restart persistence, rotation of both files, invalid preferences, browser failure, and operations with the journal directory unavailable. The injected queue failure and pipe close failure were checked against the launcher source. See the [before/after verification](TZ_PROGRESS.md#kiosk-light-v1-audit-fixes---2026-12-05).
+
 ## Build and CLI
 
 From the branch worktree, use the Windows x64 CPython 3.14.5 project environment documented in the [root README](../README.md#verified-dependency-installation).

@@ -1,0 +1,119 @@
+import re
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path, PurePosixPath
+
+from flask import current_app
+
+from kiosk.core.diagnostics import error_code, error_reason
+from kiosk.core.images import IMAGE_SIZES, discard_images
+from kiosk.database import increase_content_version
+
+
+IMAGE_KEYS = ("image_original", "image_kiosk", "image_tv", "image_thumb")
+IMAGE_ID = re.compile(r"[a-f0-9]{32}")
+
+
+def managed_folders(config):
+    private = Path(config["PRIVATE_UPLOAD_DIR"])
+    public = Path(config["PUBLIC_UPLOAD_DIR"])
+    return (
+        private / "original" / "events",
+        private / "original" / "icons",
+        public / "icons",
+        *(public / "events" / variant for variant in IMAGE_SIZES),
+    )
+
+
+def owned_file(path, config):
+    if path.parent not in managed_folders(config):
+        return None
+    try:
+        return path if path.resolve() == path.absolute() else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def media_path(value, config):
+    if not value or not isinstance(value, str):
+        return None
+    location = PurePosixPath(value.replace("\\", "/"))
+    if any(part == ".." or ":" in part for part in location.parts):
+        return None
+    if location.parts[:3] == ("/", "static", "uploads"):
+        root = Path(config["PUBLIC_UPLOAD_DIR"])
+        relative = location.parts[3:]
+    elif not location.is_absolute():
+        root = Path(config["BASE_DIR"])
+        relative = location.parts
+    else:
+        return None
+    return owned_file(root.joinpath(*relative), config)
+
+
+def media_paths(values, config):
+    return {path for value in values if (path := media_path(value, config)) is not None}
+
+
+def event_media(event, config):
+    return media_paths((event[key] for key in IMAGE_KEYS), config)
+
+
+def icon_media(database, config):
+    values = dict(database.execute(
+        "SELECT key, value FROM settings WHERE key IN ('site_icon', 'site_icon_original')"
+    ).fetchall())
+    paths = media_paths(values.values(), config)
+    if not values.get("site_icon_original"):
+        legacy_icon = media_path(values.get("site_icon"), config)
+        if legacy_icon is not None and legacy_icon.parent == Path(config["PUBLIC_UPLOAD_DIR"]) / "icons" and IMAGE_ID.fullmatch(legacy_icon.stem):
+            folder = Path(config["PRIVATE_UPLOAD_DIR"]) / "original" / "icons"
+            paths.update(path for candidate in folder.glob(f"{legacy_icon.stem}.*")
+                         if (path := owned_file(candidate, config)) is not None)
+    return paths
+
+
+def referenced_media(database, config):
+    paths = icon_media(database, config)
+    for event in database.execute("SELECT image_original, image_kiosk, image_tv, image_thumb FROM events"):
+        paths.update(media_paths(event, config))
+    return paths
+
+
+@contextmanager
+def media_change(database, staged=None):
+    config = current_app.config
+    new_paths = media_paths(staged.values(), config) if staged else set()
+    retired = set()
+    try:
+        with database:
+            database.execute("BEGIN IMMEDIATE")
+            yield retired
+            increase_content_version(database)
+    except BaseException:
+        discard_images(new_paths)
+        raise
+    if not retired:
+        return
+    try:
+        with database:
+            database.execute("BEGIN IMMEDIATE")
+            discard_images(retired - referenced_media(database, config))
+    except (OSError, sqlite3.Error) as error:
+        journal = current_app.extensions.get("diagnostics")
+        if journal is not None:
+            event = "database_failed" if isinstance(error, sqlite3.Error) else "file_write_failed"
+            journal.record(event, error_reason(error), error_code(error))
+
+
+def orphan_media(database, config):
+    with database:
+        database.execute("BEGIN")
+        references = referenced_media(database, config)
+        candidates = set()
+        for folder in managed_folders(config):
+            for entry in folder.glob("*"):
+                if IMAGE_ID.fullmatch(entry.stem) and entry.is_file():
+                    if (path := owned_file(entry, config)) is not None:
+                        candidates.add(path)
+        return sorted(candidates - references)

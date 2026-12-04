@@ -3,12 +3,13 @@ import sqlite3
 from datetime import datetime, timezone
 from functools import wraps
 
-from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from kiosk.core.credentials import session_credential_token, uses_default_credentials, validate_password
 from kiosk.core.i18n import translate
 from kiosk.core.images import process_event_image, process_system_icon
+from kiosk.core.media import event_media, icon_media, media_change
 from kiosk.database import get_database, increase_content_version
 
 
@@ -213,17 +214,16 @@ def save_admin_settings():
 
     database = get_database()
     updated_at = datetime.now(timezone.utc).isoformat()
-    save_setting(database, "site_title", site_title, updated_at)
-    save_setting(database, "interface_language", interface_language, updated_at)
-    save_setting(database, "kiosk_label", kiosk_label, updated_at)
-    save_setting(database, "kiosk_heading", kiosk_heading, updated_at)
-    save_setting(database, "kiosk_description", kiosk_description, updated_at)
-
-    if icon_paths is not None:
-        save_setting(database, "site_icon", icon_paths["site_icon"], updated_at)
-
-    increase_content_version(database)
-    database.commit()
+    with media_change(database, icon_paths) as retired:
+        save_setting(database, "site_title", site_title, updated_at)
+        save_setting(database, "interface_language", interface_language, updated_at)
+        save_setting(database, "kiosk_label", kiosk_label, updated_at)
+        save_setting(database, "kiosk_heading", kiosk_heading, updated_at)
+        save_setting(database, "kiosk_description", kiosk_description, updated_at)
+        if icon_paths is not None:
+            retired.update(icon_media(database, current_app.config))
+            save_setting(database, "site_icon", icon_paths["site_icon"], updated_at)
+            save_setting(database, "site_icon_original", icon_paths["icon_original"], updated_at)
     flash("flash.settings_saved")
 
     return redirect(url_for("admin.admin_settings"))
@@ -360,28 +360,28 @@ def create_event_post():
 
     database = get_database()
     created_at = datetime.now(timezone.utc).isoformat()
-    cursor = database.execute(
-        """
-        INSERT INTO events (
-            title, short_description, full_description, event_date, place,
-            status, sort_order, created_at, updated_at
+    with media_change(database, image_paths):
+        cursor = database.execute(
+            """
+            INSERT INTO events (
+                title, short_description, full_description, event_date, place,
+                status, sort_order, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                form_data["title"],
+                form_data["short_description"],
+                form_data["full_description"],
+                form_data["event_date"],
+                form_data["place"],
+                form_data["status"],
+                form_data["sort_order"],
+                created_at,
+                created_at,
+            ),
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            form_data["title"],
-            form_data["short_description"],
-            form_data["full_description"],
-            form_data["event_date"],
-            form_data["place"],
-            form_data["status"],
-            form_data["sort_order"],
-            created_at,
-            created_at,
-        ),
-    )
-    update_event_images(database, cursor.lastrowid, image_paths)
-    save_event_change(database)
+        update_event_images(database, cursor.lastrowid, image_paths)
     flash("flash.event_created")
 
     return redirect(url_for("admin.edit_event", event_id=cursor.lastrowid))
@@ -411,27 +411,30 @@ def edit_event_post(event_id):
 
     database = get_database()
     updated_at = datetime.now(timezone.utc).isoformat()
-    database.execute(
-        """
-        UPDATE events
-        SET title = ?, short_description = ?, full_description = ?, event_date = ?,
-            place = ?, status = ?, sort_order = ?, updated_at = ?
-        WHERE id = ?
-        """,
-        (
-            form_data["title"],
-            form_data["short_description"],
-            form_data["full_description"],
-            form_data["event_date"],
-            form_data["place"],
-            form_data["status"],
-            form_data["sort_order"],
-            updated_at,
-            event_id,
-        ),
-    )
-    update_event_images(database, event_id, image_paths)
-    save_event_change(database)
+    with media_change(database, image_paths) as retired:
+        event = get_event_by_id(event_id)
+        if image_paths is not None:
+            retired.update(event_media(event, current_app.config))
+        database.execute(
+            """
+            UPDATE events
+            SET title = ?, short_description = ?, full_description = ?, event_date = ?,
+                place = ?, status = ?, sort_order = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                form_data["title"],
+                form_data["short_description"],
+                form_data["full_description"],
+                form_data["event_date"],
+                form_data["place"],
+                form_data["status"],
+                form_data["sort_order"],
+                updated_at,
+                event_id,
+            ),
+        )
+        update_event_images(database, event_id, image_paths)
     flash("flash.event_saved")
 
     return redirect(url_for("admin.edit_event", event_id=event_id))
@@ -487,10 +490,10 @@ def edit_event_tags_post(event_id):
 @admin_blueprint.post("/events/<int:event_id>/delete")
 @admin_required
 def delete_event(event_id):
-    get_event_by_id(event_id)
     database = get_database()
-    database.execute("DELETE FROM events WHERE id = ?", (event_id,))
-    save_event_change(database)
+    with media_change(database) as retired:
+        retired.update(event_media(get_event_by_id(event_id), current_app.config))
+        database.execute("DELETE FROM events WHERE id = ?", (event_id,))
     flash("flash.event_deleted")
 
     return redirect(url_for("admin.admin_events"))
