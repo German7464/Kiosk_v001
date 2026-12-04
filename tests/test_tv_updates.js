@@ -25,6 +25,7 @@ async function display(initialEvents, offline = false) {
     const context = vm.createContext({
         document: { querySelector: selector => elements[selector] || null, addEventListener() {} },
         window: {
+            addEventListener() {},
             setInterval() {},
             setTimeout(callback, delay) { timers.set(++timerId, { callback, delay }); return timerId; },
             clearTimeout(id) { timers.delete(id); },

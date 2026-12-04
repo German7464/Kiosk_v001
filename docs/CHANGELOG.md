@@ -2,6 +2,8 @@
 
 ## 2026-12-05
 
+- Added ordered event photos, optional MP3, and a shared five-second story player for kiosk and TV. Existing covers and single-image cards remain compatible. See the [event story guide](../kiosk/features/admin/README.md#event-stories) and [scenario map](README.md).
+
 - Made event and icon media cleanup follow successful database writes and current references. Failed saves discard staged files. Added a read-only inventory of historical unreferenced uploads.
 - Added bounded local diagnostic journals for the launcher and managed server, with sanitized clipboard export available while the server is stopped.
 - Kept launcher notifications running after a callback error, preserved terminal server status after expected pipe cleanup failures, and required a valid settings save before starting with damaged preferences.

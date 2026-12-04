@@ -5,9 +5,9 @@
 {% block content %}
 <section class="admin-panel admin-panel-wide">
     <p class="label">{{ t("admin.events") }}</p>
-    <h1>{{ t("admin.edit_event") if event else t("admin.create_event") }}</h1>
-    {% if error %}
-    <p class="form-error">{{ error }}</p>
+    <h1>{{ t("admin.edit_event") if editing else t("admin.create_event") }}</h1>
+    {% if error or story_error %}
+    <p class="form-error" role="alert">{{ t(story_error) if story_error else error }}</p>
     {% endif %}
     <section class="admin-event-form-preview" data-admin-preview-form data-image-placeholder="{{ t('common.image_area') }}" data-date-placeholder="{{ t('common.date_to_be_announced') }}" data-place-placeholder="{{ t('common.place_to_be_announced') }}" data-description-placeholder="{{ t('common.no_short_description') }}" data-title-placeholder="{{ t('admin.title') }}">
         <div class="admin-event-form-preview-header">
@@ -59,10 +59,50 @@
                 <span>{{ t("admin.sort_order") }}</span>
                 <input type="number" name="sort_order" value="{{ event.sort_order if event else 0 }}">
             </label>
-            <label>
+            <label data-story-fallback>
                 <span>{{ t("admin.event_image") }}</span>
                 <input type="file" name="event_image" accept="image/*" data-event-preview-field="image">
             </label>
+            <fieldset class="admin-story" data-story-editor hidden
+                data-story-photos='{{ story_photos | tojson }}'
+                data-story-limit="{{ story_limit }}"
+                data-story-cover="{{ t('story.cover') }}"
+                data-story-photo="{{ t('story.photo') }}"
+                data-story-limit-message="{{ t('story.too_many_photos') }}">
+                <legend>{{ t("story.title") }}</legend>
+                <p class="admin-help">{{ t("story.editor_help") }}</p>
+                <ol class="admin-story-photos" data-story-photos-list></ol>
+                <template data-story-row>
+                    <li class="admin-story-row">
+                        <img alt="" width="96" height="60">
+                        <span class="admin-story-photo-label"></span>
+                        <div class="admin-story-row-actions">
+                            <button type="button" data-move="-1">{{ t("story.move_earlier") }}</button>
+                            <button type="button" data-move="1">{{ t("story.move_later") }}</button>
+                            <button type="button" data-replace-photo>{{ t("story.replace_photo") }}</button>
+                            <button type="button" data-remove-photo>{{ t("story.remove_photo") }}</button>
+                        </div>
+                    </li>
+                </template>
+                <button type="button" data-add-photos>{{ t("story.add_photos") }}</button>
+                <input type="file" accept="image/*" multiple data-story-picker hidden>
+                <input type="file" accept="image/*" data-story-replacement hidden>
+                <input type="hidden" name="story_version" value="{{ event.updated_at or '' }}">
+                <p class="admin-help" role="status" data-story-message></p>
+                <div class="admin-story-audio">
+                    <label>
+                        <span>{{ t("story.replace_audio") if story_audio else t("story.add_audio") }}</span>
+                        <input type="file" name="story_audio" accept=".mp3,audio/mpeg">
+                    </label>
+                    {% if story_audio %}
+                    <audio controls preload="none" src="{{ story_audio }}"></audio>
+                    <label class="admin-story-remove-audio">
+                        <input type="checkbox" name="story_remove_audio" value="1">
+                        <span>{{ t("story.remove_audio") }}</span>
+                    </label>
+                    {% endif %}
+                </div>
+            </fieldset>
             <div class="admin-actions">
                 <button type="submit">{{ t("admin.save_event") }}</button>
                 <a href="{{ url_for('admin.admin_events') }}">{{ t("common.back_to_events") }}</a>
@@ -77,4 +117,5 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/admin_event_preview.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin_story_editor.js') }}"></script>
 {% endblock %}

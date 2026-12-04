@@ -59,6 +59,21 @@ def initialize_database(app):
                 updated_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS event_story_slides (
+                event_id INTEGER NOT NULL REFERENCES events (id) ON DELETE CASCADE,
+                position INTEGER NOT NULL,
+                image_original TEXT,
+                image_kiosk TEXT,
+                image_tv TEXT,
+                image_thumb TEXT,
+                PRIMARY KEY (event_id, position)
+            );
+
+            CREATE TABLE IF NOT EXISTS event_story_audio (
+                event_id INTEGER PRIMARY KEY REFERENCES events (id) ON DELETE CASCADE,
+                audio_path TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS event_tags (
                 event_id INTEGER NOT NULL,
                 tag_id INTEGER NOT NULL,
@@ -114,6 +129,30 @@ def seed_settings(database):
         """,
         (1, updated_at),
     )
+
+
+def read_story_media(database, event_id=None):
+    condition, parameters = ("events.status = ?", ("active",)) if event_id is None else ("events.id = ?", (event_id,))
+    slides = {}
+    for row in database.execute(
+        f"""
+        SELECT slides.*
+        FROM event_story_slides AS slides JOIN events ON events.id = slides.event_id
+        WHERE {condition}
+        ORDER BY slides.event_id, slides.position
+        """,
+        parameters,
+    ):
+        slides.setdefault(row["event_id"], []).append(row)
+    audio = dict(database.execute(
+        f"""
+        SELECT audio.event_id, audio.audio_path
+        FROM event_story_audio AS audio JOIN events ON events.id = audio.event_id
+        WHERE {condition}
+        """,
+        parameters,
+    ))
+    return slides, audio
 
 
 def increase_content_version(database):

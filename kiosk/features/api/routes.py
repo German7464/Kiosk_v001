@@ -1,6 +1,6 @@
 from flask import Blueprint
 
-from kiosk.database import get_database
+from kiosk.database import get_database, read_story_media
 
 
 api_blueprint = Blueprint("api", __name__, url_prefix="/api")
@@ -21,7 +21,7 @@ def get_event_tags(database, event_id):
     return [row_to_tag(row) for row in rows]
 
 
-def row_to_event(row, tags):
+def row_to_event(row, tags, slides, audio):
     return {
         "id": row["id"],
         "title": row["title"],
@@ -38,6 +38,11 @@ def row_to_event(row, tags):
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "tags": tags,
+        "story_slides": [
+            {"image_kiosk": slide["image_kiosk"], "image_tv": slide["image_tv"]}
+            for slide in (row, *slides)
+        ] if slides or audio else [],
+        "story_audio": audio,
     }
 
 
@@ -95,7 +100,11 @@ def active_events(database):
     tags_by_event = {}
     for tag in all_event_tags:
         tags_by_event.setdefault(tag["event_id"], []).append(row_to_tag(tag))
-    return [row_to_event(row, tags_by_event.get(row["id"], [])) for row in rows]
+    slides, audio = read_story_media(database)
+    return [
+        row_to_event(row, tags_by_event.get(row["id"], []), slides.get(row["id"], []), audio.get(row["id"]))
+        for row in rows
+    ]
 
 
 @api_blueprint.get("/events")
@@ -109,6 +118,12 @@ def get_events():
 @api_blueprint.get("/events/<int:event_id>")
 def get_event(event_id):
     database = get_database()
+    with database:
+        database.execute("BEGIN")
+        return event_detail(database, event_id)
+
+
+def event_detail(database, event_id):
     row = database.execute(
         """
         SELECT id, title, short_description, full_description, event_date, place,
@@ -123,7 +138,8 @@ def get_event(event_id):
     if row is None:
         return {"error": "Event not found"}, 404
 
-    return {"event": row_to_event(row, get_event_tags(database, event_id))}
+    slides, audio = read_story_media(database, event_id)
+    return {"event": row_to_event(row, get_event_tags(database, event_id), slides.get(event_id, []), audio.get(event_id))}
 
 
 def all_tags(database):

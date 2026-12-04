@@ -12,7 +12,10 @@
     data-date-placeholder="{{ t('common.date_to_be_announced') }}"
     data-place-placeholder="{{ t('common.place_to_be_announced') }}"
     data-description-placeholder="{{ t('common.no_description') }}"
-    data-image-area="{{ t('common.image_area') }}">
+    data-image-area="{{ t('common.image_area') }}"
+    data-story-enable-sound="{{ t('story.enable_sound') }}"
+    data-story-mute="{{ t('story.mute') }}"
+    data-story-audio-unavailable="{{ t('story.audio_unavailable') }}">
     <div class="tv-system-name">{{ settings.site_title }}</div>
     <div class="tv-version" data-tv-version>{{ t("common.version_loading") }}</div>
     <article class="tv-card" data-tv-card {% if not has_active_events %}hidden{% endif %}>
@@ -44,5 +47,6 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/display_poll.js') }}"></script>
+<script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/tv.js') }}"></script>
 {% endblock %}

@@ -50,7 +50,8 @@ def create_app(config_overrides=None, diagnostics=None):
     @app.get("/static/<path:filename>", endpoint="static")
     def static_file(filename):
         if filename.startswith("uploads/"):
-            return send_from_directory(app.config["PUBLIC_UPLOAD_DIR"], filename.removeprefix("uploads/"))
+            mimetype = "audio/mpeg" if filename.startswith("uploads/events/audio/") and filename.endswith(".mp3") else None
+            return send_from_directory(app.config["PUBLIC_UPLOAD_DIR"], filename.removeprefix("uploads/"), mimetype=mimetype)
 
         return send_from_directory(app.config["RESOURCE_STATIC_DIR"], filename)
 

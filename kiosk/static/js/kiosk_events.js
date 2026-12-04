@@ -27,6 +27,8 @@ let inactivityWarningTimer = null;
 let inactivityCountdownTimer = null;
 let inactivityWarningDeadline = null;
 let selectedTagId = "all";
+let kioskStory = null;
+let storyText = null;
 
 function hideInactivityWarning() {
     if (!inactivityWarning) {
@@ -97,10 +99,43 @@ function replaceMissingKioskImage(image) {
     image.replaceWith(placeholder);
 }
 
+function stopKioskStory() {
+    if (kioskStory) {
+        kioskStory.destroy();
+        kioskStory = null;
+        storyText = null;
+    }
+}
+
+function eventText(event) {
+    return [
+        ["p", "event-date", event.event_date || labels.datePlaceholder],
+        ["h2", "event-title", event.title],
+        ["p", "event-description", event.short_description || event.full_description || labels.descriptionPlaceholder],
+        ["p", "event-place", event.place || labels.placePlaceholder],
+    ];
+}
+
 function renderEvent() {
+    const event = events[currentEventIndex];
+    if (event) {
+        previousButton.disabled = events.length < 2;
+        nextButton.disabled = events.length < 2;
+        cardCounter.textContent = `${currentEventIndex + 1} / ${events.length}`;
+    }
+    const playlist = event && event.story_slides && storyPlaylist(event, "kiosk");
+    const text = event ? eventText(event) : [];
+    if (kioskStory && playlist && kioskStory.key === playlist.key) {
+        storyText.forEach((element, index) => {
+            const value = text[index][2];
+            if (element.textContent !== value) element.textContent = value;
+        });
+        return;
+    }
+    stopKioskStory();
     eventCard.innerHTML = "";
 
-    if (events.length === 0) {
+    if (!event) {
         eventCard.appendChild(emptyState);
         previousButton.disabled = true;
         nextButton.disabled = true;
@@ -108,11 +143,16 @@ function renderEvent() {
         return;
     }
 
-    const event = events[currentEventIndex];
     const eventBody = document.createElement("div");
     eventBody.className = "event-card-body";
 
-    if (event.image_kiosk) {
+    if (playlist) {
+        eventBody.classList.add("event-card-body--story");
+        const area = document.createElement("div");
+        area.className = "kiosk-story";
+        eventBody.appendChild(area);
+        kioskStory = mountStory(area, playlist, labels, { manual: true });
+    } else if (event.image_kiosk) {
         const image = document.createElement("img");
         image.className = "event-card-image";
         image.src = event.image_kiosk;
@@ -123,15 +163,10 @@ function renderEvent() {
         eventBody.appendChild(createTextElement("span", "event-image-placeholder", labels.imageArea));
     }
 
-    eventBody.appendChild(createTextElement("p", "event-date", event.event_date || labels.datePlaceholder));
-    eventBody.appendChild(createTextElement("h2", "event-title", event.title));
-    eventBody.appendChild(createTextElement("p", "event-description", event.short_description || event.full_description || labels.descriptionPlaceholder));
-    eventBody.appendChild(createTextElement("p", "event-place", event.place || labels.placePlaceholder));
-
+    const elements = text.map(([tag, className, value]) => createTextElement(tag, className, value));
+    elements.forEach((element) => eventBody.appendChild(element));
+    if (playlist) storyText = elements;
     eventCard.appendChild(eventBody);
-    previousButton.disabled = events.length < 2;
-    nextButton.disabled = events.length < 2;
-    cardCounter.textContent = `${currentEventIndex + 1} / ${events.length}`;
 }
 
 function eventHasTag(event, tagId) {
@@ -245,6 +280,11 @@ closeTagsButton.addEventListener("click", () => {
 
 ["click", "pointerdown", "keydown", "touchstart"].forEach((eventName) => {
     window.addEventListener(eventName, resetInactivityTimer, { passive: true });
+});
+
+window.addEventListener("pagehide", stopKioskStory);
+window.addEventListener("pageshow", (event) => {
+    if (event.persisted) renderEvent();
 });
 
 watchDisplay(labels, {

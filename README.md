@@ -3,6 +3,7 @@
 Kiosk_v001 is a diploma project for a local client-server kiosk system that displays event cards on kiosks, Smart TV screens, preview screens, and an admin panel.
 
 The [Windows launcher guide](docs/LAUNCHER.md) maps launcher scenarios to source and checks and covers packaging, settings, and local recovery.
+The [Kiosk Light v1 scenario map](docs/README.md) links event stories and display updates to their implementation and checks.
 
 ## Technology Stack
 

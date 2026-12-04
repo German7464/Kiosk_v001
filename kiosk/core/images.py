@@ -30,7 +30,7 @@ def discard_images(paths):
                 journal.record("file_write_failed", error_reason(error), error_code(error))
 
 
-def save_uploaded_original(uploaded_file, path):
+def copy_upload(uploaded_file, path):
     total = 0
     with path.open("xb") as output:
         while chunk := uploaded_file.stream.read(64 * 1024):
@@ -38,6 +38,11 @@ def save_uploaded_original(uploaded_file, path):
             if total > current_app.config["MAX_UPLOAD_FILE_BYTES"]:
                 raise RequestEntityTooLarge()
             output.write(chunk)
+    return total
+
+
+def save_uploaded_original(uploaded_file, path):
+    copy_upload(uploaded_file, path)
     try:
         with Image.open(path) as image:
             if image.width * image.height > current_app.config["MAX_IMAGE_PIXELS"]:

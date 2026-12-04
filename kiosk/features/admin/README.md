@@ -7,6 +7,10 @@ Provides MVP admin authentication, event management, event image upload, tag man
 ## Related Files
 
 - `kiosk/features/admin/routes.py`
+- `kiosk/features/admin/story.py`
+- `kiosk/core/story_audio.py`
+- `kiosk/static/js/admin_story_editor.js`
+- `kiosk/static/js/story_player.js`
 - `kiosk/features/admin/__init__.py`
 - `kiosk/templates/admin_home.html`
 - `kiosk/templates/admin_login.html`
@@ -93,6 +97,29 @@ TV mode receives active events, optimized TV images, and assigned event tags thr
 ## How the Feature Is Managed in Admin Panel
 
 The admin panel is protected by Flask session authentication. It can list, create, edit, delete, hide, show, and move events. Admin actions show translated status messages after successful saves and changes, then hide them automatically after a short delay. Admin event previews use one shared Jinja preview partial, one shared modal partial, and one shared JavaScript modal mechanism for the event list and the create/edit form, with kiosk and TV thumbnail modes, compact and full sizes, stable internal compositions, stable media areas, clean placeholders for missing or broken images, live form text updates, and selected image preview when available. The admin home page includes a direct preview link to `/preview`. It can upload event images and stores originals outside public static folders while exposing optimized kiosk, TV, and thumb versions. It can also list, create, edit, and delete tags with a local search field, then assign or remove tags on events; the event tag assignment page includes a local search field and wraps long tag names safely. It can edit the system title, kiosk home label, kiosk home heading, kiosk home description, interface language setting, and system icon. Interface translations are loaded from JSON files. Translation file management is not implemented in the admin panel. Password recovery is available only from the local command line through `python serve.py --reset-admin-password`; no web reset route is exposed. The kiosk home fullscreen exit prompt validates the current admin username and password through the same password hash logic used by admin login, and it does not use a separate kiosk password.
+
+## Event stories
+
+Open an event form, then use **Event photos and sound**. Add the photos together or in batches. Move, replace, or remove each photo from the ordered list. The first photo is the cover and feeds the existing admin previews. The form accepts up to 20 photos per event and one optional background MP3. The existing 20 MiB request, 16 MiB per file, image pixel, multipart, and authentication limits also apply. Save large selections in batches when needed. A single photo without audio keeps the original card display and TV timing.
+
+The cover stays in `events.image_*`. SQLite creates `event_story_slides` for additional photos and `event_story_audio` for the soundtrack when the application opens. Existing media and cards need no conversion. Photos retain the same originals and optimized derivatives, including the 1920 × 1080 TV bounding box. MP3s are served as `audio/mpeg` from `kiosk/static/uploads/events/audio/`, with browser range requests. The read-only orphan report includes generated audio files.
+
+`save_event_form` stages uploads, checks the submitted ordering against the event's saved photos, and saves the event, playlist, and content version in one transaction. If an event changed in another editor, reload the saved order and repeat the edit. A rejected upload leaves the saved event intact. Browser file inputs must be selected again after a rejected submission.
+
+`/api/events`, `/api/events/<id>`, and `/api/display` publish the playlist and MP3 for active events. `/kiosk/events` and `/tv` use the shared `mountStory` player. It loads the current and next photos and advances after five seconds even when a photo fails. Kiosk arrows start a fresh five-second interval. The kiosk holds the last slide. The TV advances to the next active card, or repeats the story when it is the only one. Audio can loop while the card remains active. **Enable sound** retries playback if the browser blocks it. Leaving the card stops audio and clears its timer. Changing a different card keeps the current story playing. Changing a current story's media starts it again; ordinary text edits keep its position.
+
+For a device walkthrough, create an active event with three clearly distinguishable images and an audible MP3, and then add a second active event. Open `/kiosk/events` and `/tv`. Check the five-second progress bar, the kiosk arrows, the TV's next event, audible sound after pressing **Enable sound** if required, and silence after leaving the event. Edit the second event while the first is playing and check that the first continues. Hide the second event and check that the first loops on TV.
+
+Run the focused checks from the branch checkout.
+
+```powershell
+python -m unittest tests.test_mvp_smoke tests.test_upload_limits tests.test_event_stories
+node tests/test_story_player.js
+node tests/test_tv_updates.js
+node tests/test_kiosk_request_security.js
+```
+
+The existing maintenance editor informed the thumbnail list and move/remove controls. Swiper Autoplay was reviewed for timer, progress events, navigation, and teardown. Embla Autoplay provides a reusable timer and reset, with separate progress rendering. Zuck.js uses a body-level story modal. A shared embedded player keeps the card, next-image loading, audio and TV transition in the same lifecycle. See [Swiper Autoplay](https://swiperjs.com/swiper-api#autoplay), [Embla Autoplay source](https://github.com/davidjerleke/embla-carousel/blob/master/packages/embla-carousel-autoplay/src/components/Autoplay.ts), and [Zuck.js modal source](https://raw.githubusercontent.com/ramonszo/zuck.js/master/src/modal.ts).
 
 ## Uploaded media retention
 

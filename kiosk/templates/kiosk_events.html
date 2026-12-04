@@ -13,6 +13,11 @@
     data-place-placeholder="{{ t('common.place_to_be_announced') }}"
     data-description-placeholder="{{ t('common.no_description') }}"
     data-image-area="{{ t('common.image_area') }}"
+    data-story-previous="{{ t('story.previous_photo') }}"
+    data-story-next="{{ t('story.next_photo') }}"
+    data-story-enable-sound="{{ t('story.enable_sound') }}"
+    data-story-mute="{{ t('story.mute') }}"
+    data-story-audio-unavailable="{{ t('story.audio_unavailable') }}"
     data-no-tags="{{ t('common.no_tags_available') }}">
     <div class="version-badge" data-content-version>{{ t("common.version_loading") }}</div>
     <header class="events-header">
@@ -71,5 +76,6 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/display_poll.js') }}"></script>
+<script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/kiosk_events.js') }}"></script>
 {% endblock %}

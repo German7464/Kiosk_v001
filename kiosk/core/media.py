@@ -21,6 +21,7 @@ def managed_folders(config):
         private / "original" / "events",
         private / "original" / "icons",
         public / "icons",
+        public / "events" / "audio",
         *(public / "events" / variant for variant in IMAGE_SIZES),
     )
 
@@ -55,10 +56,6 @@ def media_paths(values, config):
     return {path for value in values if (path := media_path(value, config)) is not None}
 
 
-def event_media(event, config):
-    return media_paths((event[key] for key in IMAGE_KEYS), config)
-
-
 def icon_media(database, config):
     values = dict(database.execute(
         "SELECT key, value FROM settings WHERE key IN ('site_icon', 'site_icon_original')"
@@ -75,8 +72,15 @@ def icon_media(database, config):
 
 def referenced_media(database, config):
     paths = icon_media(database, config)
-    for event in database.execute("SELECT image_original, image_kiosk, image_tv, image_thumb FROM events"):
-        paths.update(media_paths(event, config))
+    tables = {row[0] for row in database.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    for fields, table in (
+        (", ".join(IMAGE_KEYS), "events"),
+        (", ".join(IMAGE_KEYS), "event_story_slides"),
+        ("audio_path", "event_story_audio"),
+    ):
+        if table in tables:
+            for row in database.execute(f"SELECT {fields} FROM {table}"):
+                paths.update(media_paths(row, config))
     return paths
 
 

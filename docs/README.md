@@ -1,0 +1,16 @@
+# Kiosk Light v1 scenario map
+
+Start with [AGENTS.md](../AGENTS.md) and the [branch workflow](CODEX_WORKFLOW.md).
+
+| Scenario | Entry point | Implementation | Verification |
+| --- | --- | --- | --- |
+| Open the Windows EXE, control the server, or recover administrator access | `Kiosk_v001.exe` | [Windows launcher guide](LAUNCHER.md) | `tests.test_launcher`, `tests.test_credentials` |
+| Sign in and manage credentials | `/admin/login` | `login_post` and `admin_required` in [admin/routes.py](../kiosk/features/admin/routes.py) | `tests.test_credentials`, `tests.test_session_security` |
+| Add, reorder, replace, or remove event photos and MP3 | New or Edit Event under `/admin/events` | [Event form](../kiosk/templates/admin_event_form.html) → `setupStoryEditor` in [admin_story_editor.js](../kiosk/static/js/admin_story_editor.js) → `save_event_form` in [admin/routes.py](../kiosk/features/admin/routes.py) → `save_event_story` in [admin/story.py](../kiosk/features/admin/story.py) | `tests.test_event_stories`, `tests.test_upload_limits` |
+| Preserve saved event media after a failed upload or database save | Event form submission | `prepare_story_uploads` in [admin/story.py](../kiosk/features/admin/story.py), `media_change` in [media.py](../kiosk/core/media.py) | `tests.test_event_stories.EventStoryTests.test_failed_upload_and_database_write_leave_original_story` |
+| Load updated event photos and sound | `/api/events`, `/api/events/<id>`, `/api/display` | `active_events` and `row_to_event` in [api/routes.py](../kiosk/features/api/routes.py), `read_story_media` in [database.py](../kiosk/database.py), `watchDisplay` in [display_poll.js](../kiosk/static/js/display_poll.js) | `tests.test_event_stories`, `node tests/test_tv_updates.js` |
+| Tap between photos, play a story, or switch TV cards | `/kiosk/events`, `/tv` | `renderEvent` in [kiosk_events.js](../kiosk/static/js/kiosk_events.js), `applyTvEvent` in [tv.js](../kiosk/static/js/tv.js), shared `mountStory` in [story_player.js](../kiosk/static/js/story_player.js) | `node tests/test_story_player.js`, [device walkthrough](../kiosk/features/admin/README.md#event-stories) |
+| Edit branding, language, tags, or visibility | `/admin/settings`, `/admin/tags`, `/admin/events` | [Admin reference](../kiosk/features/admin/README.md) | `tests.test_mvp_smoke`, `tests.test_upload_limits` |
+| Recover display updates after a network error | `/kiosk`, `/kiosk/events`, `/tv`, `/preview` | `watchDisplay` in [display_poll.js](../kiosk/static/js/display_poll.js) | `node tests/test_tv_updates.js` |
+
+See the [public API reference](../kiosk/features/api/README.md), [architecture](ARCHITECTURE.md), [changelog](CHANGELOG.md), and [verification history](TZ_PROGRESS.md).

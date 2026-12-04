@@ -8,9 +8,10 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from kiosk.core.credentials import session_credential_token, uses_default_credentials, validate_password
 from kiosk.core.i18n import translate
-from kiosk.core.images import process_event_image, process_system_icon
-from kiosk.core.media import event_media, icon_media, media_change
+from kiosk.core.images import InvalidImage, process_system_icon
+from kiosk.core.media import icon_media, media_change
 from kiosk.database import get_database, increase_content_version
+from kiosk.features.admin.story import InvalidStory, prepare_story_uploads, retire_event_story, save_event_story, story_form_context
 
 
 admin_blueprint = Blueprint("admin", __name__, url_prefix="/admin")
@@ -122,30 +123,6 @@ def parse_sort_order(value):
 def save_event_change(database):
     increase_content_version(database)
     database.commit()
-
-
-def uploaded_event_image():
-    return request.files.get("event_image")
-
-
-def update_event_images(database, event_id, image_paths):
-    if image_paths is None:
-        return
-
-    database.execute(
-        """
-        UPDATE events
-        SET image_original = ?, image_kiosk = ?, image_tv = ?, image_thumb = ?
-        WHERE id = ?
-        """,
-        (
-            image_paths["image_original"],
-            image_paths["image_kiosk"],
-            image_paths["image_tv"],
-            image_paths["image_thumb"],
-            event_id,
-        ),
-    )
 
 
 def tag_form_name():
@@ -339,104 +316,93 @@ def admin_events():
     return render_template("admin_events.html", events=events)
 
 
+def render_event_form(event=None, form_data=None, error=None, story_error=None):
+    if event is None:
+        action_url = url_for("admin.create_event_post")
+    else:
+        action_url = url_for("admin.edit_event_post", event_id=event["id"])
+    fields = dict(event) if event is not None else {}
+    if form_data:
+        fields.update(form_data)
+    return render_template(
+        "admin_event_form.html",
+        event=fields,
+        editing=event is not None,
+        action_url=action_url,
+        error=error,
+        story_error=story_error,
+        **story_form_context(get_database(), event),
+    ), 400 if (error or story_error) else 200
+
+
 @admin_blueprint.get("/events/create")
 @admin_required
 def create_event():
-    return render_template("admin_event_form.html", event=None, action_url=url_for("admin.create_event_post"))
+    return render_event_form()
 
 
 @admin_blueprint.post("/events/create")
 @admin_required
 def create_event_post():
-    form_data = event_form_data()
-
-    if not form_data["title"]:
-        return render_template("admin_event_form.html", event=form_data, action_url=url_for("admin.create_event_post"), error="Title is required."), 400
-
-    try:
-        image_paths = process_event_image(uploaded_event_image())
-    except ValueError as error:
-        return render_template("admin_event_form.html", event=form_data, action_url=url_for("admin.create_event_post"), error=str(error)), 400
-
-    database = get_database()
-    created_at = datetime.now(timezone.utc).isoformat()
-    with media_change(database, image_paths):
-        cursor = database.execute(
-            """
-            INSERT INTO events (
-                title, short_description, full_description, event_date, place,
-                status, sort_order, created_at, updated_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                form_data["title"],
-                form_data["short_description"],
-                form_data["full_description"],
-                form_data["event_date"],
-                form_data["place"],
-                form_data["status"],
-                form_data["sort_order"],
-                created_at,
-                created_at,
-            ),
-        )
-        update_event_images(database, cursor.lastrowid, image_paths)
-    flash("flash.event_created")
-
-    return redirect(url_for("admin.edit_event", event_id=cursor.lastrowid))
+    return save_event_form()
 
 
 @admin_blueprint.get("/events/<int:event_id>/edit")
 @admin_required
 def edit_event(event_id):
-    event = get_event_by_id(event_id)
-    return render_template("admin_event_form.html", event=event, action_url=url_for("admin.edit_event_post", event_id=event_id))
+    return render_event_form(get_event_by_id(event_id))
 
 
 @admin_blueprint.post("/events/<int:event_id>/edit")
 @admin_required
 def edit_event_post(event_id):
-    get_event_by_id(event_id)
+    return save_event_form(event_id)
+
+
+def save_event_form(event_id=None):
+    editing = event_id is not None
+    event = get_event_by_id(event_id) if editing else None
     form_data = event_form_data()
-
     if not form_data["title"]:
-        return render_template("admin_event_form.html", event=form_data, action_url=url_for("admin.edit_event_post", event_id=event_id), error="Title is required."), 400
-
-    try:
-        image_paths = process_event_image(uploaded_event_image())
-    except ValueError as error:
-        event = get_event_by_id(event_id)
-        return render_template("admin_event_form.html", event=event, action_url=url_for("admin.edit_event_post", event_id=event_id), error=str(error)), 400
+        return render_event_form(event, form_data, error="Title is required.")
 
     database = get_database()
     updated_at = datetime.now(timezone.utc).isoformat()
-    with media_change(database, image_paths) as retired:
-        event = get_event_by_id(event_id)
-        if image_paths is not None:
-            retired.update(event_media(event, current_app.config))
-        database.execute(
-            """
-            UPDATE events
-            SET title = ?, short_description = ?, full_description = ?, event_date = ?,
-                place = ?, status = ?, sort_order = ?, updated_at = ?
-            WHERE id = ?
-            """,
-            (
-                form_data["title"],
-                form_data["short_description"],
-                form_data["full_description"],
-                form_data["event_date"],
-                form_data["place"],
-                form_data["status"],
-                form_data["sort_order"],
-                updated_at,
-                event_id,
-            ),
-        )
-        update_event_images(database, event_id, image_paths)
-    flash("flash.event_saved")
+    values = (*form_data.values(), updated_at)
+    try:
+        with prepare_story_uploads() as prepared, media_change(database) as retired:
+            if editing:
+                event = get_event_by_id(event_id)
+                database.execute(
+                    """
+                    UPDATE events
+                    SET title = ?, short_description = ?, full_description = ?, event_date = ?,
+                        place = ?, status = ?, sort_order = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (*values, event_id),
+                )
+            else:
+                cursor = database.execute(
+                    """
+                    INSERT INTO events (
+                        title, short_description, full_description, event_date, place,
+                        status, sort_order, updated_at, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (*values, updated_at),
+                )
+                event_id = cursor.lastrowid
+            save_event_story(database, event_id, event, prepared, retired)
+    except InvalidStory as error:
+        return render_event_form(event, form_data, story_error=str(error))
+    except InvalidImage:
+        if request.form.get("story_order") is None:
+            raise
+        return render_event_form(event, form_data, story_error="story.invalid_photo")
 
+    flash("flash.event_saved" if editing else "flash.event_created")
     return redirect(url_for("admin.edit_event", event_id=event_id))
 
 
@@ -492,7 +458,7 @@ def edit_event_tags_post(event_id):
 def delete_event(event_id):
     database = get_database()
     with media_change(database) as retired:
-        retired.update(event_media(get_event_by_id(event_id), current_app.config))
+        retire_event_story(database, get_event_by_id(event_id), retired)
         database.execute("DELETE FROM events WHERE id = ?", (event_id,))
     flash("flash.event_deleted")
 

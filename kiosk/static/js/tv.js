@@ -18,6 +18,7 @@ let tvEventIndex = 0;
 let transitionTimer = null;
 let slideTimer = null;
 let imageRequest = 0;
+let tvStory = null;
 
 function fullscreenElement() {
     return document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
@@ -126,20 +127,48 @@ function scheduleNextTvEvent(event) {
     slideTimer = window.setTimeout(showNextTvEvent, slideDurationForEvent(event));
 }
 
+function stopTvStory() {
+    if (tvStory) {
+        tvStory.destroy();
+        tvStory = null;
+    }
+}
+
+function setTvText(event) {
+    tvDate.textContent = event.event_date || labels.datePlaceholder;
+    tvTitle.textContent = event.title;
+    tvPlace.textContent = event.place || labels.placePlaceholder;
+    tvDescription.textContent = event.short_description || labels.descriptionPlaceholder;
+}
+
 function applyTvEvent(event) {
+    const playlist = event.story_slides && storyPlaylist(event, "tv");
+    if (tvStory && playlist && tvStory.key === playlist.key) {
+        setTvText(event);
+        return;
+    }
+    stopTvStory();
+    imageRequest += 1;
+    window.clearTimeout(slideTimer);
     window.clearTimeout(transitionTimer);
     tvCard.classList.remove("is-visible");
 
     transitionTimer = window.setTimeout(() => {
-        tvDate.textContent = event.event_date || labels.datePlaceholder;
-        tvTitle.textContent = event.title;
-        tvPlace.textContent = event.place || labels.placePlaceholder;
-        tvDescription.textContent = event.short_description || labels.descriptionPlaceholder;
-
-        setTvImage(event.image_tv || event.image_kiosk);
-
+        setTvText(event);
+        if (playlist) {
+            tvImage.style.backgroundImage = "";
+            tvStory = mountStory(tvImage, playlist, labels, {
+                onEnd() {
+                    if (tvEvents.length === 1) return true;
+                    showNextTvEvent();
+                    return false;
+                },
+            });
+        } else {
+            setTvImage(event.image_tv || event.image_kiosk);
+            scheduleNextTvEvent(event);
+        }
         tvCard.classList.add("is-visible");
-        scheduleNextTvEvent(event);
     }, 220);
 }
 
@@ -173,6 +202,7 @@ function setTvImage(imageUrl) {
 
 function showNextTvEvent() {
     if (tvEvents.length === 0) {
+        stopTvStory();
         return;
     }
 
@@ -210,6 +240,13 @@ function applyTvData(data) {
 }
 
 setupTvFullscreenButton();
+
+window.addEventListener("pagehide", stopTvStory);
+window.addEventListener("pageshow", (event) => {
+    if (event.persisted && tvEvents.length) {
+        applyTvEvent(tvEvents[(tvEventIndex + tvEvents.length - 1) % tvEvents.length]);
+    }
+});
 
 watchDisplay(labels, {
     snapshot: true,

@@ -16,6 +16,8 @@ Provides read-only public JSON endpoints for MVP display clients.
 - `settings`
 - `content_versions`
 - `events`
+- `event_story_slides`
+- `event_story_audio`
 - `tags`
 
 ## Related Routes
@@ -29,6 +31,8 @@ Provides read-only public JSON endpoints for MVP display clients.
 - `GET /api/events/<id>`
 - `GET /api/tags`
 - `GET /api/display` returns `content_version`, active `events` with their tags, and global `tags` from one SQLite read transaction. Existing endpoints retain their response shapes.
+
+Event objects on all three event-bearing endpoints include `story_slides` and `story_audio`. A playlist contains ordered objects with `image_kiosk` and `image_tv`, starting with the event cover. A plain single-image event has an empty list. `story_audio` is a public MP3 URL or `null`. Existing event fields still describe the cover and event metadata. The playlist omits private image originals.
 
 ## How the Feature Updates Content Version
 

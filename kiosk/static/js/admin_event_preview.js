@@ -18,6 +18,7 @@ const adminPreviewFields = {
 };
 let adminPreviewSavedImage = "";
 let adminPreviewSelectedImage = "";
+const adminPreviewImageRequests = new WeakMap();
 
 function adminPreviewPlaceholderText(media) {
     if (media && media.dataset.placeholder) {
@@ -48,17 +49,20 @@ function setAdminPreviewImage(media, imageUrl) {
     media.style.backgroundSize = "cover";
 
     if (!imageUrl) {
+        adminPreviewImageRequests.delete(media);
         setAdminPreviewPlaceholder(media);
         return;
     }
 
     const image = new Image();
+    adminPreviewImageRequests.set(media, image);
     image.onload = () => {
+        if (adminPreviewImageRequests.get(media) !== image) return;
         media.innerHTML = "";
         media.style.backgroundImage = `url("${imageUrl}")`;
     };
     image.onerror = () => {
-        setAdminPreviewPlaceholder(media);
+        if (adminPreviewImageRequests.get(media) === image) setAdminPreviewPlaceholder(media);
     };
     image.src = imageUrl;
 }
