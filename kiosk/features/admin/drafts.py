@@ -53,10 +53,25 @@ def source_audio_profile(url):
     return {"duration": None, "chunks": []}
 
 
+def original_photo(photo):
+    path = readable_media(photo["image_original"])
+    return path if path is not None and path.is_file() else None
+
+
+def stored_frames(photos, settings):
+    frames = json.loads(settings["frames"]) if settings else []
+    result = []
+    for index, photo in enumerate(photos):
+        frame = {**DEFAULT_FRAME, **(frames[index] if index < len(frames) else {})}
+        if (frame["rotation"] or frame["crop"] != FULL_CROP) and original_photo(photo) is None:
+            frame.update(rotation=0, crop=FULL_CROP)
+        result.append({**frame, "source": f"saved:{index}"})
+    return result
+
+
 def published_state(database, event, *, read_duration=True):
     photos, audio_url = stored_story(database, event)
     settings = presentation(database, event["id"]) if event is not None else None
-    frames = json.loads(settings["frames"]) if settings else []
     clip = json.loads(settings["audio_clip"]) if settings and settings["audio_clip"] else None
     audio = None
     if audio_url:
@@ -71,10 +86,7 @@ def published_state(database, event, *, read_duration=True):
         "sort": event["sort_order"] if event is not None else 0,
         "tags": [row[0] for row in database.execute("SELECT tag_id FROM event_tags WHERE event_id = ?", (event["id"],))]
         if event is not None else [],
-        "frames": [
-            {**DEFAULT_FRAME, **(frames[index] if index < len(frames) else {}), "source": f"saved:{index}"}
-            for index in range(len(photos))
-        ],
+        "frames": stored_frames(photos, settings),
         "audio": audio,
     }
 
@@ -150,7 +162,7 @@ def normalized_state(data, photo_sources, audio_sources):
     if len({frame["source"] for frame in frames}) != len(frames):
         raise DraftError()
     audio = normalized_audio(data.get("audio"), audio_sources)
-    if mode == "post" and (len(frames) > 1 or audio or any(frame[key] != value for frame in frames for key, value in DEFAULT_FRAME.items())):
+    if mode == "post" and (len(frames) > 1 or audio or any(frame["caption"] or frame["duration"] != 5000 for frame in frames)):
         raise DraftError()
     return {"mode": mode, "screens": screens, "text": text.strip(), "sort": whole_number(data.get("sort"), -2147483648, 2147483647),
             "tags": sorted({whole_number(tag, 1, 2**53 - 1) for tag in tags}), "frames": frames, "audio": audio}
@@ -226,13 +238,26 @@ def source_photo(frame, photos, folder):
     return None
 
 
-def render_draft_photo(frame, photos, folder, variant):
+def same_transform(frame, other):
+    return frame["rotation"] == other["rotation"] and frame["crop"] == other["crop"]
+
+
+def render_draft_photo(frame, photos, folder, variant, published_frames):
+    if variant != "source" and frame["source"].startswith("saved:"):
+        index = int(frame["source"].split(":")[1])
+        if same_transform(frame, published_frames[index]):
+            saved = readable_media(photos[index][f"image_{variant}"])
+            if saved is not None and saved.is_file():
+                return saved
     path = source_photo(frame, photos, folder)
     if path is None or not path.is_file():
         abort(404)
     image = io.BytesIO()
-    transform = {"rotation": frame["rotation"], "crop": [value / 1000 for value in frame["crop"]]}
-    save_optimized_image(path, image, IMAGE_SIZES[variant], **transform)
+    if variant == "source":
+        save_optimized_image(path, image, (1920, 1920), upscale=False)
+    else:
+        save_optimized_image(path, image, IMAGE_SIZES[variant],
+                             rotation=frame["rotation"], crop=[value / 1000 for value in frame["crop"]])
     image.seek(0)
     return image
 
@@ -242,13 +267,21 @@ def draft_media_url(post_id, source, variant, revision):
 
 
 def editor_state(state, post_id, revision, event=None):
+    base_version = event["updated_at"] if event is not None else ""
+
+    def editor_url(source, variant):
+        return url_for("admin.post_draft_media", post_id=post_id, source=source, variant=variant, base=base_version)
+
     return {
         **state,
         "revision": revision,
-        "baseVersion": event["updated_at"] if event is not None else "",
-        "frames": [{**frame, "url": draft_media_url(post_id, frame["source"], "source", revision)}
-                   for frame in state["frames"]],
-        "audio": {**state["audio"], "url": draft_media_url(post_id, state["audio"]["source"], "audio", revision)}
+        "baseVersion": base_version,
+        "frames": [
+            {**frame, "url": editor_url(frame["source"], "source"),
+             "photo": editor_url(frame["source"], "editor"), "thumb": editor_url(frame["source"], "editor-thumb")}
+            for frame in state["frames"]
+        ],
+        "audio": {**state["audio"], "url": editor_url(state["audio"]["source"], "editor-audio")}
         if state["audio"] else None,
     }
 
@@ -292,7 +325,7 @@ def publish_draft(database, owner, post_id, revision, read_event):
             for frame in state["frames"]:
                 reference = frame["source"]
                 existing = int(reference.split(":")[1]) if reference.startswith("saved:") else None
-                if existing is not None and all(frame[key] == previous["frames"][existing][key] for key in ("rotation", "crop")):
+                if existing is not None and same_transform(frame, previous["frames"][existing]):
                     planned.append(photos[existing])
                     continue
                 path = source_photo(frame, photos, folder)

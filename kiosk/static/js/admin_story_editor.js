@@ -5,6 +5,11 @@ function setupStoryEditor(form) {
     const list = find("[data-story-photos-list]");
     const template = find("[data-story-row]");
     const add = find("[data-add-photos]");
+    const stage = find("[data-photo-stage]");
+    const stageAdd = find("[data-stage-add]");
+    const stagePhoto = find("[data-selected-photo]");
+    const stageCaption = find("[data-stage-caption]");
+    const stageStatus = find("[data-stage-status]");
     const picker = find("[data-photo-picker]");
     const replacement = find("[data-photo-replacement]");
     const frameSettings = find("[data-frame-settings]");
@@ -13,12 +18,14 @@ function setupStoryEditor(form) {
     const retry = find("[data-editor-retry]");
     const cancel = find("[data-editor-cancel]");
     const discard = find("[data-editor-discard]");
-    const actions = find(".publication-toolbar .publication-actions");
+    const actions = find("[data-publication-actions]");
+    const save = find("[data-editor-save]");
     const audioRoot = find("[data-audio-editor]");
     const audioPicker = find("[data-audio-picker]");
     const csrf = document.querySelector('meta[name="csrf-token"]').content;
     const fullCrop = [0, 0, 1000, 1000];
     const frameDefaults = { rotation: 0, crop: fullCrop, caption: "", duration: 5000 };
+    const localPhotos = new Map();
     let selected = 0;
     let pending = [];
     let saveTimer;
@@ -39,6 +46,7 @@ function setupStoryEditor(form) {
 
     function syncActions() {
         for (const button of actions.querySelectorAll("button")) button.disabled = busy || conflict || Boolean(pending.length);
+        save.disabled = busy || conflict || Boolean(pending.length);
         retry.hidden = !(error && !conflict && (dirty || pending.length));
         retry.disabled = busy;
         cancel.hidden = !pending.length;
@@ -95,9 +103,6 @@ function setupStoryEditor(form) {
     function mergeSaved(result, sequence) {
         state.baseVersion = result.baseVersion;
         state.revision = result.revision;
-        const knownPhotos = new Map(result.frames.map((frame) => [frame.source, frame.url]));
-        for (const frame of state.frames) if (knownPhotos.has(frame.source)) frame.url = knownPhotos.get(frame.source);
-        if (state.audio?.source === result.audio?.source && state.audio) state.audio.url = result.audio.url;
         dirty = sequence !== editSequence;
         if (dirty) message(labels.pending);
         else message(labels.saved);
@@ -124,42 +129,77 @@ function setupStoryEditor(form) {
         const story = state.mode === "story";
         frameSettings.hidden = !frame;
         find("[data-frame-options]").hidden = !story;
-        find("[data-move='-1']").hidden = !story;
-        find("[data-move='1']").hidden = !story;
+        const sortable = story && state.frames.length > 1;
+        find("[data-move='-1']").hidden = find("[data-move='1']").hidden = !sortable;
         find("[data-move='-1']").disabled = selected === 0;
         find("[data-move='1']").disabled = selected + 1 >= state.frames.length;
+        stageAdd.hidden = Boolean(frame);
+        const url = frame && (localPhotos.get(frame.source) || frame.photo);
+        if (url && stagePhoto.getAttribute("src") !== url) {
+            stagePhoto.hidden = true;
+            stageStatus.hidden = false;
+            stageStatus.textContent = labels.loading;
+            stagePhoto.src = url;
+        } else if (!url) {
+            stagePhoto.hidden = stageStatus.hidden = true;
+            stagePhoto.removeAttribute("src");
+        }
+        stage.classList.toggle("publication-stage-empty", !frame);
+        refreshCaption();
         if (frame) {
             form.elements.duration.value = frame.duration / 1000;
             form.elements.caption.value = frame.caption;
         }
     }
 
+    function refreshCaption() {
+        const caption = state.mode === "story" ? state.frames[selected]?.caption : "";
+        stageCaption.textContent = caption || "";
+        stageCaption.hidden = !caption || stagePhoto.hidden;
+    }
+
+    stagePhoto.addEventListener("load", () => {
+        stagePhoto.hidden = false;
+        stageStatus.hidden = true;
+        refreshCaption();
+    });
+    stagePhoto.addEventListener("error", () => {
+        if (!stagePhoto.hasAttribute("src")) return;
+        stagePhoto.hidden = true;
+        stageStatus.hidden = false;
+        stageStatus.textContent = labels.missing_media;
+        refreshCaption();
+    });
+
     function select(index, focus = false) {
         selected = index;
         Array.from(list.children).forEach((row, position) => {
             row.querySelector("[data-select-frame]").setAttribute("aria-pressed", String(position === index));
         });
-        if (focus) list.children[index]?.querySelector("[data-select-frame]").focus();
+        const button = list.children[index]?.querySelector("[data-select-frame]");
+        if (focus) button?.focus();
+        button?.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
         refreshSelected();
     }
 
     function renderMedia() {
         list.replaceChildren();
         const story = state.mode === "story";
-        find("[data-photo-heading]").textContent = story ? labels.frames : labels.photo;
+        for (const source of localPhotos.keys()) {
+            if (!state.frames.some((frame) => frame.source === source)) localPhotos.delete(source);
+        }
         picker.multiple = story;
-        add.textContent = story ? add.dataset.multiple : labels.addPhoto;
-        add.hidden = !story && Boolean(state.frames.length);
+        find("[data-filmstrip]").hidden = !story || !state.frames.length;
         add.disabled = state.frames.length >= 20;
-        for (const [index, frame] of state.frames.entries()) {
+        for (const [index, frame] of (story ? state.frames : []).entries()) {
             const row = template.content.firstElementChild.cloneNode(true);
             row.dataset.index = index;
             const button = row.querySelector("[data-select-frame]");
             const image = row.querySelector("img");
-            image.src = frame.url;
-            image.style.transform = "rotate(" + frame.rotation + "deg)";
+            image.src = localPhotos.get(frame.source) || frame.thumb;
             row.querySelector("[data-frame-number]").textContent = String(index + 1);
-            row.querySelector("[data-drag-frame]").hidden = !story || state.frames.length < 2;
+            button.setAttribute("aria-label", labels.frames + " " + (index + 1));
+            row.querySelector("[data-drag-frame]").hidden = state.frames.length < 2;
             button.addEventListener("click", () => select(index));
             button.addEventListener("keydown", (event) => {
                 if (!story || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
@@ -173,6 +213,7 @@ function setupStoryEditor(form) {
         }
         select(Math.max(0, Math.min(selected, state.frames.length - 1)));
         audioRoot.hidden = !story;
+        find("[data-audio-indicator]").hidden = !state.audio;
         audio.update(state.audio);
     }
 
@@ -214,13 +255,23 @@ function setupStoryEditor(form) {
     list.addEventListener("lostpointercapture", () => endDrag(false));
     form.addEventListener("keydown", (event) => { if (event.key === "Escape") endDrag(false); });
 
-    const crop = setupFrameCrop(document.querySelector("[data-crop-dialog]"), (source, box) => {
+    const crop = setupFrameCrop(document.querySelector("[data-crop-dialog]"), labels, (source, transform, rendered) => {
         const frame = state.frames.find((entry) => entry.source === source);
-        if (frame) { frame.crop = box; markChanged(); }
+        if (!frame) return;
+        Object.assign(frame, transform);
+        localPhotos.set(source, rendered);
+        const thumb = list.children[selected]?.querySelector("img");
+        if (thumb) thumb.src = rendered;
+        refreshSelected();
+        markChanged();
     });
     const audio = setupAudioEditor(audioRoot, labels, (track) => {
         state.audio = track;
         markChanged();
+    });
+    audioRoot.addEventListener("toggle", () => {
+        if (audioRoot.open) audio.update(state.audio);
+        else audio.stop();
     });
 
     async function uploadPending() {
@@ -269,8 +320,8 @@ function setupStoryEditor(form) {
         uploadPending();
     }
 
-    add.dataset.multiple = add.textContent;
     add.addEventListener("click", () => picker.click());
+    stageAdd.addEventListener("click", () => picker.click());
     picker.addEventListener("change", () => { queue(Array.from(picker.files), "photo"); picker.value = ""; });
     find("[data-replace-photo]").addEventListener("click", () => replacement.click());
     replacement.addEventListener("change", () => {
@@ -280,25 +331,21 @@ function setupStoryEditor(form) {
     find("[data-remove-photo]").addEventListener("click", () => {
         state.frames.splice(selected, 1);
         renderMedia();
-        (list.children[selected]?.querySelector("[data-select-frame]") || add).focus();
+        (list.children[selected]?.querySelector("[data-select-frame]") || stageAdd).focus();
         markChanged();
     });
     for (const button of form.querySelectorAll("[data-move]")) {
         button.addEventListener("click", () => move(selected, selected + Number(button.dataset.move), true));
     }
-    find("[data-edit-crop]").addEventListener("click", () => crop(state.frames[selected]));
-    find("[data-rotate-frame]").addEventListener("click", () => {
-        const frame = state.frames[selected];
-        const [x, y, width, height] = frame.crop;
-        frame.rotation = (frame.rotation + 90) % 360;
-        frame.crop = [1000 - y - height, x, height, width];
-        renderMedia();
-        markChanged();
+    find("[data-edit-crop]").addEventListener("click", () => {
+        audio.stop();
+        crop(state.frames[selected]);
     });
     find("[data-pick-audio]").addEventListener("click", () => audioPicker.click());
     audioPicker.addEventListener("change", () => { queue(Array.from(audioPicker.files), "audio"); audioPicker.value = ""; });
     find("[data-remove-audio]").addEventListener("click", () => {
         state.audio = null;
+        find("[data-audio-indicator]").hidden = true;
         audio.update(null);
         markChanged();
     });
@@ -315,7 +362,10 @@ function setupStoryEditor(form) {
 
     form.addEventListener("input", (event) => {
         if (event.target === form.elements.short_description) state.text = event.target.value;
-        else if (event.target === form.elements.caption) state.frames[selected].caption = event.target.value;
+        else if (event.target === form.elements.caption) {
+            state.frames[selected].caption = event.target.value;
+            refreshCaption();
+        }
         else return;
         markChanged();
     });
@@ -327,12 +377,12 @@ function setupStoryEditor(form) {
                 if (mode === "post") {
                     const frame = state.frames[selected];
                     const substantial = state.frames.length > 1 || state.audio || (frame &&
-                        (frame.rotation || frame.caption || frame.duration !== 5000 || frame.crop.some((value, i) => value !== fullCrop[i])));
+                        (frame.caption || frame.duration !== frameDefaults.duration));
                     if (substantial && !confirm(labels.confirmMode)) {
                         form.elements.mode.value = state.mode;
                         return;
                     }
-                    state.frames = frame ? [{ ...frame, ...frameDefaults }] : [];
+                    state.frames = frame ? [{ ...frame, caption: "", duration: frameDefaults.duration }] : [];
                     state.audio = null;
                 }
                 state.mode = mode;
@@ -379,7 +429,7 @@ function setupStoryEditor(form) {
         });
     });
     find("[data-editor-preview]").addEventListener("click", () => runAction(() => showPostPreview(form.dataset.preview)));
-    find("[data-editor-save]").addEventListener("click", () => runAction(() => message(labels.saved)));
+    save.addEventListener("click", () => runAction(() => message(labels.saved)));
     retry.addEventListener("click", () => {
         if (pending.length) uploadPending();
         else runAction(() => message(labels.saved));

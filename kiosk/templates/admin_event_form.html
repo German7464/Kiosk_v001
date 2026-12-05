@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ t("admin.edit_event") if editing else t("admin.create_event") }}{% endblock %}
 {% block viewport_options %}, interactive-widget=resizes-content{% endblock %}
+{% block body_attributes %} class="publication-page"{% endblock %}
 {% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/cropper-1.7.0.min.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/post_editor.css') }}">
 {% endblock %}
 {% block content %}
@@ -20,63 +22,57 @@
         data-discard="{{ url_for('admin.discard_post_draft', post_id=post_id) }}"
         data-preview="{{ url_for('admin.post_preview', post_id=post_id, screen='kiosk') }}"
         {% if conflict %}data-conflict{% endif %}>
-        <div class="publication-toolbar">
-            <div class="publication-actions">
-                <button type="submit">{{ t("editor.publish") }}</button>
-                <button type="button" class="secondary" data-editor-preview>{{ t("editor.preview") }}</button>
-                <button type="button" class="secondary" data-editor-save>{{ t("editor.save") }}</button>
-            </div>
-            <div class="publication-feedback">
-                <output data-editor-status role="status" aria-live="polite"></output>
-                <button type="button" class="secondary" data-editor-retry hidden>{{ t("editor.retry") }}</button>
-                <button type="button" class="secondary" data-editor-cancel hidden>{{ t("editor.cancel_upload") }}</button>
-                <button type="button" class="secondary" data-editor-discard hidden>{{ t("editor.discard") }}</button>
-            </div>
-        </div>
         <fieldset class="publication-fields" data-editor-fields>
             <section class="publication-content">
-                <fieldset class="publication-mode">
-                    <legend>{{ t("editor.mode") }}</legend>
+                <fieldset class="publication-mode" aria-label="{{ t('editor.mode') }}">
                     {% for mode in ["post", "story"] %}
                     <label><input type="radio" name="mode" value="{{ mode }}"><span>{{ t("editor." ~ mode) }}</span></label>
                     {% endfor %}
                 </fieldset>
                 <section class="publication-photos">
-                    <div class="publication-section-heading">
-                        <h2 data-photo-heading>{{ t("editor.photo") }}</h2>
-                        <button class="secondary" type="button" data-add-photos>{{ t("story.add_photos") }}</button>
+                    <div class="publication-stage" data-photo-stage>
+                        <img data-selected-photo alt="{{ t('editor.photo') }}" hidden>
+                        <span class="publication-photo-caption" data-stage-caption hidden></span>
+                        <button class="secondary" type="button" data-stage-add>{{ t("editor.add_photo") }}</button>
+                        <span data-stage-status role="status" hidden></span>
                     </div>
                     <input type="file" accept="image/*" data-photo-picker hidden>
                     <input type="file" accept="image/*" data-photo-replacement hidden>
-                    <ol class="publication-frames" data-story-photos-list aria-label="{{ t('editor.frames') }}"></ol>
+                    <div class="publication-filmstrip" data-filmstrip hidden>
+                        <ol class="publication-frames" data-story-photos-list aria-label="{{ t('editor.frames') }}"></ol>
+                        <button class="secondary" type="button" data-add-photos aria-label="{{ t('story.add_photos') }}" title="{{ t('story.add_photos') }}">+</button>
+                    </div>
                     <template data-story-row>
                         <li>
                             <button type="button" class="publication-thumb secondary" data-select-frame>
                                 <img alt="" draggable="false"><span data-frame-number></span>
                             </button>
-                            <button type="button" class="publication-grip secondary" data-drag-frame title="{{ t('editor.drag') }}"
-                                aria-label="{{ t('editor.drag') }}" tabindex="-1">⠿</button>
+                            <span class="publication-grip" data-drag-frame title="{{ t('editor.drag') }}" aria-hidden="true">⠿</span>
                         </li>
                     </template>
                     <div class="publication-frame-settings" data-frame-settings hidden>
-                        <div class="publication-actions">
-                            <button type="button" class="secondary" data-move="-1" aria-label="{{ t('editor.move_previous') }}">←</button>
-                            <button type="button" class="secondary" data-move="1" aria-label="{{ t('editor.move_next') }}">→</button>
+                        <div class="publication-actions publication-photo-tools">
+                            <button type="button" class="secondary" data-edit-crop>{{ t("editor.edit_photo") }}</button>
                             <button type="button" class="secondary" data-replace-photo>{{ t("story.replace_photo") }}</button>
                             <button type="button" class="secondary" data-remove-photo>{{ t("story.remove_photo") }}</button>
                         </div>
-                        <div data-frame-options>
+                        <div class="publication-frame-tools" data-frame-options>
+                            <details>
+                                <summary>{{ t("editor.frame_settings") }}</summary>
+                                <div class="publication-frame-fields">
+                                    <label>{{ t("editor.frame_time") }}<input type="number" name="duration" min="1" max="60" step=".1" inputmode="decimal"></label>
+                                    <label>{{ t("editor.frame_text") }}<textarea name="caption" rows="2" maxlength="240"></textarea></label>
+                                </div>
+                            </details>
                             <div class="publication-actions">
-                                <button type="button" class="secondary" data-edit-crop>{{ t("editor.crop") }}</button>
-                                <button type="button" class="secondary" data-rotate-frame>{{ t("editor.rotate") }}</button>
+                                <button type="button" class="secondary" data-move="-1" aria-label="{{ t('editor.move_previous') }}" title="{{ t('editor.move_previous') }}">←</button>
+                                <button type="button" class="secondary" data-move="1" aria-label="{{ t('editor.move_next') }}" title="{{ t('editor.move_next') }}">→</button>
                             </div>
-                            <label>{{ t("editor.frame_time") }}<input type="number" name="duration" min="1" max="60" step=".1" inputmode="decimal"></label>
-                            <label>{{ t("editor.frame_text") }}<textarea name="caption" rows="2" maxlength="240"></textarea></label>
                         </div>
                     </div>
                 </section>
-                <section class="publication-audio" data-audio-editor hidden>
-                    <h2>{{ t("editor.music") }}</h2>
+                <details class="publication-audio" data-audio-editor hidden>
+                    <summary>{{ t("editor.music") }} <span data-audio-indicator hidden>♪</span></summary>
                     <div class="publication-actions">
                         <button type="button" class="secondary" data-pick-audio>{{ t("story.add_audio") }}</button>
                         <button type="button" class="secondary" data-remove-audio hidden>{{ t("story.remove_audio") }}</button>
@@ -97,7 +93,7 @@
                         <button type="button" class="secondary" data-listen>{{ t("editor.listen") }}</button>
                         <output data-audio-status role="status"></output>
                     </div>
-                </section>
+                </details>
             </section>
             <section class="publication-details">
                 <label>{{ t("editor.post_text") }}<textarea name="short_description" rows="5" maxlength="20000"></textarea></label>
@@ -110,32 +106,59 @@
                     </div>
                 </fieldset>
                 <details>
-                    <summary>{{ t("admin.tags") }} <output data-tag-count></output></summary>
+                    <summary>{{ t("editor.tags_and_order") }} <output data-tag-count></output></summary>
                     {% with assigned_tag_ids=editor.tags %}{% include "admin_post_tag_options.html" %}{% endwith %}
+                    <label>{{ t("admin.sort_order") }}<input type="number" name="sort_order" inputmode="numeric" min="-2147483648" max="2147483647"></label>
                 </details>
-                <label>{{ t("admin.sort_order") }}<input type="number" name="sort_order" inputmode="numeric" min="-2147483648" max="2147483647"></label>
             </section>
         </fieldset>
+        <div class="publication-toolbar">
+            <div class="publication-feedback">
+                <output data-editor-status role="status" aria-live="polite"></output>
+                <button type="button" class="secondary" data-editor-retry hidden>{{ t("editor.retry") }}</button>
+                <button type="button" class="secondary" data-editor-cancel hidden>{{ t("editor.cancel_upload") }}</button>
+            </div>
+            <details class="publication-draft">
+                <summary>{{ t("editor.draft_tools") }}</summary>
+                <div class="publication-actions">
+                    <button type="button" class="secondary" data-editor-save>{{ t("editor.save") }}</button>
+                    <button type="button" class="secondary" data-editor-discard hidden>{{ t("editor.discard") }}</button>
+                </div>
+            </details>
+            <div class="publication-actions" data-publication-actions>
+                <button type="button" class="secondary" data-editor-preview>{{ t("editor.preview") }}</button>
+                <button type="submit">{{ t("editor.publish") }}</button>
+            </div>
+        </div>
     </form>
 </section>
-<dialog class="publication-dialog publication-crop" data-crop-dialog>
+<dialog class="publication-dialog publication-crop" data-crop-dialog aria-labelledby="publication-crop-title">
     <form method="dialog" class="publication-dialog-toolbar">
-        <h2>{{ t("editor.crop") }}</h2>
-        <button value="cancel">{{ t("common.close") }}</button>
+        <h2 id="publication-crop-title">{{ t("editor.edit_photo") }}</h2>
+        <button value="cancel" autofocus>{{ t("common.cancel") }}</button>
     </form>
-    <div class="publication-crop-body">
-        <canvas aria-label="{{ t('editor.crop_drag') }}"></canvas>
-        <p>{{ t("editor.crop_drag") }}</p>
+    <div class="publication-crop-stage" data-crop-stage tabindex="0" aria-label="{{ t('editor.crop') }}" aria-describedby="publication-crop-help">
+        <img alt="">
+        <output data-crop-status role="status"></output>
+    </div>
+    <form method="dialog" class="publication-crop-tools">
+        <div class="publication-actions" data-crop-controls>
+            <button type="button" data-crop-zoom="-0.15" aria-label="{{ t('editor.zoom_out') }}">−</button>
+            <button type="button" data-crop-zoom="0.15" aria-label="{{ t('editor.zoom_in') }}">+</button>
+            <button type="button" data-crop-rotate>{{ t("editor.rotate") }}</button>
+            <button type="button" data-reset-crop>{{ t("editor.reset_crop") }}</button>
+        </div>
+        <button value="apply">{{ t("editor.apply_crop") }}</button>
+    </form>
+    <details class="publication-crop-values">
+        <summary>{{ t("editor.crop") }}</summary>
+        <p id="publication-crop-help">{{ t("editor.crop_drag") }}</p>
         <div class="publication-range">
             {% for key in ["left", "top", "width", "height"] %}
             <label>{{ t("editor." ~ key) }} %<input type="number" min="0" max="100" step=".1" inputmode="decimal" data-crop-edge></label>
             {% endfor %}
         </div>
-        <form method="dialog" class="publication-actions">
-            <button type="button" data-reset-crop>{{ t("editor.reset_crop") }}</button>
-            <button value="apply">{{ t("editor.apply_crop") }}</button>
-        </form>
-    </div>
+    </details>
 </dialog>
 {% include "admin_event_preview_modal.html" %}
 <script type="application/json" id="post-editor-labels">{{ dict(
@@ -147,7 +170,7 @@
     invalid_photo=t("story.invalid_photo"), limit=t("story.too_many_photos"),
     fileLimit=t("security.upload_limit"),
     confirmDiscard=t("editor.confirm_discard"), confirmMode=t("editor.confirm_mode"),
-    addPhoto=t("editor.add_photo"), photo=t("editor.photo"), frames=t("editor.frames"),
+    frames=t("editor.frames"),
     replacedAudio=t("story.replace_audio"), addAudio=t("story.add_audio"),
     listen=t("editor.listen"), stop=t("editor.stop_audio"), unavailable=t("editor.audio_unavailable"),
     unknown=t("editor.duration_unknown")
@@ -157,6 +180,7 @@
 <script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_event_preview.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_event_tags.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vendor/cropper-1.7.0.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_frame_crop.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_audio_editor.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_story_editor.js') }}"></script>

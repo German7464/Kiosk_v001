@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-05 | Shared photo editor
+
+- Made the selected photo the main work area in the post and story editor, with a compact story filmstrip, expandable frame and music controls, and a shared publication toolbar.
+- Added local Cropper.js controls for touch and mouse cropping, zoom and rotation. Ordinary posts retain editable original photos and transforms, including when converted from a story.
+- Normalized EXIF orientation in the editor source and reused the same display derivatives in preview and publication.
+
 ## 2026-12-05 | Mobile publication editor
 
 - Added post and story modes, private recoverable drafts, explicit publication and screen assignments.

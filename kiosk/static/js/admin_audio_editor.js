@@ -164,7 +164,7 @@ function setupAudioEditor(root, labels, change) {
             for (const element of [...fields, ...handles, loop]) element.disabled = !audio.duration;
             status.textContent = audio.duration ? "" : labels.unknown;
             displaySelection();
-            if (audio.duration && !waveform && !analysis) {
+            if (root.open && audio.duration && !waveform && !analysis) {
                 const controller = new AbortController();
                 analysis = controller;
                 readWaveform(audio, controller.signal).then((peaks) => {

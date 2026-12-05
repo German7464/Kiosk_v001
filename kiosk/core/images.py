@@ -90,7 +90,7 @@ def process_system_icon(uploaded_file):
     return process_image(uploaded_file, "icons")
 
 
-def save_optimized_image(source_path, output_path, size, *, rotation=0, crop=None):
+def save_optimized_image(source_path, output_path, size, *, rotation=0, crop=None, upscale=True):
     with Image.open(source_path) as image:
         image = ImageOps.exif_transpose(image)
         if rotation:
@@ -101,7 +101,8 @@ def save_optimized_image(source_path, output_path, size, *, rotation=0, crop=Non
             right = max(left + 1, round((x + width) * image.width))
             bottom = max(top + 1, round((y + height) * image.height))
             image = image.crop((left, top, right, bottom))
-        image = ImageOps.contain(image, size)
+        if upscale or image.width > size[0] or image.height > size[1]:
+            image = ImageOps.contain(image, size)
 
         if image.mode != "RGB":
             image = image.convert("RGB")

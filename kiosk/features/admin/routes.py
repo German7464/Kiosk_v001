@@ -470,8 +470,14 @@ def post_draft_media(post_id, source, variant):
     owner = session["admin_user_id"]
     event = get_event_by_id(post_id) if post_id else None
     row = drafts.draft_row(database, owner, post_id)
-    if drafts.broken_draft(row, event) or request.args.get("rev", "") != (row["revision"] if row else ""):
+    editor_variants = {"source": "source", "editor": "tv", "editor-thumb": "thumb", "editor-audio": "audio"}
+    if variant in editor_variants:
+        current, requested = event["updated_at"] if event is not None else "", request.args.get("base", "")
+    else:
+        current, requested = row["revision"] if row else "", request.args.get("rev", "")
+    if drafts.broken_draft(row, event) or requested != current:
         abort(404)
+    variant = editor_variants.get(variant, variant)
     state = json.loads(row["payload"]) if row else drafts.published_state(database, event, read_duration=False)
     folder = drafts.draft_folder(owner, post_id)
     photos, audio_url = stored_story(database, event)
@@ -484,9 +490,8 @@ def post_draft_media(post_id, source, variant):
         frame = next((frame for frame in state["frames"] if frame["source"] == source), None)
         if frame is None:
             abort(404)
-        if variant == "source":
-            frame = {**frame, "rotation": 0, "crop": drafts.FULL_CROP}
-        response = send_file(drafts.render_draft_photo(frame, photos, folder, "tv" if variant == "source" else variant),
+        published_frames = drafts.stored_frames(photos, drafts.presentation(database, post_id) if event is not None else None)
+        response = send_file(drafts.render_draft_photo(frame, photos, folder, variant, published_frames),
                              mimetype="image/jpeg")
     else:
         abort(404)

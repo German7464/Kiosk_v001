@@ -73,6 +73,74 @@ class PostEditorTests(unittest.TestCase):
     def snapshot(self, screen=None):
         return self.client.get("/api/display" + (f"?screen={screen}" if screen else "")).json
 
+    def test_existing_post_keeps_editable_crop_and_camera_orientation(self):
+        camera = Image.new("RGB", (160, 100), "navy")
+        camera.paste("yellow", (80, 50, 160, 100))
+        exif = camera.getexif()
+        exif[274] = 6
+        jpeg = io.BytesIO()
+        camera.save(jpeg, "JPEG", exif=exif)
+        self.assertEqual(self.client.post("/admin/posts/create", data={
+            "title": "Existing photo", "status": "active",
+            "event_image": (io.BytesIO(jpeg.getvalue()), "camera.jpg"),
+        }).status_code, 302)
+        published = self.snapshot()
+        state = self.state(1)
+        self.assertEqual(state["mode"], "post")
+        with self.client.get(state["frames"][0]["url"]) as response:
+            with Image.open(io.BytesIO(response.data)) as source:
+                self.assertEqual(source.size, (100, 160))
+                self.assertIsNone(source.getexif().get(274))
+
+        state["frames"][0].update(rotation=90, crop=[0, 0, 500, 500])
+        draft = self.save(state, 1)
+        self.assertEqual(draft.status_code, 200)
+        self.assertEqual(self.snapshot(), published)
+        self.app = create_app(self.config)
+        self.sign_in()
+        state = self.state(1)
+        self.assertEqual(state, draft.json)
+        for screen in ("kiosk", "tv"):
+            self.assertEqual(self.client.get(f"/admin/posts/1/preview/{screen}").status_code, 200)
+        with self.client.get(state["frames"][0]["photo"]) as response:
+            preview = response.data
+            with Image.open(io.BytesIO(preview)) as cropped:
+                self.assertEqual(cropped.size, (1728, 1080))
+                red, green, blue = cropped.getpixel((864, 540))
+                self.assertGreater(min(red, green), 235)
+                self.assertLess(blue, 20)
+        result = self.publish(state, 1)
+        self.assertEqual((result.status_code, result.json["url"]), (200, "/admin/posts/1/edit"))
+        post = self.snapshot("tv")["events"][0]
+        self.assertEqual(post["id"], 1)
+        with self.client.get(post["image_tv"]) as response:
+            self.assertEqual(response.data, preview)
+
+        state = self.state(1)
+        self.assertEqual(state["frames"][0]["crop"], [0, 0, 500, 500])
+        self.assertEqual(state["frames"][0]["rotation"], 90)
+        with self.app.app_context():
+            path = get_database().execute("SELECT image_original FROM events WHERE id=1").fetchone()[0]
+        self.assertEqual((self.config["BASE_DIR"] / path).read_bytes(), jpeg.getvalue())
+        state["frames"][0].update(rotation=0, crop=[0, 250, 1000, 750])
+        draft = self.save(state, 1)
+        self.assertEqual(draft.status_code, 200)
+        self.assertEqual(self.publish(draft.json, 1).status_code, 200)
+        state = self.state(1)
+        self.assertEqual(state["frames"][0]["crop"], [0, 250, 1000, 750])
+        with self.client.get(self.snapshot("kiosk")["events"][0]["image_kiosk"]) as response:
+            with Image.open(io.BytesIO(response.data)) as cropped:
+                self.assertEqual(cropped.size, (750, 900))
+
+        with self.app.app_context():
+            path = get_database().execute("SELECT image_original FROM events WHERE id=1").fetchone()[0]
+        (self.config["BASE_DIR"] / path).unlink()
+        fallback = self.state(1)
+        self.assertEqual(fallback["frames"][0]["crop"], DEFAULT_FRAME["crop"])
+        tv_path = self.snapshot("tv")["events"][0]["image_tv"]
+        with self.client.get(tv_path) as saved, self.client.get(fallback["frames"][0]["photo"]) as working:
+            self.assertEqual(saved.data, working.data)
+
     def test_story_staging_preview_edit_and_publish(self):
         original = self.snapshot()
         state = self.state()

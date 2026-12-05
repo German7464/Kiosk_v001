@@ -1,5 +1,11 @@
 # Technical Specification Progress
 
+## Shared photo editor - 2026-12-05
+
+- TZ 9.1–9.3 and 17. The existing post editor shares a photo stage and a local Cropper.js tool across formats. Crops and quarter-turns work in ordinary posts and are retained when a story becomes a post. The existing draft and presentation tables store editor data. The live kiosk and TV players still render previews and published content.
+- A read-only SQLite snapshot of the installed package and copies of 76 media files supplied compatibility data. Post 2 retained its ID through crop, rotation, draft recovery, publication, and a second crop. Its kiosk and TV preview files matched the published files byte for byte. Text-only edits of the older story 6 and the presentation-backed story 9 kept their ordered photos, MP3, timing, tags, and assignments. The installed database and application files stayed in place.
+- The Flask regression uses a JPEG with EXIF orientation 6 and checks editable original bytes, saved frame parameters, preview and publication parity, and a fallback when the original is removed. Desktop Chrome exercised mouse, wheel and keyboard input. Chrome mobile emulation at 411 × 757 and 813 × 331 covered crop handles, a two-point pinch, viewport rotation, draft reload, publication and edits. The Samsung SM-A307FN was absent from the ADB device list. On-device file selection, camera photos, touch, the actual software keyboard and physical screen playback remain pending.
+
 ## Mobile publication editor - 2026-12-05
 
 - Implemented the local draft, preview and publication workflow in TZ 9.1–9.3 for posts and stories. Publication targeting covers kiosk, TV and both. The legacy event tables and API remain the compatibility baseline. This increment does not implement device groups or delivery acknowledgements.
