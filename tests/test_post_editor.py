@@ -1,0 +1,195 @@
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from sqlite3 import OperationalError
+from unittest.mock import patch
+
+from PIL import Image
+
+from kiosk.app import create_app
+from kiosk.core.credentials import save_admin_password
+from kiosk.database import get_database
+from kiosk.features.admin.drafts import DEFAULT_FRAME
+from tests.browser_client import browser_client
+from tests.test_event_stories import mp3
+
+
+def image(width=320, height=160):
+    buffer = io.BytesIO()
+    Image.new("RGB", (width, height), "teal").save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+class PostEditorTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        self.config = {
+            "TESTING": True, "BASE_DIR": root, "INSTANCE_DIR": root / "instance",
+            "DATABASE_PATH": root / "instance/kiosk.sqlite", "PRIVATE_UPLOAD_DIR": root / "instance/uploads",
+            "PUBLIC_UPLOAD_DIR": root / "static/uploads", "STATIC_FOLDER": root / "static", "SECRET_KEY": "test-editor",
+        }
+        self.app = create_app(self.config)
+        save_admin_password(self.app, "test-editor-password", setup=True)
+        self.sign_in()
+
+    def sign_in(self):
+        self.client = browser_client(self.app)
+        self.client.post("/admin/login", data={"username": "admin", "password": "test-editor-password"})
+
+    def state(self, post_id=0):
+        from html.parser import HTMLParser
+
+        class EditorParser(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                attributes = dict(attrs)
+                if tag == "form" and "data-story-editor" in attributes:
+                    self.editor = json.loads(attributes["data-state"])
+
+        parser = EditorParser()
+        page = self.client.get(f"/admin/posts/{post_id}/edit" if post_id else "/admin/posts/create")
+        self.assertEqual(page.status_code, 200)
+        parser.feed(page.text)
+        return parser.editor
+
+    def save(self, state, post_id=0, media=None, target=None):
+        fields = {"state": json.dumps(state), "revision": state["revision"], "baseVersion": state["baseVersion"]}
+        if media:
+            fields.update(media=(io.BytesIO(media), "test.mp3" if target == "audio" else "test.png"), target=target)
+        return self.client.post(f"/admin/posts/{post_id}/draft", data=fields)
+
+    def add_photo(self, state, post_id=0, media=None):
+        state["frames"].append({**DEFAULT_FRAME, "source": "upload"})
+        response = self.save(state, post_id, media or image(), "photo")
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json
+
+    def publish(self, state, post_id=0):
+        return self.client.post(f"/admin/posts/{post_id}/publish", data={"revision": state["revision"]})
+
+    def snapshot(self, screen=None):
+        return self.client.get("/api/display" + (f"?screen={screen}" if screen else "")).json
+
+    def test_story_staging_preview_edit_and_publish(self):
+        original = self.snapshot()
+        state = self.state()
+        state.update(mode="story", screens="tv", text="Draft <text>")
+        state = self.add_photo(state)
+        state = self.add_photo(state, media=image(120, 240))
+        state["frames"].reverse()
+        state["frames"][0].update(rotation=90, crop=[0, 0, 500, 1000], duration=3200, caption="Frame 1")
+        state = self.save(state, media=mp3(240), target="audio").json
+        self.assertFalse(state["audio"]["loop"])
+        self.assertGreater(state["audio"]["duration"], 5000)
+        state["audio"].update(start=1000, end=3500, loop=True)
+        state = self.save(state).json
+        self.assertEqual(self.snapshot(), original)
+        self.app = create_app(self.config)
+        self.sign_in()
+        self.assertEqual(self.state(), state)
+
+        preview = self.client.get("/admin/posts/0/preview/tv")
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn("tv-screen", preview.text)
+        self.assertIn("Frame 1", preview.text)
+        self.assertIn("Draft \\u003ctext\\u003e", preview.text)
+        audio = self.client.get(state["audio"]["url"], headers={"Range": "bytes=0-8"})
+        self.assertEqual(audio.status_code, 206)
+        audio.close()
+        private_url = state["frames"][0]["url"]
+        stranger = self.app.test_client()
+        for path in (private_url, state["audio"]["url"], "/admin/posts/0/preview/kiosk"):
+            self.assertEqual(stranger.get(path).status_code, 302)
+        self.assertEqual(stranger.post("/admin/posts/0/publish").status_code, 302)
+        self.assertEqual(stranger.post("/admin/posts/0/draft", headers={"X-CSRF-Token": "invalid"}).status_code, 403)
+        self.assertEqual(self.snapshot(), original)
+
+        published = self.publish(state)
+        self.assertEqual(published.json["url"], "/admin/posts/1/edit")
+        post = self.snapshot("tv")["events"][0]
+        self.assertEqual(self.snapshot("kiosk")["events"], [])
+        self.assertEqual(self.snapshot()["content_version"], original["content_version"] + 1)
+        self.assertEqual(post["story_audio_clip"], {"start": 1000, "end": 3500, "loop": True})
+        self.assertEqual(post["story_slides"][0]["duration_ms"], 3200)
+        self.assertEqual(post["story_slides"][0]["caption"], "Frame 1")
+        with self.client.get(post["image_tv"]) as rendered:
+            with Image.open(io.BytesIO(rendered.data)) as optimized:
+                self.assertEqual(optimized.size, (1080, 1080))
+        self.assertEqual(self.client.get(private_url).status_code, 404)
+        self.assertEqual(self.client.get("/admin/posts/1/preview/kiosk?published=1").status_code, 200)
+        self.assertIn("TV", self.client.get("/admin/posts").text)
+
+        state = self.state(1)
+        state.update(screens="both", text="Updated text")
+        state = self.save(state, 1).json
+        self.assertEqual(self.snapshot("tv")["events"][0]["short_description"], "Draft <text>")
+        self.assertEqual(self.publish(state, 1).status_code, 200)
+        self.assertEqual(self.snapshot("kiosk")["events"][0]["id"], 1)
+        self.assertEqual(self.snapshot("tv")["events"][0]["image_tv"], post["image_tv"])
+
+        state = self.state(1)
+        state.update(screens="kiosk", audio=None)
+        state = self.save(state, 1).json
+        self.assertEqual(self.publish(state, 1).status_code, 200)
+        self.assertEqual(self.snapshot("tv")["events"], [])
+        self.assertIsNone(self.snapshot("kiosk")["events"][0]["story_audio"])
+        self.assertEqual(self.client.get(post["story_audio"]).status_code, 404)
+        self.assertEqual(self.client.post("/admin/posts/1/delete").status_code, 302)
+        self.assertEqual(self.snapshot()["events"], [])
+
+    def test_invalid_upload_range_and_publish_rollback(self):
+        state = self.add_photo(self.state())
+        self.assertEqual(self.publish(state).status_code, 200)
+        original = self.snapshot()
+        state = self.state(1)
+        state.update(mode="story", text="Incomplete story")
+        state["frames"][0]["source"] = "upload"
+        self.assertEqual(self.save(state, 1, b"not an image", "photo").status_code, 400)
+        self.assertEqual(self.snapshot(), original)
+        state = self.save(state, 1, image(100, 100), "photo").json
+        rejected = self.save(state, 1, b"not a soundtrack", "audio")
+        self.assertEqual((rejected.status_code, rejected.json["error"]), (400, "invalid_audio"))
+        state = self.save(state, 1, mp3(100), "audio").json
+        invalid = {**state, "audio": {**state["audio"], "start": 5000, "end": 10000}}
+        self.assertEqual(self.save(invalid, 1).json["error"], "audio_range")
+        with patch("kiosk.features.admin.drafts.write_event_story", side_effect=OperationalError("isolated test")):
+            with self.assertRaises(OperationalError):
+                self.publish(state, 1)
+        self.assertEqual(self.snapshot(), original)
+        self.assertEqual(self.state(1), state)
+        self.assertEqual(len(list(self.config["PUBLIC_UPLOAD_DIR"].rglob("*.jpg"))), 3)
+        self.assertEqual(len(list(self.config["PUBLIC_UPLOAD_DIR"].rglob("*.mp3"))), 0)
+        self.assertEqual(self.publish(state, 1).status_code, 200)
+
+    def test_stale_tab_cannot_overwrite_and_legacy_full_track_survives_migration(self):
+        self.client.post("/admin/posts/create", data={
+            "status": "active", "story_order": '["new:0","new:1"]',
+            "story_photo_0": (io.BytesIO(image()), "first.png"),
+            "story_photo_1": (io.BytesIO(image()), "next.png"),
+            "story_audio": (io.BytesIO(mp3(200)), "old.mp3"),
+        })
+        with self.app.app_context():
+            get_database().executescript("DROP TABLE post_drafts; DROP TABLE post_presentation;")
+        self.app = create_app(self.config)
+        self.sign_in()
+        historical = self.snapshot("tv")["events"][0]
+        self.assertEqual(self.snapshot("kiosk")["events"], [historical])
+        self.assertNotIn("story_audio_clip", historical)
+
+        state = self.state(1)
+        self.assertTrue(state["audio"]["loop"])
+        self.assertIsNone(state["audio"]["end"])
+        first = self.save(state, 1).json
+        self.assertEqual(self.save(state, 1).status_code, 409)
+        self.assertEqual(self.client.post("/admin/posts/1/toggle").status_code, 302)
+        self.assertEqual(self.publish(first, 1).status_code, 409)
+        self.assertEqual(self.client.get("/admin/posts/1/preview/tv").status_code, 409)
+        self.assertEqual(self.client.post("/admin/posts/1/draft/discard", data={"revision": first["revision"]}).status_code, 200)
+        state = self.save(self.state(1), 1).json
+        self.assertEqual(self.publish(state, 1).status_code, 200)
+        restored = self.snapshot("tv")["events"][0]
+        self.assertEqual(restored["story_audio"], historical["story_audio"])
+        self.assertNotIn("story_audio_clip", restored)

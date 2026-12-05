@@ -64,14 +64,14 @@ class RequestSecurityTests(unittest.TestCase):
         paths = []
         for rule in self.app.url_map.iter_rules():
             if rule.endpoint.startswith("admin.") and "POST" in rule.methods:
-                path = rule.rule.replace("<int:event_id>", "1").replace("<int:tag_id>", "1")
+                path = re.sub(r"<int:\w+>", "1", rule.rule)
                 paths.append(path)
                 with self.subTest(path=path):
                     response = self.client.post(path, data={"name": "forged", "site_title": "forged"})
                     self.assertEqual(response.status_code, 403)
         self.assertEqual(self.dump(), before)
         self.assertEqual(self.client.get("/admin").status_code, 200)
-        self.assertEqual(len(paths), 15)
+        self.assertEqual(len(paths), 18)
         print("CSRF Flask checks:", len(paths), "administrative POST routes reject missing tokens with 403")
 
     def test_tokens_are_session_bound_validated_and_rotated(self):
@@ -106,14 +106,19 @@ class RequestSecurityTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.headers["Cache-Control"], "no-store")
             parser = FormParser()
-            parser.feed(response.get_data(as_text=True))
+            parser.feed(response.text)
             for form in parser.forms:
                 if form["method"] == "post":
                     self.assertEqual(form["token"], self.token())
                     forms[form["action"]] = form["token"]
+            token = re.search(r'<meta name="csrf-token" content="([^"]+)"', response.text).group(1)
+            for path in re.findall(r'data-(?:save|discard|publish)="(/admin/posts/[^"]+)"', response.text):
+                self.assertEqual(token, self.token())
+                forms[path] = token
+        compatibility_posts = {"admin.create_event_post", "admin.edit_event_post"}
         for rule in self.app.url_map.iter_rules():
-            if rule.endpoint.startswith("admin.") and "POST" in rule.methods and rule.endpoint not in {"admin.login_post", "admin.fullscreen_validate", "admin.kiosk_login"}:
-                path = rule.rule.replace("<int:event_id>", "1").replace("<int:tag_id>", "1")
+            if rule.endpoint.startswith("admin.") and "POST" in rule.methods and rule.endpoint not in compatibility_posts | {"admin.login_post", "admin.fullscreen_validate", "admin.kiosk_login"}:
+                path = re.sub(r"<int:\w+>", "1", rule.rule)
                 self.assertIn(path, forms)
         response = self.client.post("/admin/tags/create", data={"name": "Allowed", "csrf_token": forms["/admin/tags/create"]})
         self.assertEqual(response.status_code, 302)

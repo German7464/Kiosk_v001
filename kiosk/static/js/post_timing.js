@@ -9,5 +9,5 @@ function postReadingDuration(event, baseDuration) {
 
 function postDisplayDuration(event, baseDuration) {
     const reading = postReadingDuration(event, baseDuration);
-    return Math.max(reading, (event.story_slides?.length || 0) * storySlideDuration);
+    return Math.max(reading, (event.story_slides || []).reduce((total, frame) => total + storyFrameDuration(frame), 0));
 }

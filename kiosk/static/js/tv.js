@@ -10,7 +10,9 @@ const tvEmptyState = document.querySelector("[data-tv-empty-state]");
 const tvFullscreenButton = document.querySelector("[data-tv-fullscreen]");
 const baseSlideDuration = Number(tvScreen.dataset.slideDuration);
 const labels = tvScreen.dataset;
-const tvDiagnostics = createDisplayDiagnostics("tv");
+const tvPreview = labels.previewSnapshot;
+const tvDiagnostics = tvPreview
+    ? { update() {}, clear() {}, failure() {} } : createDisplayDiagnostics("tv");
 
 let tvEvents = [];
 let tvPlayback = null;
@@ -204,6 +206,9 @@ function advanceTvWhenReady(playback) {
 }
 
 function applyTvData(data) {
+    const activeId = tvPlayback?.id;
+    const previousIndex = tvEvents.findIndex((event) => event.id === activeId);
+    const previousOrder = previousIndex < 0 ? [] : tvEvents.slice(previousIndex + 1).concat(tvEvents.slice(0, previousIndex));
     tvEvents = data.events;
     tvVersion.textContent = `${labels.versionLabel} ${data.content_version}`;
     tvCard.hidden = !tvEvents.length;
@@ -214,7 +219,8 @@ function applyTvData(data) {
         stopTvPlayback();
         tvDiagnostics.clear();
     } else {
-        applyTvEvent(tvEvents.find((event) => event.id === tvPlayback?.id) || tvEvents[0]);
+        const byId = new Map(tvEvents.map((event) => [event.id, event]));
+        applyTvEvent(byId.get(activeId) || byId.get(previousOrder.find((event) => byId.has(event.id))?.id) || tvEvents[0]);
     }
 }
 
@@ -231,7 +237,10 @@ window.addEventListener("pageshow", (event) => {
     }
 });
 
-watchDisplay(labels, {
+if (tvPreview) {
+    applyTvData(JSON.parse(tvPreview));
+    window.addEventListener("kiosk-preview-sound", () => tvStory?.setSound(1, false, true));
+} else watchDisplay(labels, {
     snapshot: true,
     apply: applyTvData,
     onFailure: tvDiagnostics.pollFailed,

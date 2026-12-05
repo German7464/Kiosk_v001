@@ -95,7 +95,7 @@ def create_app(config_overrides=None, diagnostics=None):
         def t(key):
             return translate(key, language)
 
-        return {"t": t, "active_language": language}
+        return {"t": t, "active_language": language, "settings": settings}
 
     @app.get("/kiosk")
     def kiosk_home():
@@ -110,9 +110,8 @@ def create_app(config_overrides=None, diagnostics=None):
         database = get_database()
         row = database.execute(
             """
-            SELECT 1
-            FROM events
-            WHERE status = ?
+            SELECT 1 FROM events LEFT JOIN post_presentation ON post_presentation.event_id = events.id
+            WHERE status = ? AND (COALESCE(screens, 3) & 2) != 0
             LIMIT 1
             """,
             ("active",),

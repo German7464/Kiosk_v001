@@ -1,4 +1,5 @@
 import hmac
+import json
 import sqlite3
 from datetime import datetime, timezone
 from functools import wraps
@@ -13,12 +14,14 @@ from kiosk.core.diagnostic_review import (
 )
 from kiosk.core.diagnostics import BUILD_ID, BUILD_VERSION, IDENTIFIER, matches
 from kiosk.core.i18n import translate
-from kiosk.core.images import InvalidImage, process_system_icon
+from kiosk.core.images import IMAGE_SIZES, InvalidImage, discard_images, process_system_icon
 from kiosk.core.kiosk_auth import check_kiosk_credentials, kiosk_attempt_status
 from kiosk.core.native_display import chrome_exit_token
 from kiosk.core.media import icon_media, media_change
 from kiosk.database import get_database, increase_content_version, read_story_media
-from kiosk.features.admin.story import InvalidStory, prepare_story_uploads, retire_event_story, save_event_story, story_form_context
+from kiosk.features.admin import drafts
+from kiosk.features.admin.story import InvalidStory, prepare_story_uploads, retire_event_story, save_event_story, stored_story
+from kiosk.features.api.routes import get_event_tags, row_to_event, content_version
 
 
 admin_blueprint = Blueprint("admin", __name__, url_prefix="/admin")
@@ -32,9 +35,10 @@ def admin_required(route_handler):
         if user is None or not isinstance(token, str) or uses_default_credentials(user) or not hmac.compare_digest(token, session_credential_token(user)):
             session.clear()
             if request.method == "GET" and request.endpoint in {
-                "admin.admin_events", "admin.create_event", "admin.edit_event", "admin.edit_event_tags",
+                "admin.admin_events", "admin.create_event", "admin.edit_event", "admin.edit_event_tags", "admin.post_preview",
             }:
-                session["admin_return"] = url_for(request.endpoint, **request.view_args)
+                options = {"published": "1"} if request.endpoint == "admin.post_preview" and request.args.get("published") == "1" else {}
+                session["admin_return"] = url_for(request.endpoint, **request.view_args, **options)
             return redirect(url_for("admin.login"))
 
         return route_handler(*args, **kwargs)
@@ -373,38 +377,149 @@ def admin_events():
     database = get_database()
     events = database.execute(
         """
-        SELECT id, short_description, image_thumb, image_kiosk, image_tv, status, sort_order
+        SELECT id, short_description, image_thumb, image_kiosk, image_tv, status, sort_order,
+               COALESCE(screens, 3) AS screens, mode, d.revision AS draft_revision
         FROM events
+        LEFT JOIN post_presentation ON event_id = id
+        LEFT JOIN post_drafts AS d ON d.post_id = id AND d.owner_id = ?
         ORDER BY sort_order, event_date, id
-        """
+        """,
+        (session["admin_user_id"],),
     ).fetchall()
     slides, audio = read_story_media(database, include_hidden=True)
-    return render_template("admin_events.html", events=events, slides=slides, audio=audio)
+    return render_template("admin_events.html", events=events, slides=slides, audio=audio,
+                           new_draft=drafts.draft_row(database, session["admin_user_id"], 0),
+                           screens=drafts.SCREEN_KEYS)
 
 
 def render_event_form(event=None, form_data=None, error=None, story_error=None):
-    if event is None:
-        action_url = url_for("admin.create_event_post")
-    else:
-        action_url = url_for("admin.edit_event_post", event_id=event["id"])
-    fields = dict(event) if event is not None else {}
-    if form_data:
-        fields.update(form_data)
+    post_id = event["id"] if event is not None else 0
     database = get_database()
-    tags, assigned_tag_ids = event_tag_selection(database, event["id"] if event else None)
-    if request.form.get("edit_tags") == "1":
-        assigned_tag_ids = submitted_tag_ids()
+    owner = session["admin_user_id"]
+    row = drafts.draft_row(database, owner, post_id)
+    state, revision = drafts.get_state(database, owner, post_id, event)
+    if form_data and not revision:
+        state["text"] = form_data["short_description"]
+    tags, _ = event_tag_selection(database, post_id)
     return render_template(
         "admin_event_form.html",
-        event=fields,
+        post_id=post_id,
         editing=event is not None,
-        action_url=action_url,
         error=error,
         story_error=story_error,
         tags=tags,
-        assigned_tag_ids=assigned_tag_ids,
-        **story_form_context(database, event),
+        editor=drafts.editor_state(state, post_id, revision, event),
+        conflict=drafts.broken_draft(row, event),
+        active=event is not None and event["status"] == "active",
     ), 400 if (error or story_error) else 200
+
+
+@admin_blueprint.post("/posts/<int:post_id>/draft")
+@admin_required
+def save_post_draft(post_id):
+    database = get_database()
+    owner = session["admin_user_id"]
+    try:
+        state, revision = drafts.store_draft(
+            database, owner, post_id, request.form.get("revision", ""), request.form.get("baseVersion", ""),
+            json.loads(request.form.get("state", "")), request.files.get("media"),
+            request.form.get("target"), get_event_by_id,
+        )
+    except drafts.DraftError as error:
+        return {"error": error.code}, error.status
+    except InvalidImage:
+        return {"error": "invalid_photo"}, 400
+    except (ValueError, RecursionError):
+        return {"error": "invalid"}, 400
+    return drafts.editor_state(state, post_id, revision, get_event_by_id(post_id) if post_id else None)
+
+
+@admin_blueprint.post("/posts/<int:post_id>/draft/discard")
+@admin_required
+def discard_post_draft(post_id):
+    database = get_database()
+    owner = session["admin_user_id"]
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        row = drafts.draft_row(database, owner, post_id)
+        if row and row["revision"] != request.form.get("revision", ""):
+            return {"error": "conflict"}, 409
+        database.execute("DELETE FROM post_drafts WHERE owner_id = ? AND post_id = ?", (owner, post_id))
+    if row:
+        folder = drafts.draft_folder(owner, post_id)
+        discard_images(folder / name for name in drafts.asset_names(json.loads(row["payload"])))
+    return {"ok": True}
+
+
+@admin_blueprint.post("/posts/<int:post_id>/publish")
+@admin_required
+def publish_post(post_id):
+    try:
+        result = drafts.publish_draft(get_database(), session["admin_user_id"], post_id,
+                                      request.form.get("revision", ""), get_event_by_id)
+    except drafts.DraftError as error:
+        return {"error": error.code}, error.status
+    flash("flash.event_saved" if post_id else "flash.event_created")
+    return {"url": url_for("admin.edit_event", event_id=result)}
+
+
+@admin_blueprint.get("/posts/<int:post_id>/draft/media/<source>/<variant>")
+@admin_required
+def post_draft_media(post_id, source, variant):
+    database = get_database()
+    owner = session["admin_user_id"]
+    event = get_event_by_id(post_id) if post_id else None
+    row = drafts.draft_row(database, owner, post_id)
+    if drafts.broken_draft(row, event) or request.args.get("rev", "") != (row["revision"] if row else ""):
+        abort(404)
+    state = json.loads(row["payload"]) if row else drafts.published_state(database, event, read_duration=False)
+    folder = drafts.draft_folder(owner, post_id)
+    photos, audio_url = stored_story(database, event)
+    if variant == "audio" and state["audio"] and source == state["audio"]["source"]:
+        path = drafts.readable_media(audio_url) if source == "saved" else folder / source
+        if path is None or not path.is_file():
+            abort(404)
+        response = send_file(path, mimetype="audio/mpeg")
+    elif variant in (*IMAGE_SIZES, "source"):
+        frame = next((frame for frame in state["frames"] if frame["source"] == source), None)
+        if frame is None:
+            abort(404)
+        if variant == "source":
+            frame = {**frame, "rotation": 0, "crop": drafts.FULL_CROP}
+        response = send_file(drafts.render_draft_photo(frame, photos, folder, "tv" if variant == "source" else variant),
+                             mimetype="image/jpeg")
+    else:
+        abort(404)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@admin_blueprint.get("/posts/<int:post_id>/preview/<screen>")
+@admin_required
+def post_preview(post_id, screen):
+    if screen not in {"tv", "kiosk"}:
+        abort(404)
+    database = get_database()
+    owner = session["admin_user_id"]
+    with database:
+        database.execute("BEGIN")
+        event = get_event_by_id(post_id) if post_id else None
+        if request.args.get("published") == "1" and event is not None:
+            slides, audio = read_story_media(database, post_id)
+            preview = row_to_event(event, get_event_tags(database, post_id), slides.get(post_id, []),
+                                   audio.get(post_id), drafts.presentation(database, post_id))
+        else:
+            row = drafts.draft_row(database, owner, post_id)
+            if drafts.broken_draft(row, event):
+                abort(409)
+            state, revision = drafts.get_state(database, owner, post_id, event, read_duration=False)
+            preview = drafts.draft_display(state, post_id, revision)
+        snapshot = {"events": [preview], "tags": preview["tags"], "content_version": content_version(database)}
+    return render_template("tv.html" if screen == "tv" else "kiosk_events.html",
+                           has_active_events=True, preview_snapshot=snapshot, build_version=BUILD_VERSION), 200, {
+        "Cache-Control": "private, no-store",
+        "X-Frame-Options": "SAMEORIGIN",
+    }
 
 
 @admin_blueprint.get("/posts/create")
@@ -511,6 +626,7 @@ def edit_event_tags_post(event_id):
     get_event_by_id(event_id)
     database = get_database()
     replace_event_tags(database, event_id, submitted_tag_ids())
+    database.execute("UPDATE events SET updated_at = ? WHERE id = ?", (datetime.now(timezone.utc).isoformat(), event_id))
     save_event_change(database)
     flash("flash.tags_updated")
     return redirect(url_for("admin.edit_event_tags", event_id=event_id))
@@ -522,7 +638,12 @@ def delete_event(event_id):
     database = get_database()
     with media_change(database) as retired:
         retire_event_story(database, get_event_by_id(event_id), retired)
+        rows = database.execute("SELECT * FROM post_drafts WHERE post_id = ?", (event_id,)).fetchall()
+        database.execute("DELETE FROM post_drafts WHERE post_id = ?", (event_id,))
         database.execute("DELETE FROM events WHERE id = ?", (event_id,))
+    for row in rows:
+        folder = drafts.draft_folder(row["owner_id"], event_id)
+        discard_images(folder / name for name in drafts.asset_names(json.loads(row["payload"])))
     flash("flash.event_deleted")
 
     return redirect(url_for("admin.admin_events"))

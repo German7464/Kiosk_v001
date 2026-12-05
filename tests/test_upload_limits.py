@@ -67,7 +67,7 @@ class UploadLimitTests(unittest.TestCase):
 
     def test_partial_output_cleanup(self):
         before = self.snapshot()
-        def fail(source, target, size):
+        def fail(source, target, size, **_transform):
             target.write_bytes(b'partial')
             raise OSError('simulated disk failure')
         with patch('kiosk.core.images.save_optimized_image', side_effect=fail):

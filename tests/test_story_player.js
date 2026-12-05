@@ -109,16 +109,27 @@ function harness(screen) {
             this.attempts = 0;
             this.currentTime = 0;
             this.duration = NaN;
+            this.listeners = new Map();
+        }
+        addEventListener(name, callback) {
+            if (!this.listeners.has(name)) this.listeners.set(name, new Set());
+            this.listeners.get(name).add(callback);
+        }
+        removeEventListener(name, callback) {
+            this.listeners.get(name)?.delete(callback);
+        }
+        emit(name) {
+            for (const listener of this.listeners.get(name) || []) listener();
         }
         async play() {
             this.attempts++;
             if (!permitAudio) throw new Error("Autoplay blocked");
             this.paused = false;
-            this.handlers.playing();
+            this.emit("playing");
         }
         pause() {
             this.paused = true;
-            this.handlers.pause();
+            this.emit("pause");
         }
         load() {}
     }
@@ -577,7 +588,77 @@ async function testTvReading() {
     console.log("TV caption holds, overflow, resizing, blocked autoplay and both completion orders passed.");
 }
 
-testStories().then(testFeedInputsAndInformation).then(testTvReading).catch(error => {
+async function testEditedStory() {
+    const edited = {
+        ...story,
+        short_description: "",
+        story_slides: [
+            { ...story.story_slides[0], duration_ms: 9000, caption: "First frame" },
+            { ...story.story_slides[2], duration_ms: 3000, caption: "Last frame" },
+        ],
+        story_audio_clip: { start: 40000, end: 55000, loop: false },
+    };
+    const kiosk = harness("kiosk");
+    kiosk.allowAudio();
+    kiosk.apply([edited, regular]);
+    const audio = kiosk.audio[0];
+    audio.duration = 80;
+    await Promise.resolve();
+    assert.equal(audio.currentTime, 40);
+    assert.equal(audio.loop, false);
+    assert.equal(kiosk.find("story-frame-caption").textContent, "First frame");
+    kiosk.advance(3000);
+    audio.currentTime = 43;
+    kiosk.key(" ");
+    assert.equal(audio.paused, true);
+    kiosk.advance(10000);
+    assert.equal(kiosk.view().slide, 1);
+    kiosk.key(" ");
+    assert.equal(audio.paused, false);
+    assert.equal(audio.currentTime, 43);
+    kiosk.gesture(90, 0);
+    assert.equal(kiosk.find("story-frame-caption").textContent, "Last frame");
+    assert.equal(audio.currentTime, 43);
+    audio.currentTime = 55;
+    audio.emit("timeupdate");
+    assert.equal(audio.paused, true);
+    kiosk.key(" ");
+    kiosk.key(" ");
+    assert.equal(audio.paused, true, "A completed excerpt stays silent through user pause and resume");
+    kiosk.key("ArrowDown");
+    assert.equal(audio.src, "");
+
+    const tv = harness("tv");
+    tv.allowAudio();
+    tv.apply([{ ...edited, story_audio_clip: { start: 40000, end: 42000, loop: true } }, regular]);
+    const looping = tv.audio[0];
+    looping.duration = 80;
+    await Promise.resolve();
+    looping.currentTime = 42;
+    looping.emit("timeupdate");
+    assert.equal(looping.currentTime, 40);
+    assert.equal(tv.view().slide, 1);
+    tv.advance(8999);
+    assert.equal(tv.view().slide, 1);
+    tv.advance(1);
+    assert.equal(tv.view().slide, 2);
+    tv.advance(2999);
+    assert.equal(tv.view().post, 1);
+    tv.advance(1);
+    assert.equal(tv.view().post, 2);
+    assert.equal(looping.src, "");
+
+    const blocked = harness("tv");
+    blocked.apply([edited, regular]);
+    await Promise.resolve();
+    assert.equal(blocked.audio[0].paused, true);
+    assert.equal(blocked.find("story-sound"), null);
+    blocked.advance(12000);
+    assert.equal(blocked.view().post, 2);
+    console.log("Edited frame durations, overlays, one-shot and looping excerpts, pause, and blocked TV playback passed.");
+}
+
+testStories().then(testFeedInputsAndInformation).then(testTvReading).then(testEditedStory).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

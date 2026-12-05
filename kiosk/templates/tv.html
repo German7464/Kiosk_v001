@@ -9,6 +9,8 @@
 
 {% block content %}
 <section class="tv-screen"
+    data-display-screen="tv"
+    {% if preview_snapshot is defined %}data-preview-snapshot='{{ preview_snapshot | tojson }}'{% endif %}
     data-slide-duration="{{ (settings.tv_slide_duration|int) * 1000 }}"
     data-version-poll-interval="10000"
     data-update-delay-max="10000"

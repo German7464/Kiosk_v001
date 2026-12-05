@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, request
@@ -25,7 +26,16 @@ def get_event_tags(database, event_id):
     return [row_to_tag(row) for row in rows]
 
 
-def row_to_event(row, tags, slides, audio):
+def row_to_event(row, tags, slides, audio, presentation=None):
+    frames = json.loads(presentation["frames"]) if presentation else []
+    story = presentation["mode"] == "story" if presentation else (slides or audio)
+    photos = []
+    if story:
+        for index, slide in enumerate((row, *slides)):
+            photo = {name: slide[name] for name in ("image_kiosk", "image_tv", "image_thumb")}
+            if index < len(frames):
+                photo.update(duration_ms=frames[index].get("duration", 5000), caption=frames[index].get("caption", ""))
+            photos.append(photo)
     return {
         "id": row["id"],
         "title": row["title"],
@@ -42,11 +52,9 @@ def row_to_event(row, tags, slides, audio):
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "tags": tags,
-        "story_slides": [
-            {name: slide[name] for name in ("image_kiosk", "image_tv", "image_thumb")}
-            for slide in (row, *slides)
-        ] if slides or audio else [],
+        "story_slides": photos,
         "story_audio": audio,
+        **({"story_audio_clip": json.loads(presentation["audio_clip"])} if presentation and presentation["audio_clip"] else {}),
     }
 
 
@@ -77,17 +85,17 @@ def get_version():
     return {"content_version": content_version(get_database())}
 
 
-def active_events(database):
+def active_events(database, screen=3):
     rows = database.execute(
         """
         SELECT id, title, short_description, full_description, event_date, place,
                image_original, image_kiosk, image_tv, image_thumb, status,
-               sort_order, created_at, updated_at
-        FROM events
-        WHERE status = ?
+               sort_order, created_at, updated_at, mode, frames, audio_clip
+        FROM events LEFT JOIN post_presentation ON event_id = id
+        WHERE status = ? AND (COALESCE(screens, 3) & ?) != 0
         ORDER BY sort_order ASC, event_date ASC, id ASC
         """,
-        ("active",),
+        ("active", screen),
     ).fetchall()
 
     all_event_tags = database.execute(
@@ -106,7 +114,8 @@ def active_events(database):
         tags_by_event.setdefault(tag["event_id"], []).append(row_to_tag(tag))
     slides, audio = read_story_media(database)
     return [
-        row_to_event(row, tags_by_event.get(row["id"], []), slides.get(row["id"], []), audio.get(row["id"]))
+        row_to_event(row, tags_by_event.get(row["id"], []), slides.get(row["id"], []),
+                     audio.get(row["id"]), row if row["mode"] else None)
         for row in rows
     ]
 
@@ -143,7 +152,9 @@ def event_detail(database, event_id):
         return {"error": "Event not found"}, 404
 
     slides, audio = read_story_media(database, event_id)
-    return {"event": row_to_event(row, get_event_tags(database, event_id), slides.get(event_id, []), audio.get(event_id))}
+    presentation = database.execute("SELECT * FROM post_presentation WHERE event_id = ?", (event_id,)).fetchone()
+    return {"event": row_to_event(row, get_event_tags(database, event_id), slides.get(event_id, []),
+                                  audio.get(event_id), presentation)}
 
 
 def all_tags(database):
@@ -166,11 +177,15 @@ def get_tags():
 @api_blueprint.get("/display")
 def get_display():
     database = get_database()
+    screen = request.args.get("screen")
+    screens = {"kiosk": 1, "tv": 2}
+    if screen is not None and screen not in screens:
+        return {"error": "Invalid screen"}, 400
     with database:
         database.execute("BEGIN")
         return {
             "content_version": content_version(database),
-            "events": active_events(database),
+            "events": active_events(database, screens[screen]) if screen else active_events(database),
             "tags": all_tags(database),
         }
 

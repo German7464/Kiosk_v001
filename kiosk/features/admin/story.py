@@ -29,23 +29,6 @@ def stored_story(database, event):
     return cover + slides.get(event_id, []), audio.get(event_id)
 
 
-def story_form_context(database, event):
-    photos, audio = stored_story(database, event)
-    return {
-        "story_photos": [
-            {
-                "reference": photo_reference(photo),
-                "url": photo["image_thumb"] or photo["image_kiosk"] or photo["image_tv"],
-                "kioskUrl": photo["image_kiosk"],
-                "tvUrl": photo["image_tv"],
-            }
-            for photo in photos
-        ],
-        "story_audio": audio,
-        "story_limit": MAX_STORY_PHOTOS,
-    }
-
-
 def parse_story_order():
     raw_order = request.form.get("story_order")
     if raw_order is None:
@@ -119,6 +102,20 @@ def save_event_story(database, event_id, previous, prepared, retired):
     kept = {photo_reference(photo) for photo in photos}
     retired_photos = [photo for photo in old_photos if photo_reference(photo) not in kept]
     retired.update(story_media_paths(retired_photos, old_audio if audio != old_audio else None))
+    write_event_story(database, event_id, photos, audio)
+    presentation = database.execute("SELECT * FROM post_presentation WHERE event_id = ?", (event_id,)).fetchone()
+    if presentation:
+        settings = json.loads(presentation["frames"])
+        frame_metadata = {photo_reference(photo): frame for photo, frame in zip(old_photos, settings)}
+        mode = "story" if photos and (len(photos) > 1 or audio or presentation["mode"] == "story") else "post"
+        database.execute(
+            "UPDATE post_presentation SET mode = ?, frames = ?, audio_clip = ? WHERE event_id = ?",
+            (mode, json.dumps([frame_metadata.get(photo_reference(photo), {}) for photo in photos]),
+             presentation["audio_clip"] if audio == old_audio else None, event_id),
+        )
+
+
+def write_event_story(database, event_id, photos, audio):
     cover = tuple(photos[0][key] for key in IMAGE_KEYS) if photos else (None,) * len(IMAGE_KEYS)
     database.execute(
         "UPDATE events SET image_original = ?, image_kiosk = ?, image_tv = ?, image_thumb = ? WHERE id = ?",

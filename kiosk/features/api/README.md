@@ -30,7 +30,8 @@ Provides public JSON snapshots and best-effort local diagnostic reporting for di
 - `GET /api/events`
 - `GET /api/events/<id>`
 - `GET /api/tags`
-- `GET /api/display` returns `content_version`, active `events` with their tags, and global `tags` from one SQLite read transaction. Existing endpoints retain their response shapes.
+- `GET /api/display` returns `content_version`, active `events` with their tags, and global `tags` from one SQLite read transaction. With `?screen=kiosk` or `?screen=tv`, only posts assigned to that screen are included. An unknown screen returns 400. Legacy rows appear on both screens. The unqualified snapshot and the existing event endpoints retain their response shapes.
+- Authored stories include optional `duration_ms` and `caption` on each frame and an optional `story_audio_clip` with `start`, `end` (milliseconds), and `loop`. Clients use the legacy five-second frames and full-track loop when the corresponding metadata is absent. Drafts are excluded from public routes.
 - `POST /api/display/diagnostics` accepts up to 512 bytes of JSON with a session-bound `X-CSRF-Token`. Modern payloads include `device` (32 lowercase hex digits generated in the browser), `screen` (`kiosk` or `tv`), and `view` (null when nothing is playing). A view includes the same screen, positive integer `post`, `position`, `total`, and optional paired `slide` and `slides`.
 - Failures include `error` from the allowlist `image_failed`, `audio_failed`, `update_failed`, `connection_lost`, `connection_restored`, a 32-digit hex `event_id`, and the original UTC `time` with milliseconds. The two connection events carry the same 32-digit hex `operation` for an outage. Events older than 30 days or more than five minutes ahead of the server clock return 422. The rate limits are 60 messages per screen and source, 180 per source, and 600 total per minute. Accepted replays return 204. Unavailable storage returns 503 for retry. A 403 after a session change lets the display refresh its token through `GET /api/display/diagnostics` with a no-store response.
 - The previous `{view, error?}` shape remains accepted. Its latest state is separate from identified displays. The diagnostic store accepts technical fields only. URLs, credentials, cookies, session tokens and post text never enter the stored event.
@@ -43,11 +44,11 @@ This feature does not update content version. It only reads the current version 
 
 ## How the Feature Is Shown in Kiosk Mode
 
-Kiosk mode polls `/api/version` at 5-second intervals. The home screen compares with the version in the rendered page, then reloads after a random delay of up to 10 seconds when the version changes. The events screen loads `/api/display` initially and after a detected change. It records the version attached to the applied snapshot.
+Kiosk mode polls `/api/version` at 5-second intervals. The home screen compares with the version in the rendered page, then reloads after a random delay of up to 10 seconds when the version changes. The feed loads `/api/display?screen=kiosk` initially and after a detected change. It records the version attached to the applied snapshot.
 
 ## How the Feature Is Shown in TV Mode
 
-TV mode loads `/api/display` initially, then polls `/api/version` at 10-second intervals. A version change triggers a staggered snapshot refresh and retains the current card when it still exists. Display requests have a five-second timeout and run one at a time. A failed initial load is retried and a later request failure preserves the last applied cards for the current page lifetime.
+TV mode loads `/api/display?screen=tv` initially, then polls `/api/version` at 10-second intervals. A version change triggers a staggered snapshot refresh and retains the current card while it remains available on TV. Display requests have a five-second timeout and run one at a time. A failed initial load is retried and a later request failure preserves the last applied cards for the current page lifetime.
 
 ## How the Feature Is Shown in Preview Mode
 

@@ -35,7 +35,8 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
                     await new Promise(resolve => window.setTimeout(resolve, delay));
                 }
             }
-            const data = snapshot ? await read("/api/display") : next;
+            const screen = settings.displayScreen;
+            const data = snapshot ? await read(screen ? `/api/display?screen=${screen}` : "/api/display") : next;
             if (snapshot && (!Array.isArray(data.events) || !Array.isArray(data.tags))) {
                 throw new Error("Invalid display snapshot");
             }

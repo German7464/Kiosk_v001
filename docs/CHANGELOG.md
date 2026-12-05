@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-05 | Mobile publication editor
+
+- Added post and story modes, private recoverable drafts, explicit publication and screen assignments.
+- Added thumbnail reordering, per-frame crop, rotation, duration and text, plus MP3 waveform, excerpt audition and repetition.
+- Reused the live kiosk and TV players for authenticated draft preview with portrait, widescreen and expanded views.
+
 ## 2026-12-05 | Publication routes
 
 - Moved the publication list and editor actions to `/admin/posts`. Old administration URLs now return 404. Signing in from an editor link resumes navigation there.
@@ -42,7 +48,7 @@
 ## 2026-12-05
 
 - Fixed kiosk stories that showed a full progress bar on the first photo. The progress animation starts after the card is attached to the page.
-- Added ordered event photos, optional MP3, and a shared five-second story player for kiosk and TV. Existing covers and single-image cards remain compatible. See the [event story guide](../kiosk/features/admin/README.md#event-stories) and [scenario map](README.md).
+- Added ordered event photos, optional MP3, and a shared five-second story player for kiosk and TV. Existing covers and single-image cards remain compatible. See the [event story guide](../kiosk/features/admin/README.md#publication-editor) and [scenario map](README.md).
 
 - Made event and icon media cleanup follow successful database writes and current references. Failed saves discard staged files. Added a read-only inventory of historical unreferenced uploads.
 - Added bounded local diagnostic journals for the launcher and managed server, with sanitized clipboard export available while the server is stopped.

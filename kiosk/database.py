@@ -81,6 +81,23 @@ def initialize_database(app):
                 audio_path TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS post_presentation (
+                event_id INTEGER PRIMARY KEY REFERENCES events (id) ON DELETE CASCADE,
+                screens INTEGER NOT NULL CHECK (screens BETWEEN 1 AND 3),
+                mode TEXT NOT NULL CHECK (mode IN ('post', 'story')),
+                frames TEXT NOT NULL,
+                audio_clip TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS post_drafts (
+                owner_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                post_id INTEGER NOT NULL,
+                revision TEXT NOT NULL,
+                base_version TEXT,
+                payload TEXT NOT NULL,
+                PRIMARY KEY (owner_id, post_id)
+            );
+
             CREATE TABLE IF NOT EXISTS event_tags (
                 event_id INTEGER NOT NULL,
                 tag_id INTEGER NOT NULL,

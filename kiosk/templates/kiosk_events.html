@@ -11,6 +11,8 @@
 {% block content %}
 <section class="post-feed"
     data-post-feed
+    data-display-screen="kiosk"
+    {% if preview_snapshot is defined %}data-preview-snapshot='{{ preview_snapshot | tojson }}'{% endif %}
     data-build-version="{{ build_version }}"
     data-slide-duration="{{ (settings.tv_slide_duration|int) * 1000 }}"
     data-version-poll-interval="5000"

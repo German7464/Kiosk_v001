@@ -1,5 +1,10 @@
 const storySlideDuration = 5000;
 
+function storyFrameDuration(frame) {
+    const duration = frame?.duration_ms;
+    return Number.isInteger(duration) && duration >= 1000 && duration <= 60000 ? duration : storySlideDuration;
+}
+
 function storyPlaylist(event, screen) {
     if (!Array.isArray(event.story_slides) || !event.story_slides.length) return null;
     const images = event.story_slides.map((slide) => screen === "tv"
@@ -7,7 +12,60 @@ function storyPlaylist(event, screen) {
         : slide.image_kiosk || slide.image_tv);
     const audio = event.story_audio || "";
     const thumbnails = event.story_slides.map((slide) => slide.image_thumb);
-    return { images, thumbnails, audio, key: JSON.stringify([event.id, images, thumbnails, audio]) };
+    const frames = event.story_slides;
+    const clip = event.story_audio_clip;
+    return { images, thumbnails, audio, frames, clip, key: JSON.stringify([event.id, images, thumbnails, audio, clip,
+        frames.map((frame) => [storyFrameDuration(frame), frame.caption || ""])]) };
+}
+
+function createStoryAudioRange(audio, clip, replay) {
+    let timer;
+    let finished = false;
+    const start = clip.start / 1000;
+    const stop = clip.end / 1000;
+
+    function seekToStart() {
+        audio.currentTime = start;
+    }
+
+    function cancel() {
+        window.clearTimeout(timer);
+    }
+
+    function update() {
+        cancel();
+        if (audio.paused || audio.seeking || finished) return;
+        const end = Number.isFinite(audio.duration) ? Math.min(stop, audio.duration) : stop;
+        if (audio.currentTime >= end) {
+            endRange();
+        } else {
+            timer = window.setTimeout(update, Math.max(25, (end - audio.currentTime) * 1000 / (audio.playbackRate || 1)));
+        }
+    }
+
+    function endRange() {
+        if (finished) return;
+        cancel();
+        if (clip.loop) {
+            seekToStart();
+            if (audio.paused) replay?.();
+            else update();
+        } else {
+            finished = true;
+            audio.pause();
+        }
+    }
+
+    const events = { playing: update, timeupdate: update, seeked: update, waiting: cancel, pause: cancel, ended: endRange };
+    for (const [name, handler] of Object.entries(events)) audio.addEventListener(name, handler);
+    seekToStart();
+    return {
+        finished: () => finished,
+        destroy() {
+            cancel();
+            for (const [name, handler] of Object.entries(events)) audio.removeEventListener(name, handler);
+        },
+    };
 }
 
 function mountStory(container, playlist, labels, {
@@ -27,6 +85,7 @@ function mountStory(container, playlist, labels, {
     let audioStarted = false;
     let audioBlocked = false;
     let pausedAudio;
+    let audioRange;
 
     function append(tag, className, parent = container) {
         const element = document.createElement(tag);
@@ -45,6 +104,7 @@ function mountStory(container, playlist, labels, {
 
     container.classList.add("story-player");
     const frame = preparedFrame || createPhotoFrame(container, labels.imageArea, { fill });
+    const caption = playlist.frames?.some((entry) => entry.caption) ? append("p", "story-frame-caption") : null;
     const progress = append("div", "story-progress");
     progress.setAttribute("aria-hidden", "true");
     const bars = playlist.images.map(() =>
@@ -62,9 +122,10 @@ function mountStory(container, playlist, labels, {
     const sound = audio && showSoundButton && !externalSound
         ? button("story-sound", labels.storyEnableSound, toggleSound) : null;
     if (audio) {
-        audio.loop = true;
+        audio.loop = !playlist.clip;
         audio.preload = "metadata";
         audio.src = playlist.audio;
+        if (playlist.clip) audioRange = createStoryAudioRange(audio, playlist.clip, playSound);
         audio.addEventListener("playing", () => {
             audioStarted = true;
             updateSound();
@@ -90,6 +151,7 @@ function mountStory(container, playlist, labels, {
     }
 
     function playSound() {
+        if (disposed || paused || audioRange?.finished()) return;
         const attempt = ++audioAttempt;
         audioStarted = false;
         const result = audio.play();
@@ -136,18 +198,22 @@ function mountStory(container, playlist, labels, {
     }
 
     function slideElapsed() {
-        return startedAt === undefined ? elapsed : Math.min(storySlideDuration, elapsed + performance.now() - startedAt);
+        return startedAt === undefined ? elapsed : Math.min(slideDuration(), elapsed + performance.now() - startedAt);
+    }
+
+    function slideDuration() {
+        return storyFrameDuration(playlist.frames?.[index]);
     }
 
     function startSlideTimer() {
-        const remaining = storySlideDuration - elapsed;
+        const remaining = slideDuration() - elapsed;
         const bar = bars[index];
         bar.getBoundingClientRect();
         bar.style.transition = `transform ${remaining}ms linear`;
         bar.style.transform = "scaleX(1)";
         startedAt = performance.now();
         timer = window.setTimeout(() => {
-            elapsed = storySlideDuration;
+            elapsed = slideDuration();
             startedAt = undefined;
             slideFinished = true;
             if (index + 1 < playlist.images.length) show(index + 1);
@@ -175,7 +241,7 @@ function mountStory(container, playlist, labels, {
             window.clearTimeout(timer);
             const bar = bars[index];
             bar.style.transition = "none";
-            bar.style.transform = `scaleX(${elapsed / storySlideDuration})`;
+            bar.style.transform = `scaleX(${elapsed / slideDuration()})`;
             pausedAudio = audioSnapshot();
             if (audio && !audio.paused) pauseSound();
         } else {
@@ -192,6 +258,10 @@ function mountStory(container, playlist, labels, {
         startedAt = undefined;
         slideFinished = false;
         index = nextIndex;
+        if (caption) {
+            caption.textContent = playlist.frames[index].caption || "";
+            caption.hidden = !caption.textContent;
+        }
         const url = playlist.images[index];
         const current = url && prefetched && prefetched.url === url ? prefetched.image : null;
         if (prefetched && current !== prefetched.image) release(prefetched.image);
@@ -228,7 +298,7 @@ function mountStory(container, playlist, labels, {
             const elapsed = slideElapsed();
             return {
                 slide: index + 1, total: playlist.images.length, elapsed,
-                remaining: storySlideDuration - elapsed, image: frame.snapshot(),
+                remaining: slideDuration() - elapsed, image: frame.snapshot(),
                 audio: audioSnapshot(),
             };
         },
@@ -240,6 +310,7 @@ function mountStory(container, playlist, labels, {
             frame.destroy();
             if (prefetched) release(prefetched.image);
             if (audio) {
+                audioRange?.destroy();
                 audio.pause();
                 audio.removeAttribute("src");
                 audio.load();

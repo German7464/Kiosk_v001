@@ -33,7 +33,9 @@ const pausedStatus = feed.querySelector("[data-feed-paused]");
 const panels = [[volumeButton, volumePanel], [settingsButton, settingsPanel]];
 const labels = feed.dataset;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-const diagnostics = createDisplayDiagnostics("kiosk");
+const kioskPreview = labels.previewSnapshot;
+const diagnostics = kioskPreview
+    ? { update() {}, clear() {}, failure() {} } : createDisplayDiagnostics("kiosk");
 const inactivityWarningDelaySeconds = 120;
 const inactivityWarningCountdownSeconds = 30;
 const chromeDelayMs = 4500;
@@ -79,7 +81,7 @@ let chromeVisible = false;
 let sound = { volume: 100, muted: false };
 
 try {
-    const saved = JSON.parse(localStorage.getItem("kiosk.postSound"));
+    const saved = !kioskPreview && JSON.parse(localStorage.getItem("kiosk.postSound"));
     if (Number.isFinite(saved?.volume) && saved.volume >= 0 && saved.volume <= 100 && typeof saved.muted === "boolean") {
         sound = saved;
     }
@@ -97,7 +99,7 @@ function updateSoundControls() {
 
 function changeSound() {
     try {
-        localStorage.setItem("kiosk.postSound", JSON.stringify(sound));
+        if (!kioskPreview) localStorage.setItem("kiosk.postSound", JSON.stringify(sound));
     } catch {}
     kioskStory?.setSound(sound.volume / 100, sound.muted, sound.volume > 0);
     updateSoundControls();
@@ -400,10 +402,14 @@ function renderTags() {
 
 function applySelectedFilter(resetIndex) {
     const current = events[currentEventIndex];
+    const previousOrder = current && !resetIndex
+        ? events.slice(currentEventIndex + 1).concat(events.slice(0, currentEventIndex)) : [];
     events = selectedTagId === "all" ? allEvents : allEvents.filter((event) =>
         (event.tags || []).some((tag) => String(tag.id) === selectedTagId));
     const previousIndex = current && !resetIndex ? events.findIndex((event) => event.id === current.id) : -1;
-    currentEventIndex = Math.max(0, previousIndex);
+    const indices = new Map(events.map((event, index) => [event.id, index]));
+    const next = previousIndex < 0 && previousOrder.find((event) => indices.has(event.id));
+    currentEventIndex = Math.max(0, next ? indices.get(next.id) : previousIndex);
     const layoutChanged = events.length < 2 || !current;
     renderEvent();
     renderNeighbors();
@@ -676,7 +682,14 @@ window.addEventListener("pageshow", (event) => {
 });
 
 updateSoundControls();
-watchDisplay(labels, {
+if (kioskPreview) {
+    applyEventsData(JSON.parse(kioskPreview));
+    showChrome();
+    window.addEventListener("kiosk-preview-sound", () => {
+        sound = { volume: 100, muted: false };
+        changeSound();
+    });
+} else watchDisplay(labels, {
     snapshot: true,
     apply: applyEventsData,
     onError() { version.textContent = labels.versionUnavailable; },

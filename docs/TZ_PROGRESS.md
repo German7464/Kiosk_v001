@@ -1,5 +1,11 @@
 # Technical Specification Progress
 
+## Mobile publication editor - 2026-12-05
+
+- Implemented the local draft, preview and publication workflow in TZ 9.1–9.3 for posts and stories. Publication targeting covers kiosk, TV and both. The legacy event tables and API remain the compatibility baseline. This increment does not implement device groups or delivery acknowledgements.
+- The isolated Flask tests cover draft recovery after restart, authenticated previews and media ranges, failed image and MP3 uploads, invalid trim ranges, transactional rollback, stale drafts, all three screen assignments and migration from the earlier story schema. The Node tests cover custom frame timing, overlays, one-shot and looping audio, pauses, blocked playback and TV caption completion.
+- Windows Chrome and the physical Samsung SM-A307FN published a single photo and a three-frame story using the local fixtures. Both rendered kiosk and TV previews, decoded a waveform and previewed a two-second clip. Windows Chrome retried a blocked upload. Samsung validated touch sorting and an actual soft keyboard in portrait and landscape. Test files were injected in the Samsung Chrome file input via DevTools. Android's system file picker and physical Xiaomi playback remain pending.
+
 ## Publication route checkpoint - 2026-12-05
 
 - The `/admin/posts` list, create, edit, tag, status, order and deletion routes use the existing authentication and CSRF checks. Previous `/admin/events` URLs and mutations return 404 without a redirect.
@@ -213,7 +219,7 @@ Saved journals, per-file writer exclusivity, rotation, secret exclusion, log-una
 
 ## Kiosk Light v1 event stories - 2026-12-05
 
-- Event forms manage up to 20 ordered photos and one optional MP3. The first photo remains the legacy cover. SQLite adds two media tables and publishes their changes with the existing content version. The [event story guide](../kiosk/features/admin/README.md#event-stories) describes the editor, storage, and device walkthrough. The [scenario map](README.md) links the form, API, and shared player to their checks.
+- Event forms manage up to 20 ordered photos and one optional MP3. The first photo remains the legacy cover. SQLite adds two media tables and publishes their changes with the existing content version. The [event story guide](../kiosk/features/admin/README.md#publication-editor) describes the editor, storage, and device walkthrough. The [scenario map](README.md) links the form, API, and shared player to their checks.
 - PC4 passed all 68 Python tests on a second full run. The first run passed 67 and reproduced the previously observed Windows connection reset in the Waitress oversized-request check. A separate 23-test run of `tests.test_mvp_smoke`, `tests.test_upload_limits`, and `tests.test_event_stories` returned HTTP 413 in that check and passed. Compilation and all three JavaScript checks passed on PC4. The new tests cover reordered media, rollback, migration from the older schema, five-second playback, missing photos, refreshes during playback, and audio release.
 - The Windows x64 onedir package was built with CPython 3.14.5 and PyInstaller 6.22.3. GUI EXE SHA-256: `941A95CE36C8B2781B2C116D4A38EE94073782917F970B49047F4A97DF6C99AB`. PC4 started the matching executable without arguments. Its native window appeared and the isolated server returned HTTP 200 on `/api/version`, `/api/display`, `/kiosk/events`, `/tv`, `/preview`, `/admin/login`, and the packaged story script.
 - Chrome on PC4 exercised the real editor, ordered photo uploads, individual replacement and removal, MP3 replacement, and an invalid photo that left the saved story intact. On the kiosk, the browser blocked autoplay, decoded the test MP3 after an explicit click, kept it playing through a slide change, and released it on card change. On TV, a deliberately blocked second photo displayed its placeholder. The captured sequence showed all three positions in order, the content version advancing with the story still playing, and the edited next card appearing with the original audio paused and released.

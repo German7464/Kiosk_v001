@@ -489,3 +489,20 @@
 }
 .admin-event-preview__description,
 .admin-event-preview-modal__text p:last-child,
+.story-frame-caption {
+    position: absolute;
+    z-index: 2;
+    inset: 12% 8% auto;
+    width: fit-content;
+    max-width: 84%;
+    margin: 0 auto;
+    padding: .35em .65em;
+    border-radius: .45em;
+    background: rgb(0 0 0 / 76%);
+    color: #fff;
+    font-size: clamp(.85rem, 3vmin, 2.4rem);
+    font-weight: 650;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}

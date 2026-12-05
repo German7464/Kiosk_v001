@@ -35,21 +35,51 @@ def read_frame_header(source):
 
 def validate_mp3(path: Path, size):
     with path.open("rb") as source:
-        tag = source.read(10)
-        start = 0
-        if tag.startswith(b"ID3"):
-            if len(tag) != 10 or tag[3] not in (2, 3, 4) or any(byte & 0x80 for byte in tag[6:10]):
-                raise InvalidStoryAudio
-            start = 10
-            start += sum(byte << shift for byte, shift in zip(tag[6:10], (21, 14, 7, 0)))
-            if tag[3] == 4 and tag[5] & 0x10:
-                start += 10
+        start = mp3_start(source)
         source.seek(start)
         first, length = read_frame_header(source)
         source.seek(start + length)
         second, second_length = read_frame_header(source)
         if first != second or start + length + second_length > size:
             raise InvalidStoryAudio
+
+
+def mp3_start(source):
+    tag = source.read(10)
+    if not tag.startswith(b"ID3"):
+        return 0
+    if len(tag) != 10 or tag[3] not in (2, 3, 4) or any(byte & 0x80 for byte in tag[6:10]):
+        raise InvalidStoryAudio
+    size = sum(byte << shift for byte, shift in zip(tag[6:10], (21, 14, 7, 0)))
+    return 10 + size + (10 if tag[3] == 4 and tag[5] & 0x10 else 0)
+
+
+def mp3_profile(path):
+    size = path.stat().st_size
+    validate_mp3(path, size)
+    duration = 0
+    chunks = []
+    with path.open("rb") as source:
+        position = mp3_start(source)
+        start = position
+        start_time = 0
+        while position + 4 <= size:
+            source.seek(position)
+            try:
+                (version, rate), length = read_frame_header(source)
+            except InvalidStoryAudio:
+                break
+            if position + length > size:
+                break
+            duration += (1152 if version == 3 else 576) / rate
+            position += length
+            if duration - start_time >= 60:
+                chunks.append([start, position, int(start_time * 1000)])
+                start = position
+                start_time = duration
+        if position > start:
+            chunks.append([start, position, int(start_time * 1000)])
+    return {"duration": int(duration * 1000), "chunks": chunks}
 
 
 def process_story_audio(upload):

@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 
 {% block title %}{{ t("admin.events") }}{% endblock %}
+{% block viewport_options %}, interactive-widget=resizes-content{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/post_editor.css') }}">
+{% endblock %}
 
 {% block content %}
 <section class="admin-panel admin-panel-wide admin-events-panel">
@@ -10,7 +14,7 @@
             <h1>{{ t("admin.event_management") }}</h1>
         </div>
         <div class="admin-actions">
-            <a href="{{ url_for('admin.create_event') }}">{{ t("admin.create_event") }}</a>
+            <a href="{{ url_for('admin.create_event') }}">{{ t("editor.resume") if new_draft else t("admin.create_event") }}</a>
             <a href="{{ url_for('admin.admin_home') }}">{{ t("common.back_to_admin") }}</a>
         </div>
     </div>
@@ -18,21 +22,21 @@
     <div class="admin-event-card-list">
         {% for event in events %}
         <article class="admin-event-card">
-            <div class="admin-event-preview-grid">
-                {% with preview_mode="kiosk", preview_size="compact", preview_label=t("admin.kiosk_preview"), preview_description=event.short_description or t("common.no_short_description"), preview_image=event.image_kiosk or "", preview_slides=slides.get(event.id, []), preview_audio=audio.get(event.id) %}
-                {% include "admin_event_preview.html" %}
-                {% endwith %}
-                {% with preview_mode="tv", preview_size="compact", preview_label=t("admin.tv_preview"), preview_description=event.short_description or t("common.no_short_description"), preview_image=event.image_tv or event.image_kiosk or "", preview_slides=slides.get(event.id, []), preview_audio=audio.get(event.id) %}
-                {% include "admin_event_preview.html" %}
-                {% endwith %}
-            </div>
+            {% set image = event.image_thumb or event.image_kiosk or event.image_tv %}
+            {% if image %}<img class="publication-list-thumb" src="{{ image }}" alt="" loading="lazy">{% endif %}
             <div class="admin-event-card-body">
                 <div class="admin-event-card-copy">
                     <p>{{ event.short_description or t("common.no_short_description") }}</p>
                     <p class="admin-event-meta">{{ t("admin.status") }}: {{ t("common." ~ event.status) }} / {{ t("admin.sort_order") }}: {{ event.sort_order }}</p>
+                    <p class="publication-badges">
+                        <span>{{ t("editor." ~ screens[event.screens]) }}</span>
+                        <span>{{ t("editor.story") if event.mode == "story" or slides.get(event.id) or audio.get(event.id) else t("editor.post") }}</span>
+                        {% if event.draft_revision %}<span>{{ t("editor.draft") }}</span>{% endif %}
+                    </p>
                 </div>
                 <div class="admin-event-actions">
                     <a href="{{ url_for('admin.edit_event', event_id=event.id) }}">{{ t("admin.edit") }}</a>
+                    <button type="button" data-publication-preview="{{ url_for('admin.post_preview', post_id=event.id, screen='kiosk', published=1) }}">{{ t("editor.preview") }}</button>
                     <a href="{{ url_for('admin.edit_event_tags', event_id=event.id) }}">{{ t("admin.tags") }}</a>
                     <form method="post" action="{{ url_for('admin.toggle_event', event_id=event.id) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -61,15 +65,9 @@
     <p class="admin-copy">{{ t("admin.no_events") }}</p>
     {% endif %}
 </section>
-{% if events %}
-{% with preview_modal_title_id="admin-preview-modal-title" %}
 {% include "admin_event_preview_modal.html" %}
-{% endwith %}
-{% endif %}
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/photo_frame.js') }}"></script>
-<script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_event_preview.js') }}"></script>
 {% endblock %}

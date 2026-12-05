@@ -56,7 +56,7 @@ def save_uploaded_original(uploaded_file, path):
         raise InvalidImage() from error
 
 
-def process_image(uploaded_file, category):
+def process_image(uploaded_file, category, *, rotation=0, crop=None):
     if uploaded_file is None or not uploaded_file.filename:
         return None
     suffix = Path(secure_filename(uploaded_file.filename)).suffix.lower() or ".image"
@@ -71,7 +71,7 @@ def process_image(uploaded_file, category):
         for version, output_path in outputs.items():
             output_path.parent.mkdir(parents=True, exist_ok=True)
             if category == "events":
-                save_optimized_image(original_path, output_path, IMAGE_SIZES[version])
+                save_optimized_image(original_path, output_path, IMAGE_SIZES[version], rotation=rotation, crop=crop)
             else:
                 save_optimized_icon(original_path, output_path)
     except Exception:
@@ -82,17 +82,25 @@ def process_image(uploaded_file, category):
     return {"image_original": private_path_value(original_path), **{f"image_{version}": public_path_value(path) for version, path in outputs.items()}}
 
 
-def process_event_image(uploaded_file):
-    return process_image(uploaded_file, "events")
+def process_event_image(uploaded_file, *, rotation=0, crop=None):
+    return process_image(uploaded_file, "events", rotation=rotation, crop=crop)
 
 
 def process_system_icon(uploaded_file):
     return process_image(uploaded_file, "icons")
 
 
-def save_optimized_image(source_path, output_path, size):
+def save_optimized_image(source_path, output_path, size, *, rotation=0, crop=None):
     with Image.open(source_path) as image:
         image = ImageOps.exif_transpose(image)
+        if rotation:
+            image = image.rotate(-rotation, expand=True)
+        if crop:
+            x, y, width, height = crop
+            left, top = int(x * image.width), int(y * image.height)
+            right = max(left + 1, round((x + width) * image.width))
+            bottom = max(top + 1, round((y + height) * image.height))
+            image = image.crop((left, top, right, bottom))
         image = ImageOps.contain(image, size)
 
         if image.mode != "RGB":

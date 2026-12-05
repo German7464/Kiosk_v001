@@ -8,6 +8,7 @@ Provides MVP admin authentication, event management, event image upload, tag man
 
 - `kiosk/features/admin/routes.py`
 - `kiosk/features/admin/story.py`
+- `kiosk/features/admin/drafts.py`
 - `kiosk/core/story_audio.py`
 - `kiosk/static/js/admin_story_editor.js`
 - `kiosk/static/js/story_player.js`
@@ -17,7 +18,6 @@ Provides MVP admin authentication, event management, event image upload, tag man
 - `kiosk/templates/admin_password_change.html`
 - `kiosk/templates/admin_events.html`
 - `kiosk/templates/admin_event_form.html`
-- `kiosk/templates/admin_event_preview.html`
 - `kiosk/templates/admin_event_preview_modal.html`
 - `kiosk/templates/admin_tags.html`
 - `kiosk/templates/admin_tag_form.html`
@@ -36,6 +36,9 @@ Provides MVP admin authentication, event management, event image upload, tag man
 - `kiosk/app.py`
 - `kiosk/static/img/site_icon.png`
 - `kiosk/static/js/admin_event_preview.js`
+- `kiosk/static/js/admin_frame_crop.js`
+- `kiosk/static/js/admin_audio_editor.js`
+- `kiosk/static/css/post_editor.css`
 - `kiosk/static/js/admin_flash.js`
 - `kiosk/static/js/kiosk_home.js`
 - `kiosk/translations/ru.json`
@@ -48,6 +51,8 @@ Provides MVP admin authentication, event management, event image upload, tag man
 - `events`
 - `tags`
 - `event_tags`
+- `event_story_slides`, `event_story_audio`
+- `post_drafts`, `post_presentation`
 - `settings`
 - `content_versions`
 
@@ -68,6 +73,10 @@ Provides MVP admin authentication, event management, event image upload, tag man
 - `POST /admin/posts/<id>/delete`
 - `POST /admin/posts/<id>/toggle`
 - `POST /admin/posts/<id>/move`
+- `POST /admin/posts/<id>/draft` and `/draft/discard`
+- `GET /admin/posts/<id>/draft/media/<source>/<variant>`
+- `GET /admin/posts/<id>/preview/<kiosk|tv>`
+- `POST /admin/posts/<id>/publish`
 - `GET /admin/tags`
 - `POST /admin/tags/create`
 - `GET /admin/tags/<id>/edit`
@@ -84,54 +93,43 @@ Provides MVP admin authentication, event management, event image upload, tag man
 
 ## How the Feature Updates Content Version
 
-Creating, editing, deleting, hiding, showing, moving, or uploading an image for an event increases `settings.content_version` and inserts a row into `content_versions`. Creating, editing, deleting, assigning, or removing tags also increases content version. Saving system settings, including the interface language, also increases content version.
+Publishing, deleting, hiding, showing or moving a post increments `settings.content_version` and inserts a row into `content_versions`. Draft operations and previews leave the public version unchanged. The separate tag administration and system settings actions continue to increment the version.
 
 ## How the Feature Is Shown in Kiosk Mode
 
-Kiosk mode receives active events, optimized kiosk images, and assigned event tags through the public API after admin changes. The kiosk home screen uses the saved system title, editable kiosk home label, editable kiosk home heading, editable kiosk home description, uploaded system icon when available, the default static system icon otherwise, and interface language.
+Kiosk mode receives published posts assigned to the kiosk, optimized kiosk images, and assigned tags through its display snapshot. The kiosk home uses the saved title, label, heading, description, icon and language.
 
 ## How the Feature Is Shown in TV Mode
 
-TV mode receives active events, optimized TV images, and assigned event tags through the public API after admin changes. The TV screen uses the saved system title and interface language.
+TV mode receives published posts assigned to TV and optimized TV images through its display snapshot. The TV screen uses the saved system title and interface language.
 
 ## How the Feature Is Managed in Admin Panel
 
-The admin panel is protected by Flask session authentication. It can list, create, edit, delete, hide, show, and move events. Admin actions show translated status messages after successful saves and changes, then hide them automatically after a short delay. Admin event previews use one shared Jinja preview partial, one shared modal partial, and one shared JavaScript modal mechanism for the event list and the create/edit form, with kiosk and TV thumbnail modes, compact and full sizes, stable internal compositions, stable media areas, clean placeholders for missing or broken images, live form text updates, and selected image preview when available. The admin home page includes a direct preview link to `/preview`. It can upload event images and stores originals outside public static folders while exposing optimized kiosk, TV, and thumb versions. It can also list, create, edit, and delete tags with a local search field, then assign or remove tags on events; the event tag assignment page includes a local search field and wraps long tag names safely. It can edit the system title, kiosk home label, kiosk home heading, kiosk home description, interface language setting, and system icon. Interface translations are loaded from JSON files. Translation file management is not implemented in the admin panel. Password recovery is available only from the local command line through `python serve.py --reset-admin-password`; no web reset route is exposed. The kiosk home fullscreen exit prompt validates the current admin username and password through the same password hash logic used by admin login, and it does not use a separate kiosk password.
+The admin panel uses Flask session authentication. In Posts, edit or preview a publication, change visibility, move its order, or delete it. Manage shared tags in Tags and branding in Settings. The home page links to `/preview` for opening the running public displays. Password recovery uses the local launcher or CLI. The kiosk's fullscreen prompt validates the same administrator credentials.
 
-## Post editor and display
+## Publication editor
 
-The editor keeps the post text, photos and their order, optional MP3, tags, visibility, and publication order together. Create a post through the existing `/admin/posts/create` URL with no title. A short excerpt supplies the compatibility title on a new post. Editing from the browser leaves legacy title, full description, date, and place values in SQLite. Public clients can still read them using the existing API. The kiosk and TV show the post text and photos only.
+Open **Posts** at `/admin/posts`, then create a post or edit an existing entry. Direct editor links resume after sign-in. The retired `/admin/events` prefix returns HTTP 404. The list identifies each published post's display assignment and marks an open draft. **Preview** on the list displays the stored publication. The editor's **Preview** saves the current draft and opens the kiosk or TV player with those changes.
 
-`save_event_form` stages media, writes the post and optional tag changes in one transaction, and increments the display version. `move_event` uses the same order as the published list and swaps adjacent positions even if existing values tie or have gaps. The editor previews uploaded and saved photos using the same story player. The full previews let you check the kiosk photo controls or the TV rotation. [Display behavior](../../../docs/WEB.md#moving-through-posts)
+A **Post** contains a single photo, text, or both. Its ordinary display timing and fit are unchanged. The form generates a compatibility title for new posts and preserves the existing legacy fields in SQLite. A **Story** contains one to 20 photos. Add a batch from the file picker. Drag thumbnail handles or use the move buttons to reorder frames. On a focused thumbnail, Left and Right select a neighbor and Alt + an arrow moves the frame. Use crop, clockwise rotation, frame duration and photo text on the selected frame. Cropping accepts a touch rectangle or exact percentages in the rotated orientation. The default frame time is five seconds and the supported range is 1–60 seconds. Text over a photo is separate from the publication caption.
 
-## Event stories
+The default target for a new publication is **Kiosk and TV**. The target is independent of visibility and tags. Kiosk and TV filter the active playlist through `/api/display?screen=kiosk` and `/api/display?screen=tv` before fetching photos or audio. A post that leaves the active playlist advances to a remaining neighbor or clears the display. Changes to other posts keep the current player. The unqualified display snapshot and `/api/events` remain available for existing clients.
 
-Open an event form, then use **Event photos and sound**. Add the photos together or in batches. Move, replace, or remove each photo from the ordered list. The first photo is the cover and feeds the existing admin previews. The form accepts up to 20 photos per event and one optional background MP3. The existing 20 MiB request, 16 MiB per file, image pixel, multipart, and authentication limits also apply. Save large selections in batches when needed. A single photo without audio keeps the original card display and TV timing.
+### Drafts and publication
 
-The cover stays in `events.image_*`. SQLite creates `event_story_slides` for additional photos and `event_story_audio` for the soundtrack when the application opens. Existing media and cards need no conversion. Photos retain the same originals and optimized derivatives, including the 1920 × 1080 TV bounding box. MP3s are served as `audio/mpeg` from `kiosk/static/uploads/events/audio/`, with browser range requests. The read-only orphan report includes generated audio files.
+The editor saves after a short pause and offers explicit **Save draft**, **Retry**, and **Discard draft**. Administrators have one new draft and one draft per existing post. Media is uploaded one file per request, so a failed item can be retried without replaying successful items in the same selection. Each request still uses the installation's existing upload limits. The editor resumes the saved draft and media after reload or server restart. Concurrent views use a revision check. If a publication changed in another editor, discard the stale draft before starting from the new version.
 
-`save_event_form` stages uploads, checks the submitted ordering against the event's saved photos, and saves the event, playlist, and content version in one transaction. If an event changed in another editor, reload the saved order and repeat the edit. A rejected upload leaves the saved event intact. Browser file inputs must be selected again after a rejected submission.
+`post_drafts` stores the draft revision, base publication timestamp, and editing fields. Draft media lives under `instance/uploads/post-drafts/<administrator-id>/<post-id>/`, served only by authenticated draft routes. ID `0` is the new-post slot. `post_presentation` stores the display mask, format, frame settings, and audio excerpt for a publication. The cover, additional photos, original media and audio continue to use `events`, `event_story_slides`, and `event_story_audio`. Databases without presentation rows keep both-screen placement and original playback until edited.
 
-`/api/events`, `/api/events/<id>`, and `/api/display` publish the playlist and MP3 for active events. `/kiosk/feed` and `/tv` use the shared `mountStory` player. It loads the current and next photos and advances after five seconds even when a photo fails. Horizontal swipes or keyboard arrows start a fresh five-second interval on the kiosk. The kiosk holds the last slide. The TV waits for the caption and last photo to finish before advancing, or repeats the story when it is the only active post. Audio can loop while the card remains active. The kiosk speaker retries playback after browser blocking. The TV attempts autoplay without an on-screen sound control and continues silently when blocked. Leaving the card stops audio and clears its timer. Unrelated updates and caption edits preserve the media player. A current story's media edits restart it.
+**Publish** writes the new active publication, tags, media references and content version in one transaction. Crop and rotation use the same Pillow functions for preview and publication, with the original kept for later edits and the existing 1920 × 1080 TV bounding box. Previously published media remains in service until a successful commit. A failed operation cleans newly generated files and retains the draft for retry. Successful publication or discard removes the associated staged assets. The previous multipart POST handlers for create and edit still exist at their new URLs for compatibility.
 
-For a device walkthrough, create an active event with three clearly distinguishable images and an audible MP3, and then add a second active event. Check horizontal swipes and the speaker on `/kiosk/feed`. Check the five-second slide interval, final caption hold, and progression to the next event on `/tv`. Edit the second event while the first is playing and check that the first continues. Hide the second event and check that the first loops on TV. [TV walkthrough](../../../docs/TESTING.md#tv-photos-and-caption-playback) · [Blur fill](../../../docs/WEB.md#fitted-photos-and-blur-fill)
+### Sound and real preview
 
-Run the focused checks from the branch checkout.
+The optional source MP3 has a waveform, touch handles and exact start and end values in seconds. **Play excerpt** plays the selection once on explicit request. The server validates the MP3 and the range as milliseconds. **Repeat excerpt** starts unchecked for a new track. Viewers hear the range once or hear that same range repeat. Frame changes keep the audio position. Kiosk holds and Space pause the audio with the frame. Leaving the post stops its player. TV waits for the frames and publication caption, regardless of audio or autoplay permission. Existing stories keep their former full-track loop while the range remains unedited.
 
-```powershell
-python -m unittest tests.test_mvp_smoke tests.test_upload_limits tests.test_event_stories
-node tests/test_story_player.js
-node tests/test_tv_updates.js
-node tests/test_kiosk_request_security.js
-```
+Draft preview uses an authenticated same-origin iframe with the actual kiosk and TV templates. It has a portrait kiosk viewport, a 16:9 TV viewport and an expanded view. The admin preview toolbar can explicitly enable sound when browser policy blocks autoplay. The real TV screen still has no sound button. The iframe reads the saved draft snapshot once. It does not publish, increment the content version, use the kiosk's stored volume, or report as a display.
 
-The existing maintenance editor informed the thumbnail list and move/remove controls. The selected shared player keeps slide timing, next-image loading, audio, and the TV transition in the active card's lifecycle.
-
-| Candidate | What it provides | Work required in Kiosk |
-| --- | --- | --- |
-| [Swiper Autoplay](https://swiperjs.com/swiper-api#autoplay) | Countdown and progress events, manual slide APIs, and stop/destroy | Add carousel markup, draw the progress bar, and coordinate the TV card change and shared audio. |
-| [Embla Autoplay](https://github.com/davidjerleke/embla-carousel/blob/master/packages/embla-carousel-autoplay/src/components/Autoplay.ts) | Countdown, pause/reset/stop, and navigation through Embla core | Add the carousel core and autoplay plugin, render progress, and link their lifecycle to the active card. |
-| [Zuck.js](https://raw.githubusercontent.com/ramonszo/zuck.js/master/src/modal.ts) | Timed stories with progress, manual navigation, and a close action | Adapt the body-level modal to render inside each card and coordinate TV transitions and story audio. |
+Canvas draws the crop rectangle and waveform, native pointer events handle sorting and range grips, and the shared story player owns playback. WaveSurfer Regions offers dragging and resizing and adds a separate audio player integration. Cropper.js offers interactive pan, zoom and transforms. The editor uses one crop rectangle and a quarter-turn action with the local image pipeline and exact keyboard inputs. All runtime assets are local. [WaveSurfer Regions](https://wavesurfer.xyz/docs/classes/plugins_regions.default.html) · [Cropper.js](https://fengyuanchen.github.io/cropperjs/v2/guide.html) · [Telegram audio selection](https://telegram.org/blog/channel-stories?setln=en#your-music-in-stories) · [TikTok Photo Mode](https://newsroom.tiktok.com/editing-tools?lang=en) · [Yodeck screen preview](https://www.yodeck.com/docs/user-manual/how-do-i-preview-whats-displayed-on-the-tv-before-pushing-the-content/)
 
 ## Uploaded media retention
 

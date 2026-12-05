@@ -23,6 +23,7 @@ For a focused run, give unittest qualified test names. In a Git checkout, apply 
 | Account setup, password reset and sessions | `tests.test_credentials`, `tests.test_session_security` |
 | CSRF, throttling and kiosk unlock | `tests.test_request_security`, `test_kiosk_request_security.js` |
 | File, image, form and request limits | `tests.test_upload_limits` |
+| Draft recovery, publication, screen targeting and authenticated preview | `tests.test_post_editor`, [publication walkthrough](#publication-editor-and-preview) |
 | Feed gestures, timer, filters, pause and playback information | `test_story_player.js`, [feed walkthrough](#feed-playback-and-input) |
 | Slideshow changes, hiding posts and empty-state recovery | `test_tv_updates.js` |
 | TV caption timing, resize, both completion orders and blocked story audio | `test_story_player.js`, [TV walkthrough](#tv-photos-and-caption-playback) |
@@ -39,12 +40,21 @@ For visual checks use a synthetic JPG or PNG from [the local fixtures](../upload
 For a run on PC4, PC5 or the Samsung phone, use the [browser test lab guide](LAB.md) to identify the target and confirm network or USB access.
 
 1. Start a disposable server and open the kiosk cards and TV pages before editing.
-2. On the Admin event form create a hidden card, attach an image and assign a tag. Confirm preview shows the image and the public API omits the card.
-3. Make the card active. Observe a new version, the public card and its image, then verify both open pages update without manual reload.
+2. In Posts, save a draft with an image and a tag. Confirm preview shows the image and the public API omits the draft.
+3. Publish it for both screens. Observe a new version, the public card and its image, then verify both open pages update without manual reload.
 4. Add a second card for slideshow work. Check one transition, then hide a card and verify the corresponding display change.
 5. Check the targeted error or empty state and record the result with the viewport and browser used.
 
 Report what each check established. Flask route results describe HTTP and application state, script tests cover browser logic in fixtures, and a real browser run establishes visible behavior. For documentation-only changes verify links, routes, symbols and runnable commands. [Task map](README.md#task-map)
+
+### Publication editor and preview
+
+1. Follow the Posts link and sign in from a direct editor URL. Check 404 for the old prefix, including edit and delete. Upload a test photo, enter a caption and publish to the kiosk. Verify the TV snapshot contains no reference to that post.
+2. Open a story on a phone. Choose several photos. Drag the handles and try the move buttons and keyboard. Rotate and crop one photo, set a custom duration and add its overlay. Use a separate long post caption. Upload or replace MP3, audition a short range, and try the handles and numeric fields.
+3. Reload and verify the draft fields and files. Try an invalid or interrupted upload and verify retry and the old published data. Compare the two previews with the actual kiosk and TV after publishing. Preview pages and media require sign-in and do not increment the public version or report a display ID.
+4. Change an existing post between kiosk, TV and both. Confirm the active displays keep other current posts and advance to a remaining post if the current one loses its target. Check an empty display when no matching posts remain.
+5. Test a one-shot and looping segment. In the kiosk, swipe and use hold and Space while audio is playing. On TV, use a caption that runs longer than the story. Test a blocked-autoplay profile independently of the permitted playback. Repeat a legacy full-track story after opening a previous database.
+6. On Samsung, open the editor with the [USB lab procedure](LAB.md#samsung-по-usb-через-adb). Check portrait, landscape and the actual soft keyboard. Record physical Xiaomi playback and audibility separately from Chrome.
 
 ### Feed playback and input
 

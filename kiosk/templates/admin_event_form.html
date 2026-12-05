@@ -1,113 +1,163 @@
 {% extends "base.html" %}
-
-{% block title %}{{ t("admin.events") }}{% endblock %}
-
+{% block title %}{{ t("admin.edit_event") if editing else t("admin.create_event") }}{% endblock %}
+{% block viewport_options %}, interactive-widget=resizes-content{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/post_editor.css') }}">
+{% endblock %}
 {% block content %}
-<section class="admin-panel admin-panel-wide">
-    <p class="label">{{ t("admin.events") }}</p>
-    <h1>{{ t("admin.edit_event") if editing else t("admin.create_event") }}</h1>
-    {% if error or story_error %}
-    <p class="form-error" role="alert">{{ t(story_error) if story_error else error }}</p>
-    {% endif %}
-    <section class="admin-event-form-preview" data-admin-preview-form data-description-placeholder="{{ t('common.no_short_description') }}">
-        <div class="admin-event-form-preview-header">
-            <div>
-                <p class="label">{{ t("admin.event_preview") }}</p>
-                <h2>{{ t("admin.event_preview") }}</h2>
+<section class="admin-panel publication-editor">
+    <header class="publication-heading">
+        <a href="{{ url_for('admin.admin_events') }}">← {{ t("admin.events") }}</a>
+        <h1>{{ t("admin.edit_event") if editing else t("admin.create_event") }}</h1>
+        {% if active %}<p>{{ t("editor.active_help") }}</p>{% endif %}
+        {% if error or story_error %}<p class="form-error">{{ t(error or story_error) }}</p>{% endif %}
+    </header>
+    <noscript><p class="form-error">{{ t("editor.javascript") }}</p></noscript>
+    <form class="admin-form publication-form" data-story-editor
+        data-state='{{ editor | tojson }}'
+        data-save="{{ url_for('admin.save_post_draft', post_id=post_id) }}"
+        data-publish="{{ url_for('admin.publish_post', post_id=post_id) }}"
+        data-discard="{{ url_for('admin.discard_post_draft', post_id=post_id) }}"
+        data-preview="{{ url_for('admin.post_preview', post_id=post_id, screen='kiosk') }}"
+        {% if conflict %}data-conflict{% endif %}>
+        <div class="publication-toolbar">
+            <div class="publication-actions">
+                <button type="submit">{{ t("editor.publish") }}</button>
+                <button type="button" class="secondary" data-editor-preview>{{ t("editor.preview") }}</button>
+                <button type="button" class="secondary" data-editor-save>{{ t("editor.save") }}</button>
+            </div>
+            <div class="publication-feedback">
+                <output data-editor-status role="status" aria-live="polite"></output>
+                <button type="button" class="secondary" data-editor-retry hidden>{{ t("editor.retry") }}</button>
+                <button type="button" class="secondary" data-editor-cancel hidden>{{ t("editor.cancel_upload") }}</button>
+                <button type="button" class="secondary" data-editor-discard hidden>{{ t("editor.discard") }}</button>
             </div>
         </div>
-        <div class="admin-event-form-preview-grid">
-            {% with preview_mode="kiosk", preview_size="full", preview_label=t("admin.kiosk_preview"), preview_description=(event.short_description if event and event.short_description else t("common.no_short_description")), preview_image=(event.image_kiosk or "" if event else ""), preview_audio=story_audio %}
-            {% include "admin_event_preview.html" %}
-            {% endwith %}
-            {% with preview_mode="tv", preview_size="full", preview_label=t("admin.tv_preview"), preview_description=(event.short_description if event and event.short_description else t("common.no_short_description")), preview_image=(event.image_tv or event.image_kiosk or "" if event else ""), preview_audio=story_audio %}
-            {% include "admin_event_preview.html" %}
-            {% endwith %}
-        </div>
-    </section>
-    <div class="admin-form-layout">
-        <form class="admin-form" method="post" action="{{ action_url }}" enctype="multipart/form-data">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label>
-                <span>{{ t("admin.short_description") }}</span>
-                <textarea name="short_description" rows="6" data-event-preview-field="short_description">{{ event.short_description if event else '' }}</textarea>
-            </label>
-            <label>
-                <span>{{ t("admin.status") }}</span>
-                <select name="status">
-                    <option value="hidden" {% if not event or event.status == "hidden" %}selected{% endif %}>{{ t("common.hidden") }}</option>
-                    <option value="active" {% if event and event.status == "active" %}selected{% endif %}>{{ t("common.active") }}</option>
-                </select>
-            </label>
-            <label>
-                <span>{{ t("admin.sort_order") }}</span>
-                <input type="number" name="sort_order" value="{{ event.sort_order if event else 0 }}">
-            </label>
-            <label data-story-fallback>
-                <span>{{ t("admin.event_image") }}</span>
-                <input type="file" name="event_image" accept="image/*" data-event-preview-field="image">
-            </label>
-            <fieldset class="admin-story" data-story-editor hidden
-                data-story-photos='{{ story_photos | tojson }}'
-                data-story-limit="{{ story_limit }}"
-                data-story-cover="{{ t('story.cover') }}"
-                data-story-photo="{{ t('story.photo') }}"
-                data-story-limit-message="{{ t('story.too_many_photos') }}">
-                <legend>{{ t("story.title") }}</legend>
-                <p class="admin-help">{{ t("story.editor_help") }}</p>
-                <ol class="admin-story-photos" data-story-photos-list></ol>
-                <template data-story-row>
-                    <li class="admin-story-row">
-                        <img alt="" width="96" height="60">
-                        <span class="admin-story-photo-label"></span>
-                        <div class="admin-story-row-actions">
-                            <button type="button" data-move="-1">{{ t("story.move_earlier") }}</button>
-                            <button type="button" data-move="1">{{ t("story.move_later") }}</button>
-                            <button type="button" data-replace-photo>{{ t("story.replace_photo") }}</button>
-                            <button type="button" data-remove-photo>{{ t("story.remove_photo") }}</button>
+        <fieldset class="publication-fields" data-editor-fields>
+            <section class="publication-content">
+                <fieldset class="publication-mode">
+                    <legend>{{ t("editor.mode") }}</legend>
+                    {% for mode in ["post", "story"] %}
+                    <label><input type="radio" name="mode" value="{{ mode }}"><span>{{ t("editor." ~ mode) }}</span></label>
+                    {% endfor %}
+                </fieldset>
+                <section class="publication-photos">
+                    <div class="publication-section-heading">
+                        <h2 data-photo-heading>{{ t("editor.photo") }}</h2>
+                        <button class="secondary" type="button" data-add-photos>{{ t("story.add_photos") }}</button>
+                    </div>
+                    <input type="file" accept="image/*" data-photo-picker hidden>
+                    <input type="file" accept="image/*" data-photo-replacement hidden>
+                    <ol class="publication-frames" data-story-photos-list aria-label="{{ t('editor.frames') }}"></ol>
+                    <template data-story-row>
+                        <li>
+                            <button type="button" class="publication-thumb secondary" data-select-frame>
+                                <img alt="" draggable="false"><span data-frame-number></span>
+                            </button>
+                            <button type="button" class="publication-grip secondary" data-drag-frame title="{{ t('editor.drag') }}"
+                                aria-label="{{ t('editor.drag') }}" tabindex="-1">⠿</button>
+                        </li>
+                    </template>
+                    <div class="publication-frame-settings" data-frame-settings hidden>
+                        <div class="publication-actions">
+                            <button type="button" class="secondary" data-move="-1" aria-label="{{ t('editor.move_previous') }}">←</button>
+                            <button type="button" class="secondary" data-move="1" aria-label="{{ t('editor.move_next') }}">→</button>
+                            <button type="button" class="secondary" data-replace-photo>{{ t("story.replace_photo") }}</button>
+                            <button type="button" class="secondary" data-remove-photo>{{ t("story.remove_photo") }}</button>
                         </div>
-                    </li>
-                </template>
-                <button type="button" data-add-photos>{{ t("story.add_photos") }}</button>
-                <input type="file" accept="image/*" multiple data-story-picker hidden>
-                <input type="file" accept="image/*" data-story-replacement hidden>
-                <input type="hidden" name="story_version" value="{{ event.updated_at or '' }}">
-                <p class="admin-help" role="status" data-story-message></p>
-                <div class="admin-story-audio">
-                    <label>
-                        <span>{{ t("story.replace_audio") if story_audio else t("story.add_audio") }}</span>
-                        <input type="file" name="story_audio" accept=".mp3,audio/mpeg">
-                    </label>
-                    {% if story_audio %}
-                    <audio controls preload="none" src="{{ story_audio }}"></audio>
-                    <label class="admin-story-remove-audio">
-                        <input type="checkbox" name="story_remove_audio" value="1">
-                        <span>{{ t("story.remove_audio") }}</span>
-                    </label>
-                    {% endif %}
-                </div>
-            </fieldset>
-            <fieldset class="admin-story">
-                <legend>{{ t("admin.tags") }}</legend>
-                <input type="hidden" name="edit_tags" value="1">
-                {% include "admin_post_tag_options.html" %}
-            </fieldset>
-            <div class="admin-actions">
-                <button type="submit">{{ t("admin.save_event") }}</button>
-                <a href="{{ url_for('admin.admin_events') }}">{{ t("common.back_to_events") }}</a>
-            </div>
+                        <div data-frame-options>
+                            <div class="publication-actions">
+                                <button type="button" class="secondary" data-edit-crop>{{ t("editor.crop") }}</button>
+                                <button type="button" class="secondary" data-rotate-frame>{{ t("editor.rotate") }}</button>
+                            </div>
+                            <label>{{ t("editor.frame_time") }}<input type="number" name="duration" min="1" max="60" step=".1" inputmode="decimal"></label>
+                            <label>{{ t("editor.frame_text") }}<textarea name="caption" rows="2" maxlength="240"></textarea></label>
+                        </div>
+                    </div>
+                </section>
+                <section class="publication-audio" data-audio-editor hidden>
+                    <h2>{{ t("editor.music") }}</h2>
+                    <div class="publication-actions">
+                        <button type="button" class="secondary" data-pick-audio>{{ t("story.add_audio") }}</button>
+                        <button type="button" class="secondary" data-remove-audio hidden>{{ t("story.remove_audio") }}</button>
+                    </div>
+                    <input type="file" accept=".mp3,audio/mpeg" data-audio-picker hidden>
+                    <div data-trim-controls hidden>
+                        <div class="publication-wave">
+                            <canvas data-waveform aria-hidden="true"></canvas>
+                            <div data-wave-selection aria-hidden="true"></div>
+                            <button type="button" data-wave-handle="start" aria-label="{{ t('editor.from') }}">◀</button>
+                            <button type="button" data-wave-handle="end" aria-label="{{ t('editor.to') }}">▶</button>
+                        </div>
+                        <div class="publication-range">
+                            <label>{{ t("editor.from") }}<input type="number" min="0" step=".001" inputmode="decimal" data-time-start></label>
+                            <label>{{ t("editor.to") }}<input type="number" min="0" step=".001" inputmode="decimal" data-time-end></label>
+                        </div>
+                        <label class="publication-check"><input type="checkbox" data-loop-audio>{{ t("editor.loop") }}</label>
+                        <button type="button" class="secondary" data-listen>{{ t("editor.listen") }}</button>
+                        <output data-audio-status role="status"></output>
+                    </div>
+                </section>
+            </section>
+            <section class="publication-details">
+                <label>{{ t("editor.post_text") }}<textarea name="short_description" rows="5" maxlength="20000"></textarea></label>
+                <fieldset>
+                    <legend>{{ t("editor.screens") }}</legend>
+                    <div class="publication-targets">
+                        {% for screen in ["both", "kiosk", "tv"] %}
+                        <label><input type="radio" name="screens" value="{{ screen }}"><span>{{ t("editor." ~ screen) }}</span></label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                <details>
+                    <summary>{{ t("admin.tags") }} <output data-tag-count></output></summary>
+                    {% with assigned_tag_ids=editor.tags %}{% include "admin_post_tag_options.html" %}{% endwith %}
+                </details>
+                <label>{{ t("admin.sort_order") }}<input type="number" name="sort_order" inputmode="numeric" min="-2147483648" max="2147483647"></label>
+            </section>
+        </fieldset>
+    </form>
+</section>
+<dialog class="publication-dialog publication-crop" data-crop-dialog>
+    <form method="dialog" class="publication-dialog-toolbar">
+        <h2>{{ t("editor.crop") }}</h2>
+        <button value="cancel">{{ t("common.close") }}</button>
+    </form>
+    <div class="publication-crop-body">
+        <canvas aria-label="{{ t('editor.crop_drag') }}"></canvas>
+        <p>{{ t("editor.crop_drag") }}</p>
+        <div class="publication-range">
+            {% for key in ["left", "top", "width", "height"] %}
+            <label>{{ t("editor." ~ key) }} %<input type="number" min="0" max="100" step=".1" inputmode="decimal" data-crop-edge></label>
+            {% endfor %}
+        </div>
+        <form method="dialog" class="publication-actions">
+            <button type="button" data-reset-crop>{{ t("editor.reset_crop") }}</button>
+            <button value="apply">{{ t("editor.apply_crop") }}</button>
         </form>
     </div>
-</section>
-{% with preview_modal_title_id="admin-form-preview-modal-title" %}
+</dialog>
 {% include "admin_event_preview_modal.html" %}
-{% endwith %}
+<script type="application/json" id="post-editor-labels">{{ dict(
+    idle=t("editor.idle"), pending=t("editor.pending"), saved=t("editor.saved"), saving=t("editor.saving"),
+    loading=t("editor.loading"), publishing=t("editor.publishing"), failed=t("editor.failed"),
+    conflict=t("editor.conflict"), restore=t("editor.restore"), invalid=t("editor.invalid"),
+    photo_required=t("editor.photo_required"), invalid_audio=t("story.invalid_audio"),
+    audio_range=t("editor.audio_range"), missing_media=t("editor.missing_media"),
+    invalid_photo=t("story.invalid_photo"), limit=t("story.too_many_photos"),
+    fileLimit=t("security.upload_limit"),
+    confirmDiscard=t("editor.confirm_discard"), confirmMode=t("editor.confirm_mode"),
+    addPhoto=t("editor.add_photo"), photo=t("editor.photo"), frames=t("editor.frames"),
+    replacedAudio=t("story.replace_audio"), addAudio=t("story.add_audio"),
+    listen=t("editor.listen"), stop=t("editor.stop_audio"), unavailable=t("editor.audio_unavailable"),
+    unknown=t("editor.duration_unknown")
+)|tojson }}</script>
 {% endblock %}
-
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/photo_frame.js') }}"></script>
 <script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_event_preview.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_event_tags.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin_frame_crop.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin_audio_editor.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_story_editor.js') }}"></script>
 {% endblock %}
