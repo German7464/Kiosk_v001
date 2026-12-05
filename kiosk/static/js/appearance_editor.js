@@ -86,11 +86,17 @@
         selected = themes.find(theme => theme.id === id);
         copySource = copy;
         const source = selected || copy;
-        const options = themes.map(theme => new Option(
-            title(theme) + (theme.id === active.id ? " · " + labels.active_option : ""), theme.id
-        ));
-        if (copy) options.push(new Option(labels.draft, ""));
-        picker.replaceChildren(...options);
+        const builtins = document.createElement("optgroup");
+        const custom = document.createElement("optgroup");
+        builtins.label = labels.builtin_themes;
+        custom.label = labels.custom_themes;
+        for (const theme of themes) {
+            const name = title(theme) + (theme.id === active.id ? " · " + labels.active_option : "");
+            (theme.builtin ? builtins : custom).append(new Option(name, theme.id));
+        }
+        if (copy) custom.append(new Option(labels.draft, ""));
+        picker.replaceChildren(builtins);
+        if (custom.childElementCount) picker.append(custom);
         picker.value = selected?.id || "";
         for (const key of fields) form.elements[key].value = source.palette[key];
         form.elements.name.value = copy

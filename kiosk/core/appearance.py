@@ -18,7 +18,46 @@ DARK = {
     "text": "#eff3fc", "muted": "#bcc8dd", "panel": "#1c2940", "border": "#8191b2",
     "link": "#a7ceff", "focus": "#f0ca82", "font": "system",
 }
-BUILTINS = {"classic": CLASSIC, "dark": DARK}
+BUILTINS = {
+    "classic": CLASSIC,
+    "dark": DARK,
+    "orange": {
+        "background": "#fff9ef", "background_end": "#ffe5ca", "background_mode": "gradient",
+        "accent": "#8f3208", "button": "#df6704", "button_end": "#e05c0a", "on_button": "#231208",
+        "text": "#302019", "muted": "#674e3d", "panel": "#fffbf5", "border": "#92654d",
+        "link": "#8a3209", "focus": "#9e3a06", "font": "verdana",
+    },
+    "ocean": {
+        "background": "#f0faff", "background_end": "#d3ebf3", "background_mode": "gradient",
+        "accent": "#155470", "button": "#135d77", "button_end": "#17675f", "on_button": "#ffffff",
+        "text": "#122d3c", "muted": "#3e5b68", "panel": "#fafdff", "border": "#517583",
+        "link": "#145271", "focus": "#185d79", "font": "arial",
+    },
+    "forest": {
+        "background": "#101f1b", "background_end": "#1d362c", "background_mode": "gradient",
+        "accent": "#ace0b7", "button": "#a7e1ab", "button_end": "#80cda9", "on_button": "#102419",
+        "text": "#edf7ef", "muted": "#bed2c6", "panel": "#193027", "border": "#829e8c",
+        "link": "#a4e1c4", "focus": "#f0d48a", "font": "system",
+    },
+    "plum": {
+        "background": "#20142c", "background_end": "#39233d", "background_mode": "gradient",
+        "accent": "#eab7ea", "button": "#e3b8f1", "button_end": "#d99bc5", "on_button": "#281535",
+        "text": "#fff1fb", "muted": "#d6bed5", "panel": "#2d2037", "border": "#a688a8",
+        "link": "#edc2e9", "focus": "#f5cda9", "font": "georgia",
+    },
+    "graphite": {
+        "background": "#171a1f", "background_end": "#282d35", "background_mode": "gradient",
+        "accent": "#e5e9ef", "button": "#ebedf1", "button_end": "#bdc6d2", "on_button": "#20242a",
+        "text": "#f1f3f5", "muted": "#c2c8cf", "panel": "#22262d", "border": "#909aa5",
+        "link": "#b9d8f6", "focus": "#f2cd88", "font": "arial",
+    },
+    "sand": {
+        "background": "#fcf8ec", "background_end": "#eadebf", "background_mode": "gradient",
+        "accent": "#455238", "button": "#425438", "button_end": "#595235", "on_button": "#fffdf1",
+        "text": "#322b22", "muted": "#5d5143", "panel": "#fffcf3", "border": "#756b54",
+        "link": "#4c5436", "focus": "#5b5231", "font": "georgia",
+    },
+}
 FONTS = {"arial": "Arial", "system": "Segoe UI", "verdana": "Verdana", "georgia": "Georgia"}
 BACKGROUNDS = ("decorative", "gradient", "solid")
 ENUMS = {"font": FONTS, "background_mode": BACKGROUNDS}

@@ -7,7 +7,7 @@ from pathlib import Path
 from flask.testing import FlaskClient
 
 from kiosk.app import create_app
-from kiosk.core.appearance import ACTIVE_KEY, CLASSIC, DARK, contrast_issues, load_local_palette
+from kiosk.core.appearance import ACTIVE_KEY, BUILTINS, CLASSIC, DARK, blend, contrast, contrast_issues, load_local_palette
 from kiosk.core.credentials import save_admin_password
 from kiosk.database import get_database
 from tests.browser_client import browser_client
@@ -88,6 +88,30 @@ class AppearanceTests(unittest.TestCase):
         self.assertEqual(self.change("delete", theme_id).status_code, 200)
         self.assertEqual(self.version()["appearance"]["palette"], CLASSIC)
         self.assertEqual(self.version()["content_version"], applied["content_version"] + 1)
+
+    def test_new_presets_keep_text_and_controls_readable(self):
+        self.login()
+        settings = self.client.get("/admin/settings")
+        self.assertEqual(settings.status_code, 200)
+        presets = {
+            "orange": "Orange", "ocean": "Ocean", "forest": "Forest",
+            "plum": "Plum", "graphite": "Graphite", "sand": "Sand",
+        }
+        for theme_id, name in presets.items():
+            with self.subTest(theme=theme_id):
+                palette = BUILTINS[theme_id]
+                self.assertIn(f'data-appearance-label="{theme_id}">{name}</span>'.encode(), settings.data)
+                self.assertEqual(contrast_issues(palette), [])
+                soft_panel = blend(palette["panel"], palette["text"], .05)
+                for key in ("text", "muted", "link", "accent"):
+                    self.assertGreaterEqual(contrast(palette[key], soft_panel), 4.5, key)
+                for key in ("border", "focus", "button", "button_end"):
+                    self.assertGreaterEqual(contrast(palette[key], soft_panel), 3, key)
+                applied = self.change("apply", theme_id)
+                self.assertEqual(applied.status_code, 200)
+                self.assertEqual(applied.json["contrast_fields"], [])
+                self.assertEqual(self.version()["appearance"]["palette"], palette)
+                self.assertEqual(load_local_palette(self.database), palette)
 
     def test_authorization_csrf_and_palette_validation(self):
         self.assertEqual(self.client.get("/admin/settings").status_code, 302)

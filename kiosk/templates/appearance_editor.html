@@ -17,7 +17,10 @@
     <noscript><p class="form-error">{{ t("appearance.javascript") }}</p></noscript>
     <script type="application/json" data-appearance-config>{{ appearance_editor | tojson }}</script>
     <div hidden>
-        {% for key in ["classic", "dark", "copy", "duplicate", "copy_suffix", "draft", "discard_question",
+        {% for theme in appearance_editor.themes if theme.builtin %}
+        <span data-appearance-label="{{ theme.id }}">{{ t('appearance.' ~ theme.id) }}</span>
+        {% endfor %}
+        {% for key in ["builtin_themes", "custom_themes", "copy", "duplicate", "copy_suffix", "draft", "discard_question",
                         "delete_question", "saved", "applied", "deleted", "working", "network_error", "sign_in",
                         "invalid", "invalid_name", "duplicate_name", "missing", "builtin_locked", "limit",
                         "contrast_warning", "pending_active", "active_option", "background", "background_end", "accent",
