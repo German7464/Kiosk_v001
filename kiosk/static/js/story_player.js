@@ -158,56 +158,6 @@ function createStorySound(audio, url, clip, clock, total, onState, onError) {
     };
 }
 
-function createStoryAudioRange(audio, clip, replay) {
-    let timer;
-    let finished = false;
-    const start = clip.start / 1000;
-    const stop = clip.end / 1000;
-
-    function seekToStart() {
-        audio.currentTime = start;
-    }
-
-    function cancel() {
-        window.clearTimeout(timer);
-    }
-
-    function update() {
-        cancel();
-        if (audio.paused || audio.seeking || finished) return;
-        const end = Number.isFinite(audio.duration) ? Math.min(stop, audio.duration) : stop;
-        if (audio.currentTime >= end) {
-            endRange();
-        } else {
-            timer = window.setTimeout(update, Math.max(25, (end - audio.currentTime) * 1000 / (audio.playbackRate || 1)));
-        }
-    }
-
-    function endRange() {
-        if (finished) return;
-        cancel();
-        if (clip.loop) {
-            seekToStart();
-            if (audio.paused) replay?.();
-            else update();
-        } else {
-            finished = true;
-            audio.pause();
-        }
-    }
-
-    const events = { playing: update, timeupdate: update, seeked: update, waiting: cancel, pause: cancel, ended: endRange };
-    for (const [name, handler] of Object.entries(events)) audio.addEventListener(name, handler);
-    seekToStart();
-    return {
-        finished: () => finished,
-        destroy() {
-            cancel();
-            for (const [name, handler] of Object.entries(events)) audio.removeEventListener(name, handler);
-        },
-    };
-}
-
 function mountStory(container, playlist, labels, {
     onEnd, onSlide, onError, manual = false, showPosition = true, showSoundButton = true,
     fill = false, externalSound, preparedFrame,

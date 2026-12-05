@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-06 | Story waveform editing
+
+- Moved MP3 upload, the source waveform, excerpt trimming and repetition into the story timeline. Photos can move as one row over the source, with automatic excerpt bounds or a fixed manual length.
+- Drew each repeat through the last photo and marked silent sections. Saved legacy excerpts, repeats and delayed starts retain their playback.
+
 ## 2026-12-05 | Story timeline
 
 - Added one mobile-friendly timeline for story photos and the soundtrack, with frame ordering, ripple duration edits, a playhead and joint preview.

@@ -133,7 +133,7 @@ def normalized_frame(frame, allowed_sources):
             "duration": whole_number(frame.get("duration"), 1000, 60000), "caption": caption.strip()}
 
 
-def normalized_audio(audio, allowed_sources):
+def normalized_audio(audio, allowed_sources, story_duration):
     if audio is None:
         return None
     if not isinstance(audio, dict) or not isinstance(audio.get("source"), str) or audio["source"] not in allowed_sources:
@@ -144,12 +144,18 @@ def normalized_audio(audio, allowed_sources):
     offset = audio.get("offset", 0)
     if type(loop) is not bool or type(start) is not int or type(offset) is not int or not 0 <= offset <= 1200000:
         raise DraftError("audio_range")
+    fit = audio.get("fit", False)
+    if type(fit) is not bool or (fit and (offset or not duration or not 0 <= start < duration)):
+        raise DraftError("audio_range")
+    if fit:
+        end = min(duration, start + max(1, story_duration))
     if end is None:
         if audio["source"] != "saved" or start != 0 or not loop:
             raise DraftError("audio_range")
     elif type(end) is not int or not duration or not 0 <= start < end <= duration:
         raise DraftError("audio_range")
-    return {"source": audio["source"], **profile, "start": start, "end": end, "loop": loop, "offset": offset}
+    return {"source": audio["source"], **profile, "start": start, "end": end, "loop": loop, "offset": offset,
+            **({"fit": True} if fit else {})}
 
 
 def normalized_state(data, photo_sources, audio_sources):
@@ -163,7 +169,7 @@ def normalized_state(data, photo_sources, audio_sources):
     frames = [normalized_frame(frame, photo_sources) for frame in frames]
     if len({frame["source"] for frame in frames}) != len(frames):
         raise DraftError()
-    audio = normalized_audio(data.get("audio"), audio_sources)
+    audio = normalized_audio(data.get("audio"), audio_sources, sum(frame["duration"] for frame in frames))
     if mode == "post" and (len(frames) > 1 or audio or any(frame["caption"] or frame["duration"] != 5000 for frame in frames)):
         raise DraftError()
     return {"mode": mode, "screens": screens, "text": text.strip(), "sort": whole_number(data.get("sort"), -2147483648, 2147483647),
@@ -201,8 +207,12 @@ def store_draft(database, owner, post_id, revision, base_version, data, upload, 
                     except InvalidStoryAudio as error:
                         raise DraftError("invalid_audio") from error
                     audio[name] = profile
-                    data["audio"] = {"source": name, "start": 0, "end": profile["duration"], "loop": False,
-                                     "offset": track.get("offset", 0) if track else 0}
+                    requested = data.get("audio")
+                    align = isinstance(requested, dict) and requested.get("source") == "upload" and requested.get("fit") is True
+                    data["audio"] = {"source": name, "start": 0, "end": profile["duration"],
+                                     "loop": track["loop"] if align and track else False,
+                                     "offset": track.get("offset", 0) if track and not align else 0,
+                                     **({"fit": True} if align else {})}
                 elif isinstance(data.get("frames"), list) and len(data["frames"]) <= MAX_STORY_PHOTOS:
                     references = [frame for frame in data["frames"]
                                   if isinstance(frame, dict) and frame.get("source") == "upload"]
@@ -295,6 +305,8 @@ def playback_clip(audio):
     clip = {key: audio[key] for key in ("start", "end", "loop")}
     if audio.get("offset"):
         clip["offset"] = audio["offset"]
+    if audio.get("fit"):
+        clip["fit"] = True
     return clip
 
 

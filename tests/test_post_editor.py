@@ -73,6 +73,43 @@ class PostEditorTests(unittest.TestCase):
     def snapshot(self, screen=None):
         return self.client.get("/api/display" + (f"?screen={screen}" if screen else "")).json
 
+    def test_waveform_placement_follows_photos_until_manually_trimmed(self):
+        state = self.state()
+        state["mode"] = "story"
+        state = self.add_photo(self.add_photo(state))
+        state["audio"] = {"source": "upload", "fit": True}
+        upload = self.save(state, media=mp3(3800), target="audio")
+        self.assertEqual(upload.status_code, 200)
+        state = upload.json
+        self.assertEqual(state["audio"]["end"], 10000)
+        state["audio"]["start"] = 70000
+        state = self.save(state).json
+        self.assertEqual(state["audio"]["end"], 80000)
+        state["frames"][0]["duration"] = 6000
+        draft = self.save(state)
+        self.assertEqual(draft.json["audio"]["end"], 81000)
+        self.assertEqual(self.state(), draft.json)
+        self.assertEqual(self.publish(draft.json).status_code, 200)
+        for screen in ("kiosk", "tv"):
+            self.assertEqual(self.snapshot(screen)["events"][0]["story_audio_clip"],
+                             {"start": 70000, "end": 81000, "loop": False, "fit": True})
+
+        state = self.state(1)
+        state["frames"][1]["duration"] = 44000
+        state["audio"].update(fit=False, start=65000, end=95000, loop=True)
+        draft = self.save(state, 1)
+        self.assertEqual(draft.status_code, 200)
+        self.assertEqual(self.publish(draft.json, 1).json["url"], "/admin/posts/1/edit")
+        reopened = self.state(1)
+        self.assertEqual(sum(frame["duration"] for frame in reopened["frames"]), 50000)
+        self.assertEqual(self.snapshot("tv")["events"][0]["story_audio_clip"],
+                         {"start": 65000, "end": 95000, "loop": True})
+        reopened["audio"] = {"source": "upload", "fit": True}
+        replacement = self.save(reopened, 1, mp3(400), "audio")
+        self.assertEqual(replacement.status_code, 200)
+        self.assertTrue(replacement.json["audio"]["loop"])
+        self.assertEqual(replacement.json["audio"]["end"], replacement.json["audio"]["duration"])
+
     def test_existing_post_keeps_editable_crop_and_camera_orientation(self):
         camera = Image.new("RGB", (160, 100), "navy")
         camera.paste("yellow", (80, 50, 160, 100))

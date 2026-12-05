@@ -49,23 +49,32 @@
                             <div class="timeline-labels">
                                 <label><span class="timeline-visually-hidden">{{ t("editor.scale") }}</span>
                                     <select data-time-scale title="{{ t('editor.scale') }}">
+                                        <option value=".006">⅛×</option>
                                         <option value=".016">−</option>
                                         <option value=".048" selected>1×</option>
                                         <option value=".096">2×</option>
                                     </select>
                                 </label>
                                 <div><button class="secondary" type="button" data-add-photos aria-label="{{ t('story.add_photos') }}" title="{{ t('story.add_photos') }}">▧ +</button><span>{{ t("editor.photo") }}</span></div>
-                                <div><button class="secondary" type="button" data-select-audio aria-label="{{ t('editor.music') }}" title="{{ t('editor.music') }}">♫</button><span>{{ t("editor.music") }}</span></div>
+                                <div><button class="secondary" type="button" data-select-audio aria-controls="story-music-settings" aria-label="{{ t('editor.music') }}" title="{{ t('editor.music') }}">♫</button><span>{{ t("editor.music") }}</span></div>
                             </div>
                             <div class="timeline-scroll" data-timeline-scroll tabindex="0" aria-label="{{ t('editor.timeline') }}">
                                 <div class="timeline-board" data-timeline-board>
                                     <div class="timeline-ruler" data-timeline-ruler aria-hidden="true"></div>
-                                    <ol class="timeline-photos" data-story-photos-list aria-label="{{ t('editor.frames') }}"></ol>
+                                    <div class="timeline-photo-lane">
+                                        <ol class="timeline-photos" data-story-photos-list aria-label="{{ t('editor.frames') }}"></ol>
+                                        <button class="timeline-row-grip" type="button" data-drag-row title="{{ t('editor.move_photo_row') }}" aria-label="{{ t('editor.move_photo_row') }}" hidden>↔</button>
+                                    </div>
                                     <div class="timeline-audio">
-                                        <button class="timeline-track" type="button" data-audio-block hidden>
-                                            <span data-audio-name></span><span class="timeline-overflow" data-audio-overflow></span>
-                                        </button>
-                                        <span class="timeline-repeat" data-audio-repeat hidden></span>
+                                        <button class="secondary timeline-add-audio" type="button" data-add-audio>{{ t("editor.add_mp3") }}</button>
+                                        <div class="timeline-wave" data-audio-block hidden>
+                                            <canvas aria-hidden="true" data-waveform></canvas>
+                                            <span class="timeline-quiet" data-audio-quiet hidden></span>
+                                            <span class="timeline-clip" data-audio-clip hidden></span>
+                                            <span class="timeline-quiet" data-audio-tail hidden></span>
+                                            <div data-audio-repeats aria-hidden="true"></div>
+                                        </div>
+                                        <button class="timeline-trim" type="button" data-trim-end aria-label="{{ t('editor.trim_audio_end') }}" title="{{ t('editor.trim_audio_end') }}" hidden>┃</button>
                                     </div>
                                     <span class="timeline-end" data-timeline-end aria-hidden="true"></span>
                                     <span class="timeline-insertion" data-timeline-insertion hidden aria-hidden="true"></span>
@@ -73,6 +82,16 @@
                                 </div>
                             </div>
                         </div>
+                        <div class="timeline-details" data-audio-details hidden>
+                            <label data-row-start-label>{{ t("editor.photo_row_time") }} <input type="number" step=".001" inputmode="decimal" data-row-start></label>
+                            <span data-audio-summary></span>
+                        </div>
+                        <div id="story-music-settings" class="timeline-music-settings publication-actions" data-audio-editor hidden aria-label="{{ t('editor.music') }}">
+                            <button type="button" class="secondary" data-pick-audio>{{ t("editor.replace_music") }}</button>
+                            <button type="button" class="secondary" data-remove-audio>{{ t("editor.remove_music") }}</button>
+                            <label class="publication-check"><input type="checkbox" data-loop-audio>{{ t("editor.loop") }}</label>
+                        </div>
+                        <input type="file" accept=".mp3,audio/mpeg" data-audio-picker hidden>
                         <output class="timeline-warning" data-timeline-warning role="status" hidden></output>
                     </section>
                     <template data-story-row>
@@ -101,31 +120,6 @@
                             </div>
                         </div>
                     </div>
-                    <section class="publication-audio" data-audio-editor hidden aria-label="{{ t('editor.music') }}">
-                        <h2>{{ t("editor.music") }}</h2>
-                        <div class="publication-actions">
-                            <button type="button" class="secondary" data-pick-audio>{{ t("story.add_audio") }}</button>
-                            <button type="button" class="secondary" data-remove-audio hidden>{{ t("story.remove_audio") }}</button>
-                        </div>
-                        <input type="file" accept=".mp3,audio/mpeg" data-audio-picker hidden>
-                        <div data-trim-controls hidden>
-                            <label>{{ t("editor.story_offset") }}<input type="number" min="0" max="1200" step=".001" inputmode="decimal" data-time-offset></label>
-                            <p>{{ t("editor.source_mp3") }}</p>
-                            <div class="publication-wave">
-                                <canvas data-waveform aria-hidden="true"></canvas>
-                                <div data-wave-selection aria-hidden="true"></div>
-                                <button type="button" data-wave-handle="start" aria-label="{{ t('editor.from') }}">◀</button>
-                                <button type="button" data-wave-handle="end" aria-label="{{ t('editor.to') }}">▶</button>
-                            </div>
-                            <div class="publication-range">
-                                <label>{{ t("editor.from") }}<input type="number" min="0" step=".001" inputmode="decimal" data-time-start></label>
-                                <label>{{ t("editor.to") }}<input type="number" min="0" step=".001" inputmode="decimal" data-time-end></label>
-                            </div>
-                            <label class="publication-check"><input type="checkbox" data-loop-audio>{{ t("editor.loop") }}</label>
-                            <button type="button" class="secondary" data-listen>{{ t("editor.listen") }}</button>
-                            <output data-audio-status role="status"></output>
-                        </div>
-                    </section>
                 </section>
             </section>
             <section class="publication-details">
@@ -204,10 +198,10 @@
     fileLimit=t("security.upload_limit"),
     confirmDiscard=t("editor.confirm_discard"), confirmMode=t("editor.confirm_mode"),
     frames=t("editor.frames"),
-    replacedAudio=t("story.replace_audio"), addAudio=t("story.add_audio"),
-    listen=t("editor.listen"), stop=t("editor.stop_audio"), unavailable=t("editor.audio_unavailable"),
+    addAudio=t("editor.add_mp3"), unavailable=t("editor.audio_unavailable"),
     unknown=t("editor.duration_unknown"), audio_outside=t("editor.audio_outside"),
-    audio_clipped=t("editor.audio_clipped"), music=t("editor.music"), repeat=t("editor.loop"),
+    audio_clipped=t("editor.audio_clipped"),
+    excerpt=t("editor.music_excerpt"), waveLoading=t("editor.wave_loading"), silence=t("editor.silence"),
     selectMusic=t("editor.edit_music"), play=t("editor.play_story"), pause=t("editor.pause_story")
 )|tojson }}</script>
 {% endblock %}

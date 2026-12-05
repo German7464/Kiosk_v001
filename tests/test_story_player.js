@@ -249,6 +249,17 @@ function harness(screen) {
     }
     return {
         advance, audio, elements, windowEvents, errors, pointer, infoValues,
+        seekSound(clip, duration, position) {
+            return vm.runInContext(`(() => {
+                const clock = createStoryClock(${duration});
+                clock.seek(${position});
+                const media = document.createElement("audio");
+                const player = createStorySound(media, "sound.mp3", ${JSON.stringify(clip)}, clock, ${duration});
+                clock.play();
+                player.seek();
+                return media;
+            })()`, ctx);
+        },
         clipboard() { return clipboard; },
         view() { return activeView; },
         key(key) { windowEvents.get("keydown")({ key, target: scroll, preventDefault() {} }); },
@@ -723,7 +734,47 @@ async function testSoundtrackTimeline() {
     console.log("Shifted soundtrack, silent lead-in, timeline pause, short excerpt, TV caption and restart passed.");
 }
 
-testStories().then(testFeedInputsAndInformation).then(testTvReading).then(testEditedStory).then(testSoundtrackTimeline).catch(error => {
+function testFiftySecondSoundtrack() {
+    const clip = { start: 70000, end: 100000, loop: true };
+    const sequence = {
+        ...story, short_description: "",
+        story_slides: Array.from({ length: 10 }, (_, index) => ({ image_tv: `photo-${index}`, duration_ms: 5000 })),
+        story_audio_clip: clip,
+    };
+    for (const loop of [true, false]) {
+        const tv = harness("tv");
+        tv.allowAudio();
+        tv.apply([{ ...sequence, story_audio_clip: { ...clip, loop } }, regular]);
+        const sound = tv.audio[0];
+        sound.duration = 180;
+        assert.equal(sound.currentTime, 70);
+        tv.advance(29999);
+        assert.equal(tv.view().slide, 6);
+        assert.equal(sound.paused, false);
+        tv.advance(1);
+        assert.equal(tv.view().slide, 7);
+        assert.equal(sound.paused, !loop);
+        if (loop) assert.equal(sound.currentTime, 70);
+        tv.advance(19999);
+        assert.equal(tv.view().slide, 10);
+        assert.equal(sound.paused, !loop);
+        tv.advance(1);
+        assert.equal(sound.paused, true);
+        assert.equal(tv.view().post, regular.id);
+    }
+    const preview = harness("kiosk");
+    preview.allowAudio();
+    const repeated = preview.seekSound(clip, 50000, 38000);
+    assert.equal(repeated.currentTime, 78);
+    assert.equal(repeated.paused, false);
+    const silent = preview.seekSound({ ...clip, loop: false }, 50000, 38000);
+    assert.equal(silent.paused, true);
+    preview.advance(12000);
+    assert.equal(repeated.paused, true);
+    console.log("Ten-frame soundtrack, exact repeat boundary, partial repeat, direct seek and trailing silence passed.");
+}
+
+testStories().then(testFeedInputsAndInformation).then(testTvReading).then(testEditedStory).then(testSoundtrackTimeline).then(testFiftySecondSoundtrack).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

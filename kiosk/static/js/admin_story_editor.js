@@ -23,6 +23,7 @@ function setupStoryEditor(form) {
     const publishSpinner = find("[data-publish-spinner]");
     const audioRoot = find("[data-audio-editor]");
     const audioPicker = find("[data-audio-picker]");
+    const audioLoop = find("[data-loop-audio]");
     const csrf = document.querySelector('meta[name="csrf-token"]').content;
     const fullCrop = [0, 0, 1000, 1000];
     const frameDefaults = { rotation: 0, crop: fullCrop, caption: "", duration: 5000 };
@@ -130,7 +131,7 @@ function setupStoryEditor(form) {
         const frame = state.frames[selected];
         const story = state.mode === "story";
         frameSettings.hidden = !frame || (story && panel !== "frame");
-        audioRoot.hidden = !story || panel !== "audio";
+        audioRoot.hidden = !story || !state.audio || panel !== "audio";
         find("[data-frame-options]").hidden = !story;
         const sortable = story && state.frames.length > 1;
         find("[data-move='-1']").hidden = find("[data-move='1']").hidden = !sortable;
@@ -183,7 +184,6 @@ function setupStoryEditor(form) {
     function select(index, focus = false, seek = true) {
         selected = index;
         panel = "frame";
-        audio.stop();
         refreshSelected();
         if (seek) timeline.select(index, focus);
         else timeline.highlight(index, false);
@@ -203,7 +203,7 @@ function setupStoryEditor(form) {
         refreshSelected();
         timeline.render(state, selected, imageFor);
         timeline.highlight(selected, panel === "audio");
-        audio.update(state.audio);
+        syncAudioSettings();
     }
 
     function move(from, to, focus = false) {
@@ -223,10 +223,20 @@ function setupStoryEditor(form) {
         markChanged();
     }
 
+    function syncAudioSettings() {
+        audioLoop.checked = Boolean(state.audio?.loop);
+        audioLoop.disabled = !state.audio?.duration;
+    }
+
     function setAudio(track) {
         state.audio = track;
+        if (!track) {
+            panel = "frame";
+            refreshSelected();
+            timeline.highlight(selected, false);
+        }
         timeline.refreshTrack(track);
-        audio.update(track);
+        syncAudioSettings();
         markChanged();
     }
 
@@ -235,14 +245,12 @@ function setupStoryEditor(form) {
         selectFrame: select,
         moveFrame: move,
         setDuration,
-        setAudioOffset(offset) { setAudio({ ...state.audio, offset }); },
-        selectAudio() {
-            panel = "audio";
-            frameSettings.hidden = true;
-            audioRoot.hidden = false;
-            audio.update(state.audio);
+        setAudio,
+        pickAudio() { audioPicker.click(); },
+        selectAudio(open) {
+            panel = open ? "audio" : "frame";
+            refreshSelected();
         },
-        stopExcerpt() { audio.stop(); },
     });
 
     const crop = setupFrameCrop(document.querySelector("[data-crop-dialog]"), labels, (source, transform, rendered) => {
@@ -254,13 +262,10 @@ function setupStoryEditor(form) {
         refreshSelected();
         markChanged();
     });
-    const audio = setupAudioEditor(audioRoot, labels, setAudio, timeline.stop);
-
     async function uploadPending() {
         if (busy) return;
         busy = true;
         syncActions();
-        audio.stop();
         timeline.stop();
         try {
             clearTimeout(saveTimer);
@@ -276,7 +281,7 @@ function setupStoryEditor(form) {
                         const { duration, caption } = snapshot.frames[item.index];
                         snapshot.frames[item.index] = { ...frame, duration, caption };
                     }
-                }
+                } else snapshot.audio = { source: "upload", fit: true };
                 message(total > 1 ? `${labels.loading} ${total - pending.length + 1}/${total}` : labels.loading);
                 const result = await saveRequest(snapshot, item);
                 selected = item.kind === "photo" ? item.index ?? result.frames.length - 1 : selected;
@@ -323,7 +328,6 @@ function setupStoryEditor(form) {
         button.addEventListener("click", () => move(selected, selected + Number(button.dataset.move), true));
     }
     find("[data-edit-crop]").addEventListener("click", () => {
-        audio.stop();
         timeline.stop();
         crop(state.frames[selected]);
     });
@@ -331,7 +335,12 @@ function setupStoryEditor(form) {
     audioPicker.addEventListener("change", () => { queue(Array.from(audioPicker.files), "audio"); audioPicker.value = ""; });
     find("[data-remove-audio]").addEventListener("click", () => {
         setAudio(null);
-        find("[data-pick-audio]").focus();
+        find("[data-add-audio]").focus();
+    });
+    audioLoop.addEventListener("change", () => {
+        const { duration, end } = state.audio;
+        const loop = audioLoop.checked;
+        setAudio({ ...state.audio, end: end ?? (loop ? null : duration), loop });
     });
 
     form.elements.mode.value = state.mode;
@@ -398,7 +407,6 @@ function setupStoryEditor(form) {
             message(labels.publishing);
         }
         syncActions();
-        audio.stop();
         timeline.stop();
         try {
             await persist(true);
@@ -456,7 +464,7 @@ function setupStoryEditor(form) {
     window.addEventListener("beforeunload", (event) => {
         if (dirty || pending.length || inFlight) event.preventDefault();
     });
-    window.addEventListener("pagehide", () => { audio.stop(); timeline.stop(); });
+    window.addEventListener("pagehide", timeline.stop);
     const viewport = window.visualViewport;
     let viewportFrame;
     viewport?.addEventListener("resize", () => {

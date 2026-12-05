@@ -1,5 +1,11 @@
 # Technical Specification Progress
 
+## Story waveform editing - 2026-12-06
+
+- TZ 9.1–9.3 and 17. An MP3 loads directly into the audio lane. The photo row can move against the source waveform while retaining contiguous frames. The excerpt follows the row or keeps a manually trimmed duration, and individual repeats are visible through the last photo. The existing per-post JSON retains compatible source bounds, loop and delay. The optional `fit` flag preserves automatic length.
+- The 40 requested Python tests and both display Node suites passed. Chrome on Windows and mobile emulation covered MP3 upload, row placement at 1:10, frame resize, joint playback, draft previews, publication and reopen, and the 50-second example with a 30-second source passage, a 20-second repeat or silence, and seeking inside the repeat.
+- The copied installed stories 6 and 1 retained their historical full loop and saved repeating excerpt through a caption edit and publication. Browser checks of the isolated demo's delayed story 3 retained its playback on a caption edit and its ID after audio replacement and removal. The installed SQLite file kept its original SHA-256. Samsung SM-A307FN was absent from ADB, so physical phone input and physical display checks remain pending.
+
 ## Story timeline - 2026-12-05
 
 - TZ 9.1–9.3 and 17. The local story editor now has two aligned tracks, photo reordering and ripple resizing, a movable MP3 excerpt, and synchronized scrubbing and playback. The existing per-post JSON stores the optional sound offset in milliseconds. The local editor, authenticated preview and public screens share the soundtrack timing rules.

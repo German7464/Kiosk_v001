@@ -6,9 +6,15 @@ function setupStoryTimeline(root, labels, actions) {
     const photos = find("[data-story-photos-list]");
     const template = root.parentElement.querySelector("[data-story-row]");
     const block = find("[data-audio-block]");
-    const name = find("[data-audio-name]");
-    const overflow = find("[data-audio-overflow]");
-    const repeat = find("[data-audio-repeat]");
+    const addAudio = find("[data-add-audio]");
+    const musicButton = find("[data-select-audio]");
+    const rowGrip = find("[data-drag-row]");
+    const trimHandle = find("[data-trim-end]");
+    const rowField = find("[data-row-start]");
+    const clip = find("[data-audio-clip]");
+    const repeats = find("[data-audio-repeats]");
+    const quiet = find("[data-audio-quiet]");
+    const tail = find("[data-audio-tail]");
     const end = find("[data-timeline-end]");
     const insert = find("[data-timeline-insertion]");
     const playhead = find("[data-timeline-playhead]");
@@ -22,6 +28,11 @@ function setupStoryTimeline(root, labels, actions) {
     const second = 1000;
     let frames = [];
     let track;
+    let playbackClip;
+    let rowStart = 0;
+    let origin = 0;
+    let playbackIssue = false;
+    const wave = setupAudioWaveform(find("[data-waveform]"), updateWarning);
     let selected = 0;
     let musicSelected = false;
     let time = 0;
@@ -31,18 +42,17 @@ function setupStoryTimeline(root, labels, actions) {
     let soundtrack;
     let animation;
     let gesture;
-    let lastDrag = -Infinity;
 
     function format(value, precise = false) {
-        const duration = Math.max(0, Math.round(value));
+        const duration = Math.round(Math.abs(value));
         const minutes = Math.floor(duration / 60000);
         const seconds = String(Math.floor(duration / second) % 60).padStart(2, "0");
         const fraction = precise && duration % second ? "." + String(duration % second).padStart(3, "0").replace(/0+$/, "") : "";
-        return `${minutes}:${seconds}${fraction}`;
+        return `${value < 0 ? "−" : ""}${minutes}:${seconds}${fraction}`;
     }
 
     function horizontalPosition(element, value) {
-        element.style.left = `${value * pixels}px`;
+        element.style.left = `${(value - origin) * pixels}px`;
     }
 
     function markCursor(value, follow = false) {
@@ -54,8 +64,8 @@ function setupStoryTimeline(root, labels, actions) {
             timeLabel.textContent = summary;
             cursor.setAttribute("aria-valuetext", summary);
         }
-        horizontalPosition(playhead, time);
-        const x = time * pixels;
+        horizontalPosition(playhead, rowStart + time);
+        const x = (rowStart + time - origin) * pixels;
         if (follow && (x < scroll.scrollLeft || x > scroll.scrollLeft + scroll.clientWidth - 12)) {
             scroll.scrollLeft = Math.max(0, x - Math.min(42, scroll.clientWidth / 3));
         }
@@ -68,6 +78,10 @@ function setupStoryTimeline(root, labels, actions) {
         soundtrack = null;
         clock = null;
         play.textContent = labels.play;
+        if (playbackIssue) {
+            playbackIssue = false;
+            updateWarning();
+        }
     }
 
     function tick() {
@@ -79,12 +93,12 @@ function setupStoryTimeline(root, labels, actions) {
     function start() {
         if (!timeline.total) return;
         stop();
-        actions.stopExcerpt();
         clock = createStoryClock(timeline.total);
         clock.seek(time >= timeline.total ? 0 : time);
         if (track) {
-            soundtrack = createStorySound(new Audio(), track.url, track, clock, timeline.total, (blocked) => {
-                if (blocked) warningText(labels.unavailable);
+            soundtrack = createStorySound(new Audio(), track.url, playbackClip, clock, timeline.total, (blocked) => {
+                playbackIssue = blocked;
+                updateWarning();
             });
         }
         play.textContent = labels.pause;
@@ -93,20 +107,28 @@ function setupStoryTimeline(root, labels, actions) {
         tick();
     }
 
-    function warningText(message) {
-        warning.textContent = message;
+    function updateWarning() {
+        let message = "";
+        if (track) {
+            if (timeline.total && track.offset >= timeline.total) message = labels.audio_outside;
+            else if (playbackIssue || wave.status() === "failed") message = track.duration ? labels.unavailable : labels.unknown;
+            else if (wave.status() === "loading") message = labels.waveLoading;
+            else if (timeline.total && playbackClip?.end > rowStart + timeline.total) message = labels.audio_clipped;
+        }
+        if (warning.textContent !== message) warning.textContent = message;
         warning.hidden = !message;
     }
 
     function drawRuler() {
-        const step = (pixels < .03 ? 5 : pixels < .08 ? 2 : 1) * second;
-        const first = Math.max(0, Math.floor(scroll.scrollLeft / (step * pixels)) - 1);
-        const last = Math.ceil((scroll.scrollLeft + scroll.clientWidth) / (step * pixels));
-        const range = `${pixels}/${first}/${last}`;
+        const step = (pixels < .01 ? 10 : pixels < .03 ? 5 : pixels < .08 ? 2 : 1) * second;
+        const first = Math.max(Math.floor(origin / step), Math.floor((scroll.scrollLeft / pixels + origin) / step) - 1);
+        const last = Math.ceil(((scroll.scrollLeft + scroll.clientWidth) / pixels + origin) / step);
+        const range = `${pixels}/${origin}/${first}/${last}`;
         if (ruler.dataset.range === range) return;
         ruler.dataset.range = range;
         const ticks = document.createDocumentFragment();
         for (let index = first; index <= last; index++) {
+            if (index * step < origin) continue;
             const tick = document.createElement("span");
             tick.textContent = format(index * step);
             horizontalPosition(tick, index * step);
@@ -115,42 +137,123 @@ function setupStoryTimeline(root, labels, actions) {
         ruler.replaceChildren(ticks);
     }
 
+    function fittedEnd(start) {
+        return Math.min(track.duration, start + Math.max(1, timeline.total));
+    }
+
+    function span(element, from, to) {
+        element.hidden = to <= from;
+        horizontalPosition(element, from);
+        element.style.width = `${Math.max(0, to - from) * pixels}px`;
+    }
+
+    function drawRepeats() {
+        const from = playbackClip?.end ?? track?.duration;
+        const length = from - playbackClip?.start;
+        const to = rowStart + timeline.total;
+        if (!playbackClip?.loop || !(length > 0) || from >= to) {
+            repeats.replaceChildren();
+            repeats.classList.remove("timeline-repeat-pattern");
+            return;
+        }
+        const small = length * pixels < 4;
+        const left = pointAt(scroll.scrollLeft);
+        const right = pointAt(scroll.scrollLeft + scroll.clientWidth);
+        const first = Math.max(0, Math.floor((left - from) / length));
+        const count = Math.ceil((Math.min(right, to) - from) / length);
+        repeats.classList.toggle("timeline-repeat-pattern", small);
+        if (small) {
+            span(repeats, from, to);
+            repeats.style.setProperty("--repeat-step", `${Math.max(1, length * pixels)}px`);
+            repeats.replaceChildren();
+            return;
+        }
+        repeats.hidden = false;
+        repeats.style.left = "0";
+        repeats.style.width = "100%";
+        const nodes = document.createDocumentFragment();
+        for (let index = first; index < count; index++) {
+            const start = from + index * length;
+            const node = document.createElement("span");
+            node.className = "timeline-repeat";
+            node.dataset.repeat = index + 2;
+            span(node, start, Math.min(start + length, to));
+            node.textContent = `↻ ${index + 2}`;
+            nodes.append(node);
+        }
+        repeats.replaceChildren(nodes);
+    }
+
+    function drawVisible() {
+        drawRuler();
+        if (!track) return;
+        wave.draw(scroll.scrollLeft, scroll.clientWidth, pixels, origin);
+        drawRepeats();
+    }
+
+    function projectClip() {
+        if (!track) return null;
+        const start = gesture?.kind === "row" ? gesture.value : track.start;
+        const end = gesture?.kind === "trim" ? gesture.value
+            : track.fit && track.duration ? fittedEnd(start)
+            : track.end == null ? null : track.end + start - track.start;
+        return { ...track, start, end };
+    }
+
+    function trimLimit() {
+        return Math.min(track.duration, rowStart + timeline.total);
+    }
+
+    function rowLimit() {
+        const length = track.fit ? 1 : (track.end ?? track.duration) - track.start;
+        return Math.max(0, track.duration - length);
+    }
+
     function layout() {
         timeline = storyTimeline(frames, (frame) => frame === gesture?.frame && gesture.kind === "resize"
             ? gesture.value : frame.duration);
-        const offset = gesture?.kind === "audio" ? gesture.value : track?.offset || 0;
-        const length = track ? (track.end ?? track.duration ?? (track.start + timeline.total)) - track.start : 0;
-        const audioEnd = offset + length;
-        const visibleEnd = Math.max(0, Math.min(length, timeline.total - offset));
-        const width = Math.max(timeline.total, audioEnd, track ? offset + second : 0, second) * pixels + 12;
+        playbackClip = projectClip();
+        origin = -(track?.offset || 0);
+        rowStart = (playbackClip?.start || 0) + origin;
+        const rowEnd = rowStart + timeline.total;
+        const sourceEnd = playbackClip?.end ?? track?.duration ?? rowEnd;
+        const width = (Math.max(rowEnd, track?.duration || 0, sourceEnd, second) - origin) * pixels + 12;
         board.style.width = `${width}px`;
-        drawRuler();
+        horizontalPosition(photos, rowStart);
+        horizontalPosition(rowGrip, rowStart);
         for (const [index, row] of Array.from(photos.children).entries()) {
             const length = (timeline.starts[index + 1] ?? timeline.total) - timeline.starts[index];
             row.style.width = `${pixels * length}px`;
-            row.title = `${format(timeline.starts[index], true)} · ${format(length, true)}`;
+            row.title = `${format(rowStart + timeline.starts[index], true)} · ${format(length, true)}`;
         }
         block.hidden = !track;
-        repeat.hidden = !track?.loop || audioEnd >= timeline.total;
-        horizontalPosition(end, timeline.total);
+        addAudio.hidden = Boolean(track);
+        musicButton.setAttribute("aria-label", track ? labels.selectMusic : labels.addAudio);
+        const canMove = Boolean(track?.duration && timeline.total);
+        rowGrip.hidden = find("[data-row-start-label]").hidden = !canMove;
+        find("[data-audio-details]").hidden = !track;
+        trimHandle.hidden = !canMove || trimLimit() <= track.start || !timeline.total;
+        horizontalPosition(end, rowEnd);
         if (track) {
-            horizontalPosition(block, offset);
-            block.style.width = `${Math.max(4, length * pixels)}px`;
-            name.textContent = track.loop ? `♪ ${labels.music} ↻` : `♪ ${labels.music}`;
-            const label = `${labels.selectMusic} · ${format(offset, true)}`;
-            block.title = label;
-            block.setAttribute("aria-label", label);
-            overflow.hidden = visibleEnd >= length;
-            horizontalPosition(overflow, visibleEnd);
-            horizontalPosition(repeat, audioEnd);
-            repeat.style.width = `${Math.max(0, timeline.total - audioEnd) * pixels}px`;
-            repeat.textContent = "↻";
-            repeat.title = labels.repeat;
+            if (canMove) {
+                rowField.min = origin / second;
+                rowField.max = Math.max(rowStart, rowLimit() + origin) / second;
+                rowField.value = rowStart / second;
+            }
+            const start = playbackClip.start;
+            span(quiet, rowStart, Math.min(rowEnd, start));
+            span(clip, start, Math.max(start, sourceEnd));
+            clip.classList.toggle("timeline-clip-outside", start >= rowEnd);
+            span(tail, sourceEnd, playbackClip.loop ? sourceEnd : rowEnd);
+            quiet.textContent = tail.textContent = labels.silence;
+            horizontalPosition(trimHandle, sourceEnd);
+            const summary = sourceEnd > start ? `${labels.excerpt} ${format(start, true)}–${format(sourceEnd, true)} · ${format(sourceEnd - start, true)}` : "";
+            find("[data-audio-summary]").textContent = summary;
         }
-        warningText(!track ? "" : offset >= timeline.total ? labels.audio_outside
-            : visibleEnd < length ? labels.audio_clipped : "");
+        updateWarning();
         cursor.max = timeline.total;
         cursor.disabled = restart.disabled = play.disabled = !timeline.total;
+        drawVisible();
         markCursor(time);
     }
 
@@ -160,8 +263,8 @@ function setupStoryTimeline(root, labels, actions) {
         for (const [position, row] of Array.from(photos.children).entries()) {
             row.querySelector("[data-select-frame]").setAttribute("aria-pressed", String(!music && position === index));
         }
-        block.setAttribute("aria-pressed", String(music));
-        find("[data-select-audio]").setAttribute("aria-pressed", String(music));
+        block.classList.toggle("timeline-wave-selected", music);
+        musicButton.setAttribute("aria-expanded", String(music));
     }
 
     function select(index, focus = false) {
@@ -173,39 +276,49 @@ function setupStoryTimeline(root, labels, actions) {
 
     function scrub(value) {
         stop();
-        actions.stopExcerpt();
         markCursor(value, true);
         if (!musicSelected && frames.length) actions.selectFrame(timeline.indexAt(time), false, false);
     }
 
     function chooseMusic() {
+        if (!track) { actions.pickAudio(); return; }
         stop();
-        highlight(selected, true);
-        actions.selectAudio();
+        highlight(selected, !musicSelected);
+        actions.selectAudio(musicSelected);
+        markCursor(time);
+    }
+
+    function pointAt(x) {
+        return x / pixels + origin;
     }
 
     function point(clientX) {
-        return (clientX - board.getBoundingClientRect().left) / pixels;
-    }
-
-    function snapped(value) {
-        const target = timeline.starts.find((start) => Math.abs(start - value) * pixels <= 11);
-        return target ?? value;
+        return pointAt(clientX - board.getBoundingClientRect().left);
     }
 
     function startGesture(event, kind, index) {
         stop();
-        actions.stopExcerpt();
         const frame = frames[index];
-        const original = kind === "audio" ? track.offset : frame.duration;
+        const original = kind === "row" ? track.start : kind === "trim" ? playbackClip.end ?? track.duration : frame.duration;
         gesture = { kind, index, frame, original, value: original, origin: point(event.clientX), clientX: event.clientX, to: index };
-        if (kind === "audio") {
-            highlight(selected, true);
-            actions.selectAudio();
-        } else {
+        if (frame) {
             actions.selectFrame(index, false, false);
             markCursor(timeline.starts[index]);
         }
+    }
+
+    function trimPosition(value) {
+        let snapped = Math.round(value / 100) * 100;
+        let closest = 6 / pixels;
+        for (const boundary of [...timeline.starts, timeline.total]) {
+            const position = rowStart + boundary;
+            const distance = Math.abs(position - value);
+            if (distance < closest) {
+                snapped = position;
+                closest = distance;
+            }
+        }
+        return limit(snapped, track.start + 1, trimLimit());
     }
 
     function moveGesture(clientX) {
@@ -217,31 +330,46 @@ function setupStoryTimeline(root, labels, actions) {
             const { index } = gesture;
             let target = index;
             for (const [step, start] of timeline.starts.entries()) {
-                if ((step < index && position < start + frames[step].duration / 2) ||
-                    (step > index && position > start + frames[step].duration / 2)) {
+                const center = rowStart + start + frames[step].duration / 2;
+                if ((step < index && position < center) || (step > index && position > center)) {
                     target = step;
                     if (step < index) break;
                 }
             }
             gesture.to = target;
             insert.hidden = target === index;
-            horizontalPosition(insert, timeline.starts[target + Number(target > index)] ?? timeline.total);
+            horizontalPosition(insert, rowStart + (timeline.starts[target + Number(target > index)] ?? timeline.total));
             return;
         }
-        if (gesture.kind === "resize") gesture.value = limit(Math.round((gesture.original + delta) / 100) * 100, 1000, 60000);
-        else gesture.value = limit(Math.round(snapped(gesture.original + delta)), 0, 1200000);
+        const value = gesture.original + delta;
+        if (gesture.kind === "resize") gesture.value = limit(Math.round(value / 100) * 100, 1000, 60000);
+        else if (gesture.kind === "row") gesture.value = limit(Math.round(value / 100) * 100, 0, rowLimit());
+        else gesture.value = trimPosition(value);
         layout();
+    }
+
+    function setStart(value) {
+        const start = limit(Math.round(value), 0, rowLimit());
+        const length = (track.end ?? track.duration) - track.start;
+        actions.setAudio({ ...track, start, end: track.fit ? fittedEnd(start) : start + length });
+        markCursor(time, true);
+    }
+
+    function setEnd(value) {
+        const end = limit(Math.round(value), track.start + 1, trimLimit());
+        const fit = !track.offset && end === track.start + timeline.total;
+        actions.setAudio({ ...track, end, fit });
     }
 
     function finish(apply) {
         if (!gesture) return;
         const { kind, index, to, original, value } = gesture;
         gesture = null;
-        lastDrag = performance.now();
         insert.hidden = true;
         if (apply && kind === "reorder" && to !== index) actions.moveFrame(index, to, true);
         else if (apply && kind === "resize" && value !== original) actions.setDuration(value);
-        else if (apply && kind === "audio" && value !== original) actions.setAudioOffset(value);
+        else if (apply && kind === "row" && value !== original) setStart(value);
+        else if (apply && kind === "trim" && value !== original) setEnd(value);
         else layout();
     }
 
@@ -251,49 +379,52 @@ function setupStoryTimeline(root, labels, actions) {
             move: (event) => moveGesture(event.clientX),
             end: () => finish(true),
         };
-        const interaction = interact(element);
+        const target = interact(element);
         const autoScroll = { container: scroll, margin: 30, speed: 420 };
-        if (kind === "resize") interaction.resizable({ edges: { right: "[data-resize-frame]" }, listeners, autoScroll });
-        else interaction.draggable({
-            allowFrom: kind === "reorder" ? "[data-drag-frame]" : null,
-            lockAxis: "x", listeners, autoScroll,
-            modifiers: kind === "audio" ? [interact.modifiers.snap({
-                range: 11,
-                targets: [(x, y) => {
-                    if (!gesture) return null;
-                    const left = board.getBoundingClientRect().left + window.scrollX;
-                    const delta = gesture.origin - gesture.original;
-                    return { x: left + (snapped((x - left) / pixels - delta) + delta) * pixels, y };
-                }],
-            })] : [],
+        if (kind === "resize") target.resizable({ edges: { right: "[data-resize-frame]" }, listeners, autoScroll });
+        else target.draggable({ lockAxis: "x", listeners, autoScroll });
+    }
+
+    function adjustByKey(element, getValue, change) {
+        element.addEventListener("keydown", (event) => {
+            if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+            event.preventDefault();
+            const delta = (event.key === "ArrowRight" ? 1 : -1) * (event.shiftKey ? second : 100);
+            change(getValue() + delta);
         });
     }
 
-    scroll.addEventListener("scroll", () => {
-        drawRuler();
-        if (gesture) moveGesture(gesture.clientX);
-    });
-    new ResizeObserver(drawRuler).observe(scroll);
+    scroll.addEventListener("scroll", () => { if (gesture) moveGesture(gesture.clientX); else drawVisible(); });
+    new ResizeObserver(drawVisible).observe(scroll);
     root.addEventListener("pointercancel", () => finish(false), true);
     root.closest("form").addEventListener("keydown", (event) => {
         if (event.key !== "Escape" || !gesture) return;
         interact.stop();
         finish(false);
     });
-    ruler.addEventListener("click", (event) => scrub(Math.round(point(event.clientX))));
+    ruler.addEventListener("click", (event) => scrub(Math.round(point(event.clientX) - rowStart)));
     cursor.addEventListener("input", () => scrub(cursor.valueAsNumber));
     play.addEventListener("click", () => { if (clock) stop(); else start(); });
     restart.addEventListener("click", () => { markCursor(0, true); start(); });
     scale.addEventListener("change", () => { pixels = Number(scale.value); layout(); markCursor(time, true); });
-    find("[data-select-audio]").addEventListener("click", chooseMusic);
-    block.addEventListener("click", () => { if (performance.now() - lastDrag >= 200) chooseMusic(); });
-    bind(block, "audio");
+    musicButton.addEventListener("click", chooseMusic);
+    block.addEventListener("click", chooseMusic);
+    addAudio.addEventListener("click", actions.pickAudio);
+    bind(rowGrip, "row");
+    bind(trimHandle, "trim");
+    adjustByKey(rowGrip, () => track.start, setStart);
+    adjustByKey(trimHandle, () => playbackClip.end ?? track.duration, setEnd);
+    rowField.addEventListener("change", () => {
+        if (Number.isFinite(rowField.valueAsNumber)) setStart(rowField.valueAsNumber * second - origin);
+        else layout();
+    });
 
     return {
         stop, select,
         refreshTrack(value) {
             stop();
             track = value;
+            wave.update(track);
             layout();
         },
         refreshDurations() { stop(); layout(); },
@@ -306,6 +437,7 @@ function setupStoryTimeline(root, labels, actions) {
             root.hidden = state.mode !== "story";
             frames = root.hidden ? [] : state.frames;
             track = root.hidden ? null : state.audio;
+            wave.update(track);
             for (const row of photos.children) {
                 interact(row).unset();
                 interact(row.querySelector("[data-drag-frame]")).unset();
