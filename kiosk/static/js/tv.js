@@ -234,7 +234,8 @@ window.addEventListener("pageshow", (event) => {
 watchDisplay(labels, {
     snapshot: true,
     apply: applyTvData,
-    onFailure() { tvDiagnostics.failure("update_failed"); },
+    onFailure: tvDiagnostics.pollFailed,
+    onSuccess: tvDiagnostics.pollSucceeded,
     onError() {
         tvVersion.textContent = labels.versionUnavailable;
         if (!tvEvents.length) {

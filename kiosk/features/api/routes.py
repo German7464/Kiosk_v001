@@ -1,7 +1,9 @@
+from datetime import datetime, timedelta, timezone
+
 from flask import Blueprint, current_app, request
 
-from kiosk.core.diagnostics import VIEW_ERRORS, valid_view
-from kiosk.core.request_security import valid_csrf
+from kiosk.core.diagnostics import DISPLAY_EVENTS, IDENTIFIER, RETENTION, VIEW_ERRORS, VIEW_SCREENS, matches, parse_timestamp, valid_view
+from kiosk.core.request_security import AuthenticationLimiter, csrf_token, valid_csrf
 from kiosk.database import get_database, read_story_media
 
 
@@ -180,6 +182,8 @@ def report_display_diagnostics():
     if request.content_length is None or request.content_length > 512:
         return "", 413
     data = request.get_json(silent=True)
+    if isinstance(data, dict) and "device" in data:
+        return report_identified_display(data)
     if not isinstance(data, dict) or set(data) not in ({"view"}, {"view", "error"}) or not valid_view(data["view"]):
         return "", 400
     error = data.get("error")
@@ -189,3 +193,47 @@ def report_display_diagnostics():
     if journal is not None:
         journal.report_view(data["view"], error)
     return "", 204
+
+
+@api_blueprint.get("/display/diagnostics")
+def display_diagnostic_csrf():
+    return {"csrf_token": csrf_token()}, 200, {"Cache-Control": "no-store"}
+
+
+def report_identified_display(data):
+    if not {"device", "screen", "view"} <= data.keys() <= {
+        "device", "screen", "view", "error", "event_id", "time", "operation"
+    }:
+        return "", 400
+    device, screen, view = data["device"], data["screen"], data["view"]
+    if (not matches(IDENTIFIER, device) or not isinstance(screen, str) or screen not in VIEW_SCREENS
+            or view is not None and (not valid_view(view) or view["screen"] != screen)):
+        return "", 400
+    error, event_id, when, operation = (data.get(key) for key in ("error", "event_id", "time", "operation"))
+    if "error" in data:
+        timestamp = parse_timestamp(when)
+        if (not isinstance(error, str) or error not in DISPLAY_EVENTS or not matches(IDENTIFIER, event_id)
+                or timestamp is None or ("operation" in data) != (error in {"connection_lost", "connection_restored"})
+                or "operation" in data and not matches(IDENTIFIER, operation)):
+            return "", 400
+        now = datetime.now(timezone.utc)
+        if not now - RETENTION <= timestamp <= now + timedelta(minutes=5):
+            return "", 422
+    elif set(data) != {"device", "screen", "view"}:
+        return "", 400
+    limiter = current_app.extensions["display_diagnostic_limiter"]
+    retry = limiter.reserve(request.remote_addr or "unknown", device)
+    if not retry:
+        retry = current_app.extensions["display_diagnostic_global_limiter"].reserve("display", "display")
+    if retry:
+        return "", 429, {"Retry-After": str(retry)}
+    journal = current_app.extensions.get("diagnostics")
+    if journal is None or not journal.report_display(device, screen, view, error, event_id, when, operation):
+        return "", 503
+    return "", 204
+
+
+@api_blueprint.record_once
+def configure_display_limiter(state):
+    state.app.extensions["display_diagnostic_limiter"] = AuthenticationLimiter(account_limit=60, source_limit=180)
+    state.app.extensions["display_diagnostic_global_limiter"] = AuthenticationLimiter(account_limit=600, source_limit=600)

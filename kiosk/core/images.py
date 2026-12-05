@@ -27,7 +27,7 @@ def discard_images(paths):
             path.unlink(missing_ok=True)
         except OSError as error:
             if journal is not None:
-                journal.record("file_write_failed", error_reason(error), error_code(error))
+                journal.record("file_write_failed", error_reason(error), error_code(error), error=error)
 
 
 def copy_upload(uploaded_file, path):

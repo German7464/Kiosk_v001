@@ -1,4 +1,5 @@
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -8,12 +9,15 @@ import sys
 import urllib.error
 import urllib.request
 import webbrowser
+from contextlib import contextmanager
 from pathlib import Path
 
 from waitress import create_server, serve
 
 from kiosk.app import create_app
+from kiosk.config import Config
 from kiosk.core.credentials import admin_password_command
+from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
 
 
 def kiosk_url(host, port):
@@ -330,6 +334,36 @@ def create_managed_server(app, listener, socket_map):
     )
 
 
+@contextmanager
+def serving_application(overrides):
+    operation = secrets.token_hex(16)
+    journal = DiagnosticJournal(Config.INSTANCE_DIR / "logs", "server")
+    journal.record("worker_started", operation=operation)
+    try:
+        try:
+            app = create_app(overrides, diagnostics=journal)
+        except Exception as error:
+            journal.record("database_failed", error_reason(error), error_code(error), operation=operation, error=error)
+            raise
+        yield app, journal, operation
+    finally:
+        journal.close()
+
+
+def serve_with_diagnostics(app, journal, operation):
+    try:
+        serve(
+            app, host=app.config["SERVER_HOST"], port=app.config["SERVER_PORT"],
+            max_request_body_size=app.config["MAX_CONTENT_LENGTH"],
+        )
+    except Exception as error:
+        code = error_code(error)
+        reason = "port_unavailable" if code in {98, 10013, 10048} else "waitress"
+        journal.record("server_start_failed", reason, code, operation=operation, error=error)
+        raise
+    journal.record("server_stopped", operation=operation)
+
+
 def run_waitress(host=None, port=None):
     overrides = {}
 
@@ -339,11 +373,9 @@ def run_waitress(host=None, port=None):
     if port is not None:
         overrides["SERVER_PORT"] = port
 
-    app = create_app(overrides or None)
-    host = app.config["SERVER_HOST"]
-    port = app.config["SERVER_PORT"]
-    print(startup_message(app), flush=True)
-    serve(app, host=host, port=port, max_request_body_size=app.config["MAX_CONTENT_LENGTH"])
+    with serving_application(overrides) as (app, journal, operation):
+        print(startup_message(app), flush=True)
+        serve_with_diagnostics(app, journal, operation)
 
 
 def run_waitress_with_launcher(host=None, port=None, path="/kiosk", auto_launch=True):
@@ -363,23 +395,22 @@ def run_waitress_with_launcher(host=None, port=None, path="/kiosk", auto_launch=
     if port is not None:
         overrides["SERVER_PORT"] = port
 
-    app = create_app(overrides or None)
-    host = app.config["SERVER_HOST"]
-    port = app.config["SERVER_PORT"]
+    with serving_application(overrides) as (app, journal, operation):
+        host = app.config["SERVER_HOST"]
+        port = app.config["SERVER_PORT"]
 
-    print(startup_message(app), flush=True)
+        print(startup_message(app), flush=True)
 
-    server_thread = threading.Thread(
-        target=serve,
-        args=(app,),
-        kwargs={"host": host, "port": port, "max_request_body_size": app.config["MAX_CONTENT_LENGTH"]},
-        daemon=True,
-    )
-    server_thread.start()
+        server_thread = threading.Thread(
+            target=serve_with_diagnostics, args=(app, journal, operation), daemon=True,
+        )
+        server_thread.start()
 
-    if not wait_for_local_server(port):
-        print(f"Server startup is taking longer than expected. Opening {display_url(port, path, launch_host(host))}.", flush=True)
+        if wait_for_local_server(port) and server_thread.is_alive():
+            journal.record("server_ready", operation=operation)
+        else:
+            print(f"Server startup is taking longer than expected. Opening {display_url(port, path, launch_host(host))}.", flush=True)
 
-    for line in startup_launch_lines(host, port, path=path, auto_launch=auto_launch, base_dir=app.config["BASE_DIR"]):
-        print(line, flush=True)
-    server_thread.join()
+        for line in startup_launch_lines(host, port, path=path, auto_launch=auto_launch, base_dir=app.config["BASE_DIR"]):
+            print(line, flush=True)
+        server_thread.join()

@@ -1,4 +1,6 @@
 from pathlib import Path
+import os
+import re
 
 from PyInstaller.utils.hooks.tcl_tk import tcltk_info
 
@@ -6,6 +8,13 @@ from PyInstaller.utils.hooks.tcl_tk import tcltk_info
 project_root = Path(SPECPATH)
 icon = str(project_root / "kiosk" / "static" / "img" / "site_icon.png")
 output = Path(DISTPATH) / "Kiosk_v001"
+build_data = []
+revision = os.environ.get("KIOSK_BUILD_ID", "")
+if re.fullmatch(r"[a-f0-9]{40}", revision):
+    identity_file = Path(workpath) / "build-id.txt"
+    identity_file.parent.mkdir(parents=True, exist_ok=True)
+    identity_file.write_text(revision, encoding="ascii")
+    build_data.append((str(identity_file), "."))
 
 if not tcltk_info.available:
     raise SystemExit("Tkinter could not initialize Tcl/Tk. Build with a working Windows Python Tcl/Tk installation.")
@@ -23,7 +32,7 @@ a = Analysis(
         (str(project_root / "kiosk" / "static" / "img"), "kiosk/static/img"),
         (str(project_root / "kiosk" / "static" / "js"), "kiosk/static/js"),
         (str(project_root / "kiosk" / "translations"), "kiosk/translations"),
-    ],
+    ] + build_data,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

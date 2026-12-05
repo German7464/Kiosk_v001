@@ -1,4 +1,5 @@
-function watchDisplay(settings, { apply, snapshot = false, initialVersion = null, onError = () => {}, onFailure = () => {} }) {
+function watchDisplay(settings, { apply, snapshot = false, initialVersion = null, onError = () => {}, onFailure = () => {},
+    onSuccess = () => {} }) {
     const interval = Number(settings.versionPollInterval);
     const maxDelay = Number(settings.updateDelayMax);
     let version = initialVersion;
@@ -25,6 +26,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
         try {
             const next = version === null && snapshot ? null : await read("/api/version");
             if (next && next.content_version === version) {
+                onSuccess();
                 return;
             }
             if (version !== null) {
@@ -41,6 +43,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
                 await apply(data);
                 version = data.content_version;
             }
+            onSuccess();
         } catch (_error) {
             onFailure();
             if (version === null) {

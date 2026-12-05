@@ -141,6 +141,8 @@ Run `python -m tools.report_orphan_media PATH_TO_STOPPED_INSTALLATION_COPY` from
 
 ## Session Security
 
+The **Diagnostics** entry at `/admin/diagnostics` shares the launcher's local review data. Both the selected report at `/admin/diagnostics/reports/<report_id>` and all ZIP download methods at `/admin/diagnostics/download/<kind>` require the same live administrator session as the home page. Diagnostic actions do not change the content version, posts, display order or network settings. See [retention, filtering and ZIP contents](../../../docs/LAUNCHER.md#local-diagnostic-journal).
+
 Without an explicit `SECRET_KEY` configuration override, startup generates a cryptographically random installation key in `instance/session.key`. A complete temporary file is atomically linked into place without overwriting an existing key, including concurrent startup. The filesystem must support hard links; failures stop startup. Empty, malformed, or inaccessible keys stop startup with a sanitized error. Temporary files are removed when possible. No fallback secret is used. The ignored instance directory must remain private to the operating-system account; Windows access follows its directory ACLs.
 
 Keep this file private and preserve it across restarts. Do not commit or publish it. Losing or replacing it invalidates sessions. The first upgrade from the shared development key requires signing in again. Explicit test keys do not create a key file. Debug mode is disabled by default. Session-key initialization does not modify database schema, password hashes, public API formats, or content version, and has no kiosk or TV UI changes. The credential increment below removes default-account creation and blocks legacy default credentials.

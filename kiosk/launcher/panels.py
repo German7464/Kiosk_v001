@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from kiosk.app import create_app
-from kiosk.core.credentials import admin_mode, save_admin_password, validate_password
+from kiosk.core.credentials import local_admin_status, save_admin_password, validate_password
 from kiosk.core.diagnostics import error_code, error_reason
 from kiosk.launcher.settings import BROWSERS, Settings, available_browsers
 from kiosk.launcher.windows import set_startup, startup_enabled
@@ -114,8 +114,11 @@ class AccessPanel(ttk.Frame):
         self.confirmation = tk.StringVar()
         self.status = tk.StringVar()
         self.help = tk.StringVar()
+        self.account = tk.StringVar()
+        self.login = tk.StringVar()
 
-        ttk.Label(self, text="Учётная запись admin", style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(self, textvariable=self.account, style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(self, textvariable=self.login).pack(anchor="w", pady=(5, 0))
         ttk.Label(self, textvariable=self.help, wraplength=550, style="Muted.TLabel").pack(anchor="w", pady=(5, 16))
         form = ttk.Frame(self)
         form.pack(anchor="w")
@@ -134,17 +137,27 @@ class AccessPanel(ttk.Frame):
         ttk.Label(self, textvariable=self.status, wraplength=550).pack(anchor="w", pady=(10, 0))
         self.update_mode("")
 
-    def update_mode(self, mode):
+    def update_mode(self, mode, login=None):
         self.mode = mode
+        self.account.set({
+            "": "Проверка учётной записи…",
+            "setup": "Администратор не создан",
+            "reset": "Администратор настроен",
+            "reset_required": "Требуется смена пароля администратора",
+            "unavailable": "Учётная запись admin не найдена",
+            "error": "Не удалось прочитать локальную базу",
+        }[mode])
+        self.login.set(f"Логин · {login}" if login else "")
         self.help.set({
             "": "Проверка учётной записи в локальной базе…",
             "setup": "Создайте администратора, чтобы войти в панель управления.",
-            "reset": "После сброса пароля все действующие сеансы admin завершатся.",
+            "reset": "Войдите с установленным паролем. Сброс завершит действующие сеансы администратора.",
+            "reset_required": "Установите новый пароль, чтобы войти в панель управления.",
             "unavailable": "В базе есть учётные записи, но admin отсутствует. Проверьте, что открыта нужная установка.",
             "error": "Проверьте доступ к папке instance и повторите проверку базы.",
         }[mode])
         self.action["text"] = "Создать администратора" if mode == "setup" else "Сбросить пароль"
-        enabled = not self.busy and mode in ("setup", "reset")
+        enabled = not self.busy and mode in ("setup", "reset", "reset_required")
         for entry in (*self.entries, self.action):
             entry.state(["!disabled" if enabled else "disabled"])
         self.retry.state(["disabled" if self.busy else "!disabled"])
@@ -154,21 +167,22 @@ class AccessPanel(ttk.Frame):
         if self.busy:
             return
         self.busy = True
+        self.status.set("")
         self.update_mode("")
-        self.app.background(lambda: admin_mode(create_app()), self.refreshed, self.database_error)
+        self.app.background(lambda: local_admin_status(create_app()), self.refreshed, self.database_error)
 
-    def refreshed(self, mode):
+    def refreshed(self, result):
         self.busy = False
-        self.update_mode(mode)
+        self.update_mode(*result)
 
     def database_error(self, error):
-        self.app.journal.record("database_failed", error_reason(error), error_code(error))
+        self.app.journal.record("database_failed", error_reason(error), error_code(error), error=error)
         self.busy = False
         self.update_mode("error")
         self.status.set("Не удалось проверить локальную базу. Повторите после восстановления доступа.")
 
     def submit(self):
-        if self.busy or self.mode not in ("setup", "reset"):
+        if self.busy or self.mode not in ("setup", "reset", "reset_required"):
             return
         password = self.password.get()
         try:
@@ -183,8 +197,9 @@ class AccessPanel(ttk.Frame):
         self.password.set("")
         self.confirmation.set("")
         mode = self.mode
+        login = self.login.get().removeprefix("Логин · ") or None
         self.busy = True
-        self.update_mode(mode)
+        self.update_mode(mode, login)
         self.status.set("Сохраняется пароль admin…")
 
         def save():
@@ -192,7 +207,7 @@ class AccessPanel(ttk.Frame):
                 save_admin_password(create_app(), password, setup=mode == "setup")
             except ValueError:
                 return False
-            return True
+            return "reset", "admin"
 
         def saved(success):
             if not success:
@@ -200,15 +215,14 @@ class AccessPanel(ttk.Frame):
                 self.status.set("Состояние учётной записи изменилось. Проверьте статус и повторите действие.")
                 self.refresh()
                 return
-            self.busy = False
-            self.update_mode("reset")
+            self.refreshed(success)
             self.status.set("Администратор создан. Войдите в панель управления." if mode == "setup"
                             else "Пароль изменён. Прежние сеансы admin завершены.")
 
         def failed(error):
-            self.app.journal.record("database_failed", error_reason(error), error_code(error))
+            self.app.journal.record("database_failed", error_reason(error), error_code(error), error=error)
             self.busy = False
-            self.update_mode(mode)
+            self.update_mode(mode, login)
             self.status.set("Пароль не сохранён. Проверьте доступ к базе и свободное место, затем повторите.")
 
         self.app.background(save, saved, failed)

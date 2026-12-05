@@ -680,5 +680,6 @@ watchDisplay(labels, {
     snapshot: true,
     apply: applyEventsData,
     onError() { version.textContent = labels.versionUnavailable; },
-    onFailure() { diagnostics.failure("update_failed"); },
+    onFailure: diagnostics.pollFailed,
+    onSuccess: diagnostics.pollSucceeded,
 });

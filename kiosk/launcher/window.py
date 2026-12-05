@@ -13,6 +13,7 @@ from kiosk.core.native_display import chrome_exit_token
 from kiosk.core.security import load_session_key
 from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
 from kiosk.launcher.browser import BrowserLaunchError, KioskBrowser
+from kiosk.launcher.diagnostic_panel import DiagnosticPanel
 from kiosk.launcher.panels import AccessPanel, SettingsPanel
 from kiosk.launcher.service import ServerProcess
 from kiosk.launcher.settings import SettingsFile
@@ -96,7 +97,7 @@ class Launcher:
             if not self.settings_file.path.exists():
                 self.settings_file.save(self.settings)
         except (OSError, ValueError, TypeError) as error:
-            self.journal.record("settings_read_failed", error_reason(error), error_code(error))
+            self.journal.record("settings_read_failed", error_reason(error), error_code(error), error=error)
             self.settings = replace(self.settings_file.defaults(), host="127.0.0.1", auto_kiosk=False)
             self.settings_recovery = True
             initial_error = "Сервер остановлен. Проверьте и сохраните настройки, затем запустите сервер."
@@ -195,6 +196,16 @@ class Launcher:
         ttk.Label(controls, textvariable=self.feedback, style="Muted.TLabel").pack(side="left", fill="x", padx=7)
         self.access = AccessPanel(self.tabs, self)
         self.tabs.add(self.access, text="Администратор")
+        self.diagnostics = DiagnosticPanel(self.tabs, self)
+        self.tabs.add(self.diagnostics, text="Диагностика")
+        self.tabs.bind("<<NotebookTabChanged>>", self.on_tab_changed)
+
+    def on_tab_changed(self, _event):
+        selected = self.tabs.select()
+        if selected == str(self.diagnostics):
+            self.diagnostics.refresh()
+        elif selected == str(self.access):
+            self.access.refresh()
 
     def show_access_hint(self, visible):
         if visible:
@@ -219,7 +230,7 @@ class Launcher:
         try:
             self.settings_file.save(settings)
         except OSError as error:
-            self.journal.record("settings_write_failed", error_reason(error), error_code(error))
+            self.journal.record("settings_write_failed", error_reason(error), error_code(error), error=error)
             raise
         self.settings = settings
         if self.settings_recovery:
@@ -371,7 +382,7 @@ class Launcher:
             opened(None)
             reason = error.reason if isinstance(error, BrowserLaunchError) else error_reason(error)
             code = error.code if isinstance(error, BrowserLaunchError) else error_code(error)
-            self.journal.record("browser_start_failed", reason, code)
+            self.journal.record("browser_start_failed", reason, code, error=error)
             message = str(error) if isinstance(error, RuntimeError) else "Браузер не открылся. Выберите другой браузер в настройках."
             self.show_problem(message, browser=True)
             self.tabs.select(self.dashboard)
@@ -501,7 +512,7 @@ class Launcher:
                 self.root.after(70, self.poll)
 
     def ui_error(self, exception, _value, _traceback):
-        self.journal.record("ui_callback_failed", error_reason(_value), error_code(_value))
+        self.journal.record("ui_callback_failed", error_reason(_value), error_code(_value), error=_value)
         self.show_problem(f"Не удалось выполнить действие. Повторите его. ({exception.__name__})")
         self.show()
 

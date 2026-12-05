@@ -107,7 +107,7 @@ def media_change(database, staged=None):
         journal = current_app.extensions.get("diagnostics")
         if journal is not None:
             event = "database_failed" if isinstance(error, sqlite3.Error) else "file_write_failed"
-            journal.record(event, error_reason(error), error_code(error))
+            journal.record(event, error_reason(error), error_code(error), error=error)
 
 
 def orphan_media(database, config):

@@ -41,9 +41,11 @@ def create_app(config_overrides=None, diagnostics=None):
 
         def record_request_failure(_app, exception):
             if isinstance(exception, sqlite3.Error):
-                diagnostics.record("database_failed", error_reason(exception), error_code(exception))
+                diagnostics.record("database_failed", error_reason(exception), error_code(exception), error=exception)
             elif isinstance(exception, OSError):
-                diagnostics.record("file_write_failed", error_reason(exception), error_code(exception))
+                diagnostics.record("file_write_failed", error_reason(exception), error_code(exception), error=exception)
+            else:
+                diagnostics.record("request_failed", error_reason(exception), error_code(exception), error=exception)
 
         got_request_exception.connect(record_request_failure, sender=app, weak=False)
 

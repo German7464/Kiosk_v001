@@ -29,12 +29,13 @@ def session_credential_token(user):
     return hmac.new(key, value, hashlib.sha256).hexdigest()
 
 
-def admin_mode(app):
+def local_admin_status(app):
     with app.app_context():
         database = get_database()
-        if database.execute("SELECT 1 FROM users WHERE username = ?", ("admin",)).fetchone():
-            return "reset"
-        return "unavailable" if database.execute("SELECT 1 FROM users LIMIT 1").fetchone() else "setup"
+        user = database.execute("SELECT username, password_hash FROM users WHERE username = ?", ("admin",)).fetchone()
+        if user:
+            return ("reset_required" if uses_default_credentials(user) else "reset"), user["username"]
+        return ("unavailable" if database.execute("SELECT 1 FROM users LIMIT 1").fetchone() else "setup"), None
 
 
 def save_admin_password(app, password, setup=False):

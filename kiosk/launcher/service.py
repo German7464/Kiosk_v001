@@ -19,6 +19,7 @@ from kiosk.server import create_managed_server, detected_lan_addresses, launch_h
 
 PROBE_HEADER = "X-Kiosk-Launcher-Probe"
 WORKER_TOKEN = "KIOSK_LAUNCHER_WORKER_TOKEN"
+WORKER_OPERATION = "KIOSK_LAUNCHER_OPERATION"
 LOG_UNAVAILABLE = "KIOSK_LOG_UNAVAILABLE"
 
 
@@ -63,6 +64,7 @@ def identify_probe(app, token, on_ready=lambda: None):
 
 def worker(host, port):
     token = os.environ.pop(WORKER_TOKEN, None)
+    operation = os.environ.pop(WORKER_OPERATION, None)
     if not token:
         return 2
     if os.name == "nt":
@@ -83,7 +85,7 @@ def worker(host, port):
             pass
 
     journal = DiagnosticJournal(Config.INSTANCE_DIR / "logs", "server", report_unavailable)
-    journal.record("worker_started")
+    journal.record("worker_started", operation=operation)
     stage = "bind"
     try:
         with managed_listener(host, int(port)) as listener:
@@ -94,13 +96,13 @@ def worker(host, port):
                 from kiosk.launcher.browser import close_chrome_display
 
                 app.extensions["close_chrome_display"] = lambda: close_chrome_display(chrome_profile(Config.INSTANCE_DIR, port))
-            app.wsgi_app = identify_probe(app.wsgi_app, token, lambda: journal.record("server_ready"))
+            app.wsgi_app = identify_probe(app.wsgi_app, token, lambda: journal.record("server_ready", operation=operation))
             stage = "waitress"
             socket_map = {}
             server = create_managed_server(app, listener, socket_map)
 
             def close_server():
-                journal.record("server_stop_requested")
+                journal.record("server_stop_requested", operation=operation)
                 server.close()
                 server.task_dispatcher.shutdown(timeout=4)
                 for channel in list(socket_map.values()):
@@ -115,15 +117,15 @@ def worker(host, port):
             threading.Thread(target=watch_parent, daemon=True).start()
             print(json.dumps({"host": host, "port": port}), file=report, flush=True)
             server.run()
-            journal.record("server_stopped")
+            journal.record("server_stopped", operation=operation)
             return 0
     except Exception as error:
         code = error_code(error)
         if stage == "database":
-            journal.record("database_failed", error_reason(error), code)
+            journal.record("database_failed", error_reason(error), code, operation=operation, error=error)
         else:
             reason = "port_unavailable" if stage == "bind" and code in {98, 10013, 10048} else stage
-            journal.record("server_start_failed", reason, code)
+            journal.record("server_start_failed", reason, code, operation=operation, error=error)
         print(json.dumps({
             "stage": stage,
             "error": type(error).__name__,
@@ -163,11 +165,13 @@ class ServerProcess:
         self.journal = journal
         self.thread = None
         self.stop_requested = threading.Event()
+        self.operation = None
 
     def start(self, settings):
         if self.thread and self.thread.is_alive():
             return False
         self.stop_requested.clear()
+        self.operation = secrets.token_hex(16)
         self.log("server_start_requested")
         self.thread = threading.Thread(target=self.supervise, args=(settings,), daemon=True)
         self.thread.start()
@@ -177,9 +181,9 @@ class ServerProcess:
         self.stop_requested.set()
         self.log("server_stop_requested")
 
-    def log(self, event, reason="normal", code=None):
+    def log(self, event, reason="normal", code=None, error=None):
         if self.journal is not None:
-            self.journal.record(event, reason, code)
+            self.journal.record(event, reason, code, operation=self.operation, error=error)
 
     def report(self, event, *values):
         self.notices.put((event, *values))
@@ -193,17 +197,17 @@ class ServerProcess:
                 process, token = self.spawn(host, settings.port)
                 terminal = self.monitor(process, token, host, settings.port)
         except socket.gaierror as error:
-            self.log("server_start_failed", "address_resolution", error_code(error))
+            self.log("server_start_failed", "address_resolution", error_code(error), error)
             terminal = ("server_error", f"Адрес «{settings.host}» не найден. Укажите IPv4-адрес этого компьютера.")
         except Exception as error:
-            self.log("server_start_failed", "spawn", error_code(error))
+            self.log("server_start_failed", "spawn", error_code(error), error)
             terminal = ("server_error", f"Не удалось запустить процесс Kiosk. ({type(error).__name__})")
         finally:
             if process is not None:
                 try:
                     self.release(process)
                 except Exception as error:
-                    self.log("server_stop_failed", error_reason(error), error_code(error))
+                    self.log("server_stop_failed", error_reason(error), error_code(error), error)
                     self.report("stop_error", "Не удалось проверить завершение процесса Kiosk.")
                     process.wait()
             if terminal[0] == "stopped":
@@ -219,7 +223,7 @@ class ServerProcess:
         process = subprocess.Popen(
             command,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env={**os.environ, WORKER_TOKEN: token},
+            env={**os.environ, WORKER_TOKEN: token, WORKER_OPERATION: self.operation},
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
         return process, token
@@ -292,7 +296,7 @@ class ServerProcess:
                         process.terminate()
                         process.wait(timeout=4)
                 except (OSError, subprocess.TimeoutExpired) as error:
-                    self.log("server_stop_failed", error_reason(error), error_code(error))
+                    self.log("server_stop_failed", error_reason(error), error_code(error), error)
                     self.stop_requested.clear()
                     self.report("stop_error", "Не удалось завершить процесс Kiosk. Повторите остановку.")
                     while process.poll() is None and not self.stop_requested.wait(0.2):

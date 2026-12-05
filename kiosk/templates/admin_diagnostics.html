@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t("diagnostics.title") }}{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/diagnostics.css') }}">
+{% endblock %}
+
+{% block content %}
+<section class="admin-panel diagnostic-panel">
+    <header class="diagnostic-header">
+        <div>
+            <a href="{{ url_for('admin.admin_home') }}">{{ t("admin.home") }}</a>
+            <h1>{{ t("diagnostics.title") }}</h1>
+            <p>Kiosk Light · {{ version }}{% if build %} <code>{{ build }}</code>{% endif %}</p>
+        </div>
+        <a class="diagnostic-primary" href="{{ url_for('admin.download_diagnostics', kind='all') }}">{{ t("diagnostics.collect") }}</a>
+    </header>
+    <nav class="diagnostic-tabs" aria-label="{{ t('diagnostics.title') }}">
+        {% for key in ('logs', 'reports') %}
+        <a href="{{ url_for('admin.diagnostics_home', section=key, **filters) }}"{% if section == key %} aria-current="page"{% endif %}>{{ t("diagnostics." ~ key) }}</a>
+        {% endfor %}
+    </nav>
+
+    <p class="diagnostic-range">
+        {{ t("diagnostics.range") }} ·
+        {% if data.log_range %}<time>{{ data.log_range.start }}</time> — <time>{{ data.log_range.end }}</time>
+        {% else %}{{ t("diagnostics.empty") }}{% endif %}
+    </p>
+    {% if data.issues %}
+    <details class="diagnostic-warning">
+        <summary>{{ t("diagnostics.partial") }}</summary>
+        <ul>{% for issue in data.issues %}<li>{{ issue }}</li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+
+    <form class="diagnostic-filters" method="get" action="{{ url_for('admin.diagnostics_home') }}">
+        <input type="hidden" name="section" value="{{ section }}">
+        <label>{{ t("diagnostics.search") }}<input type="search" name="query" maxlength="160" value="{{ filters.query }}"></label>
+        <label>{{ t("diagnostics.from") }}<input type="date" name="start" value="{{ filters.start }}"></label>
+        <label>{{ t("diagnostics.to") }}<input type="date" name="end" value="{{ filters.end }}"></label>
+        <label>{{ t("diagnostics.source") }}<select name="component">
+            <option value="">{{ t("diagnostics.any") }}</option>
+            {% for source in ('launcher', 'server', 'kiosk', 'tv') %}
+            <option{% if filters.component == source %} selected{% endif %}>{{ source }}</option>
+            {% endfor %}
+        </select></label>
+        <label>{{ t("diagnostics.screen") }}<input name="device" maxlength="32" list="diagnostic-displays" value="{{ filters.device }}"></label>
+        <datalist id="diagnostic-displays">
+            {% for display in data.devices %}<option value="{{ display.device }}">{{ display.screen }}</option>{% endfor %}
+        </datalist>
+        <label>{{ t("diagnostics.event") }}<select name="event">
+            <option value="">{{ t("diagnostics.any") }}</option>
+            {% for event in events %}<option{% if filters.event == event %} selected{% endif %}>{{ event }}</option>{% endfor %}
+        </select></label>
+        <div class="diagnostic-actions">
+            <button type="submit">{{ t("diagnostics.apply") }}</button>
+            <a href="{{ url_for('admin.diagnostics_home', section=section) }}">{{ t("diagnostics.reset") }}</a>
+        </div>
+    </form>
+
+    <div class="diagnostic-actions diagnostic-downloads">
+        <a href="{{ url_for('admin.download_diagnostics', kind=section) }}">{{ t("diagnostics.all_" ~ section) }}</a>
+        <a href="{{ url_for('admin.download_diagnostics', kind=section, filtered=1, **filters) }}">{{ t("diagnostics.filtered") }}</a>
+        <span>{{ t("diagnostics.found") }} · {{ total }}</span>
+    </div>
+    <ol class="diagnostic-list">
+        {% for row in rows %}
+        <li>
+        {% if section == 'logs' %}
+            <details>
+                <summary><time>{{ row.time }}</time> <span>{{ row.source }} · {{ row.level }}</span><strong>{{ row.message }}</strong></summary>
+                <pre>{{ event_text(row) }}</pre>
+            </details>
+        {% else %}
+            <a class="diagnostic-result" href="{{ url_for('admin.diagnostic_report', report_id=row.id) }}">
+                <time>{{ row.last }}</time><span>{{ row.latest.source }} · {{ row.count }}</span><strong>{{ row.latest.message }}</strong>
+                {% if row.recovered %}<span class="diagnostic-recovered">{{ t("diagnostics.recovered") }}</span>{% endif %}
+            </a>
+            {% if row.latest.device %}<code>{{ row.latest.device }}</code>{% endif %}
+        {% endif %}
+        </li>
+        {% else %}
+        <li>{{ t("diagnostics.empty") }}</li>
+        {% endfor %}
+    </ol>
+    {% if pages > 1 %}
+    <nav class="diagnostic-actions" aria-label="{{ t('diagnostics.pages') }}">
+        {% if page > 1 %}<a href="{{ url_for('admin.diagnostics_home', section=section, page=page-1, **filters) }}">← {{ t("diagnostics.previous") }}</a>{% endif %}
+        <span>{{ page }} / {{ pages }}</span>
+        {% if page < pages %}<a href="{{ url_for('admin.diagnostics_home', section=section, page=page+1, **filters) }}">{{ t("diagnostics.next") }} →</a>{% endif %}
+    </nav>
+    {% endif %}
+    <details class="diagnostic-displays">
+        <summary>{{ t("diagnostics.displays") }} · {{ data.devices|length }}</summary>
+        <ul>
+            {% for display in data.devices %}
+            <li>
+                <a href="{{ url_for('admin.diagnostics_home', section=section, device=display.device) }}">{{ display.screen }} · <code>{{ display.device }}</code></a>
+                <time>{{ display.seen }}</time>
+                {% if display.context %}<span>{{ display.context }}</span>{% endif %}
+            </li>
+            {% else %}<li>{{ t("diagnostics.empty") }}</li>{% endfor %}
+        </ul>
+    </details>
+</section>
+{% endblock %}

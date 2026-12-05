@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-05 | Diagnostic review and error reports
+
+- Added journal review, persistent grouped error reports, per-screen context and ZIP exports to the launcher and authenticated administration panel.
+- Added offline diagnostic delivery with original event timestamps and duplicate protection. The local administrator tab now distinguishes a configured login, a missing account, and a database failure. [Diagnostics and retention](LAUNCHER.md#local-diagnostic-journal)
+
 ## 2026-12-05 | TV layout and caption playback
 
 - Show the current playlist position, active post count and persistent post ID beside the TV content version.

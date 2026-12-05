@@ -4,10 +4,14 @@ from datetime import datetime, timezone
 from functools import wraps
 from time import time
 
-from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from kiosk.core.credentials import session_credential_token, uses_default_credentials, validate_password
+from kiosk.core.diagnostic_review import (
+    MESSAGES, PAGE_SIZE, clean_filters, event_text, export_zip, filter_rows, overview, report_text,
+)
+from kiosk.core.diagnostics import BUILD_ID, BUILD_VERSION, IDENTIFIER, matches
 from kiosk.core.i18n import translate
 from kiosk.core.images import InvalidImage, process_system_icon
 from kiosk.core.kiosk_auth import check_kiosk_credentials, kiosk_attempt_status
@@ -170,6 +174,58 @@ def save_setting(database, key, value, updated_at):
 @admin_required
 def admin_home():
     return render_template("admin_home.html", username=session.get("admin_username"))
+
+
+def diagnostic_overview():
+    return overview(current_app.config["INSTANCE_DIR"] / "logs")
+
+
+@admin_blueprint.get("/diagnostics")
+@admin_required
+def diagnostics_home():
+    section = "reports" if request.args.get("section") == "reports" else "logs"
+    filters = clean_filters(request.args)
+    data = diagnostic_overview()
+    rows = filter_rows(data, section, filters)
+    pages = max(1, (len(rows) + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = min(pages, max(1, request.args.get("page", 1, type=int)))
+    start = (page - 1) * PAGE_SIZE
+    return render_template(
+        "admin_diagnostics.html", section=section, filters=filters, data=data, events=MESSAGES,
+        rows=rows[start:start + PAGE_SIZE], total=len(rows), page=page, pages=pages, event_text=event_text,
+        version=BUILD_VERSION, build=BUILD_ID,
+    )
+
+
+@admin_blueprint.get("/diagnostics/reports/<report_id>")
+@admin_required
+def diagnostic_report(report_id):
+    if not matches(IDENTIFIER, report_id):
+        abort(404)
+    data = diagnostic_overview()
+    report = next((item for item in data["reports"] if item["id"] == report_id), None)
+    if report is None:
+        abort(503 if data["issues"] and "reports and displays: unavailable" in data["issues"] else 404)
+    return render_template("admin_diagnostic_report.html", report=report, details=report_text(report))
+
+
+@admin_blueprint.get("/diagnostics/download/<kind>")
+@admin_required
+def download_diagnostics(kind):
+    if kind not in {"all", "logs", "reports", "report"}:
+        abort(404)
+    report_id = request.args.get("id") if kind == "report" else None
+    if kind == "report" and not matches(IDENTIFIER, report_id):
+        abort(404)
+    filters = clean_filters(request.args) if kind in {"logs", "reports"} and request.args.get("filtered") == "1" else None
+    data = diagnostic_overview()
+    if report_id and not any(report["id"] == report_id for report in data["reports"]):
+        abort(503 if "reports and displays: unavailable" in data["issues"] else 404)
+    response = send_file(export_zip(data, kind, filters, report_id), mimetype="application/zip", as_attachment=True,
+                         download_name=f"kiosk-diagnostics-{kind}.zip", conditional=False)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @admin_blueprint.get("/settings")
