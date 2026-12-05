@@ -27,6 +27,7 @@ For a focused run, give unittest qualified test names. In a Git checkout, apply 
 | Feed gestures, timer, filters, pause and playback information | `test_story_player.js`, [feed walkthrough](#feed-playback-and-input) |
 | Slideshow changes, hiding posts and empty-state recovery | `test_tv_updates.js` |
 | TV caption timing, resize, both completion orders and blocked story audio | `test_story_player.js`, [TV walkthrough](#tv-photos-and-caption-playback) |
+| TV story restarts, actual MP3 position, and stale tabs | [Managed TV cycles](#managed-tv-story-cycles) |
 | Benchmark reporting and cleanup | `tests.test_baseline_measurement` |
 
 ## Managed Windows browser checks
@@ -44,6 +45,16 @@ The runner assigns each process to a Windows Job Object during process creation.
 The runner requests `Browser.close`, waits for the browser tree, then shuts down its server. The Job Object terminates any remaining children after the grace period. A normal passing check requires graceful cleanup, `remaining_pids: []` and `remaining_ports: []` in the run's `run.json`. Inspect the test, browser and server logs in that directory if any stage fails. Use Ctrl+C or the run's `cancel` marker to request cleanup. The runner leaves profiles and databases available for inspection. [Chrome DevTools Browser.close](https://chromedevtools.github.io/devtools-protocol/tot/Browser/#method-close)
 
 `python -m tools.browser_checks.lifecycle` runs the Windows lifecycle matrix. It checks ten consecutive and two overlapping runs, an assertion error, timeout, cancellation, runner termination and a foreign DevTools listener. It also checks that a separate visible control browser keeps the same window and endpoint. `python -m tools.browser_checks.launcher` checks the production fullscreen launcher with its own `instance/browser/chrome-<port>` profile.
+
+### Managed TV story cycles
+
+```powershell
+python -m tools.browser_checks --scenario tv-cycles
+```
+
+The default case measures native MP3 playback and slide changes on `/tv` over three complete cycles. The isolated story has two five-second photos and an excerpt from 8.5 to 18.5 seconds of the MP3. Use `--case-arg repeat`, `once`, `delay`, `caption` or `transition` to check a three-second excerpt, delayed sound, extended caption reading or release of audio when a second post takes over. The results are in `tv-cycles.json` beside the cleanup record in `run.json`.
+
+To reproduce a version mismatch, supply the saved `story_player.js` from the affected Windows package with `--case-arg compare --case-arg $legacyPlayer`. This case swaps the player response on the isolated server and checks the old tab before reopening it. For an installed TV, identify the process listening on the serving port and compare the SHA-256 of its `/static/js/story_player.js` response with the expected package. Reopen `/tv` and check three cycles on the actual device to verify audible playback.
 
 ## Isolated data
 

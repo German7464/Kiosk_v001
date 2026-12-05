@@ -1,5 +1,11 @@
 # Technical Specification Progress
 
+## TV story audio at cycle restart - 2026-12-06
+
+- TZ 15.1, 17 and 21.1. Port 5000 was served by `dist/story-waveform/Kiosk_v001`, build `30f229875242a2327b8d25c1a654e8bcfe7e32e3`. Its HTTP player matched the current source by SHA-256. The inactive `dist/Kiosk_v001`, build `3da8c8c46b37ad33c55c35135efc09d5f87aa33c`, only reset the photo. The old packaged server and a Chrome tab that still held the old player showed frame one with the MP3 paused at about 18.51 seconds. Reopening the tab with the current player restored the audio restart.
+- Refreshed the local `dist/Kiosk_v001` program from the verified build and retained an archive of the old program. The running service stayed online. All 726 data and configuration file hashes in the refreshed directory matched, including SQLite and uploads. On an isolated database, the refreshed `Kiosk_v001.exe` served `/tv` with HTTP 200. Its managed Chrome run completed three full ten-second cycles and returned to 8.5 seconds of the MP3 each time.
+- Managed Chrome also checked a short repeating excerpt, silence after a one-shot excerpt, the two-second delay on each cycle, silence during the caption hold, and audio release on the next post. Chrome and the test servers exited with no remaining listeners. The actual previously opened TV tab and audible playback on the physical Xiaomi remain unverified. [Managed test and device verification](TESTING.md#managed-tv-story-cycles)
+
 ## Windows browser test lifecycle - 2026-12-06
 
 - TZ 21.1 and 21.3. Replaced unmanaged local Chrome test startup with per-run profiles, verified Chrome and Waitress listener ownership, and process-tree cleanup under a Windows Job Object. Existing kiosk startup code remains outside the QA runner.

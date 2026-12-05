@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-06 | TV story audio at cycle restart
+
+- Confirmed that an older Windows package restarted the first photo while retaining the expired audio position. Refreshed the local `dist/Kiosk_v001` program and verified the runtime files by hash.
+- Added managed Chrome coverage for repeated TV stories, saved delays, one-shot and looping excerpts, long captions, transitions and tabs that still have an older player loaded. [Managed TV cycles](TESTING.md#managed-tv-story-cycles)
+
 ## 2026-12-06 | Managed Windows browser checks
 
 - Added one Chrome test runner with unique profiles, verified dynamic listeners, graceful DevTools shutdown and Windows Job Object cleanup.

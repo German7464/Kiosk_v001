@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 
+from flask import send_file
 from waitress import create_server, wasyncore
 
 from kiosk.app import create_app
@@ -27,6 +28,20 @@ def prepare_playback():
         database.execute("UPDATE events SET status='hidden' WHERE id NOT IN (1, 3)")
 
 
+def prepare_tv_cycles(mode):
+    database = get_database()
+    clip = {"start": 8500, "end": 11500 if mode in {"repeat", "once"} else 18500, "loop": mode == "repeat"}
+    if mode == "delay":
+        clip["offset"] = 2000
+    title = "\n\n".join(["A caption holds the final image for reading."] * 4) if mode == "caption" else ""
+    visible = (1, 3) if mode == "transition" else (3, 3)
+    with database:
+        frames = json.dumps([{"duration": 5000}, {"duration": 5000}])
+        database.execute("UPDATE post_presentation SET frames=?, audio_clip=? WHERE event_id=3", (frames, json.dumps(clip)))
+        database.execute("UPDATE events SET sort_order=0, short_description=? WHERE id=3", (title,))
+        database.execute("UPDATE events SET status='hidden' WHERE id NOT IN (?, ?)", visible)
+
+
 def main():
     directory = Path(os.environ["KIOSK_BROWSER_RUN_DIR"])
     instance = directory / "instance"
@@ -36,7 +51,7 @@ def main():
         "STATIC_FOLDER": static, "PRIVATE_UPLOAD_DIR": instance / "uploads", "PUBLIC_UPLOAD_DIR": static / "uploads",
     })
     kind = os.environ["KIOSK_BROWSER_FIXTURE"]
-    if kind in {"demo", "playback"}:
+    if kind in {"demo", "playback", "tv-cycles"}:
         save_admin_password(app, os.environ["KIOSK_EDITOR_TEST_PASSWORD"], setup=True)
         with app.app_context():
             database = get_database()
@@ -46,6 +61,18 @@ def main():
         if kind == "playback":
             with app.app_context():
                 prepare_playback()
+        if kind == "tv-cycles":
+            mode = os.environ["KIOSK_BROWSER_PLAYBACK"]
+            with app.app_context():
+                prepare_tv_cycles(mode)
+
+            if mode == "compare":
+                @app.get("/static/js/story_player.js")
+                def cycle_player():
+                    player = directory / "legacy-story-player.js"
+                    if not player.is_file():
+                        return app.view_functions["static"]("js/story_player.js")
+                    return send_file(player, mimetype="text/javascript", max_age=0)
 
     identity = {"run_id": os.environ["KIOSK_BROWSER_RUN_ID"], "pid": os.getpid()}
 
