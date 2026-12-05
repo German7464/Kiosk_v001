@@ -95,10 +95,12 @@
 
 .post-feed-tools {
     position: absolute;
-    inset: 1.25rem var(--feed-inset) auto auto;
+    inset: 50% var(--feed-inset) auto auto;
+    transform: translateY(-50%);
     z-index: 4;
     display: flex;
-    align-items: flex-start;
+    flex-direction: column;
+    align-items: center;
     gap: clamp(.3rem, 1vw, .65rem);
 }
 
@@ -131,8 +133,7 @@
 .post-feed-settings,
 .post-feed-volume {
     position: absolute;
-    top: calc(100% + .55rem);
-    right: 0;
+    right: calc(100% + .55rem);
     padding: .4rem;
     background: #152127f5;
     border: 1px solid var(--feed-line);
@@ -141,11 +142,12 @@
 }
 
 .post-feed-settings {
+    bottom: 0;
     display: grid;
     gap: 2px;
     width: max-content;
-    max-width: calc(100vw - 2 * var(--feed-inset));
-    max-height: calc(100dvh - 5.5rem);
+    max-width: calc(100vw - 2 * var(--feed-inset) - 46px - .55rem);
+    max-height: calc(50dvh + 3.5rem);
     overflow-y: auto;
 }
 .post-feed .feed-action {
@@ -178,7 +180,8 @@
 }
 
 .post-feed-volume {
-    right: calc(46px + clamp(.3rem, 1vw, .65rem));
+    top: 50%;
+    transform: translateY(-50%);
     width: 46px;
     display: grid;
     justify-items: center;

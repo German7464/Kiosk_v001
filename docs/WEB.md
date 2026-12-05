@@ -26,7 +26,7 @@ After 120 seconds of inactivity a 30-second warning appears. When it finishes, t
 
 ## Controls over the photo
 
-Tap or click the frame to show the caption and three controls. Repeat or wait about 4.5 seconds to hide them. Tab reveals controls for keyboard navigation. **More** opens a scrollable reading dialog. The search matches part of a tag name without regard to case. The selected tag is marked in the results. Closing search preserves the selection, and **Reset tags** restores all published posts. The settings menu opens Information, home, fullscreen controls or administrative sign-in. The top version badge and the thin story progress bar stay visible.
+Tap or click the frame to show the caption and the three controls stacked vertically halfway down the right edge. The volume and settings panels open to the left of the buttons. Repeat the tap or wait about 4.5 seconds to hide the controls. Tab reveals controls for keyboard navigation. **More** opens a scrollable reading dialog. The search matches part of a tag name without regard to case. The selected tag is marked in the results. Closing search preserves the selection, and **Reset tags** restores all published posts. The settings menu opens Information, home, fullscreen controls or administrative sign-in. The top version badge and the thin story progress bar stay visible.
 
 ### Playback pause and information
 

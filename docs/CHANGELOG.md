@@ -4,6 +4,7 @@
 
 - Added hold-to-pause and Space pause for slides, progress and playing MP3. Mouse dragging, wheel and trackpad gestures share the feed's navigation and prepared backgrounds.
 - Added **Information** to the gear menu with a paused playback snapshot and copyable build, content, post, image and audio details. [Playback and information](WEB.md#playback-pause-and-information)
+- Stacked the search, speaker and settings buttons vertically halfway down the right edge.
 
 ## 2026-12-05 | Full-frame post feed
 
