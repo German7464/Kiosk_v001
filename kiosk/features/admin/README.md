@@ -168,3 +168,5 @@ Stage 2 defaults: MAX_CONTENT_LENGTH = 20 MiB per request, MAX_UPLOAD_FILE_BYTES
 Event images and system icons share bounded stream copying and image verification, including a complete decode before derivatives. Declared file lengths and extensions are not trusted. Limits return 413; invalid images return 400. Application responses are translated (fullscreen errors remain JSON). Failed processing removes only the current upload and its partial derivatives; database rows, content version, and earlier images remain unchanged. Storage failures still propagate as server errors after cleanup. Existing media is not reprocessed at startup.
 
 These are owner-selected provisional image safety limits, not tested video profiles, total storage quotas, or a guarantee against aggregate memory exhaustion. Video remains unimplemented. No database schema or public API success format changes are introduced.
+
+For isolated credentials, media and browser checks, follow the [testing guide](../../../docs/TESTING.md). See the [request controls](../../core/request_security.py) for the shared request and credential checks.

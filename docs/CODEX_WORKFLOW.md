@@ -2,7 +2,7 @@
 
 ## Before Editing
 
-1. Read `AGENTS.md`.
+1. Read [AGENTS.md](../AGENTS.md) and verify the [assigned working copy](#working-copy).
 2. Read `docs/TZ.md`, `docs/TZ_PROGRESS.md`, `docs/V2_PLAN.md`, and the MVP compatibility baseline in `docs/MVP_SCOPE.md`.
 3. Read only the `README.md` of the related major feature module when that module exists.
 4. Do not analyze the whole repository unless the user explicitly asks for it.
@@ -23,6 +23,14 @@
 
 ## Git Rules
 
+### Working copy
+
+Keep the only Light v1 Git checkout at the workspace root, with its own .git directory and upstream origin/kiosk-light-v1. Use dist/Kiosk_v001 for the final Windows package. Keep upload-test-data and local verification evidence out of the index.
+
+Use the path and branch in [Assigned working copy](../AGENTS.md#assigned-working-copy). Check the resolved Git root, current branch and worktree status before editing. An existing copy, an active contributor or uncommitted changes do not authorize another checkout. The owner must directly authorize `git clone`, `git worktree add` or manual source copying into a sibling or nested directory for the specific task. Use a different assigned copy only on a separate owner instruction.
+
+Inspect staged and unstaged changes for overlap with your task. Coordinate the write order for overlapping files with the contributor working on them. Share the exact proposed edit or wait for those files if needed, and continue unaffected work in the assigned copy. Use the existing [checkpoints](#create-checkpoints) and [rollback](#rollback) process for source history. Isolate tests with temporary data and profiles, and use the existing `build` and `dist` directories for builds.
+
 ### Authorization and ownership
 
 The owner grants standing permission for ordinary commits and pushes for assigned work on `origin/kiosk-light-v1`. The owner may grant the same standing permission once for another exact remote and branch. Record the approved target and apply the grant to subsequent checkpoints without asking again for each commit or push. Branch checkpoints preserve work in progress. Release, deployment and formal acceptance require their own decisions.
@@ -31,7 +39,7 @@ If multiple contributors share a branch, assign one integration and publication 
 
 ### Create checkpoints
 
-1. Before editing, check the Git root, branch, HEAD, index, worktree and upstream. Resolve the common metadata directory with `git rev-parse --path-format=absolute --git-common-dir`. If a linked worktree uses another project's metadata, use an independent checkout of the approved branch for Git writes and preserve the linked worktree's local edits. Record the starting SHA and separate task changes from existing work.
+1. Verify the [assigned working copy](#working-copy), then check HEAD, the index and upstream. Resolve the common metadata directory with `git rev-parse --path-format=absolute --git-common-dir`. If Git writes would reach another project's metadata, report the blocker to the owner and continue work that can proceed in the assigned copy. Record the starting SHA and separate task changes from existing work.
 2. Commit and push each completed milestone that is worth restoring independently. Capture the first working result before starting the next substantial change. Use a single reversible commit for changes that belong together.
 3. For long work, publish an interim checkpoint when it helps preserve progress. Identify it as interim and state in its commit message and task report which checks remain pending. Skip empty commits and arbitrary splits.
 4. Before each commit, run the applicable checks and inspect the staged diff. Stage specific task paths. Keep unrelated work, credentials, application data and local artifacts out of the index. Write commit messages in English.

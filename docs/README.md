@@ -2,6 +2,8 @@
 
 Start with [AGENTS.md](../AGENTS.md) and the [branch workflow](CODEX_WORKFLOW.md).
 
+## Task map
+
 | Scenario | Entry point | Implementation | Verification |
 | --- | --- | --- | --- |
 | Open the Windows EXE, control the server, or recover administrator access | `Kiosk_v001.exe` | [Windows launcher guide](LAUNCHER.md) | `tests.test_launcher`, `tests.test_credentials` |
@@ -14,3 +16,5 @@ Start with [AGENTS.md](../AGENTS.md) and the [branch workflow](CODEX_WORKFLOW.md
 | Recover display updates after a network error | `/kiosk`, `/kiosk/events`, `/tv`, `/preview` | `watchDisplay` in [display_poll.js](../kiosk/static/js/display_poll.js) | `node tests/test_tv_updates.js` |
 
 See the [public API reference](../kiosk/features/api/README.md), [architecture](ARCHITECTURE.md), [changelog](CHANGELOG.md), and [verification history](TZ_PROGRESS.md).
+
+See [local tests](TESTING.md), the [browser test lab](LAB.md), the [web route map](WEB.md#route-map), and [loopback performance](PERFORMANCE.md).

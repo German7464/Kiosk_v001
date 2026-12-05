@@ -33,6 +33,8 @@ The MVP Flask application is implemented with SQLite storage, admin management f
 
 ## Working With This Project
 
+Use the root of Kiosk_LightVersionV1 as the only local checkout of kiosk-light-v1. [Working copy and publishing rules](docs/CODEX_WORKFLOW.md#working-copy)
+
 Before future tasks, read:
 
 1. [AGENTS.md](AGENTS.md)
@@ -41,7 +43,7 @@ Before future tasks, read:
 
 Do not analyze the whole repository for every task. Make the smallest useful change, stay inside the selected stage, and update progress and [docs/CHANGELOG.md](docs/CHANGELOG.md) after every stage.
 
-## Verified Dependency Installation
+## Environment
 
 The pinned dependency baseline is Windows x64, CPython 3.14.5, and pip 26.1.1. `requirements.txt` pins all 16 runtime and build packages, including transitive dependencies; pip is a separate bootstrap tool. Other Python versions, operating systems, and architectures are not verified by this checkpoint.
 
@@ -194,6 +196,8 @@ instance/
 logs/
 kiosk/static/uploads/
 ```
+
+See [isolated data and the browser walkthrough](docs/TESTING.md) and [PC4, PC5, and Samsung lab setup](docs/LAB.md).
 
 ## Developer Smoke Tests
 

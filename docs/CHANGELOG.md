@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-05 | Root working copy
+
+- Consolidated the existing Kiosk Light v1 repository and local workflow documentation in the workspace root. Retained the local test fixtures and restored the [lab](LAB.md), [testing](TESTING.md), [web](WEB.md), and [benchmark](PERFORMANCE.md) references. [Working copy workflow](CODEX_WORKFLOW.md#working-copy)
+
 ## 2026-12-05
 
 - Fixed kiosk stories that showed a full progress bar on the first photo. The progress animation starts after the card is attached to the page.

@@ -28,3 +28,7 @@ prototype/
 www/
 www.zip
 sessions/
+
+upload-test-data/
+/kiosk-light-v1/
+/kiosk-light-v1-audit/

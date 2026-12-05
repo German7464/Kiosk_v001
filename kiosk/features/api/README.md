@@ -53,3 +53,5 @@ Preview mode uses `/api/version` every 5 seconds to show the current content ver
 ## How the Feature Is Managed in Admin Panel
 
 The admin panel manages events and tags through admin routes. This feature only exposes read-only public data.
+
+When changing the display contract, check active, hidden and empty results, public media paths, and content version advancement after an administrative change. Follow the [web route map](../../../docs/WEB.md#route-map) and [smoke tests](../../../tests/test_mvp_smoke.py).
