@@ -1,5 +1,13 @@
 # Technical Specification Progress
 
+## Story timeline - 2026-12-05
+
+- TZ 9.1–9.3 and 17. The local story editor now has two aligned tracks, photo reordering and ripple resizing, a movable MP3 excerpt, and synchronized scrubbing and playback. The existing per-post JSON stores the optional sound offset in milliseconds. The local editor, authenticated preview and public screens share the soundtrack timing rules.
+- The read-only snapshot of `dist/Kiosk_v001/instance/kiosk.sqlite` and its media supplied the historical examples. Story 6 had a full loop and story 1 had a saved repeating excerpt. Text-only edits retained their ordered images, frame timings and captions, sound and screen assignments. Trim, offset, replacement and reordering survived publication and reopen under the same IDs. The installed SQLite file retained its original SHA-256 and needed no reset.
+- The 39 requested Python tests passed on rerun after an intermittent Windows Waitress connection abort. Both requested Node suites passed. Chrome 158 on Windows exercised mouse and keyboard and touch emulation at 411 × 757 and 813 × 331. Checks included a waveform, seek near a frame boundary, music drag and snap, frame resize and reordering, reload, protected kiosk and TV previews, delayed publication with duplicate-submit protection, rejected publication with the earlier snapshot preserved, retry, and publication with two photos and an MP3.
+- Live Chrome playback of the 30-second control story on `/kiosk/feed` and `/tv` measured the soundtrack start, photo change and soundtrack end within 26 ms of the expected 5, 15 and 30 seconds in the recorded run. The Node clock also checks pause before audio starts, a short clip, repeat, a long TV caption and the next cycle.
+- Five marked examples are seeded idempotently under `build/story-timeline-demo`. The Samsung SM-A307FN was absent from ADB. Physical touch, orientation, Android file selection and keyboard, and physical kiosk and TV checks remain pending.
+
 ## Shared photo editor - 2026-12-05
 
 - TZ 9.1–9.3 and 17. The existing post editor shares a photo stage and a local Cropper.js tool across formats. Crops and quarter-turns work in ordinary posts and are retained when a story becomes a post. The existing draft and presentation tables store editor data. The live kiosk and TV players still render previews and published content.

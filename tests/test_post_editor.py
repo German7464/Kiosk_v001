@@ -152,7 +152,7 @@ class PostEditorTests(unittest.TestCase):
         state = self.save(state, media=mp3(240), target="audio").json
         self.assertFalse(state["audio"]["loop"])
         self.assertGreater(state["audio"]["duration"], 5000)
-        state["audio"].update(start=1000, end=3500, loop=True)
+        state["audio"].update(start=1000, end=3500, loop=True, offset=2500)
         state = self.save(state).json
         self.assertEqual(self.snapshot(), original)
         self.app = create_app(self.config)
@@ -163,6 +163,7 @@ class PostEditorTests(unittest.TestCase):
         self.assertEqual(preview.status_code, 200)
         self.assertIn("tv-screen", preview.text)
         self.assertIn("Frame 1", preview.text)
+        self.assertIn('"offset": 2500', preview.text)
         self.assertIn("Draft \\u003ctext\\u003e", preview.text)
         audio = self.client.get(state["audio"]["url"], headers={"Range": "bytes=0-8"})
         self.assertEqual(audio.status_code, 206)
@@ -180,7 +181,7 @@ class PostEditorTests(unittest.TestCase):
         post = self.snapshot("tv")["events"][0]
         self.assertEqual(self.snapshot("kiosk")["events"], [])
         self.assertEqual(self.snapshot()["content_version"], original["content_version"] + 1)
-        self.assertEqual(post["story_audio_clip"], {"start": 1000, "end": 3500, "loop": True})
+        self.assertEqual(post["story_audio_clip"], {"start": 1000, "end": 3500, "loop": True, "offset": 2500})
         self.assertEqual(post["story_slides"][0]["duration_ms"], 3200)
         self.assertEqual(post["story_slides"][0]["caption"], "Frame 1")
         with self.client.get(post["image_tv"]) as rendered:
@@ -191,6 +192,16 @@ class PostEditorTests(unittest.TestCase):
         self.assertIn("TV", self.client.get("/admin/posts").text)
 
         state = self.state(1)
+        self.assertEqual(state["audio"]["offset"], 2500)
+        outside = {**state, "audio": {**state["audio"], "offset": 8200}}
+        draft = self.save(outside, 1)
+        self.assertEqual(draft.status_code, 200)
+        denied = self.publish(draft.json, 1)
+        self.assertEqual((denied.status_code, denied.json), (400, {"error": "audio_outside"}))
+        self.assertEqual(self.state(1), draft.json)
+        self.assertEqual(self.snapshot("tv")["events"][0], post)
+        state = draft.json
+        state["audio"]["offset"] = 2500
         state.update(screens="both", text="Updated text")
         state = self.save(state, 1).json
         self.assertEqual(self.snapshot("tv")["events"][0]["short_description"], "Draft <text>")
@@ -250,6 +261,7 @@ class PostEditorTests(unittest.TestCase):
         state = self.state(1)
         self.assertTrue(state["audio"]["loop"])
         self.assertIsNone(state["audio"]["end"])
+        self.assertEqual(state["audio"]["offset"], 0)
         first = self.save(state, 1).json
         self.assertEqual(self.save(state, 1).status_code, 409)
         self.assertEqual(self.client.post("/admin/posts/1/toggle").status_code, 302)
@@ -261,3 +273,17 @@ class PostEditorTests(unittest.TestCase):
         restored = self.snapshot("tv")["events"][0]
         self.assertEqual(restored["story_audio"], historical["story_audio"])
         self.assertNotIn("story_audio_clip", restored)
+
+        with self.app.app_context():
+            database = get_database()
+            old_clip = {"start": 20, "end": 250, "loop": True}
+            database.execute("UPDATE post_presentation SET audio_clip=? WHERE event_id=1", (json.dumps(old_clip),))
+            database.commit()
+        state = self.state(1)
+        self.assertEqual({key: state["audio"][key] for key in old_clip}, old_clip)
+        self.assertEqual(state["audio"]["offset"], 0)
+        state["audio"]["offset"] = 1500
+        draft = self.save(state, 1)
+        self.assertEqual(draft.status_code, 200)
+        self.assertEqual(self.publish(draft.json, 1).json["url"], "/admin/posts/1/edit")
+        self.assertEqual(self.snapshot("tv")["events"][0]["story_audio_clip"], {**old_clip, "offset": 1500})

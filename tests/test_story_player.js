@@ -335,7 +335,7 @@ async function testFeedInputsAndInformation() {
     assert.equal(kiosk.view().slide, 2);
     kiosk.read("[data-information-modal]").close();
     assert.equal(audio.paused, false);
-    assert.equal(audio.currentTime, 17.45);
+    assert.equal(audio.currentTime, 7.1);
     kiosk.advance(2899);
     assert.equal(kiosk.view().slide, 2);
     kiosk.advance(1);
@@ -530,7 +530,8 @@ async function testStories() {
     single.apply([story]);
     single.advance(15000);
     assert.equal(single.find("story-position").textContent, "1 / 3");
-    assert.equal(single.audio[0].attempts, 1);
+    assert.equal(single.audio[0].attempts, 2);
+    assert.equal(single.audio[0].currentTime, 0);
     single.apply([{ ...story, story_slides: [story.story_slides[2]], story_audio: "" }]);
     assert.equal(single.audio[0].paused, true);
     assert.equal(single.find("story-position").textContent, "1 / 1");
@@ -634,11 +635,10 @@ async function testEditedStory() {
     const looping = tv.audio[0];
     looping.duration = 80;
     await Promise.resolve();
-    looping.currentTime = 42;
-    looping.emit("timeupdate");
+    tv.advance(2000);
     assert.equal(looping.currentTime, 40);
     assert.equal(tv.view().slide, 1);
-    tv.advance(8999);
+    tv.advance(6999);
     assert.equal(tv.view().slide, 1);
     tv.advance(1);
     assert.equal(tv.view().slide, 2);
@@ -658,7 +658,72 @@ async function testEditedStory() {
     console.log("Edited frame durations, overlays, one-shot and looping excerpts, pause, and blocked TV playback passed.");
 }
 
-testStories().then(testFeedInputsAndInformation).then(testTvReading).then(testEditedStory).catch(error => {
+async function testSoundtrackTimeline() {
+    const shifted = {
+        ...story, short_description: "",
+        story_slides: [story.story_slides[0], story.story_slides[2]].map((frame) => ({ ...frame, duration_ms: 15000 })),
+        story_audio_clip: { start: 70000, end: 95000, offset: 5000, loop: false },
+    };
+    const tv = harness("tv");
+    tv.allowAudio();
+    tv.apply([shifted]);
+    const sound = tv.audio[0];
+    sound.duration = 180;
+    tv.advance(4999);
+    assert.equal(sound.attempts, 0);
+    tv.advance(1);
+    assert.equal(sound.paused, false);
+    assert.equal(sound.currentTime, 70);
+    tv.advance(9999);
+    assert.equal(tv.view().slide, 1);
+    tv.advance(1);
+    assert.equal(tv.view().slide, 2);
+    tv.advance(15000);
+    assert.equal(sound.paused, true);
+    assert.equal(tv.view().slide, 1);
+    tv.advance(5000);
+    assert.equal(sound.attempts, 2);
+    assert.equal(sound.currentTime, 70);
+
+    const kiosk = harness("kiosk");
+    kiosk.allowAudio();
+    const shorter = {
+        ...shifted, story_slides: [{ ...shifted.story_slides[0], duration_ms: 18000 }, shifted.story_slides[1]],
+        story_audio_clip: { ...shifted.story_audio_clip, end: 72000 },
+    };
+    kiosk.apply([shorter, regular]);
+    const excerpt = kiosk.audio[0];
+    kiosk.advance(3000);
+    kiosk.key(" ");
+    kiosk.advance(40000);
+    assert.equal(excerpt.attempts, 0);
+    kiosk.key(" ");
+    kiosk.advance(2000);
+    assert.equal(excerpt.currentTime, 70);
+    kiosk.advance(2000);
+    assert.equal(excerpt.paused, true);
+    kiosk.advance(11000);
+    assert.equal(kiosk.view().slide, 2);
+    kiosk.key("ArrowDown");
+    assert.equal(excerpt.src, "");
+
+    const longTv = harness("tv");
+    longTv.allowAudio();
+    longTv.read("[data-tv-description]").measuredHeight = 500;
+    longTv.apply([{ ...shifted, short_description: Array(100).fill("Words").join(" "),
+        story_audio_clip: { ...shifted.story_audio_clip, end: 72000, loop: true } }, regular]);
+    const looping = longTv.audio[0];
+    longTv.advance(7000);
+    assert.equal(looping.paused, false);
+    assert.equal(looping.currentTime, 70);
+    longTv.advance(23000);
+    assert.equal(longTv.view().post, shifted.id);
+    assert.equal(longTv.view().slide, 2);
+    assert.equal(looping.paused, true);
+    console.log("Shifted soundtrack, silent lead-in, timeline pause, short excerpt, TV caption and restart passed.");
+}
+
+testStories().then(testFeedInputsAndInformation).then(testTvReading).then(testEditedStory).then(testSoundtrackTimeline).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

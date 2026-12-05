@@ -11,6 +11,7 @@ Provides MVP admin authentication, event management, event image upload, tag man
 - `kiosk/features/admin/drafts.py`
 - `kiosk/core/story_audio.py`
 - `kiosk/static/js/admin_story_editor.js`
+- `kiosk/static/js/admin_story_timeline.js`
 - `kiosk/static/js/story_player.js`
 - `kiosk/features/admin/__init__.py`
 - `kiosk/templates/admin_home.html`
@@ -38,6 +39,7 @@ Provides MVP admin authentication, event management, event image upload, tag man
 - `kiosk/static/js/admin_event_preview.js`
 - `kiosk/static/js/admin_frame_crop.js`
 - `kiosk/static/js/vendor/cropper-1.7.0.min.js` and its MIT license
+- `kiosk/static/js/vendor/interact-1.10.27.min.js` and its MIT license
 - `kiosk/static/css/cropper-1.7.0.min.css`
 - `kiosk/static/js/admin_audio_editor.js`
 - `kiosk/static/css/post_editor.css`
@@ -91,7 +93,8 @@ Provides MVP admin authentication, event management, event image upload, tag man
 
 ## Related API Endpoints
 
-- No API endpoints.
+- `GET /api/display?screen=kiosk` and `GET /api/display?screen=tv`
+- `GET /api/events` and `GET /api/events/<id>`
 
 ## How the Feature Updates Content Version
 
@@ -113,7 +116,9 @@ The admin panel uses Flask session authentication. In Posts, edit or preview a p
 
 Open **Posts** at `/admin/posts`, then create a post or edit an existing entry. Direct editor links resume after sign-in. The retired `/admin/events` prefix returns HTTP 404. The list identifies each published post's display assignment and marks an open draft. **Preview** on the list displays the stored publication. The editor's **Preview** saves the current draft and opens the kiosk or TV player with those changes.
 
-A **Post** contains a single photo, text, or both. A **Story** contains one to 20 photos. Both formats show the active photo on the main stage and use the same **Edit photo** tool. The thumbnail strip provides batch upload, drag handles and move buttons for stories. On a focused thumbnail, Left and Right select a neighbor and Alt + an arrow moves the selected frame. The frame panel sets its duration and text. The default frame time is five seconds and the supported range is 1–60 seconds. The publication caption and display targets apply to the whole post or story. Switching from story to post keeps the selected photo and its crop and rotation, and asks for confirmation when other frames or story-specific settings would be lost.
+A **Post** contains a single photo, text, or both. A **Story** contains one to 20 photos. Both formats show the active photo on the main stage and use the same **Edit photo** tool. A story adds two tracks below the stage, with consecutive frames on top and the optional MP3 excerpt below. Use the ruler or empty track area to scroll, the scale selector to change zoom, and the photo-track button to add several images. Drag a frame grip to see its insertion point. Pull the right handle or enter a duration between 1 and 60 seconds. Later frames move together and retain their durations. On a focused thumbnail, Left and Right select a neighbor and Alt + an arrow moves the frame. The frame panel also offers move buttons, crop, replacement, overlay text and removal. The publication caption and display targets apply to the whole post or story. Switching from story to post keeps the selected crop and rotation and asks for confirmation when other frames or story settings would be lost.
+
+The timeline uses local MIT-licensed Interact.js 1.10.27 from npm (tarball SHA-1 `16499aba4987a5ccfdaddca7d1ba7bb1118e14d0`). Frame order, timing and audio validation use Kiosk's own model. [Interact.js snapping](https://interactjs.io/docs/snapping/) · [OpenCut Classic timeline](https://github.com/OpenCut-app/opencut-classic/blob/main/apps/web/src/timeline/components/index.tsx) · [Premiere ripple edits](https://helpx.adobe.com/premiere/desktop/edit-projects/trim-clips/perform-ripple-edits.html)
 
 In **Edit photo**, drag the crop handles, pinch or use the mouse wheel to zoom, and use the zoom buttons or focus the canvas and use arrows, plus and minus on a keyboard. The collapsible crop panel accepts exact percentages in rotated coordinates. **Apply** updates the working photo immediately, **Cancel** returns to the previous crop, and **Reset** starts from the full, upright source. The dialog keeps the current crop across viewport changes. The editor uses MIT-licensed Cropper.js 1.7.0 from the npm release (tarball SHA-1 `5e247697c66b162a80e5f198c6eee1f374bf18ee`). The vendor assets are packaged locally. [Cropper.js demo and Photo Editor](https://fengyuanchen.github.io/cropperjs/v1/) · [Photo Editor source](https://github.com/fengyuanchen/photo-editor) · [Crop data and transforms](https://github.com/fengyuanchen/cropperjs/tree/v1#getdatarounded)
 
@@ -125,15 +130,23 @@ The editor saves after a short pause and offers explicit **Save draft**, **Retry
 
 `post_drafts` stores the draft revision, base publication timestamp, and editing fields. Draft media lives under `instance/uploads/post-drafts/<administrator-id>/<post-id>/`, served only by authenticated draft routes. ID `0` is the new-post slot. `post_presentation` stores the display mask, format, frame settings, and audio excerpt for a publication. The cover, additional photos, original media and audio continue to use `events`, `event_story_slides`, and `event_story_audio`. Databases without presentation rows keep both-screen placement and original playback until edited.
 
-**Publish** writes the active publication, tags, media references and content version in one transaction. Editing an existing publication keeps its ID. Pillow corrects EXIF orientation before the editor receives its working source and before Flask applies the recorded quarter-turn and crop for display. The source remains available for later edits. If an older photo lacks its original, the editor uses the first available TV, kiosk or thumbnail variant as its working source. An available published variant is reused in previews when the transform is unchanged. Previously published media remains in service until a successful commit. A failed operation cleans newly generated files and retains the draft for retry. Successful publication or discard removes the associated staged assets. The previous multipart POST handlers for create and edit still exist at their new URLs for compatibility.
+**Publish** shows a busy indicator as soon as it is pressed and locks a second submission until the server responds. It first saves the draft, then writes the active publication, tags, media references and content version in one transaction. Editing an existing publication keeps its ID. Pillow corrects EXIF orientation before the editor receives its working source and before Flask applies the recorded quarter-turn and crop for display. The source remains available for later edits. If an older photo lacks its original, the editor uses the first available TV, kiosk or thumbnail variant as its working source. An available published variant is reused in previews when the transform is unchanged. Previously published media remains in service until a successful commit. A failed operation cleans newly generated files and retains the draft for retry. Successful publication or discard removes the associated staged assets. The previous multipart POST handlers for create and edit still exist at their new URLs for compatibility.
 
 ### Sound and real preview
 
-The optional source MP3 has a waveform, touch handles and exact start and end values in seconds. **Play excerpt** plays the selection once on explicit request. The server validates the MP3 and the range as milliseconds. **Repeat excerpt** starts unchecked for a new track. Viewers hear the range once or hear that same range repeat. Frame changes keep the audio position. Kiosk holds and Space pause the audio with the frame. Leaving the post stops its player. TV waits for the frames and publication caption, regardless of audio or autoplay permission. Existing stories keep their former full-track loop while the range remains unedited.
+Select the music block or music-track button to add, replace, trim or remove the MP3. The waveform shows the original file and provides touch handles and exact **From** and **To** fields. **Starts in story** positions the excerpt on the frame timeline. Drag the audio block to snap its start to a frame boundary or set the position numerically. Replacement keeps the position and starts with the whole replacement file and repeat off. The server stores time in milliseconds. In `audio_clip`, the optional `offset` field defaults to zero. A legacy full-track loop keeps its original playback. No SQLite migration is needed.
+
+**Listen to excerpt** auditions the source selection once. Use **Play story**, the restart button or the ruler and playhead to hear it against the frame sequence. Starting either mode stops the other. The track is silent before its offset. **Repeat excerpt** repeats the range through the end of the last frame. Hatching shows audio after the frame sequence. The editor saves drafts whose soundtrack starts at or after the last frame and asks for a move or removal before publication.
+
+Kiosk swipes change only the photo. Holds and Space pause the display clock and sound together. Leaving a post releases its player. TV stops audio at the final photo boundary, retains the final frame while the caption finishes, and resets both tracks on a new cycle. Photos continue through unavailable audio and blocked autoplay. [Premiere source and program monitors](https://helpx.adobe.com/premiere/desktop/get-started/source-and-program-monitor-adjustments/about-source-monitor-and-program-monitor.html)
 
 Draft preview uses an authenticated same-origin iframe with the actual kiosk and TV templates. It has a portrait kiosk viewport, a 16:9 TV viewport and an expanded view. The admin preview toolbar can explicitly enable sound when browser policy blocks autoplay. The real TV screen still has no sound button. The iframe reads the saved draft snapshot once. It does not publish, increment the content version, use the kiosk's stored volume, or report as a display.
 
-The music panel loads the waveform when opened. Native pointer events handle sorting and waveform range grips, and the shared story player owns playback. The media-first arrangement draws on Telegram's editing tools and TikTok's photo sequence with shared sound. [Telegram media editor](https://telegram.org/tour/stories#media-editor) · [TikTok Photo Mode](https://newsroom.tiktok.com/inspiring-creativity-with-our-new-editing-tools-ca?lang=en-CA)
+### Local timeline examples
+
+Run `python -m tools.seed_story_timeline --serve` from the checkout and open `http://127.0.0.1:5081/admin/posts`. The command prompts for a demo administrator password on first use. Add `--reset-demo-password` to set the isolated demo password again. The database and copied media are under `build/story-timeline-demo`. Running the command again keeps the existing sample IDs and edits. The five samples from `upload-test-data` cover an ordinary photo post, a silent story, a 30-second story with a 5-second silent lead-in, a repeating excerpt, and a long TV caption.
+
+The timing sample has two 15-second frames and uses seconds 70–95 of an MP3. The second frame starts at 15 seconds and sound stops at 30. Changing the first frame to 18 seconds moves the frame boundary to 18 and the end to 33, while sound still starts at 5. Use `/kiosk/feed` and `/tv` on the demo server to verify the matching published screen layouts.
 
 ## Uploaded media retention
 

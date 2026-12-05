@@ -1,10 +1,11 @@
-function setupAudioEditor(root, labels, change) {
+function setupAudioEditor(root, labels, change, stopStory) {
     const trim = root.querySelector("[data-trim-controls]");
     const canvas = root.querySelector("canvas");
     const track = canvas.parentElement;
     const band = track.querySelector("[data-wave-selection]");
     const handles = Array.from(track.querySelectorAll("[data-wave-handle]"));
     const fields = [root.querySelector("[data-time-start]"), root.querySelector("[data-time-end]")];
+    const offset = root.querySelector("[data-time-offset]");
     const loop = root.querySelector("[data-loop-audio]");
     const listen = root.querySelector("[data-listen]");
     const status = root.querySelector("[data-audio-status]");
@@ -122,8 +123,16 @@ function setupAudioEditor(root, labels, change) {
         displaySelection();
     }));
     loop.addEventListener("change", saveRange);
+    offset.addEventListener("change", () => {
+        if (!sound) return;
+        const value = Number.isFinite(offset.valueAsNumber)
+            ? Math.max(0, Math.min(1200000, Math.round(offset.valueAsNumber * 1000))) : sound.offset;
+        stop();
+        change({ ...sound, offset: value });
+    });
     listen.addEventListener("click", () => {
         if (audition && !audition.paused) { stop(); return; }
+        stopStory();
         stop();
         status.textContent = "";
         const current = new Audio(sound.url);
@@ -160,11 +169,12 @@ function setupAudioEditor(root, labels, change) {
             root.querySelector("[data-pick-audio]").textContent = audio ? labels.replacedAudio : labels.addAudio;
             if (!audio) return;
             selection = [audio.start, audio.end ?? audio.duration];
+            offset.value = audio.offset / 1000;
             loop.checked = audio.loop;
             for (const element of [...fields, ...handles, loop]) element.disabled = !audio.duration;
             status.textContent = audio.duration ? "" : labels.unknown;
             displaySelection();
-            if (root.open && audio.duration && !waveform && !analysis) {
+            if (!root.hidden && audio.duration && !waveform && !analysis) {
                 const controller = new AbortController();
                 analysis = controller;
                 readWaveform(audio, controller.signal).then((peaks) => {

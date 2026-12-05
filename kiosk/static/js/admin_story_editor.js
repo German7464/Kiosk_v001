@@ -2,8 +2,6 @@ function setupStoryEditor(form) {
     const find = (selector) => form.querySelector(selector);
     const labels = JSON.parse(document.getElementById("post-editor-labels").textContent);
     let state = JSON.parse(form.dataset.state);
-    const list = find("[data-story-photos-list]");
-    const template = find("[data-story-row]");
     const add = find("[data-add-photos]");
     const stage = find("[data-photo-stage]");
     const stageAdd = find("[data-stage-add]");
@@ -20,6 +18,9 @@ function setupStoryEditor(form) {
     const discard = find("[data-editor-discard]");
     const actions = find("[data-publication-actions]");
     const save = find("[data-editor-save]");
+    const publish = find("[data-publish-button]");
+    const publishLabel = find("[data-publish-label]");
+    const publishSpinner = find("[data-publish-spinner]");
     const audioRoot = find("[data-audio-editor]");
     const audioPicker = find("[data-audio-picker]");
     const csrf = document.querySelector('meta[name="csrf-token"]').content;
@@ -34,7 +35,8 @@ function setupStoryEditor(form) {
     let inFlight;
     let error = false;
     let conflict = form.hasAttribute("data-conflict");
-    let drag;
+    let panel = "frame";
+    let displayed = 0;
     let editSequence = 0;
 
     function message(text, failed = false) {
@@ -127,12 +129,23 @@ function setupStoryEditor(form) {
     function refreshSelected() {
         const frame = state.frames[selected];
         const story = state.mode === "story";
-        frameSettings.hidden = !frame;
+        frameSettings.hidden = !frame || (story && panel !== "frame");
+        audioRoot.hidden = !story || panel !== "audio";
         find("[data-frame-options]").hidden = !story;
         const sortable = story && state.frames.length > 1;
         find("[data-move='-1']").hidden = find("[data-move='1']").hidden = !sortable;
         find("[data-move='-1']").disabled = selected === 0;
         find("[data-move='1']").disabled = selected + 1 >= state.frames.length;
+        showFrame(selected);
+        if (frame) {
+            form.elements.duration.value = frame.duration / 1000;
+            form.elements.caption.value = frame.caption;
+        }
+    }
+
+    function showFrame(index) {
+        displayed = index;
+        const frame = state.frames[index];
         stageAdd.hidden = Boolean(frame);
         const url = frame && (localPhotos.get(frame.source) || frame.photo);
         if (url && stagePhoto.getAttribute("src") !== url) {
@@ -146,14 +159,10 @@ function setupStoryEditor(form) {
         }
         stage.classList.toggle("publication-stage-empty", !frame);
         refreshCaption();
-        if (frame) {
-            form.elements.duration.value = frame.duration / 1000;
-            form.elements.caption.value = frame.caption;
-        }
     }
 
     function refreshCaption() {
-        const caption = state.mode === "story" ? state.frames[selected]?.caption : "";
+        const caption = state.mode === "story" ? state.frames[displayed]?.caption : "";
         stageCaption.textContent = caption || "";
         stageCaption.hidden = !caption || stagePhoto.hidden;
     }
@@ -171,49 +180,29 @@ function setupStoryEditor(form) {
         refreshCaption();
     });
 
-    function select(index, focus = false) {
+    function select(index, focus = false, seek = true) {
         selected = index;
-        Array.from(list.children).forEach((row, position) => {
-            row.querySelector("[data-select-frame]").setAttribute("aria-pressed", String(position === index));
-        });
-        const button = list.children[index]?.querySelector("[data-select-frame]");
-        if (focus) button?.focus();
-        button?.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
+        panel = "frame";
+        audio.stop();
         refreshSelected();
+        if (seek) timeline.select(index, focus);
+        else timeline.highlight(index, false);
+    }
+
+    function imageFor(frame) {
+        return localPhotos.get(frame.source) || frame.thumb;
     }
 
     function renderMedia() {
-        list.replaceChildren();
-        const story = state.mode === "story";
         for (const source of localPhotos.keys()) {
             if (!state.frames.some((frame) => frame.source === source)) localPhotos.delete(source);
         }
-        picker.multiple = story;
-        find("[data-filmstrip]").hidden = !story || !state.frames.length;
+        picker.multiple = state.mode === "story";
         add.disabled = state.frames.length >= 20;
-        for (const [index, frame] of (story ? state.frames : []).entries()) {
-            const row = template.content.firstElementChild.cloneNode(true);
-            row.dataset.index = index;
-            const button = row.querySelector("[data-select-frame]");
-            const image = row.querySelector("img");
-            image.src = localPhotos.get(frame.source) || frame.thumb;
-            row.querySelector("[data-frame-number]").textContent = String(index + 1);
-            button.setAttribute("aria-label", labels.frames + " " + (index + 1));
-            row.querySelector("[data-drag-frame]").hidden = state.frames.length < 2;
-            button.addEventListener("click", () => select(index));
-            button.addEventListener("keydown", (event) => {
-                if (!story || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-                const target = index + (event.key === "ArrowRight" ? 1 : -1);
-                if (target < 0 || target >= state.frames.length) return;
-                event.preventDefault();
-                if (event.altKey) move(index, target, true);
-                else select(target, true);
-            });
-            list.appendChild(row);
-        }
-        select(Math.max(0, Math.min(selected, state.frames.length - 1)));
-        audioRoot.hidden = !story;
-        find("[data-audio-indicator]").hidden = !state.audio;
+        selected = Math.max(0, Math.min(selected, state.frames.length - 1));
+        refreshSelected();
+        timeline.render(state, selected, imageFor);
+        timeline.highlight(selected, panel === "audio");
         audio.update(state.audio);
     }
 
@@ -223,65 +212,60 @@ function setupStoryEditor(form) {
         state.frames.splice(to, 0, frame);
         selected = to;
         renderMedia();
-        if (focus) select(to, true);
+        if (focus) timeline.select(to, true);
         markChanged();
     }
 
-    function endDrag(apply) {
-        if (!drag) return;
-        const { from, to } = drag;
-        drag = null;
-        for (const row of list.children) row.classList.remove("publication-drag-target");
-        if (apply) move(from, to, true);
+    function setDuration(value) {
+        state.frames[selected].duration = value;
+        form.elements.duration.value = value / 1000;
+        timeline.refreshDurations();
+        markChanged();
     }
 
-    list.addEventListener("pointerdown", (event) => {
-        if (!event.target.closest("[data-drag-frame]") || event.button !== 0 || !event.isPrimary) return;
-        const from = Number(event.target.closest("li").dataset.index);
-        drag = { from, to: from, id: event.pointerId };
-        list.setPointerCapture(event.pointerId);
+    function setAudio(track) {
+        state.audio = track;
+        timeline.refreshTrack(track);
+        audio.update(track);
+        markChanged();
+    }
+
+    const timeline = setupStoryTimeline(find("[data-timeline]"), labels, {
+        showFrame(index) { if (state.mode === "story") showFrame(index); },
+        selectFrame: select,
+        moveFrame: move,
+        setDuration,
+        setAudioOffset(offset) { setAudio({ ...state.audio, offset }); },
+        selectAudio() {
+            panel = "audio";
+            frameSettings.hidden = true;
+            audioRoot.hidden = false;
+            audio.update(state.audio);
+        },
+        stopExcerpt() { audio.stop(); },
     });
-    list.addEventListener("pointermove", (event) => {
-        if (drag?.id !== event.pointerId) return;
-        const bounds = list.getBoundingClientRect();
-        if (event.clientX > bounds.right - 28) list.scrollLeft += 18;
-        if (event.clientX < bounds.left + 28) list.scrollLeft -= 18;
-        const row = document.elementFromPoint(event.clientX, event.clientY)?.closest("li[data-index]");
-        if (!row || row.parentElement !== list) return;
-        drag.to = Number(row.dataset.index);
-        for (const item of list.children) item.classList.toggle("publication-drag-target", item === row);
-    });
-    list.addEventListener("pointerup", (event) => { if (drag?.id === event.pointerId) endDrag(true); });
-    list.addEventListener("lostpointercapture", () => endDrag(false));
-    form.addEventListener("keydown", (event) => { if (event.key === "Escape") endDrag(false); });
 
     const crop = setupFrameCrop(document.querySelector("[data-crop-dialog]"), labels, (source, transform, rendered) => {
         const frame = state.frames.find((entry) => entry.source === source);
         if (!frame) return;
         Object.assign(frame, transform);
         localPhotos.set(source, rendered);
-        const thumb = list.children[selected]?.querySelector("img");
-        if (thumb) thumb.src = rendered;
+        timeline.refreshImages(imageFor);
         refreshSelected();
         markChanged();
     });
-    const audio = setupAudioEditor(audioRoot, labels, (track) => {
-        state.audio = track;
-        markChanged();
-    });
-    audioRoot.addEventListener("toggle", () => {
-        if (audioRoot.open) audio.update(state.audio);
-        else audio.stop();
-    });
+    const audio = setupAudioEditor(audioRoot, labels, setAudio, timeline.stop);
 
     async function uploadPending() {
         if (busy) return;
         busy = true;
         syncActions();
         audio.stop();
+        timeline.stop();
         try {
             clearTimeout(saveTimer);
             if (inFlight) await inFlight;
+            const total = pending.length;
             while (pending.length) {
                 const item = pending[0];
                 const snapshot = structuredClone(state);
@@ -293,7 +277,7 @@ function setupStoryEditor(form) {
                         snapshot.frames[item.index] = { ...frame, duration, caption };
                     }
                 }
-                message(labels.loading);
+                message(total > 1 ? `${labels.loading} ${total - pending.length + 1}/${total}` : labels.loading);
                 const result = await saveRequest(snapshot, item);
                 selected = item.kind === "photo" ? item.index ?? result.frames.length - 1 : selected;
                 state = result;
@@ -331,7 +315,8 @@ function setupStoryEditor(form) {
     find("[data-remove-photo]").addEventListener("click", () => {
         state.frames.splice(selected, 1);
         renderMedia();
-        (list.children[selected]?.querySelector("[data-select-frame]") || stageAdd).focus();
+        if (state.mode === "story" && state.frames.length) timeline.select(selected, true);
+        else stageAdd.focus();
         markChanged();
     });
     for (const button of form.querySelectorAll("[data-move]")) {
@@ -339,15 +324,14 @@ function setupStoryEditor(form) {
     }
     find("[data-edit-crop]").addEventListener("click", () => {
         audio.stop();
+        timeline.stop();
         crop(state.frames[selected]);
     });
     find("[data-pick-audio]").addEventListener("click", () => audioPicker.click());
     audioPicker.addEventListener("change", () => { queue(Array.from(audioPicker.files), "audio"); audioPicker.value = ""; });
     find("[data-remove-audio]").addEventListener("click", () => {
-        state.audio = null;
-        find("[data-audio-indicator]").hidden = true;
-        audio.update(null);
-        markChanged();
+        setAudio(null);
+        find("[data-pick-audio]").focus();
     });
 
     form.elements.mode.value = state.mode;
@@ -386,14 +370,15 @@ function setupStoryEditor(form) {
                     state.audio = null;
                 }
                 state.mode = mode;
+                panel = "frame";
                 renderMedia();
                 break;
             }
             case "duration": {
-                const seconds = Number(form.elements.duration.value);
-                state.frames[selected].duration = Math.max(1000, Math.min(60000, Math.round(seconds * 1000)));
-                form.elements.duration.value = state.frames[selected].duration / 1000;
-                break;
+                const seconds = form.elements.duration.valueAsNumber;
+                setDuration(Number.isFinite(seconds) ? Math.max(1000, Math.min(60000, Math.round(seconds * 1000)))
+                    : state.frames[selected].duration);
+                return;
             }
             case "screens": state.screens = event.target.value; break;
             case "sort_order": state.sort = event.target.valueAsNumber || 0; break;
@@ -403,17 +388,29 @@ function setupStoryEditor(form) {
         markChanged();
     });
 
-    async function runAction(action) {
+    async function runAction(action, publishing = false) {
+        if (busy) return;
         busy = true;
+        if (publishing) {
+            publishLabel.textContent = labels.publishing;
+            publishSpinner.hidden = false;
+            publish.setAttribute("aria-busy", "true");
+            message(labels.publishing);
+        }
         syncActions();
         audio.stop();
+        timeline.stop();
         try {
             await persist(true);
+            if (publishing) message(labels.publishing);
             await action();
         } catch (problem) {
             failed(problem);
         } finally {
             busy = false;
+            publishLabel.textContent = labels.publish;
+            publishSpinner.hidden = true;
+            publish.removeAttribute("aria-busy");
             syncActions();
         }
     }
@@ -422,11 +419,10 @@ function setupStoryEditor(form) {
         event.preventDefault();
         if (busy || conflict || pending.length) return;
         runAction(async () => {
-            message(labels.publishing);
             const result = await request(form.dataset.publish, revisionData());
             dirty = false;
             location.assign(result.url);
-        });
+        }, true);
     });
     find("[data-editor-preview]").addEventListener("click", () => runAction(() => showPostPreview(form.dataset.preview)));
     save.addEventListener("click", () => runAction(() => message(labels.saved)));
@@ -460,7 +456,7 @@ function setupStoryEditor(form) {
     window.addEventListener("beforeunload", (event) => {
         if (dirty || pending.length || inFlight) event.preventDefault();
     });
-    window.addEventListener("pagehide", audio.stop);
+    window.addEventListener("pagehide", () => { audio.stop(); timeline.stop(); });
     const viewport = window.visualViewport;
     let viewportFrame;
     viewport?.addEventListener("resize", () => {

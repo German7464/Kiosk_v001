@@ -76,7 +76,8 @@ def published_state(database, event, *, read_duration=True):
     audio = None
     if audio_url:
         audio = {
-            "source": "saved", **(source_audio_profile(audio_url) if read_duration else {"duration": None, "chunks": []}),
+            "source": "saved", "offset": 0,
+            **(source_audio_profile(audio_url) if read_duration else {"duration": None, "chunks": []}),
             **(clip if clip else {"start": 0, "end": None, "loop": True}),
         }
     return {
@@ -140,14 +141,15 @@ def normalized_audio(audio, allowed_sources):
     profile = allowed_sources[audio["source"]]
     duration = profile["duration"]
     start, end, loop = (audio.get(key) for key in ("start", "end", "loop"))
-    if type(loop) is not bool or type(start) is not int:
+    offset = audio.get("offset", 0)
+    if type(loop) is not bool or type(start) is not int or type(offset) is not int or not 0 <= offset <= 1200000:
         raise DraftError("audio_range")
     if end is None:
         if audio["source"] != "saved" or start != 0 or not loop:
             raise DraftError("audio_range")
     elif type(end) is not int or not duration or not 0 <= start < end <= duration:
         raise DraftError("audio_range")
-    return {"source": audio["source"], **profile, "start": start, "end": end, "loop": loop}
+    return {"source": audio["source"], **profile, "start": start, "end": end, "loop": loop, "offset": offset}
 
 
 def normalized_state(data, photo_sources, audio_sources):
@@ -199,7 +201,8 @@ def store_draft(database, owner, post_id, revision, base_version, data, upload, 
                     except InvalidStoryAudio as error:
                         raise DraftError("invalid_audio") from error
                     audio[name] = profile
-                    data["audio"] = {"source": name, "start": 0, "end": profile["duration"], "loop": False}
+                    data["audio"] = {"source": name, "start": 0, "end": profile["duration"], "loop": False,
+                                     "offset": track.get("offset", 0) if track else 0}
                 elif isinstance(data.get("frames"), list) and len(data["frames"]) <= MAX_STORY_PHOTOS:
                     references = [frame for frame in data["frames"]
                                   if isinstance(frame, dict) and frame.get("source") == "upload"]
@@ -281,9 +284,18 @@ def editor_state(state, post_id, revision, event=None):
              "photo": editor_url(frame["source"], "editor"), "thumb": editor_url(frame["source"], "editor-thumb")}
             for frame in state["frames"]
         ],
-        "audio": {**state["audio"], "url": editor_url(state["audio"]["source"], "editor-audio")}
+        "audio": {"offset": 0, **state["audio"], "url": editor_url(state["audio"]["source"], "editor-audio")}
         if state["audio"] else None,
     }
+
+
+def playback_clip(audio):
+    if not audio or (audio["end"] is None and not audio.get("offset")):
+        return None
+    clip = {key: audio[key] for key in ("start", "end", "loop")}
+    if audio.get("offset"):
+        clip["offset"] = audio["offset"]
+    return clip
 
 
 def draft_display(state, post_id, revision):
@@ -298,8 +310,7 @@ def draft_display(state, post_id, revision):
         **(images[0] if images else {}),
         "story_slides": images if state["mode"] == "story" else [],
         "story_audio": draft_media_url(post_id, audio["source"], "audio", revision) if audio else None,
-        "story_audio_clip": {"start": audio["start"], "end": audio["end"], "loop": audio["loop"]}
-        if audio and audio["end"] is not None else None,
+        "story_audio_clip": playback_clip(audio),
     }
 
 
@@ -319,6 +330,8 @@ def publish_draft(database, owner, post_id, revision, read_event):
             state = json.loads(row["payload"])
             if not state["frames"] and (state["mode"] == "story" or not state["text"]):
                 raise DraftError("photo_required")
+            if state["audio"] and state["audio"].get("offset", 0) >= sum(frame["duration"] for frame in state["frames"]):
+                raise DraftError("audio_outside")
             previous = published_state(database, event, read_duration=False)
             photos, audio = stored_story(database, event)
             planned = []
@@ -347,8 +360,9 @@ def publish_draft(database, owner, post_id, revision, read_event):
                     new_paths.update(media_paths([audio], current_app.config))
                 elif not (path := readable_media(audio)) or not path.is_file():
                     raise DraftError("missing_media")
-                if track["end"] is not None:
-                    clip = json.dumps({key: track[key] for key in ("start", "end", "loop")})
+                settings = playback_clip(track)
+                if settings:
+                    clip = json.dumps(settings)
             else:
                 audio = None
 

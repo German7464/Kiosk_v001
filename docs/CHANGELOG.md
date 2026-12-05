@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-05 | Story timeline
+
+- Added one mobile-friendly timeline for story photos and the soundtrack, with frame ordering, ripple duration edits, a playhead and joint preview.
+- Added soundtrack placement, frame-boundary snapping and an indication for audio that falls after the sequence. The shared player stops audio at the story boundary and starts the next cycle from zero.
+- Added immediate publication progress and duplicate-submit protection during draft save and publication.
+- Added five reproducible fixture-based demo publications in a separate local database.
+
 ## 2026-12-05 | Shared photo editor
 
 - Made the selected photo the main work area in the post and story editor, with a compact story filmstrip, expandable frame and music controls, and a shared publication toolbar.

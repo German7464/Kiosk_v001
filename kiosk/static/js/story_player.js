@@ -18,6 +18,146 @@ function storyPlaylist(event, screen) {
         frames.map((frame) => [storyFrameDuration(frame), frame.caption || ""])]) };
 }
 
+function storyTimeline(frames, duration = storyFrameDuration) {
+    let total = 0;
+    const starts = frames.map((frame) => {
+        const start = total;
+        total += duration(frame);
+        return start;
+    });
+    return { starts, total, indexAt(time) {
+        const next = starts.findIndex((start) => start > time);
+        return Math.max(0, (next < 0 ? starts.length : next) - 1);
+    } };
+}
+
+function createStoryClock(total) {
+    let position = 0;
+    let started;
+    function time() {
+        return Math.min(total, started === undefined ? position : position + performance.now() - started);
+    }
+    return {
+        time,
+        seek(value) {
+            position = Math.max(0, Math.min(total, value));
+            if (started !== undefined) started = performance.now();
+        },
+        play() { if (started === undefined) started = performance.now(); },
+        pause() { position = time(); started = undefined; },
+        running: () => started !== undefined,
+    };
+}
+
+function createStorySound(audio, url, clip, clock, total, onState, onError) {
+    const offset = clip?.offset || 0;
+    const start = clip?.start || 0;
+    const length = clip?.end == null ? Infinity : clip.end - start;
+    const loop = clip?.loop ?? true;
+    const end = Math.min(total, loop ? Infinity : offset + length);
+    let timer;
+    let attempt = 0;
+    let blocked = false;
+    let enabled = true;
+    let finished = false;
+    let wasPlaying = false;
+    let disposed = false;
+
+    function pause() {
+        attempt++;
+        if (!audio.paused) audio.pause();
+    }
+
+    function sourceTime(time) {
+        const elapsed = Math.max(0, time - offset);
+        const span = Number.isFinite(length) ? length : audio.duration * 1000;
+        return (start + (loop && span > 0 ? elapsed % span : elapsed)) / 1000;
+    }
+
+    function sync(seek = false, retry = false) {
+        window.clearTimeout(timer);
+        if (disposed || !clock.running()) { pause(); return; }
+        const time = clock.time();
+        if (time >= end || finished) { pause(); return; }
+        if (time < offset) {
+            pause();
+            timer = window.setTimeout(() => sync(true), offset - time);
+            return;
+        }
+        const loopAt = loop && Number.isFinite(length) ? offset + (Math.floor((time - offset) / length) + 1) * length : end;
+        timer = window.setTimeout(() => sync(loopAt < end), Math.min(loopAt, end) - time);
+        if (seek) audio.currentTime = sourceTime(time);
+        if (!enabled || audio.error || (blocked && !retry)) return;
+        if (!audio.paused) return;
+        const current = ++attempt;
+        audio.play()?.then(() => {
+            if (disposed || current !== attempt) return;
+            blocked = false;
+            onState?.(false);
+        }).catch(() => {
+            if (disposed || current !== attempt) return;
+            blocked = true;
+            onState?.(true);
+        });
+    }
+
+    function checkSourceEnd() {
+        if (loop || !Number.isFinite(length) || audio.paused) return;
+        if (audio.currentTime * 1000 >= start + length) {
+            finished = true;
+            sync();
+        }
+    }
+
+    function ended() {
+        if (loop && !audio.loop) sync(true);
+        else if (!loop) {
+            finished = true;
+            sync();
+        }
+    }
+
+    function playing() {
+        const time = clock.time();
+        if (time < offset || time >= end || !clock.running() || !enabled) { pause(); return; }
+        const expected = sourceTime(time);
+        if (Math.abs(audio.currentTime - expected) > .25) audio.currentTime = expected;
+    }
+
+    function failed() {
+        onError?.("audio_failed");
+        onState?.(true);
+    }
+
+    const events = { timeupdate: checkSourceEnd, ended, error: failed, playing };
+    for (const [name, handler] of Object.entries(events)) audio.addEventListener(name, handler);
+    audio.preload = "metadata";
+    audio.loop = loop && !Number.isFinite(length);
+    audio.src = url;
+
+    return {
+        seek() { finished = false; audio.currentTime = sourceTime(clock.time()); sync(); },
+        pause() { wasPlaying = !audio.paused; sync(); },
+        resume() { sync(false, wasPlaying); wasPlaying = false; },
+        setSound(level, muted, requestPlay) {
+            enabled = Boolean(level) && !muted;
+            audio.volume = level;
+            audio.muted = muted;
+            if (!enabled) pause();
+            else if (requestPlay) sync(audio.paused, true);
+        },
+        blocked: () => blocked,
+        destroy() {
+            disposed = true;
+            window.clearTimeout(timer);
+            pause();
+            for (const [name, handler] of Object.entries(events)) audio.removeEventListener(name, handler);
+            audio.removeAttribute("src");
+            audio.load();
+        },
+    };
+}
+
 function createStoryAudioRange(audio, clip, replay) {
     let timer;
     let finished = false;
@@ -78,14 +218,12 @@ function mountStory(container, playlist, labels, {
     let elapsed = 0;
     let slideFinished = false;
     let paused = false;
+    let independentSlides = false;
     let prefetched = null;
     let disposed = false;
     let preserve = Boolean(preparedFrame);
-    let audioAttempt = 0;
     let audioStarted = false;
-    let audioBlocked = false;
     let pausedAudio;
-    let audioRange;
 
     function append(tag, className, parent = container) {
         const element = document.createElement(tag);
@@ -111,38 +249,36 @@ function mountStory(container, playlist, labels, {
         append("div", "story-progress-fill", append("div", "story-progress-segment", progress)));
     const position = showPosition ? append("span", "story-position") : null;
     const previous = manual && playlist.images.length > 1
-        ? button("story-step story-previous", "‹", () => show(index - 1)) : null;
-    const next = previous ? button("story-step story-next", "›", () => show(index + 1)) : null;
+        ? button("story-step story-previous", "‹", () => step(-1)) : null;
+    const next = previous ? button("story-step story-next", "›", () => step(1)) : null;
     if (previous) {
         previous.setAttribute("aria-label", labels.storyPrevious);
         next.setAttribute("aria-label", labels.storyNext);
     }
 
     const audio = playlist.audio ? document.createElement("audio") : null;
+    const timeline = storyTimeline(playlist.images.map((_, index) => playlist.frames?.[index]));
+    const clock = createStoryClock(timeline.total);
     const sound = audio && showSoundButton && !externalSound
         ? button("story-sound", labels.storyEnableSound, toggleSound) : null;
+    const soundtrack = audio && createStorySound(audio, playlist.audio, playlist.clip, clock, timeline.total, (blocked) => {
+        externalSound?.onState(blocked);
+        updateSound();
+    }, onError);
+    let localMuted = false;
     if (audio) {
-        audio.loop = !playlist.clip;
-        audio.preload = "metadata";
-        audio.src = playlist.audio;
-        if (playlist.clip) audioRange = createStoryAudioRange(audio, playlist.clip, playSound);
         audio.addEventListener("playing", () => {
             audioStarted = true;
             updateSound();
         });
         audio.addEventListener("pause", updateSound);
         audio.addEventListener("error", () => {
-            if (disposed) return;
-            onError?.("audio_failed");
             if (sound) {
                 sound.disabled = true;
                 sound.textContent = labels.storyAudioUnavailable;
-            } else {
-                externalSound?.onState(true);
             }
         });
-        if (externalSound) setSound(externalSound.level, externalSound.muted, true);
-        else playSound();
+        if (externalSound) soundtrack.setSound(externalSound.level, externalSound.muted, false);
     }
 
     function updateSound() {
@@ -150,44 +286,13 @@ function mountStory(container, playlist, labels, {
         sound.textContent = audio.paused ? labels.storyEnableSound : labels.storyMute;
     }
 
-    function playSound() {
-        if (disposed || paused || audioRange?.finished()) return;
-        const attempt = ++audioAttempt;
-        audioStarted = false;
-        const result = audio.play();
-        if (result && typeof result.then === "function") {
-            result.then(() => {
-                if (disposed || attempt !== audioAttempt) return;
-                audioBlocked = false;
-                externalSound?.onState(false);
-            }).catch(() => {
-                if (disposed || attempt !== audioAttempt) return;
-                audioBlocked = true;
-                externalSound?.onState(true);
-                updateSound();
-            });
-        }
-    }
-
-    function pauseSound() {
-        if (!audio) return;
-        audioAttempt++;
-        audio.pause();
-    }
-
     function setSound(level, muted, requestPlay) {
-        if (!audio || disposed) return;
-        audio.volume = level;
-        audio.muted = muted;
-        if (muted || !level) {
-            pausedAudio = null;
-            pauseSound();
-        } else if (requestPlay && !paused && audio.paused) playSound();
+        if (!disposed) soundtrack?.setSound(level, muted, requestPlay);
     }
 
     function toggleSound() {
-        if (audio.paused) playSound();
-        else pauseSound();
+        localMuted = !audio.paused;
+        setSound(1, localMuted, !localMuted);
     }
 
     function release(image) {
@@ -198,6 +303,7 @@ function mountStory(container, playlist, labels, {
     }
 
     function slideElapsed() {
+        if (!independentSlides) return Math.max(0, Math.min(slideDuration(), clock.time() - timeline.starts[index]));
         return startedAt === undefined ? elapsed : Math.min(slideDuration(), elapsed + performance.now() - startedAt);
     }
 
@@ -206,7 +312,7 @@ function mountStory(container, playlist, labels, {
     }
 
     function startSlideTimer() {
-        const remaining = slideDuration() - elapsed;
+        const remaining = slideDuration() - slideElapsed();
         const bar = bars[index];
         bar.getBoundingClientRect();
         bar.style.transition = `transform ${remaining}ms linear`;
@@ -216,9 +322,14 @@ function mountStory(container, playlist, labels, {
             elapsed = slideDuration();
             startedAt = undefined;
             slideFinished = true;
-            if (index + 1 < playlist.images.length) show(index + 1);
-            else if (onEnd && onEnd()) show(0);
-        }, remaining);
+            if (!independentSlides && clock.time() >= timeline.total) {
+                if (index + 1 < playlist.images.length) show(playlist.images.length - 1, true);
+                if (onEnd && onEnd()) restartSlides();
+            } else if (index + 1 < playlist.images.length) {
+                show(independentSlides ? index + 1 : Math.max(index + 1, timeline.indexAt(clock.time())));
+            }
+            else if (onEnd && onEnd()) restartSlides();
+        }, Math.ceil(remaining));
     }
 
     function audioSnapshot() {
@@ -226,7 +337,7 @@ function mountStory(container, playlist, labels, {
         let state = "stopped";
         if (audio.error) state = "failed";
         else if (audio.muted || !audio.volume) state = "muted";
-        else if (audioBlocked) state = "blocked";
+        else if (soundtrack.blocked()) state = "blocked";
         else if (!audio.paused) state = audioStarted ? "playing" : "loading";
         else if (pausedAudio?.state === "playing") state = "paused";
         return { url: playlist.audio, currentTime: audio.currentTime, duration: audio.duration, volume: audio.muted ? 0 : audio.volume, state };
@@ -243,20 +354,22 @@ function mountStory(container, playlist, labels, {
             bar.style.transition = "none";
             bar.style.transform = `scaleX(${elapsed / slideDuration()})`;
             pausedAudio = audioSnapshot();
-            if (audio && !audio.paused) pauseSound();
+            clock.pause();
+            soundtrack?.pause();
         } else {
+            clock.play();
             if (!slideFinished) startSlideTimer();
-            if (pausedAudio?.state === "playing") playSound();
+            soundtrack?.resume();
             pausedAudio = null;
         }
     }
 
-    function show(nextIndex) {
+    function show(nextIndex, finished = false) {
         if (disposed || nextIndex < 0 || nextIndex >= playlist.images.length) return;
         window.clearTimeout(timer);
         elapsed = 0;
         startedAt = undefined;
-        slideFinished = false;
+        slideFinished = finished;
         index = nextIndex;
         if (caption) {
             caption.textContent = playlist.frames[index].caption || "";
@@ -284,12 +397,27 @@ function mountStory(container, playlist, labels, {
         if (position) position.textContent = `${index + 1} / ${playlist.images.length}`;
         for (const [step, bar] of bars.entries()) {
             bar.style.transition = "none";
-            bar.style.transform = step < index ? "scaleX(1)" : "scaleX(0)";
+            bar.style.transform = `scaleX(${step < index ? 1 : step === index ? slideElapsed() / slideDuration() : 0})`;
         }
-        if (!paused) startSlideTimer();
+        if (!paused && !finished) startSlideTimer();
     }
 
-    show(0);
+    function step(direction) {
+        const target = index + direction;
+        if (target < 0 || target >= playlist.images.length) return;
+        independentSlides = true;
+        show(target);
+    }
+
+    function restartSlides() {
+        independentSlides = false;
+        clock.seek(0);
+        if (!paused) clock.play();
+        soundtrack?.seek();
+        show(0);
+    }
+
+    restartSlides();
     return {
         key: playlist.key,
         setSound,
@@ -302,19 +430,14 @@ function mountStory(container, playlist, labels, {
                 audio: audioSnapshot(),
             };
         },
-        step(direction) { show(index + direction); },
-        restartSlides() { show(0); },
+        step,
+        restartSlides,
         destroy() {
             disposed = true;
             window.clearTimeout(timer);
             frame.destroy();
             if (prefetched) release(prefetched.image);
-            if (audio) {
-                audioRange?.destroy();
-                audio.pause();
-                audio.removeAttribute("src");
-                audio.load();
-            }
+            soundtrack?.destroy();
             container.classList.remove("story-player");
             container.textContent = "";
         },
