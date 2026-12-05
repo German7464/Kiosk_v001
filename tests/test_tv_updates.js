@@ -18,8 +18,8 @@ async function display(initialEvents, offline = false) {
         const values = new Set();
         return { add: value => values.add(value), remove: value => values.delete(value), contains: value => values.has(value), toggle() {} };
     };
-    const elements = Object.fromEntries(["card", "image", "copy", "description", "version", "empty-state"].map(name => [
-        `[data-tv-${name}]`, { textContent: "", hidden: false, innerHTML: "", style: {}, classList: classes() },
+    const elements = Object.fromEntries(["card", "image", "copy", "description", "version", "empty-state", "post-status"].map(name => [
+        `[data-tv-${name}]`, { textContent: "", hidden: name === "post-status", innerHTML: "", style: {}, classList: classes() },
     ]));
     elements[".tv-screen"] = {
         classList: classes(),
@@ -100,6 +100,7 @@ async function run() {
     assert.equal(single.elements["[data-tv-description]"].textContent, "Edited");
     assert.equal(single.elements["[data-tv-image]"].displayedUrl, "/new.jpg");
     assert.equal(single.elements["[data-tv-version]"].textContent, "Version 2");
+    assert.equal(single.elements["[data-tv-post-status]"].textContent, "1/1 · ID 1");
     await single.update([event(1, "Edited"), event(2, "Second")]);
     assert.equal(single.elements["[data-tv-description]"].textContent, "Edited");
     await single.nextSlide();
@@ -108,18 +109,25 @@ async function run() {
     const multiple = await display([event(1, "First"), event(2, "Second"), event(3, "Third")]);
     await multiple.update([event(3, "Third"), event(1, "First edited"), event(2, "Second")]);
     assert.equal(multiple.elements["[data-tv-description]"].textContent, "First edited");
+    const postStatus = multiple.elements["[data-tv-post-status]"];
+    assert.equal(postStatus.textContent, "2/3 · ID 1");
     await multiple.nextSlide();
     assert.equal(multiple.elements["[data-tv-description]"].textContent, "Second");
+    assert.equal(postStatus.textContent, "3/3 · ID 2");
     await multiple.update([event(3, "Third"), event(1, "First edited")]);
     assert.equal(multiple.elements["[data-tv-description]"].textContent, "Third");
+    assert.equal(postStatus.textContent, "1/2 · ID 3");
     await multiple.update([]);
     assert.equal(multiple.elements["[data-tv-card]"].hidden, true);
     assert.equal(multiple.elements["[data-tv-empty-state]"].hidden, false);
+    assert.equal(postStatus.hidden, true);
     assert.equal([...multiple.timers.values()].filter(timer => timer.delay > 10000).length, 0);
     await multiple.update([event(4, "Restored")]);
     assert.equal(multiple.elements["[data-tv-description]"].textContent, "Restored");
     assert.equal(multiple.elements["[data-tv-card]"].hidden, false);
     assert.equal(multiple.elements["[data-tv-empty-state]"].hidden, true);
+    assert.equal(postStatus.hidden, false);
+    assert.equal(postStatus.textContent, "1/1 · ID 4");
 
     const recovering = await display([event(1, "After outage")], true);
     assert.equal(recovering.elements["[data-tv-version]"].textContent, "Unavailable");

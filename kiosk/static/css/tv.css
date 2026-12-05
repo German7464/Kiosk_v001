@@ -34,7 +34,7 @@
 
 .tv-header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
     align-items: center;
     gap: clamp(8px, 1.3vw, 48px);
     min-width: 0;
@@ -49,12 +49,25 @@
     white-space: nowrap;
 }
 
-.tv-version {
+.tv-status {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 2px clamp(8px, 1vw, 36px);
+    min-width: 0;
     color: var(--tv-muted);
     font-size: clamp(12px, 0.9vw, 35px);
     font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+}
+
+.tv-version,
+.tv-post-status {
     white-space: nowrap;
 }
+
+.tv-post-status { color: #e2ece9; }
 
 .tv-fullscreen-button {
     display: grid;

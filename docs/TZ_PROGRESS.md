@@ -1,5 +1,10 @@
 # Technical Specification Progress
 
+## TV post indicator - 2026-12-05
+
+- TZ sections 17 and 19. The TV header shows the current position, active post count and persistent ID beside the content version. Node checks cover playback, playlist reordering, post removal and an empty playlist. [TV playback and captions](WEB.md#tv-playback-and-captions)
+- The Windows package played an isolated set of 36 posts in Chrome. The label advanced from `1/36 · ID 40` to `3/36 · ID 42`. The indicator, version and fullscreen button fit without overlap at 1920 and 320 CSS pixels. Compilation, 16 Python smoke and story tests, and both display Node scripts passed. Physical TV verification remains pending.
+
 ## Adaptive TV and caption playback - 2026-12-05
 
 - TZ sections 17 and 21. The TV uses a media-first split grid in landscape and separate rows in portrait. The caption scrolls inside its own clipped reading window. An empty caption frees the full content area for the image. [Implementation](WEB.md#tv-playback-and-captions) · [Verification](TESTING.md#tv-photos-and-caption-playback)

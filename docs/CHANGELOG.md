@@ -2,6 +2,7 @@
 
 ## 2026-12-05 | TV layout and caption playback
 
+- Show the current playlist position, active post count and persistent post ID beside the TV content version.
 - Gave TV photos and captions separate, bounded areas with responsive tracks and a shared fullscreen and version header. A photo without a caption uses the full content area.
 - Added one-pass caption scrolling at 130 words per minute with stationary opening and closing lines. TV advances when both the media and caption have completed.
 - Removed the TV sound button. Story audio still plays when the browser permits, and the kiosk retains its speaker. [TV playback and captions](WEB.md#tv-playback-and-captions)

@@ -5,6 +5,7 @@ const tvDescription = document.querySelector("[data-tv-description]");
 const tvCopy = document.querySelector("[data-tv-copy]");
 const tvReadingWindow = document.querySelector("[data-tv-reading-window]");
 const tvVersion = document.querySelector("[data-tv-version]");
+const tvPostStatus = document.querySelector("[data-tv-post-status]");
 const tvEmptyState = document.querySelector("[data-tv-empty-state]");
 const tvFullscreenButton = document.querySelector("[data-tv-fullscreen]");
 const baseSlideDuration = Number(tvScreen.dataset.slideDuration);
@@ -130,7 +131,12 @@ function startTvCaption(playback) {
 
 function updateTvContext(id) {
     const position = tvEvents.findIndex((entry) => entry.id === id) + 1;
-    if (position) tvDiagnostics.update(id, position, tvEvents.length, tvSlide, tvSlideCount);
+    if (!position) return;
+    const total = tvEvents.length;
+    const status = `${position}/${total} · ID ${id}`;
+    if (tvPostStatus.textContent !== status) tvPostStatus.textContent = status;
+    tvPostStatus.hidden = false;
+    tvDiagnostics.update(id, position, total, tvSlide, tvSlideCount);
 }
 
 function startTvMedia(event, playlist, playback) {
@@ -204,6 +210,7 @@ function applyTvData(data) {
     tvEmptyState.hidden = Boolean(tvEvents.length);
 
     if (tvEvents.length === 0) {
+        tvPostStatus.hidden = true;
         stopTvPlayback();
         tvDiagnostics.clear();
     } else {

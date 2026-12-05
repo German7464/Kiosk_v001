@@ -17,7 +17,10 @@
     data-image-area="{{ t('common.image_area') }}">
     <header class="tv-header">
         <div class="tv-system-name">{{ settings.site_title }}</div>
-        <div class="tv-version" data-tv-version>{{ t("common.version_loading") }}</div>
+        <div class="tv-status">
+            <span class="tv-version" data-tv-version>{{ t("common.version_loading") }}</span>
+            <span class="tv-post-status" data-tv-post-status hidden></span>
+        </div>
         <button
             class="tv-fullscreen-button"
             type="button"
