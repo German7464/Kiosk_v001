@@ -30,6 +30,7 @@ class DiagnosticPanel(ttk.Frame):
                             command=self.apply_filters).pack(side="left", padx=(0, 12))
         ttk.Button(header, text="Собрать всё", command=lambda: self.export("all"),
                    style="Primary.TButton").pack(side="right")
+        ttk.Button(header, text="Скопировать краткую сводку", command=self.copy_summary).pack(side="right", padx=(0, 8))
 
         ttk.Label(self, textvariable=self.range, style="Muted.TLabel", wraplength=585).pack(anchor="w", pady=5)
         filters = ttk.Frame(self)
@@ -91,6 +92,10 @@ class DiagnosticPanel(ttk.Frame):
         self.previous_button.pack(side="right")
         ttk.Label(self, textvariable=self.status, wraplength=585, style="Muted.TLabel").pack(fill="x", pady=(5, 0))
         self.update_actions()
+
+    def copy_summary(self):
+        self.app.copy_diagnostics()
+        self.status.set("Краткая сводка скопирована.")
 
     def refresh(self):
         if self.busy:

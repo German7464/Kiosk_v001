@@ -131,7 +131,6 @@ class Launcher:
         ttk.Label(header, text="Kiosk", style="Header.TLabel").pack(side="left")
         ttk.Label(header, text="Управление сервером", style="HeaderCaption.TLabel").pack(side="left", padx=13, pady=(6, 0))
         ttk.Button(header, text="Выйти", command=self.request_exit).pack(side="right")
-        ttk.Button(header, text="Скопировать диагностику", command=self.copy_diagnostics).pack(side="right", padx=(0, 8))
 
         self.tabs = ttk.Notebook(self.root, padding=(12, 10))
         self.tabs.pack(expand=True, fill="both")
