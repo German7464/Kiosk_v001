@@ -9,7 +9,7 @@ function storyPlaylist(event, screen) {
     return { images, audio, key: JSON.stringify([event.id, images, audio]) };
 }
 
-function mountStory(container, playlist, labels, { onEnd, manual = false } = {}) {
+function mountStory(container, playlist, labels, { onEnd, manual = false, externalSound } = {}) {
     let index = 0;
     let timer = null;
     let current = null;
@@ -49,27 +49,46 @@ function mountStory(container, playlist, labels, { onEnd, manual = false } = {})
     }
 
     const audio = playlist.audio ? document.createElement("audio") : null;
-    const sound = audio ? button("story-sound", labels.storyEnableSound, toggleSound) : null;
+    const sound = audio && !externalSound ? button("story-sound", labels.storyEnableSound, toggleSound) : null;
     if (audio) {
         audio.loop = true;
         audio.src = playlist.audio;
         audio.addEventListener("playing", updateSound);
         audio.addEventListener("pause", updateSound);
         audio.addEventListener("error", () => {
-            sound.disabled = true;
-            sound.textContent = labels.storyAudioUnavailable;
+            if (sound) {
+                sound.disabled = true;
+                sound.textContent = labels.storyAudioUnavailable;
+            } else {
+                externalSound.onState(true);
+            }
         });
-        playSound();
+        if (externalSound) setSound(externalSound.level, externalSound.muted, true);
+        else playSound();
     }
 
     function updateSound() {
-        if (disposed || sound.disabled) return;
+        if (disposed || !sound || sound.disabled) return;
         sound.textContent = audio.paused ? labels.storyEnableSound : labels.storyMute;
     }
 
     function playSound() {
         const result = audio.play();
-        if (result && typeof result.catch === "function") result.catch(updateSound);
+        if (result && typeof result.then === "function") {
+            result.then(() => {
+                if (!disposed && externalSound) externalSound.onState(false);
+            }).catch(() => {
+                if (!disposed && externalSound) externalSound.onState(true);
+                updateSound();
+            });
+        }
+    }
+
+    function setSound(level, muted, requestPlay) {
+        if (!audio || disposed) return;
+        audio.volume = level;
+        if (muted || !level) audio.pause();
+        else if (requestPlay && audio.paused) playSound();
     }
 
     function toggleSound() {
@@ -98,6 +117,7 @@ function mountStory(container, playlist, labels, { onEnd, manual = false } = {})
         if (url) {
             const image = current || new Image();
             image.alt = "";
+            image.draggable = false;
             image.onerror = () => {
                 image.hidden = true;
                 placeholder.hidden = false;
@@ -133,6 +153,8 @@ function mountStory(container, playlist, labels, { onEnd, manual = false } = {})
     show(0);
     return {
         key: playlist.key,
+        setSound,
+        restartSlides() { show(0); },
         destroy() {
             disposed = true;
             window.clearTimeout(timer);

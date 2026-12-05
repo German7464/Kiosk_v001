@@ -2,6 +2,7 @@ import hmac
 import sqlite3
 from datetime import datetime, timezone
 from functools import wraps
+from time import time
 
 from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -9,8 +10,10 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from kiosk.core.credentials import session_credential_token, uses_default_credentials, validate_password
 from kiosk.core.i18n import translate
 from kiosk.core.images import InvalidImage, process_system_icon
+from kiosk.core.kiosk_auth import check_kiosk_credentials, kiosk_attempt_status
+from kiosk.core.native_display import chrome_exit_token
 from kiosk.core.media import icon_media, media_change
-from kiosk.database import get_database, increase_content_version
+from kiosk.database import get_database, increase_content_version, read_story_media
 from kiosk.features.admin.story import InvalidStory, prepare_story_uploads, retire_event_story, save_event_story, story_form_context
 
 
@@ -96,18 +99,21 @@ def get_tag_by_id(tag_id):
     return tag
 
 
-def event_form_data():
+def event_form_data(event):
     status = request.form.get("status", "hidden")
 
     if status not in {"active", "hidden"}:
         status = "hidden"
 
+    previous = dict(event) if event else {}
+    text = request.form.get("short_description", "").strip()
+    title = request.form.get("title", previous.get("title", "")).strip()
     return {
-        "title": request.form.get("title", "").strip(),
-        "short_description": request.form.get("short_description", "").strip(),
-        "full_description": request.form.get("full_description", "").strip(),
-        "event_date": request.form.get("event_date", "").strip(),
-        "place": request.form.get("place", "").strip(),
+        "title": title or text[:120] or "Post",
+        "short_description": text,
+        "full_description": request.form.get("full_description", previous.get("full_description", "")).strip(),
+        "event_date": request.form.get("event_date", previous.get("event_date") or "").strip(),
+        "place": request.form.get("place", previous.get("place", "")).strip(),
         "status": status,
         "sort_order": parse_sort_order(request.form.get("sort_order", "0")),
     }
@@ -304,16 +310,16 @@ def delete_tag(tag_id):
 @admin_blueprint.get("/events")
 @admin_required
 def admin_events():
-    events = get_database().execute(
+    database = get_database()
+    events = database.execute(
         """
-        SELECT id, title, short_description, event_date, place, image_thumb,
-               status, sort_order, updated_at
+        SELECT id, short_description, image_thumb, image_kiosk, image_tv, status, sort_order
         FROM events
-        ORDER BY sort_order ASC, id ASC
+        ORDER BY sort_order, event_date, id
         """
     ).fetchall()
-
-    return render_template("admin_events.html", events=events)
+    slides, audio = read_story_media(database, include_hidden=True)
+    return render_template("admin_events.html", events=events, slides=slides, audio=audio)
 
 
 def render_event_form(event=None, form_data=None, error=None, story_error=None):
@@ -324,6 +330,10 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
     fields = dict(event) if event is not None else {}
     if form_data:
         fields.update(form_data)
+    database = get_database()
+    tags, assigned_tag_ids = event_tag_selection(database, event["id"] if event else None)
+    if request.form.get("edit_tags") == "1":
+        assigned_tag_ids = submitted_tag_ids()
     return render_template(
         "admin_event_form.html",
         event=fields,
@@ -331,7 +341,9 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
         action_url=action_url,
         error=error,
         story_error=story_error,
-        **story_form_context(get_database(), event),
+        tags=tags,
+        assigned_tag_ids=assigned_tag_ids,
+        **story_form_context(database, event),
     ), 400 if (error or story_error) else 200
 
 
@@ -362,17 +374,16 @@ def edit_event_post(event_id):
 def save_event_form(event_id=None):
     editing = event_id is not None
     event = get_event_by_id(event_id) if editing else None
-    form_data = event_form_data()
-    if not form_data["title"]:
-        return render_event_form(event, form_data, error="Title is required.")
-
+    form_data = event_form_data(event)
     database = get_database()
     updated_at = datetime.now(timezone.utc).isoformat()
-    values = (*form_data.values(), updated_at)
     try:
         with prepare_story_uploads() as prepared, media_change(database) as retired:
             if editing:
                 event = get_event_by_id(event_id)
+                form_data = event_form_data(event)
+            values = (*form_data.values(), updated_at)
+            if editing:
                 database.execute(
                     """
                     UPDATE events
@@ -395,6 +406,8 @@ def save_event_form(event_id=None):
                 )
                 event_id = cursor.lastrowid
             save_event_story(database, event_id, event, prepared, retired)
+            if request.form.get("edit_tags") == "1":
+                replace_event_tags(database, event_id, submitted_tag_ids())
     except InvalidStory as error:
         return render_event_form(event, form_data, story_error=str(error))
     except InvalidImage:
@@ -406,27 +419,29 @@ def save_event_form(event_id=None):
     return redirect(url_for("admin.edit_event", event_id=event_id))
 
 
+def event_tag_selection(database, event_id):
+    tags = database.execute("SELECT id, name FROM tags ORDER BY name, id").fetchall()
+    assigned = database.execute("SELECT tag_id FROM event_tags WHERE event_id = ?", (event_id,))
+    return tags, {row["tag_id"] for row in assigned}
+
+
+def submitted_tag_ids():
+    return {int(value) for value in request.form.getlist("tag_ids") if value.isascii() and value.isdecimal() and len(value) < 19}
+
+
+def replace_event_tags(database, event_id, selected_tag_ids):
+    database.execute("DELETE FROM event_tags WHERE event_id = ?", (event_id,))
+    database.executemany(
+        "INSERT INTO event_tags (event_id, tag_id) SELECT ?, id FROM tags WHERE id = ?",
+        ((event_id, tag_id) for tag_id in selected_tag_ids),
+    )
+
+
 @admin_blueprint.get("/events/<int:event_id>/tags")
 @admin_required
 def edit_event_tags(event_id):
     event = get_event_by_id(event_id)
-    tags = get_database().execute(
-        """
-        SELECT id, name
-        FROM tags
-        ORDER BY name ASC, id ASC
-        """
-    ).fetchall()
-    assigned_rows = get_database().execute(
-        """
-        SELECT tag_id
-        FROM event_tags
-        WHERE event_id = ?
-        """,
-        (event_id,),
-    ).fetchall()
-    assigned_tag_ids = {row["tag_id"] for row in assigned_rows}
-
+    tags, assigned_tag_ids = event_tag_selection(get_database(), event_id)
     return render_template("admin_event_tags.html", event=event, tags=tags, assigned_tag_ids=assigned_tag_ids)
 
 
@@ -434,22 +449,10 @@ def edit_event_tags(event_id):
 @admin_required
 def edit_event_tags_post(event_id):
     get_event_by_id(event_id)
-    selected_tag_ids = request.form.getlist("tag_ids")
     database = get_database()
-    database.execute("DELETE FROM event_tags WHERE event_id = ?", (event_id,))
-
-    for tag_id in selected_tag_ids:
-        database.execute(
-            """
-            INSERT OR IGNORE INTO event_tags (event_id, tag_id)
-            VALUES (?, ?)
-            """,
-            (event_id, int(tag_id)),
-        )
-
+    replace_event_tags(database, event_id, submitted_tag_ids())
     save_event_change(database)
     flash("flash.tags_updated")
-
     return redirect(url_for("admin.edit_event_tags", event_id=event_id))
 
 
@@ -489,32 +492,30 @@ def toggle_event(event_id):
 @admin_blueprint.post("/events/<int:event_id>/move")
 @admin_required
 def move_event(event_id):
-    event = get_event_by_id(event_id)
-    direction = request.form.get("direction", "")
-    submitted_sort_order = request.form.get("sort_order")
-
-    if submitted_sort_order is not None:
-        next_sort_order = parse_sort_order(submitted_sort_order)
-    elif direction == "up":
-        next_sort_order = event["sort_order"] - 1
-    elif direction == "down":
-        next_sort_order = event["sort_order"] + 1
-    else:
-        next_sort_order = event["sort_order"]
-
-    updated_at = datetime.now(timezone.utc).isoformat()
     database = get_database()
-    database.execute(
-        """
-        UPDATE events
-        SET sort_order = ?, updated_at = ?
-        WHERE id = ?
-        """,
-        (next_sort_order, updated_at, event_id),
-    )
-    save_event_change(database)
+    direction = request.form.get("direction")
+    submitted = request.form.get("sort_order")
+    updated_at = datetime.now(timezone.utc).isoformat()
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        get_event_by_id(event_id)
+        if submitted is not None:
+            database.execute("UPDATE events SET sort_order = ?, updated_at = ? WHERE id = ?",
+                             (parse_sort_order(submitted), updated_at, event_id))
+        elif direction in {"up", "down"}:
+            rows = database.execute("SELECT id FROM events ORDER BY sort_order, event_date, id").fetchall()
+            ids = [row["id"] for row in rows]
+            index = ids.index(event_id)
+            adjacent = index + (-1 if direction == "up" else 1)
+            if adjacent < 0 or adjacent >= len(ids):
+                return redirect(url_for("admin.admin_events"))
+            ids[index], ids[adjacent] = ids[adjacent], ids[index]
+            database.executemany(
+                "UPDATE events SET sort_order = ? WHERE id = ? AND sort_order != ?",
+                ((order, post_id, order) for order, post_id in enumerate(ids)),
+            )
+        save_event_change(database)
     flash("flash.event_order_changed")
-
     return redirect(url_for("admin.admin_events"))
 
 
@@ -545,22 +546,83 @@ def login_post():
     if user is None:
         return render_login(error="Invalid username or password.", status=401)
 
+    start_admin_session(user)
+    return redirect(url_for("admin.admin_home"))
+
+
+def start_admin_session(user):
     session.clear()
     session["admin_user_id"] = user["id"]
     session["admin_username"] = user["username"]
     session["credential_token"] = session_credential_token(user)
 
-    return redirect(url_for("admin.admin_home"))
+
+def kiosk_auth_source():
+    return request.remote_addr or "unknown"
+
+
+@admin_blueprint.get("/kiosk/auth-status")
+def kiosk_auth_status():
+    response = jsonify(kiosk_attempt_status(kiosk_auth_source(), int(time())))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def validate_kiosk_credentials():
+    payload = request.get_json(silent=True) if request.is_json else request.form
+    username = payload.get("username")
+    password = payload.get("password")
+    if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or not password:
+        return None, {}, 400, "security.invalid_credentials"
+
+    source = kiosk_auth_source()
+    username = username.strip()
+    user, attempts, blocked = check_kiosk_credentials(
+        source, int(time()),
+        lambda: authenticate_admin_credentials(username, password),
+        lambda: current_app.extensions["authentication_limiter"].reserve(source, username),
+    )
+    if blocked:
+        return None, attempts, 429, "security.too_many_attempts"
+    return user, attempts, 200, None if user else "security.invalid_credentials"
+
+
+def kiosk_auth_response(user, attempts, status, message, **extra):
+    if message:
+        extra = {"error": translate(message, active_admin_language())}
+    response = jsonify(success=user is not None, attempts=attempts, **extra)
+    response.status_code = status
+    response.headers["Cache-Control"] = "no-store"
+    if attempts.get("retry_after"):
+        response.headers["Retry-After"] = str(attempts["retry_after"])
+    return response
+
+
+@admin_blueprint.post("/kiosk/login")
+def kiosk_login():
+    user, attempts, status, message = validate_kiosk_credentials()
+    if user:
+        start_admin_session(user)
+    return kiosk_auth_response(user, attempts, 401 if status == 200 and not user else status, message,
+                               destination=url_for("admin.admin_home"))
 
 
 @admin_blueprint.post("/fullscreen/validate")
 def fullscreen_validate():
-    payload = request.get_json(silent=True) or request.form
-    username = str(payload.get("username", "")).strip()
-    password = str(payload.get("password", ""))
-    user = authenticate_admin_credentials(username, password)
-
-    return jsonify({"success": user is not None})
+    user, attempts, status, message = validate_kiosk_credentials()
+    token = request.headers.get("X-Kiosk-Native-Exit")
+    if user and token:
+        close_display = current_app.extensions.get("close_chrome_display")
+        expected = chrome_exit_token(current_app.secret_key, current_app.config["SERVER_PORT"])
+        if request.remote_addr not in {"127.0.0.1", "::1"} or not token.isascii() or not hmac.compare_digest(token, expected):
+            return kiosk_auth_response(None, attempts, 403, "security.request_expired")
+        if not close_display or not close_display():
+            return kiosk_auth_response(None, attempts, 409, "kiosk.native_exit_unavailable")
+    if status == 200 and not token and request.headers.get("X-Kiosk-Controls") != "1":
+        response = jsonify(success=user is not None)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    return kiosk_auth_response(user, attempts, status, message)
 
 
 @admin_blueprint.post("/logout")

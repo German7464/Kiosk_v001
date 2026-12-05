@@ -5,9 +5,12 @@ import time
 import tkinter as tk
 from dataclasses import replace
 from pathlib import Path
+from urllib.parse import urlsplit
 from tkinter import ttk
 
 from kiosk.config import Config
+from kiosk.core.native_display import chrome_exit_token
+from kiosk.core.security import load_session_key
 from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
 from kiosk.launcher.browser import BrowserLaunchError, KioskBrowser
 from kiosk.launcher.panels import AccessPanel, SettingsPanel
@@ -24,7 +27,7 @@ STATUS = {
     "stopped": ("Остановлен", "#4b5c72"),
     "error": ("Ошибка", "#9d2c2c"),
 }
-DESTINATIONS = ("Киоск", "События", "ТВ", "Предпросмотр", "Вход в админку", "/api/version")
+DESTINATIONS = ("Киоск", "Посты", "ТВ", "Предпросмотр", "Вход в админку", "/api/version")
 LOCAL = "Этот компьютер"
 
 
@@ -374,7 +377,13 @@ class Launcher:
             self.tabs.select(self.dashboard)
             self.show()
 
-        self.background(lambda: self.browser.open(selected, url), opened, failed)
+        def launch_display():
+            exit_token = None
+            if selected == "chrome" and urlsplit(url).hostname == "127.0.0.1":
+                exit_token = chrome_exit_token(load_session_key(Config.INSTANCE_DIR), port)
+            return self.browser.open(selected, url, exit_token)
+
+        self.background(launch_display, opened, failed)
 
     def show_problem(self, message, browser=False):
         self.problem.set(message)

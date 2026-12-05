@@ -35,6 +35,13 @@ def initialize_database(app):
                 updated_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS kiosk_auth_attempts (
+                source TEXT PRIMARY KEY,
+                failures INTEGER NOT NULL,
+                step INTEGER NOT NULL,
+                blocked_until INTEGER NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,
@@ -131,8 +138,13 @@ def seed_settings(database):
     )
 
 
-def read_story_media(database, event_id=None):
-    condition, parameters = ("events.status = ?", ("active",)) if event_id is None else ("events.id = ?", (event_id,))
+def read_story_media(database, event_id=None, *, include_hidden=False):
+    if event_id is not None:
+        condition, parameters = "events.id = ?", (event_id,)
+    elif include_hidden:
+        condition, parameters = "1 = 1", ()
+    else:
+        condition, parameters = "events.status = ?", ("active",)
     slides = {}
     for row in database.execute(
         f"""

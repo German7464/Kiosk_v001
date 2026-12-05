@@ -5,26 +5,10 @@
 {% block content %}
 <section class="admin-panel admin-panel-wide">
     <p class="label">{{ t("admin.tags") }}</p>
-    <h1>{{ event.title }}</h1>
+    <h1>{{ event.short_description or t("common.no_short_description") }}</h1>
     <form class="admin-form" method="post" action="{{ url_for('admin.edit_event_tags_post', event_id=event.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if tags %}
-        <label class="admin-tag-search">
-            <span>{{ t("admin.search_tags") }}</span>
-            <input type="search" data-tag-search placeholder="{{ t('admin.search_tags') }}">
-        </label>
-        <div class="admin-checkbox-list admin-tag-assignment-list" data-tag-list>
-            {% for tag in tags %}
-            <label class="admin-tag-option" data-tag-item data-tag-name="{{ tag.name|lower|e }}">
-                <input type="checkbox" name="tag_ids" value="{{ tag.id }}" {% if tag.id in assigned_tag_ids %}checked{% endif %}>
-                <small>#{{ tag.id }}</small>
-                <span>{{ tag.name }}</span>
-            </label>
-            {% endfor %}
-        </div>
-        {% else %}
-        <p class="admin-copy">{{ t("admin.no_tags") }}</p>
-        {% endif %}
+        {% include "admin_post_tag_options.html" %}
         <div class="admin-actions">
             <button type="submit">{{ t("admin.save_event_tags") }}</button>
             <a href="{{ url_for('admin.admin_events') }}">{{ t("common.back_to_events") }}</a>

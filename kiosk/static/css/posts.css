@@ -1,0 +1,280 @@
+.post-feed {
+    --feed-text: #f5f4ee;
+    --feed-muted: #bbc5cc;
+    --feed-line: #ffffff28;
+    --feed-accent: #d3ef9e;
+    position: fixed;
+    inset: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(6.7rem, 17vw, 13rem);
+    color: var(--feed-text);
+    background: radial-gradient(ellipse at 38% 0, #23343a, #111a20 60%, #0c1419);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    overflow: hidden;
+}
+
+.post-feed-scroll {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-snap-type: y mandatory;
+    overflow-anchor: none;
+    scrollbar-width: none;
+    touch-action: pan-y;
+}
+
+.post-feed-slot {
+    height: 100%;
+    padding: clamp(2.7rem, 6vh, 4.5rem) clamp(.6rem, 3vw, 2.5rem) clamp(1rem, 4vh, 2.2rem);
+    display: grid;
+    place-items: center;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    box-sizing: border-box;
+}
+
+.post-feed-card {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    width: min(100%, 74rem);
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: clamp(.85rem, 2vw, 1.65rem);
+    border: 1px solid var(--feed-line);
+    background: #131f25;
+    box-shadow: 0 1.5rem 4rem #0005;
+}
+
+.post-feed-media {
+    display: grid;
+    position: relative;
+    min-height: 0;
+    place-items: center;
+    background: radial-gradient(ellipse at center, #273942, #10191e);
+}
+
+.post-feed-media > img,
+.post-feed-media .story-frame img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+}
+
+.post-feed-media > img[hidden] { display: none; }
+.post-feed-media.story-player { height: 100%; }
+.post-image-placeholder,
+.post-feed-empty p { color: var(--feed-muted); }
+.post-feed-media .story-step { min-width: 48px; min-height: 48px; }
+
+.post-feed-copy {
+    padding: clamp(.7rem, 2vw, 1.45rem) clamp(.8rem, 2.5vw, 1.9rem);
+    border-top: 1px solid var(--feed-line);
+    overflow: hidden;
+}
+
+.post-feed-caption {
+    margin: 0 0 .35rem;
+    color: var(--feed-accent);
+    font-size: .77rem;
+    font-weight: 650;
+    letter-spacing: .085em;
+    text-transform: uppercase;
+}
+
+.post-feed-text {
+    margin: 0;
+    font-size: clamp(.94rem, 2.05vw, 1.65rem);
+    line-height: 1.38;
+    max-height: 24vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.post-feed-empty { text-align: center; padding: 1rem; }
+.post-feed-empty h1 { font-size: clamp(1.35rem, 4vw, 2.6rem); }
+
+.post-feed-version {
+    position: absolute;
+    top: .65rem;
+    left: clamp(.65rem, 3vw, 2.5rem);
+    z-index: 3;
+    border: 1px solid var(--feed-line);
+    border-radius: 999px;
+    padding: .3rem .65rem;
+    background: #102127aa;
+    color: #e2e7e5;
+    font-size: .82rem;
+    pointer-events: none;
+}
+
+.post-feed-rail {
+    display: grid;
+    align-content: center;
+    justify-items: stretch;
+    gap: clamp(.6rem, 2.8vh, 1.8rem);
+    overflow-y: auto;
+    padding: .7rem clamp(.35rem, 1.6vw, 1.25rem);
+    border-inline-start: 1px solid var(--feed-line);
+    background: #111d23c7;
+}
+
+.post-feed-filter,
+.post-feed-actions {
+    display: grid;
+    gap: .45rem;
+    justify-items: stretch;
+    min-width: 0;
+}
+
+.post-feed-tag {
+    padding-inline: .2rem;
+    color: var(--feed-accent);
+    text-align: center;
+    font-size: .86rem;
+    overflow-wrap: anywhere;
+}
+
+.post-feed-nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: .32rem;
+    padding-block: .6rem;
+    border-block: 1px solid var(--feed-line);
+}
+
+.post-feed-counter {
+    min-width: 3rem;
+    text-align: center;
+    font-size: .85rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.post-feed .feed-icon,
+.post-feed .feed-pill,
+.post-feed .feed-reset {
+    position: static;
+    display: inline-grid;
+    place-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    height: auto;
+    padding: .35rem .5rem;
+    border: 1px solid #ffffff38;
+    border-radius: .7rem;
+    color: var(--feed-text);
+    background: linear-gradient(#2c3d44, #213038);
+    box-shadow: 0 2px 6px #0003;
+    font: inherit;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.post-feed .feed-icon { width: auto; opacity: 1; font-size: 1.24rem; font-weight: 650; }
+.post-feed .feed-pill { font-size: .91rem; font-weight: 650; }
+.post-feed .feed-reset { background: transparent; font-size: .82rem; }
+.post-feed :is(.feed-icon, .feed-pill, .feed-reset):disabled { opacity: .46; cursor: default; }
+.post-feed :is(.feed-icon, .feed-pill, .feed-reset):is(:hover, [aria-pressed=true]):not(:disabled) {
+    background: #344b50;
+    border-color: #b6d086;
+}
+.post-feed :is(button, a, input):focus-visible {
+    outline: 2px solid #d3ef9e;
+    outline-offset: 3px;
+}
+.post-feed .feed-icon[hidden] { display: none; }
+
+.post-feed-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.post-feed-actions .feed-pill { grid-column: span 2; grid-row: 2; }
+
+.post-feed-warning,
+.post-feed-auto {
+    position: absolute;
+    z-index: 3;
+    bottom: 1.1rem;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: .7rem;
+    width: max-content;
+    max-width: 58vw;
+    padding: .6rem .9rem;
+    border: 1px solid var(--feed-line);
+    border-radius: .85rem;
+    background: #102127f5;
+    color: var(--feed-text);
+    box-shadow: 0 8px 26px #0005;
+    pointer-events: none;
+}
+
+.post-feed-warning[hidden], .post-feed-auto[hidden] { display: none; }
+.post-feed-warning p, .post-feed-auto { margin: 0; font-size: .88rem; }
+.post-feed-warning strong { color: var(--feed-accent); font-variant-numeric: tabular-nums; }
+
+.post-feed-dialog,
+.kiosk-credential-dialog {
+    box-sizing: border-box;
+    width: min(34rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: clamp(1rem, 3vw, 1.6rem);
+    border: 1px solid #63797b;
+    border-radius: 1rem;
+    background: #192a32;
+    color: #f5f4ee;
+    box-shadow: 0 2rem 6rem #0008;
+}
+
+.post-feed-dialog::backdrop, .kiosk-credential-dialog::backdrop { background: #071014bd; }
+.post-feed-dialog h2, .kiosk-credential-dialog h2 { margin: 0 0 .5rem; font-size: 1.4rem; }
+.post-feed-dialog .tags-modal-body { max-height: 62dvh; }
+.post-feed-dialog .modal-tag[aria-pressed=true] { border-color: #80ae45; background: #d3ef9e; }
+.post-feed-volume { width: min(24rem, calc(100vw - 2rem)); }
+.post-feed-volume-control { display: flex; align-items: center; gap: .85rem; padding-block: .8rem; }
+.post-feed-volume-control input { width: 100%; min-height: 44px; accent-color: #d3ef9e; }
+.kiosk-credential-copy { color: #d5dfdf; }
+.kiosk-credential-dialog .kiosk-show-password {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    min-height: 40px;
+}
+.kiosk-show-password input[type=checkbox] { width: 1.2rem; height: 1.2rem; min-height: 0; }
+.kiosk-credential-dialog [data-credential-attempts] { margin: 0; font-variant-numeric: tabular-nums; }
+.kiosk-credential-dialog :is(button, input):focus-visible { outline: 2px solid #d3ef9e; outline-offset: 3px; }
+
+@media (max-width: 500px) {
+    .post-feed-nav output { order: 2; min-width: 100%; }
+}
+.admin-event-preview__media,
+.admin-event-preview-modal__media {
+    display: grid;
+    place-items: center;
+    background-color: #18272e;
+}
+.admin-event-preview__media > img,
+.admin-event-preview-modal__media > img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+}
+.admin-event-preview__media > img[hidden],
+.admin-event-preview-modal__media > img[hidden] { display: none; }
+.admin-event-preview__placeholder { color: #dce5e6; }
+.admin-event-preview__text .post-feed-caption,
+.admin-event-preview-modal__text .post-feed-caption { color: #39644a; }
+.admin-event-preview__description,
+.admin-event-preview-modal__text p:last-child,
+.tv-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tv-card-content .post-feed-caption { margin-bottom: .85rem; }

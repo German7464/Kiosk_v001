@@ -2,12 +2,13 @@
 
 ## Running checks
 
-From the workspace root with the [local environment](../README.md#environment), run the Python suite and the two standalone Node scripts.
+From the workspace root with the [local environment](../README.md#environment), run the Python suite and the standalone Node scripts.
 
 ```powershell
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests
 node tests/test_kiosk_request_security.js
 node tests/test_tv_updates.js
+node tests/test_story_player.js
 ```
 
 For a focused run, give unittest qualified test names. In a Git checkout, apply `git diff --check` to the files in scope.
@@ -22,7 +23,8 @@ For a focused run, give unittest qualified test names. In a Git checkout, apply 
 | Account setup, password reset and sessions | `tests.test_credentials`, `tests.test_session_security` |
 | CSRF, throttling and kiosk unlock | `tests.test_request_security`, `test_kiosk_request_security.js` |
 | File, image, form and request limits | `tests.test_upload_limits` |
-| Slideshow changes, hiding cards and empty-state recovery | `test_tv_updates.js` |
+| Feed gestures, timer, filters and active story continuity | `test_story_player.js`, target Chrome touch-input walkthrough |
+| Slideshow changes, hiding posts and empty-state recovery | `test_tv_updates.js` |
 | Benchmark reporting and cleanup | `tests.test_baseline_measurement` |
 
 ## Isolated data

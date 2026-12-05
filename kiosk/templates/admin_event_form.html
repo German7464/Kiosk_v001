@@ -9,7 +9,7 @@
     {% if error or story_error %}
     <p class="form-error" role="alert">{{ t(story_error) if story_error else error }}</p>
     {% endif %}
-    <section class="admin-event-form-preview" data-admin-preview-form data-image-placeholder="{{ t('common.image_area') }}" data-date-placeholder="{{ t('common.date_to_be_announced') }}" data-place-placeholder="{{ t('common.place_to_be_announced') }}" data-description-placeholder="{{ t('common.no_short_description') }}" data-title-placeholder="{{ t('admin.title') }}">
+    <section class="admin-event-form-preview" data-admin-preview-form data-description-placeholder="{{ t('common.no_short_description') }}">
         <div class="admin-event-form-preview-header">
             <div>
                 <p class="label">{{ t("admin.event_preview") }}</p>
@@ -17,10 +17,10 @@
             </div>
         </div>
         <div class="admin-event-form-preview-grid">
-            {% with preview_mode="kiosk", preview_size="full", preview_label=t("admin.kiosk_preview"), preview_title=(event.title if event and event.title else t("admin.title")), preview_date=(event.event_date if event and event.event_date else t("common.date_to_be_announced")), preview_place=(event.place if event and event.place else t("common.place_to_be_announced")), preview_description=(event.short_description if event and event.short_description else t("common.no_short_description")), preview_image=(event.image_thumb if event and event.image_thumb else "") %}
+            {% with preview_mode="kiosk", preview_size="full", preview_label=t("admin.kiosk_preview"), preview_description=(event.short_description if event and event.short_description else t("common.no_short_description")), preview_image=(event.image_kiosk or "" if event else ""), preview_audio=story_audio %}
             {% include "admin_event_preview.html" %}
             {% endwith %}
-            {% with preview_mode="tv", preview_size="full", preview_label=t("admin.tv_preview"), preview_title=(event.title if event and event.title else t("admin.title")), preview_date=(event.event_date if event and event.event_date else t("common.date_to_be_announced")), preview_place=(event.place if event and event.place else t("common.place_to_be_announced")), preview_description=(event.short_description if event and event.short_description else t("common.no_short_description")), preview_image=(event.image_thumb if event and event.image_thumb else "") %}
+            {% with preview_mode="tv", preview_size="full", preview_label=t("admin.tv_preview"), preview_description=(event.short_description if event and event.short_description else t("common.no_short_description")), preview_image=(event.image_tv or event.image_kiosk or "" if event else ""), preview_audio=story_audio %}
             {% include "admin_event_preview.html" %}
             {% endwith %}
         </div>
@@ -29,24 +29,8 @@
         <form class="admin-form" method="post" action="{{ action_url }}" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label>
-                <span>{{ t("admin.title") }}</span>
-                <input type="text" name="title" value="{{ event.title if event else '' }}" required data-event-preview-field="title">
-            </label>
-            <label>
                 <span>{{ t("admin.short_description") }}</span>
-                <textarea name="short_description" rows="3" data-event-preview-field="short_description">{{ event.short_description if event else '' }}</textarea>
-            </label>
-            <label>
-                <span>{{ t("admin.full_description") }}</span>
-                <textarea name="full_description" rows="6">{{ event.full_description if event else '' }}</textarea>
-            </label>
-            <label>
-                <span>{{ t("admin.event_date") }}</span>
-                <input type="date" name="event_date" value="{{ event.event_date if event else '' }}" data-event-preview-field="event_date">
-            </label>
-            <label>
-                <span>{{ t("admin.place") }}</span>
-                <input type="text" name="place" value="{{ event.place if event else '' }}" data-event-preview-field="place">
+                <textarea name="short_description" rows="6" data-event-preview-field="short_description">{{ event.short_description if event else '' }}</textarea>
             </label>
             <label>
                 <span>{{ t("admin.status") }}</span>
@@ -103,6 +87,11 @@
                     {% endif %}
                 </div>
             </fieldset>
+            <fieldset class="admin-story">
+                <legend>{{ t("admin.tags") }}</legend>
+                <input type="hidden" name="edit_tags" value="1">
+                {% include "admin_post_tag_options.html" %}
+            </fieldset>
             <div class="admin-actions">
                 <button type="submit">{{ t("admin.save_event") }}</button>
                 <a href="{{ url_for('admin.admin_events') }}">{{ t("common.back_to_events") }}</a>
@@ -116,6 +105,8 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_event_preview.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin_event_tags.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_story_editor.js') }}"></script>
 {% endblock %}

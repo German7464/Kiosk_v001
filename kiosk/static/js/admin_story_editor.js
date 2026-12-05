@@ -60,7 +60,7 @@ function setupStoryEditor(editor) {
             const target = row && (row.querySelector(`${focusSelector}:enabled`) || row.querySelector("[data-replace-photo]"));
             (target || addButton).focus();
         }
-        setAdminFormPreviewImage(photos.length ? photos[0].url : "");
+        setAdminFormPreviewPhotos(photos);
     }
 
     addButton.addEventListener("click", () => picker.click());

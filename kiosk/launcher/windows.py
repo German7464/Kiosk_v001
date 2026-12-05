@@ -320,6 +320,11 @@ def chromium_windows():
     return matches
 
 
+def close_browser_window(hwnd):
+    post = api(user, "PostMessageW", wt.BOOL, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+    return post(hwnd, 0x0010, 0, 0)
+
+
 def browser_window(pid):
     return next((hwnd for hwnd, owner in chromium_windows() if owner == pid and fills_monitor(hwnd)), None)
 

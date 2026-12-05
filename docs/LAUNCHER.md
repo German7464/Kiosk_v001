@@ -21,7 +21,7 @@ The `kiosk-light-v1` branch adds a Windows control window to the standalone Kios
 - `instance/launcher.json` stores the bind address and port, kiosk auto-open, delay, and browser choice. The defaults are `0.0.0.0:5000`, kiosk auto-open enabled, and 10 seconds after readiness. When present, Chrome is chosen first, then Edge. A saved browser choice applies at the next kiosk open. Network and delay changes apply at the next server start. Turning auto-open off cancels an active countdown.
 - When saved settings cannot be read or validated, the server stays stopped and the original file stays in place. Review the recovery draft in **Settings**, save it, and start the server explicitly. The draft uses loopback with kiosk auto-open disabled.
 - Windows startup starts disabled. That switch writes independently to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` under `Kiosk_v001_<installation id>`, using the full launcher path. It takes effect immediately and requires no administrator privileges. Disable it before relocating a registered installation. [Windows Run keys](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys)
-- The kiosk button and the Kiosk row use the selected fullscreen browser. Kiosk browsers use temporary profiles. Other page links use the browser registered with Windows for web URLs. The launcher leaves the Windows default browser association in place.
+- The kiosk button and the Kiosk row use the selected fullscreen browser. Chrome uses the persistent `instance/browser/chrome-<port>` profile, scoped to the installation and local port. It retains browser storage including the post volume and mute setting across Chrome restarts. Edge uses a temporary profile. Other page links use the browser registered with Windows for web URLs. The launcher leaves the Windows default browser association in place.
 
 ## Server ownership and failures
 
@@ -31,7 +31,7 @@ Stop cancels the pending countdown and closes the child's control pipe. The chil
 
 The browser launch checks the process associated with the dedicated Chromium profile and waits up to 40 seconds for an uncloaked window that covers its monitor. Looking up the profile also handles Chrome or Edge forwarding the command from the starting process to another browser process. When the selected browser is missing or fails the fullscreen check, the launcher offers Settings and keeps the selected preference available to change. The server remains available. [Chromium process lookup](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/win/chrome_process_finder.cc) · [Microsoft Edge kiosk mode](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-configure-kiosk-mode)
 
-The launcher opens the browser with `--kiosk`. The fullscreen button on `/kiosk` uses the browser's page Fullscreen API. After the admin password is accepted, the page exits its own fullscreen session and returns to the browser's previous window state. In a launcher-opened kiosk window, that state is still fullscreen. In a regular browser window, it is the windowed state. Closing the launcher-opened Chrome window with **Alt+F4** leaves the Kiosk server running. [Fullscreen API](https://developer.mozilla.org/en-US/docs/Web/API/Document/exitFullscreen)
+The launcher opens Chrome with `--kiosk`. A regular browser window uses the DOM Fullscreen API on `/kiosk` and `/kiosk/events`. An accepted password leaves DOM fullscreen. In launcher-opened Chrome at the local loopback link, it instead closes the dedicated kiosk window while the server keeps running. The worker accepts this action only on loopback with valid CSRF, administrator credentials, and an installation- and port-bound HMAC that the launcher passes in the URL fragment. It finds the fullscreen window by the exact Chrome executable and that installation's dedicated profile. The normal browser and server remain open. Edge and native Chrome on a non-loopback address can close the native kiosk window with Alt+F4. [Fullscreen API](https://developer.mozilla.org/en-US/docs/Web/API/Document/exitFullscreen)
 
 Administrator operations run locally against the existing database. Both entries are masked. The password stays out of command arguments, diagnostics and the HTTP interface. Reset changes the existing credential token used to validate old admin sessions.
 
@@ -47,7 +47,7 @@ The interactive PC5 check of the diagnostics checkpoint (`7ba2be7`) verified the
 
 ## Build and CLI
 
-From the branch worktree, use the Windows x64 CPython 3.14.5 project environment documented in the [root README](../README.md#verified-dependency-installation).
+From the repository root, use the Windows x64 CPython 3.14.5 project environment documented in the [root README](../README.md#environment).
 
 ```powershell
 python -m PyInstaller --noconfirm --distpath dist --workpath build/launcher Kiosk_v001.spec
@@ -75,6 +75,8 @@ Build into a fresh output directory or copy the build folder before using it. St
 ```json
 {"host":"127.0.0.1","port":53127,"auto_kiosk":true,"delay":30,"browser":"chrome"}
 ```
+
+Set the post volume and mute sound in launcher Chrome, use the fullscreen button with valid credentials, confirm only the kiosk window closes, and open it again at the same port. Check that the values remain. Repeat after a Windows restart when the VM can sign in.
 
 Check that the port is free before opening the EXE. Test the occupied-port case with a separate listener. Check that the normal server stops responding and the listener is released before retrying. Turn off Windows startup for the test copy before discarding it.
 

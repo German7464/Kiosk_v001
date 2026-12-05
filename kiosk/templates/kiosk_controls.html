@@ -1,0 +1,44 @@
+{% macro fullscreen_button(extra_class="") %}
+<button class="kiosk-fullscreen-button {{ extra_class }}" type="button" data-kiosk-fullscreen
+        data-fullscreen-enter="{{ t('kiosk.fullscreen_enter') }}"
+        data-fullscreen-exit="{{ t('kiosk.fullscreen_exit') }}"
+        aria-label="{{ t('kiosk.fullscreen_enter') }}" title="{{ t('kiosk.fullscreen_enter') }}">⛶</button>
+{% endmacro %}
+
+{% macro credential_dialog() %}
+<dialog class="kiosk-credential-dialog" data-kiosk-credentials aria-labelledby="kiosk-credential-title"
+        data-unlock-title="{{ t('kiosk.fullscreen_unlock_title') }}"
+        data-unlock-copy="{{ t('kiosk.fullscreen_unlock_description') }}"
+        data-native-copy="{{ t('kiosk.native_exit_description') }}"
+        data-unlock-action="{{ t('kiosk.fullscreen_exit') }}"
+        data-login-title="{{ t('kiosk.admin_sign_in') }}"
+        data-login-copy="{{ t('kiosk.admin_sign_in_description') }}"
+        data-login-action="{{ t('admin.login') }}"
+        data-error="{{ t('kiosk.auth_unavailable') }}"
+        data-attempts="{{ t('kiosk.auth_attempts') }}"
+        data-locked="{{ t('kiosk.auth_locked') }}">
+    <h2 id="kiosk-credential-title" data-credential-title></h2>
+    <p class="kiosk-credential-copy" data-credential-copy></p>
+    <form class="kiosk-unlock-form" method="post" action="{{ url_for('admin.kiosk_login') }}" data-credential-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>
+            <span>{{ t("admin.username") }}</span>
+            <input name="username" autocomplete="username" maxlength="128" required autofocus>
+        </label>
+        <label>
+            <span>{{ t("admin.password") }}</span>
+            <input type="password" name="password" autocomplete="current-password" maxlength="128" required>
+        </label>
+        <label class="kiosk-show-password">
+            <input type="checkbox" data-show-password>
+            <span>{{ t("kiosk.show_password") }}</span>
+        </label>
+        <p data-credential-attempts role="status"></p>
+        <p class="form-error" data-credential-error role="alert" hidden></p>
+        <div class="kiosk-unlock-actions">
+            <button type="button" class="kiosk-unlock-secondary" data-credential-close>{{ t("common.cancel") }}</button>
+            <button type="submit" class="kiosk-unlock-primary" data-credential-submit></button>
+        </div>
+    </form>
+</dialog>
+{% endmacro %}

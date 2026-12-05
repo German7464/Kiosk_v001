@@ -1,0 +1,13 @@
+function postText(event) {
+    return event.short_description || "";
+}
+
+function postReadingDuration(event, baseDuration) {
+    const readingTime = postText(event).length * 70;
+    return Math.min(24000, Math.max(8000, (baseDuration || 10000) + readingTime));
+}
+
+function postDisplayDuration(event, baseDuration) {
+    const reading = postReadingDuration(event, baseDuration);
+    return Math.max(reading, (event.story_slides?.length || 0) * storySlideDuration);
+}

@@ -1,210 +1,112 @@
 const adminPreviewForm = document.querySelector("[data-admin-preview-form]");
 const adminPreviewModal = document.querySelector("[data-admin-preview-modal]");
-const adminPreviewModalMode = document.querySelector("[data-admin-preview-modal-mode]");
-const adminPreviewModalCard = document.querySelector("[data-admin-preview-modal-card]");
-const adminPreviewModalImage = document.querySelector("[data-admin-preview-modal-image]");
-const adminPreviewModalTitle = document.querySelector("[data-admin-preview-modal-title]");
-const adminPreviewModalDate = document.querySelector("[data-admin-preview-modal-date]");
-const adminPreviewModalPlace = document.querySelector("[data-admin-preview-modal-place]");
-const adminPreviewModalDescription = document.querySelector("[data-admin-preview-modal-description]");
-const adminPreviewClose = document.querySelector("[data-admin-preview-close]");
 const adminPreviewItems = document.querySelectorAll("[data-admin-preview]");
-const adminPreviewFields = {
-    title: document.querySelector("[data-event-preview-field='title']"),
-    eventDate: document.querySelector("[data-event-preview-field='event_date']"),
-    place: document.querySelector("[data-event-preview-field='place']"),
-    shortDescription: document.querySelector("[data-event-preview-field='short_description']"),
-    image: document.querySelector("[data-event-preview-field='image']"),
-};
-let adminPreviewSavedImage = "";
-let adminPreviewSelectedImage = "";
-const adminPreviewImageRequests = new WeakMap();
+const adminPreviewField = document.querySelector("[data-event-preview-field='short_description']");
+let previewStory;
+let pendingAudioUrl;
+let formPhotos = [];
 
-function adminPreviewPlaceholderText(media) {
-    if (media && media.dataset.placeholder) {
-        return media.dataset.placeholder;
-    }
-
-    if (adminPreviewForm) {
-        return adminPreviewForm.dataset.imagePlaceholder;
-    }
-
-    return "Image area";
-}
-
-function setAdminPreviewPlaceholder(media) {
+function setAdminPreviewImage(media, url) {
     const placeholder = document.createElement("span");
-    media.innerHTML = "";
-    media.style.backgroundImage = "";
     placeholder.className = "admin-event-preview__placeholder";
-    placeholder.textContent = adminPreviewPlaceholderText(media);
-    media.appendChild(placeholder);
-}
-
-function setAdminPreviewImage(media, imageUrl) {
-    media.innerHTML = "";
-    media.style.backgroundImage = "";
-    media.style.backgroundPosition = "center";
-    media.style.backgroundRepeat = "no-repeat";
-    media.style.backgroundSize = "cover";
-
-    if (!imageUrl) {
-        adminPreviewImageRequests.delete(media);
-        setAdminPreviewPlaceholder(media);
-        return;
-    }
-
+    placeholder.textContent = media.dataset.placeholder || media.dataset.imageArea;
+    media.replaceChildren(placeholder);
+    if (!url) return;
     const image = new Image();
-    adminPreviewImageRequests.set(media, image);
-    image.onload = () => {
-        if (adminPreviewImageRequests.get(media) !== image) return;
-        media.innerHTML = "";
-        media.style.backgroundImage = `url("${imageUrl}")`;
-    };
-    image.onerror = () => {
-        if (adminPreviewImageRequests.get(media) === image) setAdminPreviewPlaceholder(media);
-    };
-    image.src = imageUrl;
+    image.alt = "";
+    image.onload = () => { placeholder.hidden = true; };
+    image.onerror = () => { image.hidden = true; placeholder.hidden = false; };
+    media.appendChild(image);
+    image.src = url;
 }
 
-function adminPreviewValue(field, placeholder) {
-    return field && field.value.trim() ? field.value.trim() : placeholder;
+function previewPhoto(photo, tvMode) {
+    return (tvMode ? photo.tvUrl : photo.kioskUrl) || photo.url;
 }
 
-function setAdminPreviewText(item, key, text) {
-    item.dataset[`preview${key}`] = text;
-    item.querySelectorAll(`[data-form-preview-${key.toLowerCase()}]`).forEach((target) => {
-        target.textContent = text;
-    });
+function setAdminFormPreviewPhotos(photos) {
+    formPhotos = photos;
+    for (const item of adminPreviewItems) {
+        const firstPhoto = photos[0];
+        const url = firstPhoto && previewPhoto(firstPhoto, item.dataset.previewMode === "tv");
+        item.dataset.previewImage = url || "";
+        setAdminPreviewImage(item.querySelector("[data-admin-preview-media]"), url);
+    }
 }
 
 function updateAdminFormPreviewText() {
-    if (!adminPreviewForm) {
-        return;
+    const text = adminPreviewField.value.trim() || adminPreviewForm.dataset.descriptionPlaceholder;
+    for (const item of adminPreviewItems) {
+        item.dataset.previewDescription = text;
+        item.querySelector("[data-form-preview-description]").textContent = text;
     }
-
-    const values = {
-        Title: adminPreviewValue(adminPreviewFields.title, adminPreviewForm.dataset.titlePlaceholder),
-        Date: adminPreviewValue(adminPreviewFields.eventDate, adminPreviewForm.dataset.datePlaceholder),
-        Place: adminPreviewValue(adminPreviewFields.place, adminPreviewForm.dataset.placePlaceholder),
-        Description: adminPreviewValue(adminPreviewFields.shortDescription, adminPreviewForm.dataset.descriptionPlaceholder),
-    };
-
-    adminPreviewItems.forEach((item) => {
-        if (!item.closest("[data-admin-preview-form]")) {
-            return;
-        }
-
-        Object.entries(values).forEach(([key, value]) => {
-            setAdminPreviewText(item, key, value);
-        });
-    });
-}
-
-function setAdminFormPreviewImage(imageUrl) {
-    adminPreviewSelectedImage = imageUrl || "";
-
-    adminPreviewItems.forEach((item) => {
-        if (!item.closest("[data-admin-preview-form]")) {
-            return;
-        }
-
-        item.dataset.previewImage = adminPreviewSelectedImage;
-        setAdminPreviewImage(item.querySelector("[data-admin-preview-media]"), adminPreviewSelectedImage);
-    });
-}
-
-function adminPreviewData(item) {
-    return {
-        mode: item.dataset.previewMode || "kiosk",
-        label: item.dataset.previewLabel || "",
-        title: item.dataset.previewTitle || "",
-        date: item.dataset.previewDate || "",
-        place: item.dataset.previewPlace || "",
-        description: item.dataset.previewDescription || "",
-        image: item.dataset.previewImage || "",
-    };
-}
-
-function openAdminPreview(item) {
-    if (adminPreviewForm) {
-        updateAdminFormPreviewText();
-    }
-
-    const preview = adminPreviewData(item);
-    const tvMode = preview.mode === "tv";
-
-    adminPreviewModalMode.textContent = preview.label;
-    adminPreviewModalCard.classList.toggle("admin-event-preview-modal__card--tv", tvMode);
-    adminPreviewModalCard.classList.toggle("admin-event-preview-modal__card--kiosk", !tvMode);
-    adminPreviewModalTitle.textContent = preview.title;
-    adminPreviewModalDate.textContent = preview.date;
-    adminPreviewModalPlace.textContent = preview.place;
-    adminPreviewModalDescription.textContent = preview.description;
-    setAdminPreviewImage(adminPreviewModalImage, preview.image);
-    adminPreviewModal.hidden = false;
 }
 
 function closeAdminPreviewModal() {
-    if (adminPreviewModal) {
-        adminPreviewModal.hidden = true;
+    previewStory?.destroy();
+    previewStory = null;
+    if (pendingAudioUrl) {
+        URL.revokeObjectURL(pendingAudioUrl);
+        pendingAudioUrl = null;
     }
+    adminPreviewModal.hidden = true;
 }
 
-adminPreviewItems.forEach((item) => {
-    const media = item.querySelector("[data-admin-preview-media]");
-    const image = media ? media.querySelector("img") : null;
-    const imageUrl = item.dataset.previewImage || (image ? image.src : "");
-
-    if (media) {
-        setAdminPreviewImage(media, imageUrl);
-    }
-
-    item.querySelectorAll("[data-admin-preview-open]").forEach((button) => {
-        button.addEventListener("click", (event) => {
-            event.stopPropagation();
-            openAdminPreview(item);
-        });
-    });
-
-    if (item.matches("[data-admin-preview-open]")) {
-        item.addEventListener("click", () => openAdminPreview(item));
-    }
-});
-
-if (adminPreviewForm) {
-    adminPreviewSavedImage = adminPreviewItems[0] ? adminPreviewItems[0].dataset.previewImage || "" : "";
-    adminPreviewSelectedImage = adminPreviewSavedImage;
-    updateAdminFormPreviewText();
-
-    [adminPreviewFields.title, adminPreviewFields.eventDate, adminPreviewFields.place, adminPreviewFields.shortDescription].forEach((field) => {
-        if (field) {
-            field.addEventListener("input", updateAdminFormPreviewText);
+function openAdminPreview(item) {
+    const mode = item.dataset.previewMode;
+    const card = adminPreviewModal.querySelector("[data-admin-preview-modal-card]");
+    const media = adminPreviewModal.querySelector("[data-admin-preview-modal-image]");
+    const tvMode = mode === "tv";
+    const form = adminPreviewField?.form;
+    const cover = item.dataset.previewImage;
+    const additional = item.querySelector("template[data-preview-story]");
+    let images = [cover, ...(additional ? Array.from(additional.content.children, (node) => node.dataset.url) : [])];
+    let audio = item.dataset.previewAudio;
+    if (form) {
+        if (formPhotos.length) images = formPhotos.map((photo) => previewPhoto(photo, tvMode));
+        if (form.elements.story_remove_audio?.checked) audio = "";
+        const file = form.elements.story_audio.files[0];
+        if (file) {
+            pendingAudioUrl = URL.createObjectURL(file);
+            audio = pendingAudioUrl;
         }
-    });
-
-    if (adminPreviewFields.image) {
-        adminPreviewFields.image.addEventListener("change", () => {
-            const file = adminPreviewFields.image.files[0];
-            setAdminFormPreviewImage(file ? URL.createObjectURL(file) : adminPreviewSavedImage);
-        });
     }
+
+    adminPreviewModal.querySelector("[data-admin-preview-modal-mode]").textContent = item.dataset.previewLabel;
+    adminPreviewModal.querySelector("[data-admin-preview-modal-description]").textContent = item.dataset.previewDescription;
+    card.classList.toggle("admin-event-preview-modal__card--tv", tvMode);
+    card.classList.toggle("admin-event-preview-modal__card--kiosk", !tvMode);
+    adminPreviewModal.hidden = false;
+    if (cover && (images.length > 1 || audio)) {
+        previewStory = mountStory(media, { images, audio }, media.dataset, { manual: !tvMode, onEnd: () => tvMode });
+    } else {
+        setAdminPreviewImage(media, cover);
+    }
+    adminPreviewModal.querySelector("[data-admin-preview-close]").focus();
 }
 
-if (adminPreviewClose) {
-    adminPreviewClose.addEventListener("click", closeAdminPreviewModal);
+for (const item of adminPreviewItems) {
+    const button = item.querySelector("[data-admin-preview-open]");
+    button.addEventListener("click", () => openAdminPreview(item));
 }
-
+if (adminPreviewField) {
+    adminPreviewField.addEventListener("input", updateAdminFormPreviewText);
+    const fallback = adminPreviewField.form.querySelector("[data-event-preview-field='image']");
+    let fallbackUrl;
+    fallback.addEventListener("change", () => {
+        if (fallbackUrl) URL.revokeObjectURL(fallbackUrl);
+        const file = fallback.files[0];
+        fallbackUrl = file ? URL.createObjectURL(file) : "";
+        setAdminFormPreviewPhotos(fallbackUrl ? [{ url: fallbackUrl }] : []);
+    });
+}
 if (adminPreviewModal) {
+    adminPreviewModal.querySelector("[data-admin-preview-close]").addEventListener("click", closeAdminPreviewModal);
     adminPreviewModal.addEventListener("click", (event) => {
-        if (event.target === adminPreviewModal) {
-            closeAdminPreviewModal();
-        }
+        if (event.target === adminPreviewModal) closeAdminPreviewModal();
     });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !adminPreviewModal.hidden) closeAdminPreviewModal();
+    });
+    window.addEventListener("pagehide", closeAdminPreviewModal);
 }
-
-document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && adminPreviewModal && !adminPreviewModal.hidden) {
-        closeAdminPreviewModal();
-    }
-});

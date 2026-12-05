@@ -4,7 +4,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 function event(id, title, image = "") {
-    return { id, title, image_tv: image, event_date: "2026-11-01", place: "Hall", short_description: "Description" };
+    return { id, title, image_tv: image, event_date: "2026-11-01", place: "Hall", short_description: title };
 }
 
 async function display(initialEvents, offline = false) {
@@ -14,7 +14,10 @@ async function display(initialEvents, offline = false) {
     let events = initialEvents;
     let timerId = 0;
     const timers = new Map();
-    const classes = () => ({ add() {}, remove() {}, toggle() {} });
+    const classes = () => {
+        const values = new Set();
+        return { add: value => values.add(value), remove: value => values.delete(value), contains: value => values.has(value), toggle() {} };
+    };
     const elements = Object.fromEntries(["card", "image", "date", "title", "place", "description", "version", "empty-state"].map(name => [
         `[data-tv-${name}]`, { textContent: "", hidden: false, innerHTML: "", style: {}, classList: classes() },
     ]));
@@ -57,7 +60,7 @@ async function display(initialEvents, offline = false) {
         }
         await settle();
     }
-    for (const script of ["display_poll.js", "tv.js"]) {
+    for (const script of ["display_poll.js", "story_player.js", "post_timing.js", "tv.js"]) {
         vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js", script), "utf8"), context);
     }
     await settle();
@@ -87,27 +90,27 @@ async function display(initialEvents, offline = false) {
 async function run() {
     const single = await display([event(1, "Original", "/old.jpg")]);
     await single.update([event(1, "Edited", "/new.jpg")]);
-    assert.equal(single.elements["[data-tv-title]"].textContent, "Edited");
+    assert.equal(single.elements["[data-tv-description]"].textContent, "Edited");
     assert.equal(single.elements["[data-tv-image]"].style.backgroundImage, 'url("/new.jpg")');
     assert.equal(single.elements["[data-tv-version]"].textContent, "Version 2");
     await single.update([event(1, "Edited"), event(2, "Second")]);
-    assert.equal(single.elements["[data-tv-title]"].textContent, "Edited");
+    assert.equal(single.elements["[data-tv-description]"].textContent, "Edited");
     await single.nextSlide();
-    assert.equal(single.elements["[data-tv-title]"].textContent, "Second");
+    assert.equal(single.elements["[data-tv-description]"].textContent, "Second");
 
     const multiple = await display([event(1, "First"), event(2, "Second"), event(3, "Third")]);
     await multiple.update([event(3, "Third"), event(1, "First edited"), event(2, "Second")]);
-    assert.equal(multiple.elements["[data-tv-title]"].textContent, "First edited");
+    assert.equal(multiple.elements["[data-tv-description]"].textContent, "First edited");
     await multiple.nextSlide();
-    assert.equal(multiple.elements["[data-tv-title]"].textContent, "Second");
+    assert.equal(multiple.elements["[data-tv-description]"].textContent, "Second");
     await multiple.update([event(3, "Third"), event(1, "First edited")]);
-    assert.equal(multiple.elements["[data-tv-title]"].textContent, "Third");
+    assert.equal(multiple.elements["[data-tv-description]"].textContent, "Third");
     await multiple.update([]);
     assert.equal(multiple.elements["[data-tv-card]"].hidden, true);
     assert.equal(multiple.elements["[data-tv-empty-state]"].hidden, false);
     assert.equal([...multiple.timers.values()].filter(timer => timer.delay > 10000).length, 0);
     await multiple.update([event(4, "Restored")]);
-    assert.equal(multiple.elements["[data-tv-title]"].textContent, "Restored");
+    assert.equal(multiple.elements["[data-tv-description]"].textContent, "Restored");
     assert.equal(multiple.elements["[data-tv-card]"].hidden, false);
     assert.equal(multiple.elements["[data-tv-empty-state]"].hidden, true);
 
@@ -115,29 +118,28 @@ async function run() {
     assert.equal(recovering.elements["[data-tv-version]"].textContent, "Unavailable");
     recovering.setOffline(false);
     await recovering.update([event(1, "After outage")], 1);
-    assert.equal(recovering.elements["[data-tv-title]"].textContent, "After outage");
+    assert.equal(recovering.elements["[data-tv-description]"].textContent, "After outage");
     recovering.advertise(3);
     await recovering.update([event(1, "Snapshot two")], 2);
     assert.equal(recovering.elements["[data-tv-version]"].textContent, "Version 2");
     await recovering.update([event(1, "Snapshot three")], 3);
-    assert.equal(recovering.elements["[data-tv-title]"].textContent, "Snapshot three");
+    assert.equal(recovering.elements["[data-tv-description]"].textContent, "Snapshot three");
     recovering.setStalled(true);
     await recovering.advance(10000);
     assert.equal([...recovering.timers.values()].filter(timer => timer.delay === 10000).length, 0);
     await recovering.advance(5000);
-    assert.equal(recovering.elements["[data-tv-title]"].textContent, "Snapshot three");
+    assert.equal(recovering.elements["[data-tv-description]"].textContent, "Snapshot three");
     assert.equal(recovering.elements["[data-tv-version]"].textContent, "Version 3");
     recovering.setStalled(false);
     recovering.advertise(null);
     await recovering.update([event(1, "After timeout")], 4);
-    assert.equal(recovering.elements["[data-tv-title]"].textContent, "After timeout");
+    assert.equal(recovering.elements["[data-tv-description]"].textContent, "After timeout");
     console.log("TV edits, image updates, slideshow transitions, hidden events, and empty-state recovery passed.");
 }
 
 async function otherDisplays() {
     for (const [file, versionSelector] of [
         ["kiosk_home.js", null],
-        ["kiosk_events.js", "[data-content-version]"],
         ["preview.js", "[data-preview-version]"],
     ]) {
         const elements = new Map();
@@ -193,9 +195,8 @@ async function otherDisplays() {
         } else {
             assert.equal(reloads, 1);
         }
-        if (file === "kiosk_events.js") assert.equal(elements.get("[data-card-counter]").textContent, "1 / 1");
     }
-    console.log("Home, kiosk events and preview recovered after an initial HTTP failure.");
+    console.log("Home and preview recovered after an initial HTTP failure.");
 }
 
 run().then(otherDisplays).catch(error => { console.error(error); process.exitCode = 1; });

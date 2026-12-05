@@ -161,7 +161,7 @@ class EventStoryTests(unittest.TestCase):
         before = self.files()
         stale = self.update(legacy, original_refs)
         self.assertEqual(stale.status_code, 400)
-        self.assertIn(b"This event changed", stale.data)
+        self.assertIn(b"This post changed", stale.data)
         self.assertEqual(self.files(), before)
         self.assertEqual(len(self.event()["story_slides"]), 2)
 

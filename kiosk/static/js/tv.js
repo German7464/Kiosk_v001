@@ -1,16 +1,11 @@
 const tvScreen = document.querySelector(".tv-screen");
 const tvCard = document.querySelector("[data-tv-card]");
 const tvImage = document.querySelector("[data-tv-image]");
-const tvDate = document.querySelector("[data-tv-date]");
-const tvTitle = document.querySelector("[data-tv-title]");
-const tvPlace = document.querySelector("[data-tv-place]");
 const tvDescription = document.querySelector("[data-tv-description]");
 const tvVersion = document.querySelector("[data-tv-version]");
 const tvEmptyState = document.querySelector("[data-tv-empty-state]");
 const tvFullscreenButton = document.querySelector("[data-tv-fullscreen]");
 const baseSlideDuration = Number(tvScreen.dataset.slideDuration);
-const minSlideDuration = 8000;
-const maxSlideDuration = 24000;
 const labels = tvScreen.dataset;
 
 let tvEvents = [];
@@ -105,18 +100,6 @@ function setTvEmptyMode(isEmpty) {
     tvScreen.classList.toggle("tv-screen--empty", isEmpty);
 }
 
-function eventTextLength(event) {
-    return [event.title, event.short_description, event.place]
-        .filter(Boolean)
-        .join(" ")
-        .length;
-}
-
-function slideDurationForEvent(event) {
-    const readingTime = eventTextLength(event) * 70;
-    return Math.min(maxSlideDuration, Math.max(minSlideDuration, baseSlideDuration + readingTime));
-}
-
 function scheduleNextTvEvent(event) {
     window.clearTimeout(slideTimer);
 
@@ -124,7 +107,7 @@ function scheduleNextTvEvent(event) {
         return;
     }
 
-    slideTimer = window.setTimeout(showNextTvEvent, slideDurationForEvent(event));
+    slideTimer = window.setTimeout(showNextTvEvent, postReadingDuration(event, baseSlideDuration));
 }
 
 function stopTvStory() {
@@ -135,10 +118,7 @@ function stopTvStory() {
 }
 
 function setTvText(event) {
-    tvDate.textContent = event.event_date || labels.datePlaceholder;
-    tvTitle.textContent = event.title;
-    tvPlace.textContent = event.place || labels.placePlaceholder;
-    tvDescription.textContent = event.short_description || labels.descriptionPlaceholder;
+    tvDescription.textContent = postText(event) || labels.descriptionPlaceholder;
 }
 
 function applyTvEvent(event) {
@@ -212,13 +192,15 @@ function showNextTvEvent() {
 
 function applyTvData(data) {
     const currentEvent = tvEvents[(tvEventIndex + tvEvents.length - 1) % tvEvents.length];
+    const wasRotating = tvEvents.length > 1;
     tvEvents = data.events;
     tvVersion.textContent = `${labels.versionLabel} ${data.content_version}`;
-    window.clearTimeout(slideTimer);
+    if (tvEvents.length < 2) window.clearTimeout(slideTimer);
 
     if (tvEvents.length === 0) {
         window.clearTimeout(transitionTimer);
         imageRequest += 1;
+        stopTvStory();
         tvCard.hidden = true;
         tvEmptyState.hidden = false;
         setTvEmptyMode(true);
@@ -235,7 +217,14 @@ function applyTvData(data) {
     if (currentIndex < 0) {
         showNextTvEvent();
     } else {
-        applyTvEvent(tvEvents[currentIndex]);
+        const updated = tvEvents[currentIndex];
+        if (!tvStory && currentEvent.image_tv === updated.image_tv && currentEvent.image_kiosk === updated.image_kiosk
+            && !storyPlaylist(updated, "tv") && tvCard.classList.contains("is-visible")) {
+            setTvText(updated);
+            if (!wasRotating) scheduleNextTvEvent(updated);
+        } else {
+            applyTvEvent(updated);
+        }
     }
 }
 
@@ -253,8 +242,10 @@ watchDisplay(labels, {
     apply: applyTvData,
     onError() {
         tvVersion.textContent = labels.versionUnavailable;
-        tvCard.hidden = true;
-        tvEmptyState.hidden = false;
-        setTvEmptyMode(true);
+        if (!tvEvents.length) {
+            tvCard.hidden = true;
+            tvEmptyState.hidden = false;
+            setTvEmptyMode(true);
+        }
     },
 });

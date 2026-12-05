@@ -79,6 +79,26 @@ class MvpSmokeTests(unittest.TestCase):
         self.assertEqual(logout.status_code, 302)
         self.assertEqual(self.client.get("/admin").status_code, 302)
 
+    def test_post_form_and_feed_order_without_legacy_fields(self):
+        self.login()
+        self.client.post("/admin/tags/create", data={"name": "Topic"})
+        tag = self.client.get("/api/tags").json["tags"][0]["id"]
+        form = self.client.get("/admin/events/create").text
+        for field in ("title", "event_date", "place", "full_description"):
+            self.assertNotIn(f'name="{field}"', form)
+        response = self.client.post("/admin/events/create", data={
+            "short_description": "First post", "edit_tags": "1", "tag_ids": str(tag), "status": "active",
+        })
+        self.assertEqual(response.status_code, 302)
+        first = self.client.get("/api/events").json["events"][0]
+        self.assertEqual(first["short_description"], "First post")
+        self.assertEqual([item["id"] for item in first["tags"]], [tag])
+        second = self.create_event("Legacy title")
+        self.client.post(f"/admin/events/{second}/edit", data={"short_description": "Updated", "status": "active"})
+        self.assertEqual(self.client.get(f"/api/events/{second}").json["event"]["title"], "Legacy title")
+        self.client.post(f"/admin/events/{second}/move", data={"direction": "up"})
+        self.assertEqual([item["id"] for item in self.client.get("/api/display").json["events"]], [second, first["id"]])
+
     def test_display_snapshot_keeps_version_and_rows_in_the_same_read_transaction(self):
         self.login()
         event_id = self.create_event("Original snapshot")
@@ -284,11 +304,11 @@ class MvpSmokeTests(unittest.TestCase):
         )
         self.assertEqual(new_password_response.get_json(), {"success": True})
 
-        kiosk_home_js = Path("kiosk/static/js/kiosk_home.js").read_text(encoding="utf-8")
-        self.assertIn("requestFullscreen", kiosk_home_js)
-        self.assertIn("requestKioskFullscreenExit", kiosk_home_js)
-        self.assertNotIn("admin/admin", kiosk_home_js)
-        self.assertNotIn("exitFullscreen().call(document)", kiosk_home_js)
+        kiosk_controls_js = Path("kiosk/static/js/kiosk_controls.js").read_text(encoding="utf-8")
+        self.assertIn("requestFullscreen", kiosk_controls_js)
+        self.assertIn("sendKioskCredentials", kiosk_controls_js)
+        self.assertNotIn("admin/admin", kiosk_controls_js)
+        self.assertNotIn("exitFullscreen().call(document)", kiosk_controls_js)
 
     def test_event_tag_and_image_flow(self):
         self.login()
@@ -346,8 +366,7 @@ class MvpSmokeTests(unittest.TestCase):
         kiosk_events_js = Path("kiosk/static/js/kiosk_events.js").read_text(encoding="utf-8")
         self.assertIn("const inactivityWarningDelaySeconds = 120;", kiosk_events_js)
         self.assertIn("const inactivityWarningCountdownSeconds = 30;", kiosk_events_js)
-        self.assertIn('window.location.href = "/kiosk";', kiosk_events_js)
-        self.assertIn("hideInactivityWarning", kiosk_events_js)
+        self.assertIn("scheduleAutoplay()", kiosk_events_js)
         self.assertIn("resetInactivityTimer", kiosk_events_js)
         self.assertIn("data-inactivity-warning-countdown", Path("kiosk/templates/kiosk_events.html").read_text(encoding="utf-8"))
 

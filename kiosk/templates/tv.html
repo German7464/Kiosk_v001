@@ -23,9 +23,7 @@
             <span>{{ t("common.image_area") }}</span>
         </div>
         <div class="tv-card-content">
-            <p class="tv-date" data-tv-date>{{ t("common.date_to_be_announced") }}</p>
-            <h1 data-tv-title>{{ t("tv.ready_title") }}</h1>
-            <p class="tv-place" data-tv-place>{{ t("common.place_to_be_announced") }}</p>
+            <p class="post-feed-caption">{{ t("admin.short_description") }}</p>
             <p class="tv-description" data-tv-description>{{ t("tv.ready_description") }}</p>
         </div>
     </article>
@@ -48,5 +46,6 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/display_poll.js') }}"></script>
 <script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
+<script src="{{ url_for('static', filename='js/post_timing.js') }}"></script>
 <script src="{{ url_for('static', filename='js/tv.js') }}"></script>
 {% endblock %}

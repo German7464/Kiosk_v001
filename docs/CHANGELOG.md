@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-05 | Post feed
+
+- Added a vertical circular feed, one-tag filters, idle autoplay, per-browser sound and a shared kiosk credential dialog. Updated the TV and admin previews to show post media and text. [Web interface](WEB.md)
+- Simplified the post editor and kept existing SQLite/API fields readable. Added source-scoped escalating login blocks and password-protected exit for the launcher Chrome window. [Launcher](LAUNCHER.md#server-ownership-and-failures)
+
 ## 2026-12-05 | Root working copy
 
 - Consolidated the existing Kiosk Light v1 repository and local workflow documentation in the workspace root. Retained the local test fixtures and restored the [lab](LAB.md), [testing](TESTING.md), [web](WEB.md), and [benchmark](PERFORMANCE.md) references. [Working copy workflow](CODEX_WORKFLOW.md#working-copy)

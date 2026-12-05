@@ -15,6 +15,9 @@ from kiosk.core.images import InvalidImage
 from kiosk.database import get_database
 
 
+KIOSK_PASSWORD_ENDPOINTS = {"admin.fullscreen_validate", "admin.kiosk_login"}
+
+
 class AuthenticationLimiter:
     def __init__(self, account_limit=10, source_limit=40, window=60, capacity=2048):
         self.account_limit = account_limit
@@ -57,7 +60,7 @@ def csrf_token():
 def security_error(message, status, retry_after=None):
     row = get_database().execute("SELECT value FROM settings WHERE key = 'interface_language'").fetchone()
     language = row["value"] if row is not None else "en"
-    if request.endpoint == "admin.fullscreen_validate":
+    if request.endpoint in KIOSK_PASSWORD_ENDPOINTS:
         response = jsonify(success=False, error=translate(message, language))
         response.status_code = status
     else:
@@ -79,15 +82,14 @@ def protect_admin_request():
     supplied = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
     if not isinstance(expected, str) or not isinstance(supplied, str) or len(expected) != 64 or len(supplied) != 64 or not expected.isascii() or not supplied.isascii() or not hmac.compare_digest(expected, supplied):
         return security_error("security.request_expired", 403)
-    if request.endpoint not in {"admin.login_post", "admin.fullscreen_validate", "admin.change_password_post"}:
-        return None
-    if request.endpoint == "admin.fullscreen_validate":
+    if request.endpoint in KIOSK_PASSWORD_ENDPOINTS:
         payload = request.get_json(silent=True) if request.is_json else request.form
         if not hasattr(payload, "get"):
             return security_error("security.invalid_credentials", 400)
-    else:
-        payload = request.form
-    username = str(session.get("admin_username", "")) if request.endpoint == "admin.change_password_post" else str(payload.get("username", "")).strip()
+        return None
+    if request.endpoint not in {"admin.login_post", "admin.change_password_post"}:
+        return None
+    username = str(session.get("admin_username", "")) if request.endpoint == "admin.change_password_post" else request.form.get("username", "").strip()
     wait = current_app.extensions["authentication_limiter"].reserve(request.remote_addr or "unknown", username)
     if wait:
         return security_error("security.too_many_attempts", 429, retry_after=wait)

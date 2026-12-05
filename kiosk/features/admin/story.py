@@ -33,7 +33,12 @@ def story_form_context(database, event):
     photos, audio = stored_story(database, event)
     return {
         "story_photos": [
-            {"reference": photo_reference(photo), "url": photo["image_thumb"] or photo["image_kiosk"] or photo["image_tv"]}
+            {
+                "reference": photo_reference(photo),
+                "url": photo["image_thumb"] or photo["image_kiosk"] or photo["image_tv"],
+                "kioskUrl": photo["image_kiosk"],
+                "tvUrl": photo["image_tv"],
+            }
             for photo in photos
         ],
         "story_audio": audio,

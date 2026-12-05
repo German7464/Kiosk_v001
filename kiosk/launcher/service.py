@@ -12,6 +12,7 @@ from pathlib import Path
 
 from kiosk.app import create_app
 from kiosk.config import Config
+from kiosk.core.native_display import chrome_profile
 from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
 from kiosk.server import create_managed_server, detected_lan_addresses, launch_host
 
@@ -89,6 +90,10 @@ def worker(host, port):
             host, port = listener.getsockname()
             stage = "database"
             app = create_app({"SERVER_HOST": host, "SERVER_PORT": port}, diagnostics=journal)
+            if os.name == "nt":
+                from kiosk.launcher.browser import close_chrome_display
+
+                app.extensions["close_chrome_display"] = lambda: close_chrome_display(chrome_profile(Config.INSTANCE_DIR, port))
             app.wsgi_app = identify_probe(app.wsgi_app, token, lambda: journal.record("server_ready"))
             stage = "waitress"
             socket_map = {}

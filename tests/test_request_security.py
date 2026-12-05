@@ -71,7 +71,7 @@ class RequestSecurityTests(unittest.TestCase):
                     self.assertEqual(response.status_code, 403)
         self.assertEqual(self.dump(), before)
         self.assertEqual(self.client.get("/admin").status_code, 200)
-        self.assertEqual(len(paths), 14)
+        self.assertEqual(len(paths), 15)
         print("CSRF Flask checks:", len(paths), "administrative POST routes reject missing tokens with 403")
 
     def test_tokens_are_session_bound_validated_and_rotated(self):
@@ -112,7 +112,7 @@ class RequestSecurityTests(unittest.TestCase):
                     self.assertEqual(form["token"], self.token())
                     forms[form["action"]] = form["token"]
         for rule in self.app.url_map.iter_rules():
-            if rule.endpoint.startswith("admin.") and "POST" in rule.methods and rule.endpoint not in {"admin.login_post", "admin.fullscreen_validate"}:
+            if rule.endpoint.startswith("admin.") and "POST" in rule.methods and rule.endpoint not in {"admin.login_post", "admin.fullscreen_validate", "admin.kiosk_login"}:
                 path = rule.rule.replace("<int:event_id>", "1").replace("<int:tag_id>", "1")
                 self.assertIn(path, forms)
         response = self.client.post("/admin/tags/create", data={"name": "Allowed", "csrf_token": forms["/admin/tags/create"]})
@@ -146,25 +146,99 @@ class RequestSecurityTests(unittest.TestCase):
             self.assertEqual(response.status_code, 400)
             self.assertFalse(response.json["success"])
 
-    def test_login_and_fullscreen_share_limits_despite_new_cookies_and_forwarded_headers(self):
-        with patch("kiosk.core.request_security.time.monotonic", return_value=100):
-            token = self.token()
-            for index in range(10):
-                if index % 2:
-                    response = self.client.post("/admin/fullscreen/validate", json={"username": "admin", "password": "wrong"}, headers={"X-CSRF-Token": token})
-                    self.assertEqual(response.status_code, 200)
-                else:
-                    response = self.client.post("/admin/login", data={"username": "admin", "password": "wrong", "csrf_token": token})
-                    self.assertEqual(response.status_code, 401)
-            fresh = self.app.test_client()
-            fresh_token = self.token(fresh)
-            response = fresh.post("/admin/login", data={"username": "admin", "password": "security-test-password", "csrf_token": fresh_token}, headers={"X-Forwarded-For": "192.0.2.99"})
-            self.assertEqual(response.status_code, 429)
-            self.assertEqual(response.headers["Retry-After"], "60")
-            other_source = fresh.post("/admin/login", data={"username": "admin", "password": "wrong", "csrf_token": fresh_token}, environ_overrides={"REMOTE_ADDR": "192.0.2.1"})
-            self.assertEqual(other_source.status_code, 401)
-        with patch("kiosk.core.request_security.time.monotonic", return_value=160):
-            self.assertEqual(self.login().status_code, 302)
+    def test_all_kiosk_lock_steps_and_success_reset_with_controlled_time(self):
+        routes = ["/admin/fullscreen/validate", "/admin/kiosk/login"]
+        token = self.token()
+        headers = {"X-CSRF-Token": token, "X-Kiosk-Controls": "1"}
+        now = 100000
+
+        def submit(path, password):
+            return self.client.post(path, json={"username": "admin", "password": password}, headers=headers)
+
+        with patch("kiosk.features.admin.routes.time", side_effect=lambda: now), patch.object(self.app.extensions["authentication_limiter"], "reserve", return_value=0):
+            for delay in (10, 60, 300, 600, 1800, 3600, 3600):
+                for index in range(3):
+                    response = submit(routes[index % 2], "wrong")
+                    self.assertFalse(response.json["success"])
+                    self.assertEqual(response.json["attempts"]["used"], index + 1)
+                self.assertEqual(response.json["attempts"]["retry_after"], delay)
+                self.assertEqual(submit(routes[1], "security-test-password").status_code, 429)
+                now += delay - 1
+                self.assertEqual(self.app.test_client().get("/admin/kiosk/auth-status").json["retry_after"], 1)
+                now += 1
+                self.assertEqual(self.app.test_client().get("/admin/kiosk/auth-status").json["used"], 0)
+
+            self.assertTrue(submit(routes[0], "security-test-password").json["success"])
+            self.assertEqual(self.client.get("/admin").status_code, 302)
+            headers["X-CSRF-Token"] = self.token()
+            for _ in range(3):
+                response = submit(routes[0], "wrong")
+            self.assertEqual(response.json["attempts"]["retry_after"], 10)
+            now += 61
+            self.assertEqual(submit(routes[1], "security-test-password").json["destination"], "/admin")
+            self.assertEqual(self.client.get("/admin").status_code, 200)
+
+    def test_kiosk_lock_status_survives_app_restart(self):
+        headers = {"X-CSRF-Token": self.token()}
+        payload = {"username": "missing", "password": "wrong"}
+        with patch("kiosk.features.admin.routes.time", return_value=100000):
+            for _ in range(3):
+                self.client.post("/admin/kiosk/login", json=payload, headers=headers)
+            restarted = create_app(self.app.config)
+            with restarted.test_client() as browser:
+                self.assertEqual(browser.get("/admin/kiosk/auth-status").json,
+                                 {"used": 3, "remaining": 0, "retry_after": 10})
+
+    def test_parallel_kiosk_checks_count_three_and_preserve_other_sources(self):
+        def attempt(_):
+            browser = self.app.test_client()
+            return browser.post(
+                "/admin/kiosk/login", json={"username": "missing", "password": "wrong"},
+                headers={"X-CSRF-Token": self.token(browser)},
+            ).status_code
+
+        with ThreadPoolExecutor(5) as executor:
+            self.assertCountEqual(executor.map(attempt, range(5)), [401, 401, 401, 429, 429])
+        with self.app.test_client() as other:
+            response = other.post(
+                "/admin/kiosk/login", json={"username": "admin", "password": "security-test-password"},
+                headers={"X-CSRF-Token": self.token(other)}, environ_overrides={"REMOTE_ADDR": "192.0.2.2"},
+            )
+            self.assertEqual(response.status_code, 200)
+
+    def test_chrome_exit_requires_valid_credentials_loopback_token_and_csrf(self):
+        from kiosk.core.native_display import chrome_exit_token
+
+        closed = []
+        self.app.extensions["close_chrome_display"] = lambda: closed.append(True) or True
+        token = self.token()
+        headers = {"X-CSRF-Token": token, "X-Kiosk-Native-Exit": "a" * 64}
+        credentials = {"username": "admin", "password": "security-test-password"}
+        path = "/admin/fullscreen/validate"
+        self.assertEqual(self.client.post(path, json=credentials, headers=headers).status_code, 403)
+        headers["X-Kiosk-Native-Exit"] = chrome_exit_token(self.app.secret_key, 5000)
+        self.assertEqual(self.client.post(path, json=credentials, headers=headers,
+                                          environ_overrides={"REMOTE_ADDR": "192.0.2.2"}).status_code, 403)
+        self.assertEqual(self.client.post(path, json=credentials).status_code, 403)
+        self.assertFalse(self.client.post(path, json={**credentials, "password": "wrong"}, headers=headers).json["success"])
+        self.assertEqual(closed, [])
+        self.assertTrue(self.client.post(path, json=credentials, headers=headers).json["success"])
+        self.assertEqual(closed, [True])
+        self.assertEqual(self.client.get("/admin").status_code, 302)
+
+    def test_new_cookies_and_forwarded_headers_do_not_bypass_kiosk_lock(self):
+        for index in range(4):
+            browser = self.app.test_client()
+            token = self.token(browser)
+            response = browser.post(
+                "/admin/fullscreen/validate", json={"username": f"account-{index}", "password": "wrong"},
+                headers={"X-CSRF-Token": token, "X-Forwarded-For": f"192.0.2.{index}"},
+            )
+            self.assertEqual(response.status_code, 200 if index < 3 else 429)
+        self.assertIn("Retry-After", response.headers)
+        self.assertEqual(response.json["attempts"]["used"], 3)
+        fresh = self.app.test_client()
+        self.assertEqual(fresh.get("/admin/kiosk/auth-status", environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).json["used"], 0)
 
     def test_source_limit_prevents_username_rotation(self):
         token = self.token()

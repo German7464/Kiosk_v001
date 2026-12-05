@@ -19,19 +19,16 @@
         {% for event in events %}
         <article class="admin-event-card">
             <div class="admin-event-preview-grid">
-                {% with preview_mode="kiosk", preview_size="compact", preview_label=t("admin.kiosk_preview"), preview_title=event.title, preview_date=event.event_date or t("common.date_to_be_announced"), preview_place=event.place or t("common.place_to_be_announced"), preview_description=event.short_description or t("common.no_short_description"), preview_image=event.image_thumb or "" %}
+                {% with preview_mode="kiosk", preview_size="compact", preview_label=t("admin.kiosk_preview"), preview_description=event.short_description or t("common.no_short_description"), preview_image=event.image_kiosk or "", preview_slides=slides.get(event.id, []), preview_audio=audio.get(event.id) %}
                 {% include "admin_event_preview.html" %}
                 {% endwith %}
-                {% with preview_mode="tv", preview_size="compact", preview_label=t("admin.tv_preview"), preview_title=event.title, preview_date=event.event_date or t("common.date_to_be_announced"), preview_place=event.place or t("common.place_to_be_announced"), preview_description=event.short_description or t("common.no_short_description"), preview_image=event.image_thumb or "" %}
+                {% with preview_mode="tv", preview_size="compact", preview_label=t("admin.tv_preview"), preview_description=event.short_description or t("common.no_short_description"), preview_image=event.image_tv or event.image_kiosk or "", preview_slides=slides.get(event.id, []), preview_audio=audio.get(event.id) %}
                 {% include "admin_event_preview.html" %}
                 {% endwith %}
             </div>
             <div class="admin-event-card-body">
                 <div class="admin-event-card-copy">
-                    <p class="event-date">{{ event.event_date or t("common.date_to_be_announced") }}</p>
-                    <h2>{{ event.title }}</h2>
                     <p>{{ event.short_description or t("common.no_short_description") }}</p>
-                    <p>{{ event.place or t("common.place_to_be_announced") }}</p>
                     <p class="admin-event-meta">{{ t("admin.status") }}: {{ t("common." ~ event.status) }} / {{ t("admin.sort_order") }}: {{ event.sort_order }}</p>
                 </div>
                 <div class="admin-event-actions">
@@ -72,5 +69,6 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_event_preview.js') }}"></script>
 {% endblock %}

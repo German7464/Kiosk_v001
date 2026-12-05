@@ -98,7 +98,8 @@ class CredentialTests(unittest.TestCase):
             session["admin_user_id"] = 1
             session["admin_username"] = "admin"
         self.assertEqual(self.client.post("/admin/settings", data={"site_title": "unauthorized"}).status_code, 302)
-        self.assertEqual(self.dump(), before)
+        after = self.dump()
+        self.assertEqual([line for line in after if not line.startswith('INSERT INTO "kiosk_auth_attempts"')], before)
         save_admin_password(self.app, self.password)
         self.assertEqual(self.login().status_code, 302)
 
