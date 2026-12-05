@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provides MVP admin authentication, event management, event image upload, tag management, event tag assignment, system settings management, system icon upload, and interface language selection.
+Provides admin authentication, posts, stories, tags, system branding, language selection and installation-wide appearance.
 
 ## Related Files
 
@@ -24,6 +24,9 @@ Provides MVP admin authentication, event management, event image upload, tag man
 - `kiosk/templates/admin_tag_form.html`
 - `kiosk/templates/admin_event_tags.html`
 - `kiosk/templates/admin_settings.html`
+- `kiosk/features/admin/appearance.py`, `kiosk/core/appearance.py`
+- `kiosk/templates/appearance_editor.html`, `kiosk/templates/appearance_admin_sample.html`
+- `kiosk/static/js/appearance.js`, `kiosk/static/js/appearance_editor.js`, `kiosk/static/css/appearance_editor.css`
 - `kiosk/templates/kiosk_home.html`
 - `kiosk/core/images.py`
 - `kiosk/core/i18n.py`
@@ -58,6 +61,7 @@ Provides MVP admin authentication, event management, event image upload, tag man
 - `event_story_slides`, `event_story_audio`
 - `post_drafts`, `post_presentation`
 - `settings`
+- `appearance_themes`
 - `content_versions`
 
 ## Related Routes
@@ -90,15 +94,19 @@ Provides MVP admin authentication, event management, event image upload, tag man
 - `POST /admin/posts/<id>/tags`
 - `GET /admin/settings`
 - `POST /admin/settings`
+- `POST /admin/settings/appearance`
+- `GET /admin/settings/appearance/preview/<home|kiosk|tv|admin>`
 
 ## Related API Endpoints
+
+The public `GET /api/version` and `GET /api/display` provide the applied palette. The theme editor's JSON POST requires administrator authentication and the session's `X-CSRF-Token`.
 
 - `GET /api/display?screen=kiosk` and `GET /api/display?screen=tv`
 - `GET /api/events` and `GET /api/events/<id>`
 
 ## How the Feature Updates Content Version
 
-Publishing, deleting, hiding, showing or moving a post increments `settings.content_version` and inserts a row into `content_versions`. Draft operations and previews leave the public version unchanged. The separate tag administration and system settings actions continue to increment the version.
+Publishing, deleting, hiding, showing or moving a post increments `settings.content_version` and inserts a row into `content_versions`. Draft operations and previews leave the public version unchanged. Tag and system settings actions continue to increment the version. Applying a different appearance, including deleting an active custom theme, advances the version in the same transaction. Saving or renaming a theme leaves the applied snapshot and content version intact.
 
 ## How the Feature Is Shown in Kiosk Mode
 
@@ -111,6 +119,12 @@ TV mode receives published posts assigned to TV and optimized TV images through 
 ## How the Feature Is Managed in Admin Panel
 
 The admin panel uses Flask session authentication. In Posts, edit or preview a publication, change visibility, move its order, or delete it. Manage shared tags in Tags and branding in Settings. The home page links to `/preview` for opening the running public displays. Password recovery uses the local launcher or CLI. The kiosk's fullscreen prompt validates the same administrator credentials.
+
+## Appearance
+
+The theme library lives in `appearance_themes`. The built-in palettes come from `kiosk/core/appearance.py`. The applied ID and a palette snapshot are stored together under `settings.active_appearance`. With no snapshot, existing installations use Classic. Both kiosk and TV use the palette on the first paint and update it from the display poll without remounting their player. Protected publication previews use the applied theme.
+
+The Appearance section of `/admin/settings` edits a copy of a built-in theme or a saved custom theme. Its four sample views are rendered independently from the installation theme. The appearance save action is separate from the system branding form. See the [editor and display behavior](../../../docs/WEB.md#installation-appearance).
 
 ## Publication editor
 

@@ -1,0 +1,118 @@
+.settings-layout {
+    display: grid;
+    gap: 1.15rem;
+    width: min(100%, 76rem);
+    min-width: 0;
+}
+
+.appearance-editor {
+    --screen-max: 76rem;
+    gap: 1rem;
+    padding: clamp(.85rem, 3vw, 2rem);
+}
+
+.appearance-editor [hidden] { display: none; }
+.appearance-active { margin: .55rem 0 0; color: var(--muted); }
+.appearance-active strong { color: var(--theme-accent); }
+.appearance-form { display: grid; gap: 1rem; }
+.appearance-form label { display: grid; gap: .32rem; min-width: 0; }
+.appearance-form select,
+.appearance-form input[type="text"],
+.appearance-button {
+    min-height: 44px;
+    min-width: 0;
+    padding: .5rem .7rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--panel);
+    color: var(--ink);
+    font: inherit;
+}
+.appearance-form select { width: 100%; }
+.appearance-form button { font-weight: 650; cursor: pointer; }
+.appearance-form button:disabled { opacity: .55; cursor: default; }
+.appearance-form button:not(:disabled):hover { box-shadow: var(--shadow-soft); }
+.appearance-form button:not(:disabled):active { transform: translateY(1px); }
+.appearance-form .appearance-primary {
+    background: var(--theme-primary);
+    color: var(--theme-on-button);
+}
+.appearance-delete:not(:disabled) { color: var(--danger-ink); }
+.appearance-picker, .appearance-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .5rem;
+}
+.appearance-picker label { flex: 1 1 13rem; }
+.appearance-workspace { display: grid; gap: 1rem; align-items: start; }
+.appearance-preview, .appearance-fields {
+    display: grid;
+    gap: .7rem;
+    min-width: 0;
+    padding: clamp(.65rem, 2vw, 1rem);
+    border: 1px solid var(--line);
+    border-radius: .75rem;
+    background: var(--soft);
+}
+.appearance-preview h2, .appearance-fields h2 { margin: 0; font-size: 1.15rem; }
+.appearance-preview p, .appearance-fields p { margin: .25rem 0 0; color: var(--muted); }
+.appearance-form fieldset { margin: 0; padding: 0; min-inline-size: 0; border: 0; }
+.appearance-fields fieldset { display: grid; gap: .7rem; }
+.appearance-tabs { display: flex; flex-wrap: wrap; gap: .3rem; }
+.appearance-tabs label { position: relative; flex: 1 1 auto; cursor: pointer; }
+.appearance-tabs input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.appearance-tabs span {
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    padding: .35rem;
+    border: 1px solid var(--line);
+    border-radius: .45rem;
+    background: var(--panel);
+}
+.appearance-tabs input:checked + span {
+    background: var(--theme-primary);
+    color: var(--theme-on-button);
+    font-weight: 700;
+}
+.appearance-tabs input:focus-visible + span { outline: 2px solid var(--theme-focus); outline-offset: 3px; }
+.appearance-preview iframe {
+    display: block;
+    width: 100%;
+    height: clamp(20rem, 55dvh, 37rem);
+    border: 1px solid var(--line);
+    border-radius: .6rem;
+    background: var(--theme-background);
+}
+.appearance-color-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.appearance-color-grid > label > span:first-child { align-self: end; font-size: .9rem; }
+.appearance-color-value {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: .25rem;
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: .35rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--panel);
+}
+.appearance-color-value input { width: 44px; height: 44px; min-width: 36px; border: 0; background: transparent; cursor: pointer; }
+.appearance-color-value output { padding-inline-end: .1rem; color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.appearance-fields summary { min-height: 44px; align-content: center; cursor: pointer; }
+.appearance-fields details[open] { border-block-start: 1px solid var(--line); }
+.appearance-toolbar { padding-block-start: .65rem; border-block-start: 1px solid var(--line); }
+.appearance-toolbar p { margin: 0 0 .45rem; }
+.appearance-toolbar p:empty { display: none; }
+.appearance-actions { justify-content: flex-end; }
+@media (min-width: 860px) {
+    .appearance-workspace { grid-template-columns: minmax(0, 1.35fr) minmax(18rem, 1fr); }
+    .appearance-preview { position: sticky; top: .75rem; }
+}
+@media (max-width: 410px) {
+    .appearance-color-value { padding-inline: .2rem; }
+    .appearance-color-value output { font-size: .72rem; }
+    .appearance-picker label { flex-basis: 100%; }
+}

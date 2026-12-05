@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t("appearance.screen_admin") }}{% endblock %}
+
+{% block content %}
+<section class="admin-panel">
+    <p class="label">{{ t("admin.settings") }}</p>
+    <h1>{{ t("admin.system_settings") }}</h1>
+    <p class="admin-copy">{{ t("appearance.sample_caption") }}</p>
+    <div class="admin-form">
+        <label>
+            <span>{{ t("admin.system_title") }}</span>
+            <input type="text" value="{{ settings.site_title }}">
+        </label>
+        <p class="form-error">{{ t("appearance.sample_error") }}</p>
+        <div class="admin-actions">
+            <button type="button">{{ t("appearance.save") }}</button>
+        </div>
+        <a href="#">{{ t("common.back_to_admin") }}</a>
+    </div>
+</section>
+{% endblock %}

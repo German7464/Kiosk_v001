@@ -36,6 +36,10 @@ The launcher opens Chrome with `--kiosk`. A regular browser window uses the DOM 
 
 Administrator operations run locally against the existing database. Both entries are masked. The password stays out of command arguments, diagnostics and the HTTP interface. Reset changes the existing credential token used to validate old admin sessions.
 
+## Appearance
+
+The launcher uses the applied theme from `instance/kiosk.sqlite`. It reads the same palette as the web app, maps it to Tk/ttk colors and fonts, and checks for palette changes every three seconds. It can read the last applied theme while the HTTP server is stopped. An installation without an accessible valid theme uses Classic. The Windows window frame and native file dialogs follow Windows appearance.
+
 ## Local diagnostic journal
 
 Use **Diagnostics** in the launcher or select **Diagnostics** on the administrator home page (`/admin/diagnostics`). The launcher reads local files after the server stops. Web review and downloads use the normal administrator session and existing LAN binding. Use **Logs** for UTC chronology and **Error reports** for grouped incidents, then choose a row to open its details. Search technical fields or filter by inclusive UTC dates, component, screen ID or event. **Screens** shows each display's ID, last message received and the latest reported view. In the launcher Diagnostics tab, **Copy brief summary** (`Скопировать краткую сводку`) copies the version and recent diagnostic events for sharing. **Collect everything** saves the full ZIP.

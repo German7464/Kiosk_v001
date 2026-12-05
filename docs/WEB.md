@@ -65,3 +65,13 @@ The same [controls template](../kiosk/templates/kiosk_controls.html) and script 
 ## Interface text and layout
 
 [core/i18n.py](../kiosk/core/i18n.py) loads `ru`, `en` and `de` from [translations](../kiosk/translations/). Check long text, both orientations, keyboard focus, the empty state, and a missing image. [Browser walkthrough](TESTING.md#browser-walkthrough)
+
+## Installation appearance
+
+Open **Appearance** in `/admin/settings`. Select **Classic** or **Dark** to preview a built-in theme. **Create a copy** opens its palette for editing. A saved custom theme can be renamed, duplicated, applied or deleted. **Restore Classic** applies the original theme. Deleting the active custom theme applies Classic in the same transaction. The system title, language and icon use their own save action.
+
+The preview uses the kiosk home, feed and TV templates and an admin sample built from the same controls. The main controls set the page background, decoration mode, accent, primary button gradient, text and font. **More colors** sets the panel and field background, secondary text, borders, links, button labels and focus. Colors must be six-digit hex values and fonts come from a fixed collection with local fallbacks. Saving keeps the selected theme in the library. Applying copies the saved palette to the installation and advances the content version. Editing a currently active theme leaves the applied snapshot in place until the next application.
+
+[base.html](../kiosk/templates/base.html) sets the applied CSS variables before the first paint. The existing display poll updates the variables on open displays. The feed and TV keep their player and visual layout while the theme changes. The feed caption, floating controls and on-photo labels keep their high-contrast media colors. Publication previews and admin pages use the same initial palette. Settings work offline, including [appearance in the Windows launcher](LAUNCHER.md#appearance).
+
+The editor validates saved palettes with a minimum 4.5:1 for normal text and 3:1 for significant borders and focus outlines. The Classic decorative colors and kiosk home layout are retained. [WCAG text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [WCAG non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)

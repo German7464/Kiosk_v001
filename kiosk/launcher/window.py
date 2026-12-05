@@ -9,10 +9,12 @@ from urllib.parse import urlsplit
 from tkinter import ttk
 
 from kiosk.config import Config
+from kiosk.core.appearance import load_local_palette
 from kiosk.core.native_display import chrome_exit_token
 from kiosk.core.security import load_session_key
 from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason, exception_details
 from kiosk.launcher.browser import BrowserLaunchError, KioskBrowser
+from kiosk.launcher.appearance import configure_style
 from kiosk.launcher.diagnostic_panel import DiagnosticPanel
 from kiosk.launcher.panels import AccessPanel, SettingsPanel
 from kiosk.launcher.service import ServerProcess
@@ -22,41 +24,14 @@ from kiosk.server import active_urls, display_url, launch_host
 
 
 STATUS = {
-    "starting": ("Запускается", "#815006"),
-    "running": ("Работает", "#146346"),
-    "stopping": ("Останавливается", "#815006"),
-    "stopped": ("Остановлен", "#4b5c72"),
-    "error": ("Ошибка", "#9d2c2c"),
+    "starting": ("Запускается", "accent"),
+    "running": ("Работает", "text"),
+    "stopping": ("Останавливается", "accent"),
+    "stopped": ("Остановлен", "muted"),
+    "error": ("Ошибка", "text"),
 }
 DESTINATIONS = ("Киоск", "Посты", "ТВ", "Предпросмотр", "Вход в админку", "/api/version")
 LOCAL = "Этот компьютер"
-
-
-def configure_style(root):
-    root.option_add("*Font", ("Segoe UI", 10))
-    style = ttk.Style(root)
-    style.theme_use("clam")
-    root.configure(background="#eef2f7")
-    style.configure(".", font=("Segoe UI", 10), background="#f7f9fc", foreground="#17263a")
-    style.configure("TFrame", background="#f7f9fc")
-    style.configure("Header.TFrame", background="#172c44")
-    style.configure("Header.TLabel", background="#172c44", foreground="#ffffff", font=("Segoe UI", 22, "bold"))
-    style.configure("HeaderCaption.TLabel", background="#172c44", foreground="#d8e6f4")
-    style.configure("Heading.TLabel", font=("Segoe UI", 15, "bold"))
-    style.configure("Muted.TLabel", foreground="#4b5c72")
-    style.configure("Error.TLabel", foreground="#9d2c2c")
-    style.configure("TNotebook", background="#eef2f7", borderwidth=0)
-    style.configure("TNotebook.Tab", padding=(17, 8), background="#e5ebf3")
-    style.map("TNotebook.Tab", background=[("selected", "#f7f9fc"), ("active", "#edf3fa")])
-    style.configure("TButton", padding=(12, 6), bordercolor="#a4b3c5", background="#edf2f8")
-    style.map("TButton", background=[("pressed", "#d4e2f1"), ("active", "#e2ebf6")],
-              bordercolor=[("focus", "#246ab5")], foreground=[("disabled", "#617288")])
-    style.configure("Primary.TButton", background="#1c5795", foreground="#ffffff", bordercolor="#174677")
-    style.map("Primary.TButton", background=[("disabled", "#e4e9ef"), ("pressed", "#124374"), ("active", "#2268ab")],
-              foreground=[("disabled", "#617288"), ("!disabled", "#ffffff")])
-    style.configure("TEntry", padding=4)
-    style.configure("Treeview", rowheight=max(23, int(root.winfo_fpixels("0.27i"))), fieldbackground="#ffffff", background="#ffffff")
-    style.configure("Treeview.Heading", padding=(6, 4))
 
 
 class Launcher:
@@ -102,7 +77,8 @@ class Launcher:
             self.settings_recovery = True
             initial_error = "Сервер остановлен. Проверьте и сохраните настройки, затем запустите сервер."
 
-        configure_style(root)
+        self.palette = load_local_palette(Config.DATABASE_PATH)
+        configure_style(root, self.palette)
         root.title("Kiosk · Лаунчер")
         root.geometry("770x625")
         root.minsize(655, 595)
@@ -124,6 +100,7 @@ class Launcher:
         if not self.settings_recovery:
             root.after(100, self.start_server)
         root.after(250, self.access.refresh)
+        root.after(3000, self.poll_appearance)
 
     def build(self):
         header = ttk.Frame(self.root, style="Header.TFrame", padding=(22, 12))
@@ -214,9 +191,7 @@ class Launcher:
 
     def update_state(self, state):
         self.state = state
-        name, color = STATUS[state]
-        self.status.set(name)
-        self.status_widget.configure(foreground=color)
+        self.update_status()
         self.start_button.state(["disabled" if self.worker_active or self.settings_recovery else "!disabled"])
         self.stop_button.state(["!disabled" if self.worker_active and state != "stopping" else "disabled"])
         address = self.bind or self.target or (self.settings.host, self.settings.port)
@@ -224,6 +199,20 @@ class Launcher:
         self.connection.set(f"{caption}  {address[0]}:{address[1]}")
         self.update_groups()
         self.update_timer()
+
+    def update_status(self):
+        name, color = STATUS[self.state]
+        self.status.set(name)
+        self.status_widget.configure(foreground=self.palette[color])
+
+    def poll_appearance(self):
+        palette = load_local_palette(Config.DATABASE_PATH)
+        if palette != self.palette:
+            self.palette = palette
+            configure_style(self.root, palette)
+            self.update_status()
+            self.diagnostics.refresh_appearance()
+        self.root.after(3000, self.poll_appearance)
 
     def save_settings(self, settings):
         try:

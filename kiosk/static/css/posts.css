@@ -1,13 +1,13 @@
 .post-feed {
-    --feed-text: #f7f7f3;
-    --feed-line: #ffffff34;
-    --feed-accent: #d3ef9e;
+    --feed-text: var(--media-ink);
+    --feed-line: var(--media-line);
+    --feed-accent: var(--media-focus);
     --feed-inset: clamp(.85rem, 3vw, 2.2rem);
     position: fixed;
     inset: 0;
     color: var(--feed-text);
-    background: #141d22;
-    font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--theme-page);
+    font-family: var(--theme-font);
     overflow: hidden;
 }
 
@@ -72,9 +72,9 @@
 
 .post-feed .story-progress { inset: 9px var(--feed-inset) auto; height: 3px; }
 
-.post-feed-empty { text-align: center; padding: 1rem; }
+.post-feed-empty { color: var(--ink); text-align: center; padding: 1rem; }
 .post-feed-empty h1 { font-size: clamp(1.35rem, 4vw, 2.6rem); }
-.post-feed-empty p { color: #bbc5cc; }
+.post-feed-empty p { color: var(--muted); }
 
 .post-feed-version {
     position: absolute;
@@ -83,8 +83,10 @@
     z-index: 2;
     border-radius: 999px;
     padding: .3rem .6rem;
-    background: #10191db3;
-    color: #e7eae9;
+    background: var(--panel);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    box-shadow: 0 1px 4px #0006;
     font-size: .79rem;
     pointer-events: none;
 }
@@ -111,7 +113,7 @@
     min-height: 46px;
     border: 1px solid var(--feed-line);
     color: var(--feed-text);
-    background: #152127ee;
+    background: var(--media-panel);
     box-shadow: 0 2px 8px #0005;
     font: inherit;
     text-decoration: none;
@@ -273,10 +275,10 @@
     width: min(34rem, calc(100vw - 2rem));
     max-height: calc(100dvh - 2rem);
     padding: clamp(1rem, 3vw, 1.6rem);
-    border: 1px solid #63797b;
+    border: 1px solid var(--line);
     border-radius: 1rem;
-    background: #192a32;
-    color: #f5f4ee;
+    background: var(--panel);
+    color: var(--ink);
     box-shadow: 0 2rem 6rem #0008;
 }
 .post-feed-dialog::backdrop, .kiosk-credential-dialog::backdrop { background: #071014bd; }
@@ -311,12 +313,13 @@
     grid-template-columns: minmax(0, .85fr) minmax(0, 1.45fr);
     gap: .35rem .8rem;
     padding: .5rem 0;
-    border-top: 1px solid var(--feed-line);
+    border-top: 1px solid var(--line);
     overflow-wrap: anywhere;
 }
-.post-feed-info-values dt { color: #bfd0cc; }
+.post-feed-info-values dt { color: var(--muted); }
 .post-feed-info-values dd { margin: 0; font-variant-numeric: tabular-nums; }
-.post-feed-info-actions output { color: var(--feed-accent); }
+.post-feed-info-actions output { color: var(--theme-accent); }
+.post-feed dialog :is(button, input, [tabindex]):focus-visible { outline-color: var(--theme-focus); }
 .post-feed-information textarea {
     width: 100%;
     min-height: 7rem;
@@ -332,14 +335,14 @@
     overflow: hidden;
 }
 .post-feed-dialog[data-tags-modal] .tags-modal-body { min-height: 0; overflow-y: auto; }
-.post-feed-dialog .modal-tag[aria-pressed=true] { border-color: #80ae45; background: #d3ef9e; }
+.post-feed-dialog .modal-tag[aria-pressed=true] { border-color: var(--theme-accent); background: var(--soft); color: var(--ink); }
 .post-feed-search { display: flex; flex-wrap: wrap; gap: .55rem; margin-block: .7rem; }
 .post-feed-search input {
     min-width: 8rem;
     flex: 1;
-    border: 1px solid #63797b;
+    border: 1px solid var(--line);
     border-radius: .5rem;
-    background: #101b20;
+    background: var(--panel);
     color: inherit;
     padding: .55rem .7rem;
     font: inherit;
@@ -348,8 +351,8 @@
 .post-feed-reading { width: min(55rem, calc(100vw - 2rem)); }
 .post-feed-reading form { text-align: end; margin-bottom: .7rem; }
 .post-feed-full-text { max-height: min(66dvh, 38rem); overflow: auto; overscroll-behavior: contain; }
-.kiosk-credential-copy { color: #d5dfdf; }
-.kiosk-credential-dialog .kiosk-unlock-form span { color: #e3ebe9; }
+.kiosk-credential-copy { color: var(--muted); }
+.kiosk-credential-dialog .kiosk-unlock-form span { color: var(--ink); }
 .kiosk-credential-dialog .kiosk-show-password {
     display: flex;
     align-items: center;
@@ -358,7 +361,7 @@
 }
 .kiosk-show-password input[type=checkbox] { width: 1.2rem; height: 1.2rem; min-height: 0; }
 .kiosk-credential-dialog [data-credential-attempts] { margin: 0; font-variant-numeric: tabular-nums; }
-.kiosk-credential-dialog :is(button, input):focus-visible { outline: 2px solid #d3ef9e; outline-offset: 3px; }
+.kiosk-credential-dialog :is(button, input):focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 3px; }
 
 @media (max-width: 720px) {
     .kiosk-home { min-height: calc(100dvh - 28px); }
@@ -481,7 +484,7 @@
 .admin-event-preview__placeholder { color: #dce5e6; }
 .post-feed-caption {
     margin: 0 0 .35rem;
-    color: #39644a;
+    color: var(--theme-accent);
     font-size: .77rem;
     font-weight: 650;
     letter-spacing: .085em;

@@ -19,7 +19,7 @@ from kiosk.core.kiosk_auth import check_kiosk_credentials, kiosk_attempt_status
 from kiosk.core.native_display import chrome_exit_token
 from kiosk.core.media import icon_media, media_change
 from kiosk.database import get_database, increase_content_version, read_story_media
-from kiosk.features.admin import drafts
+from kiosk.features.admin import appearance, drafts
 from kiosk.features.admin.story import InvalidStory, prepare_story_uploads, retire_event_story, save_event_story, stored_story
 from kiosk.features.api.routes import get_event_tags, row_to_event, content_version
 
@@ -239,7 +239,24 @@ def download_diagnostics(kind):
 @admin_blueprint.get("/settings")
 @admin_required
 def admin_settings():
-    return render_template("admin_settings.html", settings=get_admin_settings())
+    return render_admin_settings()
+
+
+def render_admin_settings(error=None):
+    return render_template("admin_settings.html", settings=get_admin_settings(),
+                           appearance_editor=appearance.editor_context(), error=error)
+
+
+@admin_blueprint.post("/settings/appearance")
+@admin_required
+def change_appearance():
+    return appearance.change_theme()
+
+
+@admin_blueprint.get("/settings/appearance/preview/<screen>")
+@admin_required
+def appearance_sample(screen):
+    return appearance.render_sample(screen, get_admin_settings(), BUILD_VERSION)
 
 
 @admin_blueprint.post("/settings")
@@ -257,7 +274,7 @@ def save_admin_settings():
     try:
         icon_paths = process_system_icon(request.files.get("site_icon"))
     except ValueError as error:
-        return render_template("admin_settings.html", settings=get_admin_settings(), error=str(error)), 400
+        return render_admin_settings(str(error)), 400
 
     database = get_database()
     updated_at = datetime.now(timezone.utc).isoformat()

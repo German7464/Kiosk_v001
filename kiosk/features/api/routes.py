@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, request
 
+from kiosk.core.appearance import public_appearance
 from kiosk.core.diagnostics import DISPLAY_EVENTS, IDENTIFIER, RETENTION, VIEW_ERRORS, VIEW_SCREENS, matches, parse_timestamp, valid_view
 from kiosk.core.request_security import AuthenticationLimiter, csrf_token, valid_csrf
 from kiosk.database import get_database, read_story_media
@@ -82,7 +83,10 @@ def content_version(database):
 
 @api_blueprint.get("/version")
 def get_version():
-    return {"content_version": content_version(get_database())}
+    database = get_database()
+    with database:
+        database.execute("BEGIN")
+        return {"content_version": content_version(database), "appearance": public_appearance(database)}
 
 
 def active_events(database, screen=3):
@@ -185,6 +189,7 @@ def get_display():
         database.execute("BEGIN")
         return {
             "content_version": content_version(database),
+            "appearance": public_appearance(database),
             "events": active_events(database, screens[screen]) if screen else active_events(database),
             "tags": all_tags(database),
         }

@@ -1,0 +1,117 @@
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+from flask.testing import FlaskClient
+
+from kiosk.app import create_app
+from kiosk.core.appearance import ACTIVE_KEY, CLASSIC, DARK, contrast_issues, load_local_palette
+from kiosk.core.credentials import save_admin_password
+from kiosk.database import get_database
+from tests.browser_client import browser_client
+
+
+class AppearanceTests(unittest.TestCase):
+    endpoint = "/admin/settings/appearance"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        self.database = root / "kiosk.sqlite"
+        self.config = {
+            "TESTING": True, "BASE_DIR": root, "INSTANCE_DIR": root, "DATABASE_PATH": self.database,
+            "PRIVATE_UPLOAD_DIR": root / "private", "PUBLIC_UPLOAD_DIR": root / "public", "SECRET_KEY": "test-key",
+        }
+        self.app = create_app(self.config)
+        save_admin_password(self.app, "appearance-test-password", setup=True)
+        self.client = browser_client(self.app)
+
+    def login(self):
+        response = self.client.post("/admin/login", data={"username": "admin", "password": "appearance-test-password"})
+        self.assertEqual(response.status_code, 302)
+
+    def change(self, action, theme_id="", **updates):
+        return self.client.post(self.endpoint, json={"action": action, "id": theme_id, **updates})
+
+    def version(self):
+        return self.client.get("/api/version").get_json()
+
+    def test_existing_database_first_paint_and_offline_fallback(self):
+        with closing(sqlite3.connect(self.database)) as database, database:
+            database.execute("DROP TABLE appearance_themes")
+            database.execute("UPDATE settings SET value='Existing installation' WHERE key='site_title'")
+        self.assertEqual(load_local_palette(self.database), CLASSIC)
+        self.assertEqual(load_local_palette(self.database.with_name("missing.sqlite")), CLASSIC)
+        self.assertFalse(self.database.with_name("missing.sqlite").exists())
+        self.app = create_app(self.config)
+        self.client = browser_client(self.app)
+        page = self.client.get("/kiosk")
+        self.assertIn(b"Existing installation", page.data)
+        self.assertIn(b"data-theme-standard-decor", page.data)
+        self.assertEqual(self.version()["appearance"]["palette"], CLASSIC)
+        self.assertEqual(contrast_issues(CLASSIC), [])
+        self.assertEqual(contrast_issues(DARK), [])
+
+    def test_saved_and_applied_versions_are_independent(self):
+        self.login()
+        previous = self.version()
+        palette = {**DARK, "font": "georgia"}
+        saved = self.change("save", name="Night", palette=palette)
+        self.assertEqual(saved.status_code, 200)
+        theme_id = saved.json["selected"]
+        self.assertEqual(self.version(), previous)
+        self.assertEqual(self.change("apply", theme_id).status_code, 200)
+        applied = self.version()
+        self.assertEqual(applied["appearance"]["palette"], palette)
+        self.assertEqual(applied["content_version"], previous["content_version"] + 1)
+        self.assertEqual(self.change("apply", theme_id).status_code, 200)
+        self.assertEqual(self.version(), applied)
+        edited = self.change("save", theme_id, name="Twilight", palette={**palette, "font": "verdana"})
+        self.assertEqual(edited.status_code, 200)
+        self.assertEqual(self.version(), applied)
+        duplicate = self.change("save", name="Twilight copy", palette=palette)
+        self.assertNotEqual(duplicate.json["selected"], theme_id)
+        self.assertEqual(load_local_palette(self.database), palette)
+        new_client = create_app(self.config).test_client()
+        for path in ("/kiosk", "/kiosk/feed", "/tv", "/preview", "/admin/login"):
+            result = new_client.get(path)
+            self.assertEqual(result.status_code, 200, path)
+            self.assertIn(b'data-theme-font="georgia"', result.data)
+        for path in ("/api/version", "/api/display?screen=kiosk", "/api/display?screen=tv"):
+            result = new_client.get(path)
+            self.assertEqual(result.status_code, 200, path)
+            self.assertEqual(result.json["appearance"], applied["appearance"])
+            self.assertNotIn(b"Twilight", result.data)
+        self.assertEqual(self.change("delete", theme_id).status_code, 200)
+        self.assertEqual(self.version()["appearance"]["palette"], CLASSIC)
+        self.assertEqual(self.version()["content_version"], applied["content_version"] + 1)
+
+    def test_authorization_csrf_and_palette_validation(self):
+        self.assertEqual(self.client.get("/admin/settings").status_code, 302)
+        self.assertEqual(self.client.get(self.endpoint + "/preview/tv").status_code, 302)
+        self.assertEqual(self.change("apply", "dark").status_code, 302)
+        self.login()
+        self.assertEqual(FlaskClient.post(self.client, self.endpoint, json={"action": "apply", "id": "dark"}).status_code, 403)
+        for path in ("/admin/settings", "/admin/diagnostics", "/admin/posts/create",
+                     *(self.endpoint + "/preview/" + screen for screen in ("home", "kiosk", "tv", "admin"))):
+            self.assertEqual(self.client.get(path).status_code, 200, path)
+        for fields in ({"font": "url(//example.com)"}, {"background": "#abc"},
+                       {"text": "#000000; color:red"}, {"extra": "value"}, {"background_mode": []}):
+            self.assertEqual(self.change("save", name="Invalid", palette={**CLASSIC, **fields}).status_code, 400)
+        self.assertEqual(self.change("save", name="Low contrast", palette={**CLASSIC, "text": CLASSIC["panel"]}).status_code, 422)
+        self.assertEqual(self.change("save", name="Классическая", palette=CLASSIC).status_code, 400)
+        self.assertEqual(self.change("delete", "classic").status_code, 400)
+        self.assertEqual(self.change("save", "dark", name="Edited", palette=CLASSIC).status_code, 400)
+        self.assertEqual(self.change("save", name="Named", palette=CLASSIC).status_code, 200)
+        self.assertEqual(self.change("save", name="  nAMED ", palette=CLASSIC).status_code, 409)
+        self.assertEqual(self.client.post("/admin/settings", data={"site_title": "Separate settings"}).status_code, 302)
+        self.assertIn(b"Separate settings", self.client.get("/kiosk").data)
+        with self.app.app_context():
+            database = get_database()
+            with database:
+                database.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)", (ACTIVE_KEY, "{", "test"))
+        self.assertEqual(load_local_palette(self.database), CLASSIC)
+        self.assertEqual(self.version()["appearance"]["palette"], CLASSIC)

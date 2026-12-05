@@ -41,6 +41,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
                 throw new Error("Invalid display snapshot");
             }
             if (data.content_version !== version) {
+                if (data.appearance) applyAppearance(data.appearance);
                 await apply(data);
                 version = data.content_version;
             }

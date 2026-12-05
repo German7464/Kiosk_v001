@@ -1,7 +1,7 @@
 .tv-page {
     min-height: 0;
     overflow: hidden;
-    background: #10171c;
+    background: var(--theme-background);
 }
 
 .tv-page .page {
@@ -14,8 +14,8 @@
     --tv-inset-y: max(clamp(8px, 4vh, 85px), env(safe-area-inset-top), env(safe-area-inset-bottom));
     --tv-gap: clamp(10px, 1.65vw, 66px);
     --tv-radius: clamp(8px, 0.8vw, 32px);
-    --tv-line: #ffffff19;
-    --tv-muted: #b7c5c6;
+    --tv-line: var(--line);
+    --tv-muted: var(--muted);
     position: fixed;
     inset: 0;
     height: 100vh;
@@ -25,9 +25,9 @@
     gap: clamp(8px, 1.8vh, 40px);
     padding: var(--tv-inset-y) var(--tv-inset-x);
     overflow: hidden;
-    color: #f6f7f1;
-    background: radial-gradient(ellipse at 38% 12%, #202c33, #10171c 70%);
-    font-family: "Segoe UI", system-ui, sans-serif;
+    color: var(--ink);
+    background: var(--theme-page);
+    font-family: var(--theme-font);
 }
 
 .tv-screen [hidden] { display: none; }
@@ -42,7 +42,7 @@
 
 .tv-system-name {
     overflow: hidden;
-    color: #f0f3ef;
+    color: var(--ink);
     font-size: clamp(15px, 1.55vw, 60px);
     font-weight: 650;
     text-overflow: ellipsis;
@@ -67,7 +67,7 @@
     white-space: nowrap;
 }
 
-.tv-post-status { color: #e2ece9; }
+.tv-post-status { color: var(--ink); }
 
 .tv-fullscreen-button {
     display: grid;
@@ -77,7 +77,7 @@
     border: 1px solid var(--tv-line);
     border-radius: var(--tv-radius);
     color: inherit;
-    background: #ffffff0b;
+    background: var(--panel);
     font: inherit;
     font-size: clamp(23px, 1.65vw, 64px);
     line-height: 1;
@@ -85,10 +85,10 @@
 }
 
 .tv-fullscreen-button:hover,
-.tv-fullscreen-button[aria-pressed="true"] { background: #ffffff22; }
+.tv-fullscreen-button[aria-pressed="true"] { background: var(--soft); }
 
 .tv-fullscreen-button:focus-visible {
-    outline: 2px solid #d3ef9e;
+    outline: 2px solid var(--theme-focus);
     outline-offset: 3px;
 }
 
@@ -110,13 +110,14 @@
     overflow: hidden;
     border: 1px solid var(--tv-line);
     border-radius: var(--tv-radius);
-    background: #1c272d;
+    background: var(--panel);
 }
 
 .tv-image-area {
     display: grid;
     place-items: center;
-    color: var(--tv-muted);
+    color: var(--media-ink);
+    background: var(--media-panel);
 }
 
 .tv-image-area .story-progress { inset: clamp(8px, 0.7vw, 27px) clamp(10px, 1vw, 38px) auto; }
@@ -126,7 +127,7 @@
     grid-template-rows: minmax(0, 1fr);
     contain: layout paint;
     padding: clamp(14px, 2.3vw, 90px);
-    background: #212d33;
+    background: var(--panel);
 }
 
 .tv-reading-window {

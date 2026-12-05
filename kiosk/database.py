@@ -117,6 +117,13 @@ def initialize_database(app):
                 version INTEGER NOT NULL,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS appearance_themes (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                name_key TEXT NOT NULL UNIQUE,
+                palette TEXT NOT NULL
+            );
             """
         )
         seed_settings(database)

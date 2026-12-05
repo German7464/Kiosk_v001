@@ -2,7 +2,13 @@
 
 {% block title %}{{ t("admin.system_settings") }}{% endblock %}
 
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/appearance_editor.css') }}">
+{% endblock %}
+
 {% block content %}
+<div class="settings-layout">
+{% include "appearance_editor.html" %}
 <section class="admin-panel">
     <p class="label">{{ t("admin.settings") }}</p>
     <h1>{{ t("admin.system_settings") }}</h1>
@@ -50,4 +56,9 @@
         </div>
     </form>
 </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/appearance_editor.js') }}"></script>
 {% endblock %}

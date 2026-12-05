@@ -20,6 +20,7 @@ For a focused run, give unittest qualified test names. In a Git checkout, apply 
 | Area | Focused checks |
 | --- | --- |
 | Startup, routes, cards, tags, settings | `tests.test_mvp_smoke` |
+| Appearance, old database, saved and applied palettes, offline launcher | `tests.test_appearance`, [managed appearance checks](#managed-appearance-checks) |
 | Account setup, password reset and sessions | `tests.test_credentials`, `tests.test_session_security` |
 | CSRF, throttling and kiosk unlock | `tests.test_request_security`, `test_kiosk_request_security.js` |
 | File, image, form and request limits | `tests.test_upload_limits` |
@@ -55,6 +56,18 @@ python -m tools.browser_checks --scenario tv-cycles
 The default case measures native MP3 playback and slide changes on `/tv` over three complete cycles. The isolated story has two five-second photos and an excerpt from 8.5 to 18.5 seconds of the MP3. Use `--case-arg repeat`, `once`, `delay`, `caption` or `transition` to check a three-second excerpt, delayed sound, extended caption reading or release of audio when a second post takes over. The results are in `tv-cycles.json` beside the cleanup record in `run.json`.
 
 To reproduce a version mismatch, supply the saved `story_player.js` from the affected Windows package with `--case-arg compare --case-arg $legacyPlayer`. This case swaps the player response on the isolated server and checks the old tab before reopening it. For an installed TV, identify the process listening on the serving port and compare the SHA-256 of its `/static/js/story_player.js` response with the expected package. Reopen `/tv` and check three cycles on the actual device to verify audible playback.
+
+### Managed appearance checks
+
+```powershell
+python -m unittest tests.test_appearance tests.test_request_security tests.test_launcher
+python -m tools.browser_checks --scenario appearance
+python -m tools.browser_checks --scenario appearance --mobile
+```
+
+The managed scenario opens the home, feed, TV and authenticated settings in separate tabs on one isolated server. It edits and saves a named palette, checks the four preview views, applies themes while real MP3 playback is underway, and checks cancellation, saved edits, restoration and deletion. It leaves screenshots, measured audio positions and the cleanup receipt in the run directory. The mobile case uses a 390 × 844 Chrome viewport with touch input for theme actions. Verify the native color picker and physical phone or TV separately when available.
+
+For a Classic regression image, compare `/kiosk` in the same Chromium version, viewport, display scale and branding, after the entry animation. For the EXE test, open a copy of the packaged launcher with an isolated database and loopback port. Apply themes, stop the worker and confirm the launcher retains and reloads the applied palette from SQLite.
 
 ## Isolated data
 

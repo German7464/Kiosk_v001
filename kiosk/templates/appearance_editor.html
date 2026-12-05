@@ -1,0 +1,105 @@
+{% macro color_field(key) %}
+<label class="appearance-color">
+    <span>{{ t('appearance.' ~ key) }}</span>
+    <span class="appearance-color-value">
+        <input type="color" name="{{ key }}">
+        <output></output>
+    </span>
+</label>
+{% endmacro %}
+
+<section class="admin-panel appearance-editor" aria-labelledby="appearance-heading" data-appearance-editor
+    data-appearance-endpoint="{{ url_for('admin.change_appearance') }}">
+    <header>
+        <h1 id="appearance-heading">{{ t("appearance.title") }}</h1>
+        <p class="appearance-active"><span>{{ t("appearance.active") }}</span> <strong data-appearance-active></strong></p>
+    </header>
+    <noscript><p class="form-error">{{ t("appearance.javascript") }}</p></noscript>
+    <script type="application/json" data-appearance-config>{{ appearance_editor | tojson }}</script>
+    <div hidden>
+        {% for key in ["classic", "dark", "copy", "duplicate", "copy_suffix", "draft", "discard_question",
+                        "delete_question", "saved", "applied", "deleted", "working", "network_error", "sign_in",
+                        "invalid", "invalid_name", "duplicate_name", "missing", "builtin_locked", "limit",
+                        "contrast_error", "pending_active", "active_option", "background", "background_end", "accent",
+                        "button", "button_end", "text", "muted", "panel", "border", "link", "on_button", "focus"] %}
+        <span data-appearance-label="{{ key }}">{{ t('appearance.' ~ key) }}</span>
+        {% endfor %}
+    </div>
+    <form class="appearance-form" data-appearance-form hidden>
+        <div class="appearance-picker">
+            <label>
+                <span>{{ t("appearance.theme") }}</span>
+                <select data-appearance-select></select>
+            </label>
+            <button type="button" class="appearance-button" data-appearance-copy>{{ t("appearance.copy") }}</button>
+            <button type="button" class="appearance-button" data-appearance-reset>{{ t("appearance.reset") }}</button>
+        </div>
+        <div class="appearance-workspace">
+            <section class="appearance-preview" aria-labelledby="appearance-preview-heading">
+                <header>
+                    <h2 id="appearance-preview-heading">{{ t("appearance.preview") }}</h2>
+                    <p>{{ t("appearance.preview_help") }}</p>
+                </header>
+                <fieldset class="appearance-tabs" aria-label="{{ t('appearance.preview') }}">
+                    {% for screen in ["home", "kiosk", "tv", "admin"] %}
+                    <label>
+                        <input type="radio" name="screen" value="{{ screen }}"
+                            data-src="{{ url_for('admin.appearance_sample', screen=screen) }}" {% if screen == "home" %}checked{% endif %}>
+                        <span>{{ t('appearance.screen_' ~ screen) }}</span>
+                    </label>
+                    {% endfor %}
+                </fieldset>
+                <iframe title="{{ t('appearance.preview') }}" data-appearance-preview></iframe>
+            </section>
+            <section class="appearance-fields" aria-labelledby="appearance-fields-heading">
+                <h2 id="appearance-fields-heading">{{ t("appearance.fields") }}</h2>
+                <p data-appearance-builtin>{{ t("appearance.builtin_help") }}</p>
+                <p data-appearance-pending hidden>{{ t("appearance.pending_active") }}</p>
+                <fieldset data-appearance-fields>
+                    <label data-appearance-name>
+                        <span>{{ t("appearance.name") }}</span>
+                        <input type="text" name="name" maxlength="48" autocomplete="off">
+                    </label>
+                    <div class="appearance-color-grid">
+                        <label>
+                            <span>{{ t("appearance.background_mode") }}</span>
+                            <select name="background_mode">
+                                {% for mode in appearance_editor.backgrounds %}
+                                <option value="{{ mode }}">{{ t('appearance.mode_' ~ mode) }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                        <label>
+                            <span>{{ t("appearance.font") }}</span>
+                            <select name="font">
+                                {% for key, font in appearance_editor.fonts.items() %}
+                                <option value="{{ key }}">{{ font }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                        {% for key in ["background", "background_end", "accent", "button", "button_end", "text"] %}
+                        {{ color_field(key) }}
+                        {% endfor %}
+                    </div>
+                    <details>
+                        <summary>{{ t("appearance.advanced") }}</summary>
+                        <div class="appearance-color-grid">
+                            {% for key in ["panel", "muted", "border", "link", "on_button", "focus"] %}
+                            {{ color_field(key) }}
+                            {% endfor %}
+                        </div>
+                    </details>
+                </fieldset>
+            </section>
+        </div>
+        <footer class="appearance-toolbar">
+            <p data-appearance-status role="status" aria-live="polite"></p>
+            <div class="appearance-actions">
+                <button type="button" class="appearance-button" data-appearance-cancel>{{ t("appearance.cancel") }}</button>
+                <button type="button" class="appearance-button appearance-delete" data-appearance-delete>{{ t("appearance.delete") }}</button>
+                <button type="submit" class="appearance-button" data-appearance-save>{{ t("appearance.save") }}</button>
+                <button type="button" class="appearance-button appearance-primary" data-appearance-apply>{{ t("appearance.apply") }}</button>
+            </div>
+        </footer>
+    </form>
+</section>

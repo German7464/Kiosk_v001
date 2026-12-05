@@ -22,23 +22,23 @@
 
 .diagnostic-header p {
     margin: 6px 0 0;
-    color: #475569;
+    color: var(--muted);
     overflow-wrap: anywhere;
 }
 
 .diagnostic-panel a {
-    color: #3843a9;
+    color: var(--theme-link);
 }
 
 .diagnostic-panel a:focus-visible, .diagnostic-panel summary:focus-visible {
-    outline: 2px solid #3843a9;
+    outline: 2px solid var(--theme-link);
     outline-offset: 3px;
 }
 
 .diagnostic-panel .diagnostic-primary, .diagnostic-tabs [aria-current] {
     padding: 10px 14px;
-    color: #fff;
-    background: #3944af;
+    color: var(--theme-on-button);
+    background: var(--theme-primary);
     border-radius: 6px;
     text-decoration: none;
 }
@@ -52,11 +52,12 @@
 }
 
 .diagnostic-range, .diagnostic-warning {
-    color: #475569;
+    color: var(--muted);
     overflow-wrap: anywhere;
 }
 
 .diagnostic-warning {
+    color: #704b0d;
     background: #fff4d8;
     border: 1px solid #e6c77e;
     padding: 10px 12px;
@@ -83,9 +84,9 @@
     width: 100%;
     min-width: 0;
     padding: 8px;
-    border: 1px solid #aeb8d1;
+    border: 1px solid var(--line);
     border-radius: 5px;
-    background: white;
+    background: var(--panel);
     color: inherit;
     font: inherit;
 }
@@ -101,7 +102,7 @@
     padding: 10px 12px;
     border: 1px solid var(--line);
     border-radius: 7px;
-    background: white;
+    background: var(--panel);
     overflow-wrap: anywhere;
 }
 
@@ -122,12 +123,12 @@
 }
 
 .diagnostic-panel time, .diagnostic-panel code, .diagnostic-list span {
-    color: #475569;
+    color: var(--muted);
     font-size: 0.88em;
 }
 
 .diagnostic-list .diagnostic-recovered {
-    color: #136248;
+    color: var(--theme-accent);
     font-weight: bold;
 }
 

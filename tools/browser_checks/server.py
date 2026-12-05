@@ -51,7 +51,7 @@ def main():
         "STATIC_FOLDER": static, "PRIVATE_UPLOAD_DIR": instance / "uploads", "PUBLIC_UPLOAD_DIR": static / "uploads",
     })
     kind = os.environ["KIOSK_BROWSER_FIXTURE"]
-    if kind in {"demo", "playback", "tv-cycles"}:
+    if kind in {"demo", "playback", "tv-cycles", "appearance"}:
         save_admin_password(app, os.environ["KIOSK_EDITOR_TEST_PASSWORD"], setup=True)
         with app.app_context():
             database = get_database()
@@ -73,6 +73,16 @@ def main():
                     if not player.is_file():
                         return app.view_functions["static"]("js/story_player.js")
                     return send_file(player, mimetype="text/javascript", max_age=0)
+
+        if kind == "appearance":
+            with app.app_context():
+                prepare_tv_cycles("appearance")
+                database = get_database()
+                with database:
+                    frames = [{"duration": 60000}, {"duration": 60000}]
+                    clip = {"start": 8500, "end": 128500, "loop": False}
+                    database.execute("UPDATE post_presentation SET frames=?, audio_clip=? WHERE event_id=3",
+                                     (json.dumps(frames), json.dumps(clip)))
 
     identity = {"run_id": os.environ["KIOSK_BROWSER_RUN_ID"], "pid": os.getpid()}
 

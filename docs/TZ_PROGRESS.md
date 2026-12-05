@@ -1,5 +1,11 @@
 # Technical Specification Progress
 
+## Installation appearance - 2026-12-06
+
+- TZ 5.2, 16, 17 and 21.1. Added an additive theme catalog and an independent SQLite snapshot for the applied palette. Existing installations use Classic. Saves and previews preserve the displayed palette. Application and the fallback from deleting an active theme update the content version atomically.
+- The 1280 × 900 Chrome captures of Classic kiosk home before and after the change have zero differing pixels with the same branding. Managed Windows Chrome and the 390 × 844 touch-emulated run exercised the theme editor, four previews, palette changes, cancellation, restore and active theme deletion. During theme application, the original MP3 elements on the feed and TV advanced without pausing or changing the displayed frame. Both runs released their owned Chrome and server. Physical Samsung and Xiaomi TV remain pending.
+- All 88 Python tests passed, including authorization and compatibility with a database without a theme table. The story, TV, display diagnostics and kiosk request-security Node checks passed. [Appearance test commands](TESTING.md#managed-appearance-checks)
+
 ## TV story audio at cycle restart - 2026-12-06
 
 - TZ 15.1, 17 and 21.1. Port 5000 was served by `dist/story-waveform/Kiosk_v001`, build `30f229875242a2327b8d25c1a654e8bcfe7e32e3`. Its HTTP player matched the current source by SHA-256. The inactive `dist/Kiosk_v001`, build `3da8c8c46b37ad33c55c35135efc09d5f87aa33c`, only reset the photo. The old packaged server and a Chrome tab that still held the old player showed frame one with the MP3 paused at about 18.51 seconds. Reopening the tab with the current player restored the audio restart.

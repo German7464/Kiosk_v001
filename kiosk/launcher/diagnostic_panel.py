@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from tkinter import filedialog, ttk
 
+from kiosk.core.appearance import FONTS
 from kiosk.core.diagnostic_review import (
     FILTERS, MESSAGES, PAGE_SIZE, clean_filters, event_text, export_zip, filter_rows, overview, report_text,
 )
@@ -22,6 +23,7 @@ class DiagnosticPanel(ttk.Frame):
         self.position = tk.StringVar()
         self.filters = {name: tk.StringVar() for name in FILTERS}
         self.applied = clean_filters({})
+        self.text_views = set()
 
         header = ttk.Frame(self)
         header.pack(fill="x")
@@ -191,7 +193,10 @@ class DiagnosticPanel(ttk.Frame):
         if report_id:
             ttk.Button(buttons, text="Скачать отчёт", command=lambda: self.export("report", report_id=report_id)).pack(side="left", padx=6)
         ttk.Button(buttons, text="Закрыть", command=popup.destroy).pack(side="right")
-        text = tk.Text(frame, wrap="word", padx=9, pady=9, font=("Segoe UI", 10))
+        text = tk.Text(frame, wrap="word", padx=9, pady=9)
+        self.text_views.add(text)
+        text.bind("<Destroy>", lambda _: self.text_views.discard(text))
+        self.refresh_appearance()
         text.insert("1.0", content)
         text.configure(state="disabled")
         text.pack(side="left", fill="both", expand=True)
@@ -200,6 +205,14 @@ class DiagnosticPanel(ttk.Frame):
         text.configure(yscrollcommand=scroll.set)
         popup.bind("<Escape>", lambda _: popup.destroy())
         text.focus_set()
+
+    def refresh_appearance(self):
+        palette = self.app.palette
+        for text in self.text_views:
+            text.configure(font=(FONTS[palette["font"]], 10), background=palette["panel"],
+                           foreground=palette["text"], selectbackground=palette["button"],
+                           selectforeground=palette["on_button"], highlightcolor=palette["focus"],
+                           highlightbackground=palette["border"])
 
     def export(self, section, filters=None, report_id=None):
         path = filedialog.asksaveasfilename(

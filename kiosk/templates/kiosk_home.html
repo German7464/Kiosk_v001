@@ -25,7 +25,7 @@
         <p class="kiosk-description">
             {{ settings.kiosk_description or t("kiosk.home_description") }}
         </p>
-        <a class="primary-action" href="{{ url_for('kiosk_feed') }}">{{ t("kiosk.open_events") }}</a>
+        <a class="primary-action" href="{{ '#' if appearance_sample else url_for('kiosk_feed') }}">{{ t("kiosk.open_events") }}</a>
     </div>
     {{ fullscreen_button() }}
     {{ credential_dialog() }}
@@ -33,7 +33,9 @@
 {% endblock %}
 
 {% block scripts %}
+{% if not appearance_sample %}
 <script src="{{ url_for('static', filename='js/display_poll.js') }}"></script>
 <script src="{{ url_for('static', filename='js/kiosk_controls.js') }}"></script>
 <script src="{{ url_for('static', filename='js/kiosk_home.js') }}"></script>
+{% endif %}
 {% endblock %}

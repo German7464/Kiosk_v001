@@ -1,0 +1,198 @@
+{
+    const editor = document.querySelector("[data-appearance-editor]");
+    const find = name => editor.querySelector("[data-appearance-" + name + "]");
+    const config = JSON.parse(find("config").textContent);
+    const classic = config.themes[0].palette;
+    const labels = Object.fromEntries([...editor.querySelectorAll("[data-appearance-label]")]
+        .map(node => [node.dataset.appearanceLabel, node.textContent]));
+    const form = find("form");
+    const picker = find("select");
+    const frame = find("preview");
+    const fieldset = find("fields");
+    const fields = Object.keys(classic);
+    const colors = fields.filter(key => form.elements[key].type === "color");
+    let active = config.active;
+    let themes = config.themes;
+    let selected;
+    let copySource;
+    let busy = false;
+
+    function title(theme) {
+        return theme.builtin ? labels[theme.id] : theme.name;
+    }
+
+    function palette() {
+        return Object.fromEntries(fields.map(key => [key, form.elements[key].value]));
+    }
+
+    function equivalent(first, second) {
+        return fields.every(key => first[key] === second[key]);
+    }
+
+    function appearance(values) {
+        const [red, green, blue] = values.panel.slice(1).match(/../g).map(hex => parseInt(hex, 16) / 255)
+            .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+        return {
+            palette: values,
+            standard_decor: config.decoration.every(key => values[key] === classic[key]),
+            dark: .2126 * red + .7152 * green + .0722 * blue < .179,
+        };
+    }
+
+    function dirty() {
+        return !selected || (!selected.builtin && (form.elements.name.value.trim() !== selected.name
+            || !equivalent(palette(), selected.palette)));
+    }
+
+    function notice(message = "", error = false) {
+        const status = find("status");
+        status.textContent = message;
+        status.classList.toggle("form-error", error);
+    }
+
+    function preview() {
+        const root = frame.contentDocument?.documentElement;
+        if (root) applyAppearance(appearance(palette()), root);
+    }
+
+    function sync() {
+        const changed = dirty();
+        const builtin = Boolean(selected?.builtin);
+        const applied = selected?.id === active.id && equivalent(selected.palette, active.palette);
+        for (const key of colors) {
+            const input = form.elements[key];
+            input.nextElementSibling.textContent = input.value.toUpperCase();
+        }
+        form.elements.background_end.disabled = form.elements.background_mode.value === "solid";
+        const activeTheme = themes.find(theme => theme.id === active.id);
+        find("active").textContent = title(activeTheme || themes[0]);
+        find("pending").hidden = selected?.id !== active.id || (applied && !changed);
+        find("builtin").hidden = !builtin;
+        fieldset.disabled = builtin || busy;
+        picker.disabled = busy;
+        find("copy").disabled = busy || !selected;
+        find("copy").textContent = builtin ? labels.copy : labels.duplicate;
+        find("reset").disabled = busy || active.id === "classic";
+        find("cancel").disabled = busy || !changed;
+        find("delete").disabled = busy || builtin || !selected;
+        find("delete").hidden = builtin || !selected;
+        find("save").disabled = busy || builtin || !changed;
+        find("apply").disabled = busy || changed || applied;
+        form.setAttribute("aria-busy", String(busy));
+        preview();
+    }
+
+    function select(id, copy = null) {
+        selected = themes.find(theme => theme.id === id);
+        copySource = copy;
+        const source = selected || copy;
+        const options = themes.map(theme => new Option(
+            title(theme) + (theme.id === active.id ? " · " + labels.active_option : ""), theme.id
+        ));
+        if (copy) options.push(new Option(labels.draft, ""));
+        picker.replaceChildren(...options);
+        picker.value = selected?.id || "";
+        for (const key of fields) form.elements[key].value = source.palette[key];
+        form.elements.name.value = copy
+            ? [...title(copy)].slice(0, 48 - labels.copy_suffix.length).join("") + labels.copy_suffix
+            : title(selected);
+        sync();
+    }
+
+    function discardAllowed() {
+        return !dirty() || window.confirm(labels.discard_question);
+    }
+
+    async function change(action, id, updates = {}) {
+        if (busy) return;
+        busy = true;
+        notice(labels.working);
+        sync();
+        try {
+            const token = document.querySelector('meta[name="csrf-token"]');
+            const submit = () => fetch(editor.dataset.appearanceEndpoint, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-CSRF-Token": token.content },
+                body: JSON.stringify({ action, id, ...updates }),
+            });
+            let response = await submit();
+            if (response.status === 403) {
+                const settings = await fetch(window.location.href, { cache: "no-store" });
+                if (settings.ok && !settings.redirected) {
+                    const html = new DOMParser().parseFromString(await settings.text(), "text/html");
+                    const fresh = html.querySelector('meta[name="csrf-token"]');
+                    if (fresh && fresh.content !== token.content) {
+                        token.content = fresh.content;
+                        response = await submit();
+                    }
+                }
+            }
+            if (response.redirected || response.status === 403) {
+                notice(labels.sign_in, true);
+                return;
+            }
+            const result = await response.json();
+            if (!response.ok) {
+                const fields = result.fields?.map(key => labels[key]).join(", ");
+                notice((labels[result.error] || labels.network_error) + (fields ? " " + fields : ""), true);
+                return;
+            }
+            active = result.active;
+            themes = result.themes;
+            select(result.selected);
+            if (action !== "save") applyAppearance(appearance(active.palette));
+            const messages = { save: labels.saved, apply: labels.applied, delete: labels.deleted };
+            notice(messages[action]);
+        } catch {
+            notice(labels.network_error, true);
+        } finally {
+            busy = false;
+            sync();
+        }
+    }
+
+    form.addEventListener("input", () => sync());
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        if (find("save").disabled) return;
+        change("save", selected?.id || "", { name: form.elements.name.value, palette: palette() });
+    });
+    picker.addEventListener("change", () => {
+        if (!discardAllowed()) {
+            picker.value = selected?.id || "";
+            return;
+        }
+        notice();
+        select(picker.value);
+    });
+    find("copy").addEventListener("click", () => {
+        if (!discardAllowed()) return;
+        notice();
+        select("", selected);
+        form.elements.name.focus();
+        form.elements.name.select();
+    });
+    find("cancel").addEventListener("click", () => {
+        notice();
+        select(selected?.id || copySource.id);
+        picker.focus();
+    });
+    find("apply").addEventListener("click", () => change("apply", selected.id));
+    find("reset").addEventListener("click", () => {
+        if (discardAllowed()) change("apply", "classic");
+    });
+    find("delete").addEventListener("click", () => {
+        if (window.confirm(labels.delete_question)) change("delete", selected.id);
+    });
+    function openPreview() {
+        frame.src = form.querySelector('input[name="screen"]:checked').dataset.src;
+    }
+    for (const screen of form.elements.screen) screen.addEventListener("change", openPreview);
+    frame.addEventListener("load", preview);
+    select(themes.some(theme => theme.id === active.id) ? active.id : "classic");
+    openPreview();
+    form.hidden = false;
+    window.addEventListener("beforeunload", event => {
+        if (dirty()) event.preventDefault();
+    });
+}

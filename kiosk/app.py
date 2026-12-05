@@ -3,6 +3,7 @@ import sqlite3
 from flask import Flask, got_request_exception, render_template, send_from_directory
 
 from kiosk.config import Config
+from kiosk.core.appearance import css_variables, public_appearance
 from kiosk.core.diagnostics import BUILD_VERSION, error_code, error_reason
 from kiosk.core.i18n import translate
 from kiosk.core.request_security import configure_request_security
@@ -95,7 +96,9 @@ def create_app(config_overrides=None, diagnostics=None):
         def t(key):
             return translate(key, language)
 
-        return {"t": t, "active_language": language, "settings": settings}
+        appearance = public_appearance(get_database())
+        return {"t": t, "active_language": language, "settings": settings,
+                "appearance": appearance, "appearance_css": css_variables(appearance["palette"])}
 
     @app.get("/kiosk")
     def kiosk_home():
