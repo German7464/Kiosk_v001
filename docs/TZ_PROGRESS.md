@@ -1,5 +1,13 @@
 # Technical Specification Progress
 
+## Windows browser test lifecycle - 2026-12-06
+
+- TZ 21.1 and 21.3. Replaced unmanaged local Chrome test startup with per-run profiles, verified Chrome and Waitress listener ownership, and process-tree cleanup under a Windows Job Object. Existing kiosk startup code remains outside the QA runner.
+- The fresh inventory attributed 49 Chrome instances, 405 processes and 22 unique listening ports to completed tests in this checkout and the confirmed historical Kiosk checks. Cleanup reached zero for those processes and listeners. Profile files and SQLite data were retained.
+- Ten sequential and two simultaneous runs passed with zero remaining processes and ports. The same baseline held after an intentional test error, timeout, cancellation, hard termination of the runner and a rejected foreign DevTools listener. A visible control Chrome kept the same window and endpoint.
+- Fresh Windows Chrome runs repeated the story waveform upload, photo-row movement, 30-second excerpt in a 50-second story, publishing and reopening. The desktop and touch-emulated story runs, the photo editor and the TV/feed checks closed their owned Chrome and server. Physical Samsung verification remains pending.
+- A separate production-launcher probe opened a fullscreen window with `--kiosk` and the isolated `instance/browser/chrome-<port>` profile. The retry allowed up to 20 seconds for Chrome to close and verified that the profile process and listener exited without forced cleanup.
+
 ## Story waveform editing - 2026-12-06
 
 - TZ 9.1–9.3 and 17. An MP3 loads directly into the audio lane. The photo row can move against the source waveform while retaining contiguous frames. The excerpt follows the row or keeps a manually trimmed duration, and individual repeats are visible through the last photo. The existing per-post JSON retains compatible source bounds, loop and delay. The optional `fit` flag preserves automatic length.

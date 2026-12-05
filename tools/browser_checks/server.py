@@ -1,0 +1,73 @@
+import json
+import os
+from pathlib import Path
+
+from waitress import create_server, wasyncore
+
+from kiosk.app import create_app
+from kiosk.core.credentials import save_admin_password
+from kiosk.database import get_database
+from kiosk.features.admin.story import stored_story, write_event_story
+from tools.seed_story_timeline import seed
+
+
+def prepare_playback():
+    database = get_database()
+    mode = os.environ["KIOSK_BROWSER_PLAYBACK"]
+    with database:
+        event = database.execute("SELECT * FROM events WHERE id=3").fetchone()
+        photos, audio = stored_story(database, event)
+        durations = [5500, 5000] if mode.startswith("short") else [5000] * 10
+        loop = mode.startswith("repeat")
+        clip = {"start": 70000, "end": 100000 if len(durations) == 10 else 80500, "loop": loop}
+        write_event_story(database, 3, [photos[index % len(photos)] for index in range(len(durations))], audio)
+        database.execute("UPDATE post_presentation SET frames=?, audio_clip=? WHERE event_id=3",
+                         (json.dumps([{"duration": duration} for duration in durations]), json.dumps(clip)))
+        database.execute("UPDATE events SET sort_order=0 WHERE id=3")
+        database.execute("UPDATE events SET status='hidden' WHERE id NOT IN (1, 3)")
+
+
+def main():
+    directory = Path(os.environ["KIOSK_BROWSER_RUN_DIR"])
+    instance = directory / "instance"
+    static = directory / "kiosk" / "static"
+    app = create_app({
+        "BASE_DIR": directory, "INSTANCE_DIR": instance, "DATABASE_PATH": instance / "kiosk.sqlite",
+        "STATIC_FOLDER": static, "PRIVATE_UPLOAD_DIR": instance / "uploads", "PUBLIC_UPLOAD_DIR": static / "uploads",
+    })
+    kind = os.environ["KIOSK_BROWSER_FIXTURE"]
+    if kind in {"demo", "playback"}:
+        save_admin_password(app, os.environ["KIOSK_EDITOR_TEST_PASSWORD"], setup=True)
+        with app.app_context():
+            database = get_database()
+            with database:
+                database.execute("UPDATE settings SET value='ru' WHERE key='interface_language'")
+        seed(app)
+        if kind == "playback":
+            with app.app_context():
+                prepare_playback()
+
+    identity = {"run_id": os.environ["KIOSK_BROWSER_RUN_ID"], "pid": os.getpid()}
+
+    @app.get("/_browser-test/ready")
+    def ready():
+        return identity
+
+    channels = {}
+    server = create_server(app, map=channels, host="127.0.0.1", port=0,
+                           max_request_body_size=app.config["MAX_CONTENT_LENGTH"])
+    stop = directory / "stop-server"
+    marker = directory / "server.tmp"
+    marker.write_text(json.dumps({**identity, "port": int(server.effective_port)}), encoding="utf-8")
+    marker.replace(directory / "server.json")
+
+    try:
+        while not stop.exists():
+            wasyncore.loop(timeout=0.1, count=1, map=channels)
+    finally:
+        server.task_dispatcher.shutdown(timeout=1)
+        wasyncore.close_all(channels, ignore_all=True)
+
+
+if __name__ == "__main__":
+    main()

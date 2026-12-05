@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-06 | Managed Windows browser checks
+
+- Added one Chrome test runner with unique profiles, verified dynamic listeners, graceful DevTools shutdown and Windows Job Object cleanup.
+- Moved the current story, photo and TV browser checks to the managed runner and added a lifecycle fault matrix.
+
 ## 2026-12-06 | Story waveform editing
 
 - Moved MP3 upload, the source waveform, excerpt trimming and repetition into the story timeline. Photos can move as one row over the source, with automatic excerpt bounds or a fixed manual length.

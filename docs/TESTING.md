@@ -29,6 +29,22 @@ For a focused run, give unittest qualified test names. In a Git checkout, apply 
 | TV caption timing, resize, both completion orders and blocked story audio | `test_story_player.js`, [TV walkthrough](#tv-photos-and-caption-playback) |
 | Benchmark reporting and cleanup | `tests.test_baseline_measurement` |
 
+## Managed Windows browser checks
+
+Run the current story editor in a fresh Chrome profile and against isolated fixtures:
+
+```powershell
+python -m tools.browser_checks --scenario story
+```
+
+Use `--mobile` for Chrome touch emulation and `--visible` for a visible test window. The same command accepts `--scenario photo`, `tv`, `playback` or `smoke`. For playback, `--case-arg repeat-kiosk` selects the kiosk with a repeating excerpt and `--case-arg once` plays the one-shot version on TV. The optional `--chrome` and `--node` arguments select executables. Local PowerShell shims use the project environment by default or `KIOSK_BROWSER_PYTHON` when set.
+
+The runner assigns each process to a Windows Job Object during process creation. The job handle is excluded from inherited handles, so an abrupt runner exit terminates its whole tree. Each run uses a unique profile and Waitress directory, with ports chosen by the OS. Readiness requires the expected process owner and per-run server identity or Chrome WebSocket path. An HTTP response from another listener is insufficient. [Windows process attributes](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute) · [Windows Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+
+The runner requests `Browser.close`, waits for the browser tree, then shuts down its server. The Job Object terminates any remaining children after the grace period. A normal passing check requires graceful cleanup, `remaining_pids: []` and `remaining_ports: []` in the run's `run.json`. Inspect the test, browser and server logs in that directory if any stage fails. Use Ctrl+C or the run's `cancel` marker to request cleanup. The runner leaves profiles and databases available for inspection. [Chrome DevTools Browser.close](https://chromedevtools.github.io/devtools-protocol/tot/Browser/#method-close)
+
+`python -m tools.browser_checks.lifecycle` runs the Windows lifecycle matrix. It checks ten consecutive and two overlapping runs, an assertion error, timeout, cancellation, runner termination and a foreign DevTools listener. It also checks that a separate visible control browser keeps the same window and endpoint. `python -m tools.browser_checks.launcher` checks the production fullscreen launcher with its own `instance/browser/chrome-<port>` profile.
+
 ## Isolated data
 
 Reuse the temporary app configuration in [test_mvp_smoke.py](../tests/test_mvp_smoke.py). Put the database, private and public uploads, and instance directory under a disposable root. `BASE_DIR` and `STATIC_FOLDER` must match the test files' layout. [BrowserClient](../tests/browser_client.py) reads a rendered session token for normal Flask test submissions. Use a raw test client to check that a missing token is rejected.
@@ -50,7 +66,7 @@ Report what each check established. Flask route results describe HTTP and applic
 ### Publication editor and preview
 
 1. Follow the Posts link and sign in from a direct editor URL. Check 404 for the old prefix, including edit and delete. Upload a test photo, enter a caption and publish to the kiosk. Verify the TV snapshot contains no reference to that post.
-2. Open a story on a phone. Choose several photos. Drag the handles and try the move buttons and keyboard. Rotate and crop one photo, set a custom duration and add its overlay. Use a separate long post caption. Upload or replace MP3, audition a short range, and try the handles and numeric fields.
+2. Open a story on a phone. Choose several photos. Drag the handles and try the move buttons and keyboard. Rotate and crop one photo, set a custom duration and add its overlay. Use a separate long post caption. Add MP3 on the audio lane, move the photo row along its waveform, and check a 30-second excerpt repeated through a 50-second story in the joint preview.
 3. Reload and verify the draft fields and files. Try an invalid or interrupted upload and verify retry and the old published data. Compare the two previews with the actual kiosk and TV after publishing. Preview pages and media require sign-in and do not increment the public version or report a display ID.
 4. Change an existing post between kiosk, TV and both. Confirm the active displays keep other current posts and advance to a remaining post if the current one loses its target. Check an empty display when no matching posts remain.
 5. Test a one-shot and looping segment. In the kiosk, swipe and use hold and Space while audio is playing. On TV, use a caption that runs longer than the story. Test a blocked-autoplay profile independently of the permitted playback. Repeat a legacy full-track story after opening a previous database.

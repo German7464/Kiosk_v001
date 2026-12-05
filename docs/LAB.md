@@ -2,6 +2,18 @@
 
 Ноутбук — рабочая машина Codex. С него запускаются проверки, SSH и `adb` из установленного Android SDK. PC4 и PC5 — постоянные тестовые ВМ. Для прогона можно запустить сервер на PC4, а Chrome открыть на PC5. Также можно запустить сервер на ноутбуке и проверить браузеры на PC5 и Samsung. На Samsung отладка по USB уже включена, для показа используется Chrome.
 
+## Managed local Chrome
+
+On Windows 10 or later, from the checkout with the project Python environment and Node 22 or later, run:
+
+```powershell
+python -m tools.browser_checks --scenario story
+```
+
+The command starts its own loopback Waitress server and Chrome profile. The run directory under `build/browser-checks` holds the isolated SQLite data, logs, screenshots and `run.json`. The runner reads the server identity from the run directory and Chrome's endpoint from that run's `DevToolsActivePort`, then verifies the current TCP owners and the browser WebSocket before connecting. It asks Chrome to close before stopping the test server and verifies that the job and its listeners are gone. Use Ctrl+C to cancel. A separate terminal can create an empty `cancel` file in the exact run directory printed at startup to request the same cleanup. [Commands and lifecycle checks](TESTING.md#managed-windows-browser-checks)
+
+Use the tracked command for local automated checks. The local story, photo and TV QA launchers delegate to it when present. Earlier packaged or exploratory scripts kept in `build/chrome-lifecycle/legacy-qa-sources` are reference snapshots. The launcher and physical-device procedures below apply to separate interactive checks.
+
 ## Перед прогоном
 
 1. Убедитесь, что исходники для теста относятся к `C:/Users/-/Kiosk_LightVersionV1`. Для записи используйте отдельную тестовую копию с собственной SQLite-базой, изображениями и тестовой учётной записью. [Изолированные данные](TESTING.md#isolated-data)
