@@ -11,6 +11,7 @@
 {% block content %}
 <section class="post-feed"
     data-post-feed
+    data-build-version="{{ build_version }}"
     data-slide-duration="{{ (settings.tv_slide_duration|int) * 1000 }}"
     data-version-poll-interval="5000"
     data-update-delay-max="10000"
@@ -54,6 +55,9 @@
             <a class="feed-action" href="{{ url_for('kiosk_home') }}">{{ feed_icon("home") }}<span>{{ t('common.back_to_home') }}</span></a>
             {{ fullscreen_button("feed-action", menu=true) }}
             <button type="button" class="feed-action" data-open-admin>{{ feed_icon("sign-in") }}<span>{{ t('kiosk.admin_sign_in') }}</span></button>
+            <button type="button" class="feed-action" data-open-information aria-haspopup="dialog">
+                <span class="feed-information-icon" aria-hidden="true">i</span><span>{{ t('kiosk.information') }}</span>
+            </button>
         </div>
     </aside>
 
@@ -65,6 +69,42 @@
         <form method="dialog"><button class="close-button" type="submit" autofocus>{{ t("common.close") }}</button></form>
         <div class="post-feed-full-text" tabindex="0" data-full-text></div>
     </dialog>
+
+    <dialog class="post-feed-dialog post-feed-information" data-information-modal aria-labelledby="feed-information-title"
+        data-unavailable="{{ t('kiosk.info_unavailable') }}"
+        data-photo-timing="{{ t('kiosk.info_photo_timing') }}"
+        data-playing="{{ t('kiosk.info_playing') }}"
+        data-stopped="{{ t('kiosk.info_stopped') }}"
+        data-paused="{{ t('kiosk.playback_paused') }}"
+        data-blocked="{{ t('kiosk.info_blocked') }}"
+        data-muted="{{ t('kiosk.info_muted') }}"
+        data-loaded="{{ t('kiosk.info_loaded') }}"
+        data-loading="{{ t('kiosk.info_loading') }}"
+        data-preview="{{ t('kiosk.info_preview') }}"
+        data-failed="{{ t('kiosk.info_failed') }}"
+        data-missing="{{ t('kiosk.info_missing') }}"
+        data-duration-unknown="{{ t('kiosk.info_duration_unknown') }}"
+        data-no-audio="{{ t('kiosk.info_no_audio') }}"
+        data-copied="{{ t('kiosk.info_copied') }}"
+        data-copy-manually="{{ t('kiosk.info_copy_manually') }}">
+        <header class="post-feed-info-header">
+            <h2 id="feed-information-title">{{ t('kiosk.information') }}</h2>
+            <form method="dialog"><button class="close-button" type="submit" autofocus>{{ t('common.close') }}</button></form>
+        </header>
+        <div class="post-feed-info-body" tabindex="0">
+            <dl class="post-feed-info-values">
+                {% for key in ["app", "content", "time", "post", "tag", "photo", "image", "audio"] %}
+                <div data-information-row="{{ key }}"><dt>{{ t('kiosk.info_' ~ key) }}</dt><dd></dd></div>
+                {% endfor %}
+            </dl>
+            <textarea data-information-fallback readonly hidden aria-label="{{ t('kiosk.info_copy') }}"></textarea>
+        </div>
+        <footer class="post-feed-info-actions">
+            <button type="button" class="close-button" data-copy-information>{{ t('kiosk.info_copy') }}</button>
+            <output data-information-status role="status"></output>
+        </footer>
+    </dialog>
+    <p class="post-feed-paused" data-feed-paused hidden role="status">{{ t('kiosk.playback_paused') }}</p>
 
     <div class="post-feed-warning" data-inactivity-warning hidden role="status">
         <strong data-inactivity-warning-countdown>30</strong>
@@ -95,5 +135,6 @@
 <script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/post_timing.js') }}"></script>
 <script src="{{ url_for('static', filename='js/kiosk_controls.js') }}"></script>
+<script src="{{ url_for('static', filename='js/feed_information.js') }}"></script>
 <script src="{{ url_for('static', filename='js/kiosk_events.js') }}"></script>
 {% endblock %}

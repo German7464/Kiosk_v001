@@ -26,6 +26,10 @@ const volumeButton = feed.querySelector("[data-open-volume]");
 const volumeIcon = feed.querySelector("[data-volume-icon]");
 const settingsPanel = feed.querySelector("[data-settings-panel]");
 const settingsButton = feed.querySelector("[data-open-settings]");
+const informationButton = feed.querySelector("[data-open-information]");
+const informationModal = feed.querySelector("[data-information-modal]");
+const information = createFeedInformation(informationModal);
+const pausedStatus = feed.querySelector("[data-feed-paused]");
 const panels = [[volumeButton, volumePanel], [settingsButton, settingsPanel]];
 const labels = feed.dataset;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -33,6 +37,10 @@ const diagnostics = createDisplayDiagnostics("kiosk");
 const inactivityWarningDelaySeconds = 120;
 const inactivityWarningCountdownSeconds = 30;
 const chromeDelayMs = 4500;
+const holdDelayMs = 300;
+const swipeThreshold = 48;
+const pointerSlop = 10;
+const wheelQuietMs = 200;
 
 let allEvents = [];
 let events = [];
@@ -48,9 +56,20 @@ let settlingTimer;
 let inactivityTimer;
 let inactivityCountdownTimer;
 let autoTimer;
+let autoDeadline;
+let autoRemaining;
 let chromeTimer;
 let autoplay = false;
-let touchStart;
+let pointer;
+let holdTimer;
+let wheelTimer;
+let wheelX = 0;
+let wheelY = 0;
+let wheelStepped = false;
+let keyboardPaused = false;
+let informationPaused = false;
+let contentVersion;
+let pendingSnapshot;
 let rejectClickUntil = 0;
 let autoMoving = false;
 let moveDirection = 0;
@@ -88,6 +107,21 @@ function controlsOpen() {
     return panels.some(([, panel]) => !panel.hidden) || Boolean(feed.querySelector("dialog[open]"));
 }
 
+function playbackPaused() {
+    return Boolean(pointer?.held || keyboardPaused || informationPaused);
+}
+
+function updatePlaybackPause() {
+    const paused = playbackPaused();
+    kioskStory?.setPaused(paused);
+    pausedStatus.hidden = !kioskStory || !paused || informationPaused;
+    if (!paused && pendingSnapshot) {
+        const snapshot = pendingSnapshot;
+        pendingSnapshot = null;
+        applyEventsData(snapshot);
+    }
+}
+
 function showChrome(visible = true) {
     window.clearTimeout(chromeTimer);
     chromeVisible = visible;
@@ -103,23 +137,25 @@ function cancelTimers() {
     window.clearTimeout(inactivityTimer);
     window.clearInterval(inactivityCountdownTimer);
     window.clearTimeout(autoTimer);
+    autoDeadline = undefined;
     inactivityWarning.hidden = true;
 }
 
 function resetInactivityTimer() {
     cancelTimers();
+    autoRemaining = undefined;
     autoplay = false;
     autoplayStatus.hidden = true;
     if (autoMoving) {
         autoMoving = false;
         centerFeed();
     }
-    if (document.hidden || controlsOpen() || events.length < 2) return;
+    if (document.hidden || controlsOpen() || playbackPaused() || pointer || events.length < 2) return;
     inactivityTimer = window.setTimeout(showInactivityWarning, inactivityWarningDelaySeconds * 1000);
 }
 
 function showInactivityWarning() {
-    if (controlsOpen() || document.hidden) return;
+    if (controlsOpen() || playbackPaused() || pointer || document.hidden) return;
     const deadline = Date.now() + inactivityWarningCountdownSeconds * 1000;
     inactivityWarning.hidden = false;
     warningCountdown.textContent = inactivityWarningCountdownSeconds;
@@ -136,11 +172,33 @@ function showInactivityWarning() {
     }, 1000);
 }
 
-function scheduleAutoplay() {
+function scheduleAutoplay(delay) {
     window.clearTimeout(autoTimer);
-    if (!autoplay || events.length < 2 || controlsOpen() || document.hidden) return;
-    const event = events[currentEventIndex];
-    autoTimer = window.setTimeout(() => moveEvent(1, true), postDisplayDuration(event, Number(labels.slideDuration)));
+    autoDeadline = undefined;
+    if (!autoplay || events.length < 2 || playbackPaused() || pointer || controlsOpen() || document.hidden) return;
+    const wait = delay ?? postDisplayDuration(events[currentEventIndex], Number(labels.slideDuration));
+    autoRemaining = undefined;
+    autoDeadline = performance.now() + wait;
+    autoTimer = window.setTimeout(() => {
+        autoDeadline = undefined;
+        moveEvent(1, true);
+    }, wait);
+}
+
+function suspendFeedTimers() {
+    if (autoDeadline !== undefined) autoRemaining = Math.max(0, autoDeadline - performance.now());
+    if (autoMoving) {
+        autoMoving = false;
+        centerFeed();
+        autoRemaining = 0;
+    }
+    cancelTimers();
+}
+
+function resumeFeedTimers() {
+    if (pointer || playbackPaused()) return;
+    if (autoplay) scheduleAutoplay(autoRemaining);
+    else resetInactivityTimer();
 }
 
 function createTextElement(tagName, className, text) {
@@ -194,6 +252,7 @@ function renderEvent(prepared = null) {
         eventCard.replaceChildren(emptyState);
         updateContext();
         updateSoundControls();
+        pausedStatus.hidden = true;
         return;
     }
     const playlist = storyPlaylist(event, "kiosk");
@@ -234,6 +293,7 @@ function renderEvent(prepared = null) {
             preserve: Boolean(prepared), reportError: () => diagnostics.failure("image_failed"),
         });
     }
+    updatePlaybackPause();
     updateSoundControls();
 }
 
@@ -272,6 +332,7 @@ function centerFeed() {
     moveDirection = 0;
     position = eventCard.offsetTop;
     feedScroll.scrollTo({ top: position, behavior: "instant" });
+    feedScroll.classList.remove("is-dragging");
 }
 
 function syncFeed(direction) {
@@ -288,7 +349,7 @@ function syncFeed(direction) {
 
 function settleFeed() {
     window.clearTimeout(settlingTimer);
-    if (events.length < 2 || touchStart) return;
+    if (events.length < 2 || pointer) return;
     const delta = feedScroll.scrollTop - position;
     if (!moveDirection || controlsOpen() || eventCard.offsetTop !== position) {
         if (delta) centerFeed();
@@ -346,7 +407,7 @@ function applySelectedFilter(resetIndex) {
     const layoutChanged = events.length < 2 || !current;
     renderEvent();
     renderNeighbors();
-    if (resetIndex || (!touchStart && layoutChanged) || eventCard.offsetTop !== position) centerFeed();
+    if (resetIndex || (!pointer && layoutChanged) || eventCard.offsetTop !== position) centerFeed();
     if (events.length < 2) resetInactivityTimer();
     else if (autoplay && previousIndex < 0) scheduleAutoplay();
 }
@@ -360,10 +421,15 @@ function selectTag(tagId) {
 }
 
 function applyEventsData(data) {
+    if (playbackPaused()) {
+        pendingSnapshot = data;
+        return;
+    }
     const couldAdvance = events.length > 1;
     allEvents = data.events;
     tags = data.tags;
-    version.textContent = labels.versionLabel + " " + data.content_version;
+    contentVersion = data.content_version;
+    version.textContent = labels.versionLabel + " " + contentVersion;
     if (!tags.some((tag) => String(tag.id) === selectedTagId)) selectedTagId = "all";
     renderTags();
     applySelectedFilter(false);
@@ -395,10 +461,29 @@ moreButton.addEventListener("click", () => {
 });
 for (const dialog of feed.querySelectorAll("dialog")) {
     dialog.addEventListener("close", () => {
+        if (dialog === informationModal && !dialog.open) {
+            informationPaused = false;
+            updatePlaybackPause();
+            settingsButton.focus();
+        }
         resetInactivityTimer();
         showChrome();
     });
 }
+informationButton.addEventListener("click", () => {
+    setPanel();
+    const audio = kioskStory?.snapshot().audio;
+    informationPaused = true;
+    updatePlaybackPause();
+    const story = kioskStory?.snapshot();
+    if (story) story.audio = audio;
+    information.open({
+        build: labels.buildVersion, version: contentVersion, post: events[currentEventIndex]?.id,
+        position: currentEventIndex + 1, total: events.length,
+        tag: tags.find((tag) => String(tag.id) === selectedTagId)?.name,
+        story, image: cover?.snapshot(),
+    });
+});
 
 settingsButton.addEventListener("click", () => setPanel(settingsPanel.hidden ? settingsPanel : null));
 volumeButton.addEventListener("click", () => {
@@ -425,70 +510,127 @@ feedScroll.addEventListener("scroll", () => {
     window.clearTimeout(settlingTimer);
     settlingTimer = window.setTimeout(settleFeed, 160);
 }, { passive: true });
+
+function dominantAxis(x, y) {
+    return Math.abs(y) >= Math.abs(x) ? "y" : "x";
+}
+
 feedScroll.addEventListener("wheel", (event) => {
-    if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    if (event.ctrlKey || controlsOpen() || event.target.closest("button, a, input, textarea")) return;
     event.preventDefault();
-    if (!moveDirection) moveEvent(Math.sign(event.deltaY));
+    window.clearTimeout(wheelTimer);
+    wheelTimer = window.setTimeout(() => {
+        wheelX = wheelY = 0;
+        wheelStepped = false;
+    }, wheelQuietMs);
+    if (wheelStepped || pointer || moveDirection) return;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? feedScroll.clientHeight : 1;
+    wheelX += event.deltaX * unit;
+    wheelY += event.deltaY * unit;
+    if (Math.max(Math.abs(wheelX), Math.abs(wheelY)) < 32) return;
+    wheelStepped = true;
+    if (dominantAxis(wheelX, wheelY) === "y") moveEvent(Math.sign(wheelY));
+    else kioskStory?.step(Math.sign(wheelX));
 }, { passive: false });
 
-feedScroll.addEventListener("touchstart", (event) => {
-    if (event.touches.length !== 1) {
-        touchStart = null;
-        return;
-    }
+function canStartPointer(event) {
+    return event.isPrimary && event.button === 0 && !controlsOpen()
+        && !event.target.closest("button, a, input, textarea");
+}
+
+feedScroll.addEventListener("pointerdown", (event) => {
+    if (pointer || !canStartPointer(event)) return;
+    rejectClickUntil = 0;
+    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    suspendFeedTimers();
     if (moveDirection) centerFeed();
-    const point = event.touches[0];
-    touchStart = { x: point.clientX, y: point.clientY, horizontal: false };
-}, { passive: true });
+    feedScroll.setPointerCapture(event.pointerId);
+    holdTimer = window.setTimeout(() => {
+        pointer.held = true;
+        updatePlaybackPause();
+    }, holdDelayMs);
+});
 
-feedScroll.addEventListener("touchmove", (event) => {
-    if (!touchStart || event.touches.length !== 1) return;
-    const point = event.touches[0];
-    const x = Math.abs(touchStart.x - point.clientX);
-    const y = Math.abs(touchStart.y - point.clientY);
-    if (x >= 10 && x > y) touchStart.horizontal = true;
-    if (touchStart.horizontal && event.cancelable) event.preventDefault();
-}, { passive: false });
+function trackPointer(event) {
+    if (pointer?.id !== event.pointerId || pointer.held) return;
+    const x = pointer.x - event.clientX;
+    const y = pointer.y - event.clientY;
+    if (!pointer.axis && Math.max(Math.abs(x), Math.abs(y)) < pointerSlop) return;
+    window.clearTimeout(holdTimer);
+    pointer.axis ??= dominantAxis(x, y);
+    pointer.distance = pointer.axis === "y" ? y : x;
+    if (pointer.axis === "y" && events.length > 1) {
+        feedScroll.classList.add("is-dragging");
+        feedScroll.scrollTo({ top: position + y, behavior: "instant" });
+    }
+}
 
-feedScroll.addEventListener("touchend", (event) => {
-    const start = touchStart;
-    touchStart = null;
+function finishPointer(canceled = false) {
+    if (!pointer) return;
+    const { id, held, axis, distance } = pointer;
+    pointer = null;
+    window.clearTimeout(holdTimer);
     window.clearTimeout(settlingTimer);
-    if (!start) return;
-    const point = event.changedTouches[0];
-    const vertical = start.y - point.clientY;
-    const horizontal = start.x - point.clientX;
-    const isVertical = Math.abs(vertical) >= Math.abs(horizontal);
-    const distance = Math.max(Math.abs(vertical), Math.abs(horizontal));
-    if (distance > 8) {
-        rejectClickUntil = Date.now() + 400;
-        if (event.cancelable) event.preventDefault();
-    }
-    if (distance < 48 || !isVertical || controlsOpen()) {
-        centerFeed();
-        if (distance >= 48 && !isVertical && !controlsOpen()) kioskStory?.step(Math.sign(horizontal));
+    if (feedScroll.hasPointerCapture(id)) feedScroll.releasePointerCapture(id);
+    if (canceled || held || axis) rejectClickUntil = Date.now() + 400;
+    if (!canceled && Math.abs(distance) >= swipeThreshold && axis === "y" && events.length > 1 && !controlsOpen()) {
+        moveEvent(Math.sign(distance));
     } else {
-        moveEvent(Math.sign(vertical));
+        centerFeed();
+        if (!canceled && Math.abs(distance) >= swipeThreshold && axis === "x" && !controlsOpen()) {
+            kioskStory?.step(Math.sign(distance));
+        }
     }
-}, { passive: false });
-feedScroll.addEventListener("touchcancel", () => {
-    touchStart = null;
-    rejectClickUntil = Date.now() + 400;
-    centerFeed();
-}, { passive: true });
+    if (held) {
+        updatePlaybackPause();
+        resumeFeedTimers();
+    } else {
+        resetInactivityTimer();
+    }
+}
+
+feedScroll.addEventListener("pointermove", trackPointer);
+feedScroll.addEventListener("contextmenu", (event) => {
+    if (event.pointerType === "touch") event.preventDefault();
+});
+feedScroll.addEventListener("pointerup", (event) => {
+    if (pointer?.id !== event.pointerId) return;
+    trackPointer(event);
+    finishPointer();
+});
+for (const name of ["pointercancel", "lostpointercapture"]) {
+    feedScroll.addEventListener(name, (event) => {
+        if (pointer?.id === event.pointerId) finishPointer(true);
+    });
+}
+window.addEventListener("blur", () => finishPointer(true));
 
 new ResizeObserver(() => {
-    centerFeed();
+    if (!pointer) centerFeed();
     measureText();
     if (autoMoving) {
         autoMoving = false;
         scheduleAutoplay();
     }
 }).observe(feedScroll);
+function pauseShortcut(event) {
+    return event?.key === " " && (event.target === feedScroll || event.target === document.body) && !controlsOpen();
+}
+
 for (const name of ["pointerdown", "keydown", "wheel", "click"]) {
-    window.addEventListener(name, resetInactivityTimer, { capture: true, passive: true });
+    window.addEventListener(name, (event) => {
+        if (name === "pointerdown" && event && feedScroll.contains(event.target) && canStartPointer(event)) return;
+        if (name === "keydown" && pauseShortcut(event)) return;
+        if (name === "click" && event && feedScroll.contains(event.target) && Date.now() < rejectClickUntil) return;
+        resetInactivityTimer();
+    }, { capture: true, passive: true });
 }
 window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && pointer) {
+        event.preventDefault();
+        finishPointer(true);
+        return;
+    }
     if (event.key === "Escape" && panels.some(([, panel]) => !panel.hidden) && !feed.querySelector("dialog[open]")) {
         const [button] = panels.find(([, panel]) => !panel.hidden);
         setPanel();
@@ -499,21 +641,29 @@ window.addEventListener("keydown", (event) => {
         showChrome();
         return;
     }
-    if (controlsOpen() || event.target.closest("input, textarea")) return;
+    if (controlsOpen() || pointer || event.target.closest("input, textarea, button, a")) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         moveEvent(event.key === "ArrowDown" ? 1 : -1);
     } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
         kioskStory?.step(event.key === "ArrowRight" ? 1 : -1);
-    } else if (event.key === " " && event.target === feedScroll) {
+    } else if (pauseShortcut(event)) {
         event.preventDefault();
-        showChrome(!chromeVisible);
+        if (event.repeat) return;
+        keyboardPaused = !keyboardPaused;
+        if (keyboardPaused) suspendFeedTimers();
+        updatePlaybackPause();
+        if (!keyboardPaused) resumeFeedTimers();
     }
 });
 
-document.addEventListener("visibilitychange", resetInactivityTimer);
+document.addEventListener("visibilitychange", () => {
+    if (document.hidden) finishPointer(true);
+    resetInactivityTimer();
+});
 window.addEventListener("pagehide", () => {
+    finishPointer(true);
     cancelTimers();
     stopKioskMedia();
     diagnostics.clear();

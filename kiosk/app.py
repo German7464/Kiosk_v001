@@ -3,7 +3,7 @@ import sqlite3
 from flask import Flask, got_request_exception, render_template, send_from_directory
 
 from kiosk.config import Config
-from kiosk.core.diagnostics import error_code, error_reason
+from kiosk.core.diagnostics import BUILD_VERSION, error_code, error_reason
 from kiosk.core.i18n import translate
 from kiosk.core.request_security import configure_request_security
 from kiosk.core.security import configure_session_security
@@ -101,7 +101,7 @@ def create_app(config_overrides=None, diagnostics=None):
 
     @app.get("/kiosk/feed")
     def kiosk_feed():
-        return render_template("kiosk_events.html", settings=system_settings())
+        return render_template("kiosk_events.html", settings=system_settings(), build_version=BUILD_VERSION)
 
     @app.get("/tv")
     def tv():

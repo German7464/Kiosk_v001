@@ -9,12 +9,17 @@ function harness(screen) {
     let display;
     let requested = [];
     let activeView;
+    let clipboard;
     const errors = [];
     const timers = new Map();
     const labels = {
         slideDuration: "10000", imageArea: "No photo", storyEnableSound: "Enable",
         storyMute: "Mute", storyAudioUnavailable: "Unavailable",
         enableSound: "Enable", mute: "Mute", versionUnavailable: "Unavailable",
+        buildVersion: "1.0-light", information: "Information", unavailable: "Unavailable",
+        loaded: "Loaded", failed: "Failed", missing: "No image", playing: "Playing", muted: "Muted",
+        blocked: "Blocked", stopped: "Stopped", paused: "Paused", noAudio: "No audio", copied: "Copied",
+        durationUnknown: "Duration unknown", photoTiming: "Photo {index} of {count} · {elapsed} s elapsed · {remaining} s remaining",
     };
     const audio = [];
     let permitAudio = false;
@@ -46,12 +51,17 @@ function harness(screen) {
             return query(selector);
         }
         querySelectorAll(selector) {
-            if (selector === "dialog") return [query("[data-tags-modal]"), query("[data-copy-modal]")];
+            if (selector === "dialog") return [query("[data-tags-modal]"), query("[data-copy-modal]"), query("[data-information-modal]")];
             if (selector === "[data-feed-chrome]") return [query("[data-feed-chrome]"), query("[data-feed-copy]")];
             return [];
         }
         showModal() { this.open = true; }
         close() { this.open = false; this.handlers.close?.(); }
+        focus() {}
+        contains(target) { return target === this; }
+        setPointerCapture(id) { this.pointerId = id; }
+        hasPointerCapture(id) { return this.pointerId === id; }
+        releasePointerCapture() { this.pointerId = null; }
         scrollTo({ top, behavior }) {
             this.scrollTop = top;
             if (behavior === "smooth") this.handlers.scrollend();
@@ -72,7 +82,6 @@ function harness(screen) {
                 let ancestor = this.parent;
                 while (ancestor && !ancestor.attached) ancestor = ancestor.parent;
                 assert.ok(ancestor, "The progress bar must be on the page before its initial layout");
-                assert.equal(this.style.transform, "scaleX(0)");
             }
             return {};
         }
@@ -97,6 +106,8 @@ function harness(screen) {
             super();
             this.paused = true;
             this.attempts = 0;
+            this.currentTime = 0;
+            this.duration = NaN;
         }
         async play() {
             this.attempts++;
@@ -123,9 +134,22 @@ function harness(screen) {
         }
         return elements.get(selector);
     }
+    const infoValues = {};
+    const informationModal = query("[data-information-modal]");
+    const informationRows = ["app", "content", "time", "post", "tag", "photo", "image", "audio"].map((key) => {
+        const row = new Element();
+        row.dataset.informationRow = key;
+        const label = new Element();
+        label.textContent = key;
+        const value = infoValues[key] = new Element();
+        row.querySelector = (selector) => selector === "dt" ? label : value;
+        return row;
+    });
+    informationModal.querySelectorAll = () => informationRows;
     const ctx = vm.createContext({
         document: {
             querySelector: query,
+            documentElement: { lang: "en" },
             addEventListener() {},
             querySelectorAll: () => [],
             createElement(tag) {
@@ -147,12 +171,20 @@ function harness(screen) {
             },
             clearInterval(timer) { timers.delete(timer); },
             matchMedia: () => ({ matches: false }),
-            addEventListener(name, callback) { windowEvents.set(name, callback); },
+            addEventListener(name, callback) {
+                const previous = windowEvents.get(name);
+                windowEvents.set(name, (event) => {
+                    previous?.(event);
+                    callback(event);
+                });
+            },
         },
         Image: Picture,
         URLSearchParams,
         location: { search: "" },
+        navigator: { clipboard: { async writeText(text) { clipboard = text; } } },
         Date: { now: () => time },
+        performance: { now: () => time },
         ResizeObserver: class { observe() {} disconnect() {} },
         createDisplayDiagnostics() {
             return {
@@ -163,7 +195,8 @@ function harness(screen) {
         },
         watchDisplay(_labels, handler) { display = handler; },
     });
-    for (const script of ["photo_frame.js", "story_player.js", "post_timing.js", screen === "tv" ? "tv.js" : "kiosk_events.js"]) {
+    const screenScripts = screen === "tv" ? ["tv.js"] : ["feed_information.js", "kiosk_events.js"];
+    for (const script of ["photo_frame.js", "story_player.js", "post_timing.js", ...screenScripts]) {
         vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js", script), "utf8"), ctx);
     }
 
@@ -191,15 +224,27 @@ function harness(screen) {
     }
 
     const area = screen === "tv" ? "[data-tv-image]" : "[data-event-card]";
+    const scroll = query("[data-feed-scroll]");
+    function pointer(name, x = 0, y = 0, pointerType = "touch") {
+        const event = { target: scroll, clientX: 200 - x, clientY: 200 - y, isPrimary: true, pointerId: 1, button: 0, pointerType };
+        if (name === "pointerdown") windowEvents.get(name)(event);
+        scroll.handlers[name](event);
+    }
     return {
-        advance, audio, elements, windowEvents, errors,
+        advance, audio, elements, windowEvents, errors, pointer, infoValues,
+        clipboard() { return clipboard; },
         view() { return activeView; },
-        key(key) { windowEvents.get("keydown")({ key, target: query("[data-feed-scroll]"), preventDefault() {} }); },
-        tap() { const target = query("[data-feed-scroll]"); target.handlers.click({ target }); },
-        gesture(x, y) {
-            const scroll = query("[data-feed-scroll]");
-            scroll.handlers.touchstart({ touches: [{ clientX: 200, clientY: 200 }] });
-            scroll.handlers.touchend({ changedTouches: [{ clientX: 200 - x, clientY: 200 - y }] });
+        key(key) { windowEvents.get("keydown")({ key, target: scroll, preventDefault() {} }); },
+        tap() { scroll.handlers.click({ target: scroll }); },
+        gesture(x, y, type) {
+            pointer("pointerdown", 0, 0, type);
+            pointer("pointermove", x, y, type);
+            pointer("pointerup", x, y, type);
+        },
+        wheel(deltaX, deltaY) {
+            const event = { target: scroll, deltaX, deltaY, deltaMode: 0, preventDefault() {} };
+            windowEvents.get("wheel")(event);
+            scroll.handlers.wheel(event);
         },
         apply(events, tags = []) { display.apply({ events, tags, content_version: 2 }); },
         disconnect() { display.onError(); },
@@ -221,6 +266,127 @@ const regular = { id: 2, short_description: "Regular", image_kiosk: "regular-lar
 
 function progress(harness) {
     return harness.find("story-progress").children.map(({ children }) => children[0].style.transform);
+}
+
+async function testFeedInputsAndInformation() {
+    const kiosk = harness("kiosk");
+    const licensed = { ...story, story_slides: [story.story_slides[0], { image_kiosk: "/second.jpg" }, story.story_slides[2]] };
+    const silent = { ...licensed, id: 3, story_audio: "" };
+    const tag = { id: 8, name: "One" };
+    const tagged = { ...licensed, tags: [tag] };
+    kiosk.allowAudio();
+    kiosk.apply([tagged, regular, silent], [tag]);
+    await Promise.resolve();
+    const audio = kiosk.audio[0];
+    kiosk.pointer("pointerdown", 0, 0, "mouse");
+    kiosk.advance(60);
+    kiosk.pointer("pointerup", 0, 0, "mouse");
+    kiosk.tap();
+    assert.equal(kiosk.read("[data-feed-chrome]").inert, false);
+    kiosk.advance(940);
+    kiosk.pointer("pointerdown", 0, 0, "mouse");
+    kiosk.advance(300);
+    assert.equal(audio.paused, true);
+    assert.equal(progress(kiosk)[0], "scaleX(0.26)");
+    kiosk.advance(8000);
+    assert.equal(kiosk.view().slide, 1);
+    kiosk.pointer("pointerup", 0, 0, "mouse");
+    kiosk.tap();
+    assert.equal(kiosk.read("[data-feed-chrome]").inert, true, "Releasing a hold does not reveal the controls");
+    assert.equal(audio.paused, false);
+    kiosk.advance(3699);
+    assert.equal(kiosk.view().slide, 1);
+    kiosk.advance(1);
+    assert.equal(kiosk.view().slide, 2);
+
+    kiosk.advance(2100);
+    audio.currentTime = 17.45;
+    audio.duration = 102;
+    kiosk.read("[data-open-information]").click();
+    assert.equal(audio.paused, true);
+    assert.equal(kiosk.infoValues.post.textContent, "#1 · 1 / 3");
+    assert.equal(kiosk.infoValues.app.textContent, "1.0-light");
+    assert.equal(kiosk.infoValues.content.textContent, 2);
+    assert.equal(kiosk.infoValues.photo.textContent, "Photo 2 of 3 · 2.1 s elapsed · 2.9 s remaining");
+    assert.equal(kiosk.infoValues.image.textContent, "second.jpg · 50 × 50 px · Loaded");
+    assert.equal(kiosk.infoValues.audio.textContent, "sound.mp3 · 0:17 / 1:42 · 100% · Playing");
+    kiosk.advance(10000);
+    kiosk.apply([tagged, { ...regular, short_description: "Updated" }, silent], [tag]);
+    kiosk.read("[data-copy-information]").click();
+    await Promise.resolve();
+    assert.match(kiosk.clipboard(), /photo: Photo 2 of 3 · 2.1 s elapsed · 2.9 s remaining/);
+    assert.equal(kiosk.view().slide, 2);
+    kiosk.read("[data-information-modal]").close();
+    assert.equal(audio.paused, false);
+    assert.equal(audio.currentTime, 17.45);
+    kiosk.advance(2899);
+    assert.equal(kiosk.view().slide, 2);
+    kiosk.advance(1);
+    assert.equal(kiosk.view().slide, 3);
+
+    kiosk.wheel(-40, 8);
+    kiosk.wheel(-40, 8);
+    assert.equal(kiosk.view().slide, 2, "One horizontal wheel burst steps once");
+    kiosk.advance(201);
+    kiosk.wheel(4, 33);
+    kiosk.wheel(4, 33);
+    assert.equal(kiosk.view().post, 2, "One vertical wheel burst selects one post");
+    kiosk.read("[data-open-information]").click();
+    assert.equal(kiosk.infoValues.image.textContent, "regular-large · 50 × 50 px · Loaded");
+    assert.equal(kiosk.infoValues.audio.textContent, "No audio");
+    kiosk.read("[data-information-modal]").close();
+
+    kiosk.pointer("pointerdown", 0, 0, "mouse");
+    kiosk.pointer("pointermove", -30, -85, "mouse");
+    assert.equal(kiosk.read("[data-feed-scroll]").scrollTop, 15, "A vertical drag moves the prepared neighbor during the gesture");
+    kiosk.key("Escape");
+    kiosk.tap();
+    assert.equal(kiosk.view().post, 2);
+    assert.equal(kiosk.read("[data-feed-scroll]").scrollTop, 100);
+    kiosk.gesture(50, 90, "mouse");
+    assert.equal(kiosk.view().post, 3);
+    kiosk.key(" ");
+    kiosk.advance(6500);
+    assert.equal(kiosk.view().slide, 1);
+    kiosk.read("[data-open-information]").click();
+    assert.equal(kiosk.infoValues.audio.textContent, "No audio");
+    kiosk.read("[data-information-modal]").close();
+    kiosk.advance(6500);
+    assert.equal(kiosk.view().slide, 1, "The dialog close preserves keyboard pause");
+    kiosk.key(" ");
+    kiosk.advance(5000);
+    assert.equal(kiosk.view().slide, 2);
+
+    const blocked = harness("kiosk");
+    blocked.apply([story, regular]);
+    await new Promise(resolve => setImmediate(resolve));
+    blocked.pointer("pointerdown");
+    blocked.advance(300);
+    blocked.windowEvents.get("blur")();
+    assert.equal(blocked.audio[0].attempts, 1, "A canceled hold does not retry blocked audio");
+    blocked.advance(4700);
+    assert.equal(blocked.view().slide, 2);
+    blocked.allowAudio();
+    blocked.read("[data-volume-level]").value = "0";
+    blocked.read("[data-volume-level]").handlers.input();
+    blocked.read("[data-open-information]").click();
+    assert.match(blocked.infoValues.audio.textContent, /Duration unknown · 0% · Muted/);
+    blocked.read("[data-information-modal]").close();
+    assert.equal(blocked.audio[0].attempts, 1, "Closing information does not start muted audio");
+
+    const auto = harness("kiosk");
+    auto.apply([regular, story]);
+    auto.advance(151000);
+    auto.pointer("pointerdown");
+    auto.advance(160000);
+    assert.equal(auto.view().post, 2);
+    assert.equal(auto.read("[data-autoplay-status]").hidden, false, "Holding suspends a running autoplay interval");
+    auto.pointer("pointerup");
+    auto.advance(9489);
+    assert.equal(auto.view().post, 2);
+    auto.advance(1);
+    assert.equal(auto.view().post, 1);
+    console.log("Feed pause, information snapshot, mouse, touch, wheel and keyboard checks passed.");
 }
 
 async function testStories() {
@@ -358,4 +524,4 @@ async function testStories() {
     console.log("Story timers, image errors, manual controls, live updates, TV rotation and audio lifecycle passed.");
 }
 
-testStories().catch(error => { console.error(error); process.exitCode = 1; });
+testStories().then(testFeedInputsAndInformation).catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-05 | Feed playback controls
+
+- Added hold-to-pause and Space pause for slides, progress and playing MP3. Mouse dragging, wheel and trackpad gestures share the feed's navigation and prepared backgrounds.
+- Added **Information** to the gear menu with a paused playback snapshot and copyable build, content, post, image and audio details. [Playback and information](WEB.md#playback-pause-and-information)
+
 ## 2026-12-05 | Full-frame post feed
 
 - Moved the kiosk feed to `/kiosk/feed` and updated the launcher, home and preview links. The former URL returns 404.

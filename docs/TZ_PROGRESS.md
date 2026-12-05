@@ -1,5 +1,13 @@
 # Technical Specification Progress
 
+## Feed inputs and playback information - 2026-12-05
+
+- TZ sections 17 and 19. The feed shares pointer gestures across mouse and touch, accepts wheel and trackpad axes, and keeps each input burst to one change. Hold or Space pauses story progress and playing audio. The gear's Information dialog freezes and copies the active post, image, timing and audio details. [Behavior](WEB.md#playback-pause-and-information) · [Verification](TESTING.md#feed-playback-and-input)
+- The 74 Python tests, three JavaScript checks and compilation passed. The focused set of 30 Python tests passed again after the short-screen dialog layout change. The final Windows EXE started a launcher window and an isolated worker. The package served `/kiosk`, `/kiosk/feed`, `/tv`, `/preview`, `/api/display` and the Information script with HTTP 200. The retired feed path returned 404.
+- Headless Chrome 158 on the Windows laptop received injected mouse, wheel and keyboard input. It verified drag, tap, hold, Escape cancellation, dominant-axis behavior, the prepared canvas, wheel bursts, arrows, Tab, Space and the clipboard read-back. The dialog held the second photo and MP3 timing for over five seconds and continued on close. Ordinary, silent and muted posts also passed. The browser TV view advanced to photo two and the next post. The owner separately confirmed short click, hold, dragging, and both trackpad axes with the physical laptop controls and isolated data.
+- Physical Samsung SM-A307FN with Chrome 158 used the isolated ADB reverse connection in portrait and landscape. An Android input hold and DevTools touch gestures confirmed frozen elapsed time, progress and MP3 position, resumption, navigation and cancel. The browser checked the snapshot and fallback copy payload in both orientations. The temporary USB mappings were removed and the original rotation settings restored.
+- Physical Windows keyboard input, native Android clipboard read-back, audible output and a physical television remain pending. The GUI EXE SHA-256 is `7AAFA3299316646AE707FA816FC4B43AF74AC8D4B8A712B0EDAC1542914B0DD3`. Installation verified 1,104 packaged files and confirmed the hashes of all 53 database, configuration, session and upload files in the preservation check.
+
 ## Display recovery and coherent snapshots - 2026-12-05
 
 Audit A01 and A10, scoped to Kiosk Light v1. PC4 and PC5 passed the TV outage and timeout regression, kiosk credential JavaScript test, Flask route smoke test, and a concurrent SQLite write test for the display snapshot. This covers recovery in a loaded page with temporary connectivity loss. Persistent offline content and physical TV acceptance remain pending.

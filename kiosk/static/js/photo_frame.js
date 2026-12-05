@@ -13,6 +13,7 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
     let canvas;
     let info;
     let ready;
+    let state;
     let paintedSource;
     const soft = fill && new URLSearchParams(location.search).get("fill") === "soft";
     const observer = fill && typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateFill) : null;
@@ -107,6 +108,7 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
                 clear();
             }
             info = photo;
+            state = photo.url ? "loading" : "missing";
             placeholder.hidden = Boolean(photo.url);
             if (!photo.url) return;
             const picture = image = prefetched || new Image();
@@ -117,6 +119,7 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
             picture.onload = () => {
                 if (image !== picture) return;
                 ready = true;
+                state = "loaded";
                 picture.hidden = false;
                 placeholder.hidden = true;
                 updateFill();
@@ -126,6 +129,7 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
                 if (image !== picture) return;
                 picture.onload = picture.onerror = null;
                 ready = false;
+                state = "failed";
                 picture.hidden = true;
                 placeholder.hidden = false;
                 clearPreview();
@@ -138,6 +142,13 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
                 if (picture.naturalWidth) picture.onload();
                 else picture.onerror();
             }
+        },
+        snapshot() {
+            const displayed = ready ? image : preview;
+            return {
+                url: info?.url, width: displayed?.naturalWidth, height: displayed?.naturalHeight,
+                state: preview ? "preview" : state,
+            };
         },
         destroy() {
             observer?.disconnect();

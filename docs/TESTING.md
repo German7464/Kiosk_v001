@@ -23,7 +23,7 @@ For a focused run, give unittest qualified test names. In a Git checkout, apply 
 | Account setup, password reset and sessions | `tests.test_credentials`, `tests.test_session_security` |
 | CSRF, throttling and kiosk unlock | `tests.test_request_security`, `test_kiosk_request_security.js` |
 | File, image, form and request limits | `tests.test_upload_limits` |
-| Feed gestures, timer, filters and active story continuity | `test_story_player.js`, target Chrome touch-input walkthrough |
+| Feed gestures, timer, filters, pause and playback information | `test_story_player.js`, [feed walkthrough](#feed-playback-and-input) |
 | Slideshow changes, hiding posts and empty-state recovery | `test_tv_updates.js` |
 | Benchmark reporting and cleanup | `tests.test_baseline_measurement` |
 
@@ -44,3 +44,11 @@ For a run on PC4, PC5 or the Samsung phone, use the [browser test lab guide](LAB
 5. Check the targeted error or empty state and record the result with the viewport and browser used.
 
 Report what each check established. Flask route results describe HTTP and application state, script tests cover browser logic in fixtures, and a real browser run establishes visible behavior. For documentation-only changes verify links, routes, symbols and runnable commands. [Task map](README.md#task-map)
+
+### Feed playback and input
+
+1. On a story with MP3, start sound with the speaker and advance to photo two. Click or tap the open frame briefly, then hold for more than 300 ms. Observe the segment and audio stop during the hold and continue on release. Repeat with audio at zero and with a silent story.
+2. Drag or swipe in both axes. Inspect the prepared neighbor fill midway through a vertical drag. Cancel with Escape or a canceled touch and check that the current post stays in view. Try a diagonal and confirm it performs one action.
+3. Use the wheel or a vertical trackpad gesture for posts and a horizontal trackpad gesture for photos. Keep scrolling through a gesture's momentum and check that it advances once. Verify arrows and Tab, then focus the feed and toggle pause and resume with Space. Test controls and long-caption scrolling separately.
+4. Open **Information** on photo two, compare the ID, image and playback times to the active media, wait more than five seconds and copy the details. Confirm the snapshot is stable, then close and compare the resumed positions. Repeat with an ordinary post, a silent story and muted audio.
+5. Repeat touch and Information in both phone orientations. Record hardware input, injected browser input, browser audio state and audible playback separately. On a TV client verify that the story reaches its next photo and post on schedule.
