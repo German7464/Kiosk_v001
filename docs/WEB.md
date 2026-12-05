@@ -10,7 +10,7 @@
 | `/kiosk/feed` | `kiosk_feed` in [app.py](../kiosk/app.py), [kiosk_events.html](../kiosk/templates/kiosk_events.html), [kiosk_events.js](../kiosk/static/js/kiosk_events.js) | Full-frame feed with touch, mouse, wheel and keyboard input, hold-to-pause, tag search and a playback information dialog. The former `/kiosk/events` URL returns 404. |
 | `/tv` | [tv.html](../kiosk/templates/tv.html), [tv.css](../kiosk/static/css/tv.css), [tv.js](../kiosk/static/js/tv.js) | Adaptive photo and caption areas, timed reading and TV fullscreen. The set and order come from the same unfiltered snapshot as the kiosk. |
 | `/preview` | [preview.html](../kiosk/templates/preview.html), [preview.js](../kiosk/static/js/preview.js) | Display links and version. |
-| `/admin/events` and editor | [admin_events.html](../kiosk/templates/admin_events.html), [admin_event_form.html](../kiosk/templates/admin_event_form.html), [admin_event_preview.js](../kiosk/static/js/admin_event_preview.js) | Post editing and visual previews for kiosk and TV, including story playback. |
+| `/admin/posts` and editor | [admin_events.html](../kiosk/templates/admin_events.html), [admin_event_form.html](../kiosk/templates/admin_event_form.html), [admin_event_preview.js](../kiosk/static/js/admin_event_preview.js) | Post editing and visual previews for kiosk and TV, including story playback. The former `/admin/events` prefix returns 404. |
 
 ## Moving through posts
 

@@ -48,7 +48,7 @@ class EventStoryTests(unittest.TestCase):
         }).status_code, 302)
 
     def create_story(self):
-        self.assertEqual(self.client.post("/admin/events/create", data={
+        self.assertEqual(self.client.post("/admin/posts/create", data={
             "title": "Original story",
             "status": "active",
             "story_order": '["new:0","new:1","new:2"]',
@@ -79,7 +79,7 @@ class EventStoryTests(unittest.TestCase):
         }
 
     def update(self, event, order, **files):
-        return self.client.post("/admin/events/1/edit", data={
+        return self.client.post("/admin/posts/1/edit", data={
             "title": "Edited story",
             "status": "active",
             "story_version": event["updated_at"],
@@ -103,7 +103,7 @@ class EventStoryTests(unittest.TestCase):
             self.assertEqual(response.status_code, 206)
             self.assertEqual(response.mimetype, "audio/mpeg")
             self.assertEqual(response.data, mp3()[:9])
-        self.assertIn(b"data-story-editor", self.client.get("/admin/events/1/edit").data)
+        self.assertIn(b"data-story-editor", self.client.get("/admin/posts/1/edit").data)
         version = self.version()
         self.assertEqual(self.update(event, [refs[1], "new:1", refs[0]],
                                      story_photo_1=photo("white"),
@@ -124,7 +124,7 @@ class EventStoryTests(unittest.TestCase):
         self.assertEqual(single["story_slides"], [])
         self.assertIsNone(single["story_audio"])
         self.assertEqual(self.client.get(edited["story_audio"]).status_code, 404)
-        self.assertEqual(self.client.post("/admin/events/1/delete").status_code, 302)
+        self.assertEqual(self.client.post("/admin/posts/1/delete").status_code, 302)
         self.assertFalse(self.files())
         self.assertEqual(self.client.get("/api/events/1").status_code, 404)
 
@@ -153,7 +153,7 @@ class EventStoryTests(unittest.TestCase):
         self.assertEqual(self.version(), version)
 
     def test_legacy_cover_and_stale_editor(self):
-        self.assertEqual(self.client.post("/admin/events/create", data={
+        self.assertEqual(self.client.post("/admin/posts/create", data={
             "title": "Legacy", "status": "active", "event_image": photo(),
         }).status_code, 302)
         legacy = self.event()
@@ -167,7 +167,7 @@ class EventStoryTests(unittest.TestCase):
         self.assertEqual(self.files(), before)
         self.assertEqual(len(self.event()["story_slides"]), 2)
 
-        self.assertEqual(self.client.post("/admin/events/1/edit", data={
+        self.assertEqual(self.client.post("/admin/posts/1/edit", data={
             "title": "Legacy edit", "status": "active", "event_image": photo("green"),
         }).status_code, 302)
         changed = self.event()
@@ -178,7 +178,7 @@ class EventStoryTests(unittest.TestCase):
         self.assertEqual(self.event(), changed)
 
     def test_existing_database_is_extended_without_migrating_legacy_events(self):
-        self.assertEqual(self.client.post("/admin/events/create", data={
+        self.assertEqual(self.client.post("/admin/posts/create", data={
             "title": "Pre-upgrade", "event_image": photo(), "status": "active",
         }).status_code, 302)
         event = self.event()

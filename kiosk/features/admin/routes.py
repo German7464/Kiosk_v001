@@ -31,6 +31,10 @@ def admin_required(route_handler):
         token = session.get("credential_token")
         if user is None or not isinstance(token, str) or uses_default_credentials(user) or not hmac.compare_digest(token, session_credential_token(user)):
             session.clear()
+            if request.method == "GET" and request.endpoint in {
+                "admin.admin_events", "admin.create_event", "admin.edit_event", "admin.edit_event_tags",
+            }:
+                session["admin_return"] = url_for(request.endpoint, **request.view_args)
             return redirect(url_for("admin.login"))
 
         return route_handler(*args, **kwargs)
@@ -363,7 +367,7 @@ def delete_tag(tag_id):
     return redirect(url_for("admin.admin_tags"))
 
 
-@admin_blueprint.get("/events")
+@admin_blueprint.get("/posts")
 @admin_required
 def admin_events():
     database = get_database()
@@ -403,25 +407,25 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
     ), 400 if (error or story_error) else 200
 
 
-@admin_blueprint.get("/events/create")
+@admin_blueprint.get("/posts/create")
 @admin_required
 def create_event():
     return render_event_form()
 
 
-@admin_blueprint.post("/events/create")
+@admin_blueprint.post("/posts/create")
 @admin_required
 def create_event_post():
     return save_event_form()
 
 
-@admin_blueprint.get("/events/<int:event_id>/edit")
+@admin_blueprint.get("/posts/<int:event_id>/edit")
 @admin_required
 def edit_event(event_id):
     return render_event_form(get_event_by_id(event_id))
 
 
-@admin_blueprint.post("/events/<int:event_id>/edit")
+@admin_blueprint.post("/posts/<int:event_id>/edit")
 @admin_required
 def edit_event_post(event_id):
     return save_event_form(event_id)
@@ -493,7 +497,7 @@ def replace_event_tags(database, event_id, selected_tag_ids):
     )
 
 
-@admin_blueprint.get("/events/<int:event_id>/tags")
+@admin_blueprint.get("/posts/<int:event_id>/tags")
 @admin_required
 def edit_event_tags(event_id):
     event = get_event_by_id(event_id)
@@ -501,7 +505,7 @@ def edit_event_tags(event_id):
     return render_template("admin_event_tags.html", event=event, tags=tags, assigned_tag_ids=assigned_tag_ids)
 
 
-@admin_blueprint.post("/events/<int:event_id>/tags")
+@admin_blueprint.post("/posts/<int:event_id>/tags")
 @admin_required
 def edit_event_tags_post(event_id):
     get_event_by_id(event_id)
@@ -512,7 +516,7 @@ def edit_event_tags_post(event_id):
     return redirect(url_for("admin.edit_event_tags", event_id=event_id))
 
 
-@admin_blueprint.post("/events/<int:event_id>/delete")
+@admin_blueprint.post("/posts/<int:event_id>/delete")
 @admin_required
 def delete_event(event_id):
     database = get_database()
@@ -524,7 +528,7 @@ def delete_event(event_id):
     return redirect(url_for("admin.admin_events"))
 
 
-@admin_blueprint.post("/events/<int:event_id>/toggle")
+@admin_blueprint.post("/posts/<int:event_id>/toggle")
 @admin_required
 def toggle_event(event_id):
     event = get_event_by_id(event_id)
@@ -545,7 +549,7 @@ def toggle_event(event_id):
     return redirect(url_for("admin.admin_events"))
 
 
-@admin_blueprint.post("/events/<int:event_id>/move")
+@admin_blueprint.post("/posts/<int:event_id>/move")
 @admin_required
 def move_event(event_id):
     database = get_database()
@@ -602,8 +606,9 @@ def login_post():
     if user is None:
         return render_login(error="Invalid username or password.", status=401)
 
+    destination = session.get("admin_return") or url_for("admin.admin_home")
     start_admin_session(user)
-    return redirect(url_for("admin.admin_home"))
+    return redirect(destination)
 
 
 def start_admin_session(user):

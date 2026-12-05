@@ -83,10 +83,10 @@ class MvpSmokeTests(unittest.TestCase):
         self.login()
         self.client.post("/admin/tags/create", data={"name": "Topic"})
         tag = self.client.get("/api/tags").json["tags"][0]["id"]
-        form = self.client.get("/admin/events/create").text
+        form = self.client.get("/admin/posts/create").text
         for field in ("title", "event_date", "place", "full_description"):
             self.assertNotIn(f'name="{field}"', form)
-        response = self.client.post("/admin/events/create", data={
+        response = self.client.post("/admin/posts/create", data={
             "short_description": "First post", "edit_tags": "1", "tag_ids": str(tag), "status": "active",
         })
         self.assertEqual(response.status_code, 302)
@@ -94,15 +94,25 @@ class MvpSmokeTests(unittest.TestCase):
         self.assertEqual(first["short_description"], "First post")
         self.assertEqual([item["id"] for item in first["tags"]], [tag])
         second = self.create_event("Legacy title")
-        self.client.post(f"/admin/events/{second}/edit", data={"short_description": "Updated", "status": "active"})
+        self.client.post(f"/admin/posts/{second}/edit", data={"short_description": "Updated", "status": "active"})
         self.assertEqual(self.client.get(f"/api/events/{second}").json["event"]["title"], "Legacy title")
-        self.client.post(f"/admin/events/{second}/move", data={"direction": "up"})
+        self.client.post(f"/admin/posts/{second}/move", data={"direction": "up"})
         self.assertEqual([item["id"] for item in self.client.get("/api/display").json["events"]], [second, first["id"]])
+
+    def test_posts_url_is_canonical(self):
+        posts = self.client.get("/admin/posts/create")
+        self.assertEqual(posts.location, "/admin/login")
+        self.assertEqual(self.login().location, "/admin/posts/create")
+        self.assertIn('href="/admin/posts"', self.client.get("/admin").text)
+        for suffix in ("", "/create", "/1/edit", "/1/tags", "/1/delete", "/1/toggle", "/1/move"):
+            for method in (self.client.get, self.client.post):
+                response = method(f"/admin/events{suffix}")
+                self.assertEqual((response.status_code, response.location), (404, None))
 
     def test_display_snapshot_keeps_version_and_rows_in_the_same_read_transaction(self):
         self.login()
         event_id = self.create_event("Original snapshot")
-        self.client.post(f"/admin/events/{event_id}/toggle")
+        self.client.post(f"/admin/posts/{event_id}/toggle")
         tag_id = self.create_tag("Original tag")
         self.assign_tag(event_id, tag_id)
         previous = self.client.get("/api/display").json
@@ -319,12 +329,12 @@ class MvpSmokeTests(unittest.TestCase):
         self.assertNotIn(event_id, self.api_event_ids())
         self.assert_image_outputs_exist(event)
 
-        self.assertEqual(self.client.post(f"/admin/events/{event_id}/toggle").status_code, 302)
+        self.assertEqual(self.client.post(f"/admin/posts/{event_id}/toggle").status_code, 302)
         self.assertIn(event_id, self.api_event_ids())
         self.assertEqual(self.client.get(f"/api/events/{event_id}").status_code, 200)
 
         edit_response = self.client.post(
-            f"/admin/events/{event_id}/edit",
+            f"/admin/posts/{event_id}/edit",
             data={
                 "title": "Edited smoke event",
                 "short_description": "Edited short description",
@@ -351,7 +361,7 @@ class MvpSmokeTests(unittest.TestCase):
         event_after_tag_delete = self.client.get(f"/api/events/{event_id}").get_json()["event"]
         self.assertEqual(event_after_tag_delete["tags"], [])
 
-        self.assertEqual(self.client.post(f"/admin/events/{event_id}/delete").status_code, 302)
+        self.assertEqual(self.client.post(f"/admin/posts/{event_id}/delete").status_code, 302)
         self.assertEqual(self.client.get(f"/api/events/{event_id}").status_code, 404)
 
     def test_kiosk_feed_route_home_link_and_inactivity_warning(self):
@@ -419,7 +429,7 @@ class MvpSmokeTests(unittest.TestCase):
 
         with patch("kiosk.core.media.increase_content_version", side_effect=sqlite3.OperationalError("test rollback")):
             with self.assertRaises(sqlite3.OperationalError):
-                self.client.post(f"/admin/events/{event_id}/edit", data=body())
+                self.client.post(f"/admin/posts/{event_id}/edit", data=body())
         self.assertEqual(self.fetch_event(event_id)["image_kiosk"], earlier["image_kiosk"])
         self.assertEqual(self.media_files(), previous_files)
 
@@ -427,16 +437,16 @@ class MvpSmokeTests(unittest.TestCase):
             database = get_database()
             database.execute("UPDATE events SET image_kiosk = ? WHERE id = ?", (earlier["image_kiosk"], shared_id))
             database.commit()
-        self.assertEqual(self.client.post(f"/admin/events/{event_id}/edit", data=body()).status_code, 302)
+        self.assertEqual(self.client.post(f"/admin/posts/{event_id}/edit", data=body()).status_code, 302)
         for key in IMAGE_KEYS:
             candidate = media_path(earlier[key], self.app.config)
             self.assertEqual(candidate.is_file(), key == "image_kiosk")
         current = self.fetch_event(event_id)
         self.assert_image_outputs_exist(current)
         self.assertEqual(self.client.get(earlier["image_kiosk"], buffered=True).status_code, 200)
-        self.assertEqual(self.client.post(f"/admin/events/{shared_id}/delete").status_code, 302)
+        self.assertEqual(self.client.post(f"/admin/posts/{shared_id}/delete").status_code, 302)
         self.assertEqual(self.client.get(earlier["image_kiosk"]).status_code, 404)
-        self.assertEqual(self.client.post(f"/admin/events/{event_id}/delete").status_code, 302)
+        self.assertEqual(self.client.post(f"/admin/posts/{event_id}/delete").status_code, 302)
         self.assertEqual(self.client.get(current["image_kiosk"]).status_code, 404)
         self.assertFalse(media_path(current["image_original"], self.app.config).exists())
 
@@ -506,7 +516,7 @@ class MvpSmokeTests(unittest.TestCase):
 
     def create_event(self, title):
         response = self.client.post(
-            "/admin/events/create",
+            "/admin/posts/create",
             data={
                 "title": title,
                 "short_description": "Short description",
@@ -548,7 +558,7 @@ class MvpSmokeTests(unittest.TestCase):
 
     def assign_tag(self, event_id, tag_id):
         return self.client.post(
-            f"/admin/events/{event_id}/tags",
+            f"/admin/posts/{event_id}/tags",
             data={"tag_ids": [str(tag_id)]},
         )
 

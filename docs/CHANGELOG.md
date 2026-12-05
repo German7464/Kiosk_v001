@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-05 | Publication routes
+
+- Moved the publication list and editor actions to `/admin/posts`. Old administration URLs now return 404. Signing in from an editor link resumes navigation there.
+
 ## 2026-12-05 | Diagnostic review and error reports
 
 - Added journal review, persistent grouped error reports, per-screen context and ZIP exports to the launcher and authenticated administration panel.

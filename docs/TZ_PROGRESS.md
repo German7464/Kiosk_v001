@@ -1,5 +1,10 @@
 # Technical Specification Progress
 
+## Publication route checkpoint - 2026-12-05
+
+- The `/admin/posts` list, create, edit, tag, status, order and deletion routes use the existing authentication and CSRF checks. Previous `/admin/events` URLs and mutations return 404 without a redirect.
+- The route checkpoint leaves public display URLs and SQLite tables intact. Mobile draft editing and display targeting follow in the publication editor increment.
+
 ## TV post indicator - 2026-12-05
 
 - TZ sections 17 and 19. The TV header shows the current position, active post count and persistent ID beside the content version. Node checks cover playback, playlist reordering, post removal and an empty playlist. [TV playback and captions](WEB.md#tv-playback-and-captions)

@@ -60,21 +60,21 @@ Provides MVP admin authentication, event management, event image upload, tag man
 - `GET /admin/password/change`
 - `POST /admin/password/change`
 - `POST /admin/fullscreen/validate`
-- `GET /admin/events`
-- `GET /admin/events/create`
-- `POST /admin/events/create`
-- `GET /admin/events/<id>/edit`
-- `POST /admin/events/<id>/edit`
-- `POST /admin/events/<id>/delete`
-- `POST /admin/events/<id>/toggle`
-- `POST /admin/events/<id>/move`
+- `GET /admin/posts`
+- `GET /admin/posts/create`
+- `POST /admin/posts/create`
+- `GET /admin/posts/<id>/edit`
+- `POST /admin/posts/<id>/edit`
+- `POST /admin/posts/<id>/delete`
+- `POST /admin/posts/<id>/toggle`
+- `POST /admin/posts/<id>/move`
 - `GET /admin/tags`
 - `POST /admin/tags/create`
 - `GET /admin/tags/<id>/edit`
 - `POST /admin/tags/<id>/edit`
 - `POST /admin/tags/<id>/delete`
-- `GET /admin/events/<id>/tags`
-- `POST /admin/events/<id>/tags`
+- `GET /admin/posts/<id>/tags`
+- `POST /admin/posts/<id>/tags`
 - `GET /admin/settings`
 - `POST /admin/settings`
 
@@ -100,7 +100,7 @@ The admin panel is protected by Flask session authentication. It can list, creat
 
 ## Post editor and display
 
-The editor keeps the post text, photos and their order, optional MP3, tags, visibility, and publication order together. Create a post through the existing `/admin/events/create` URL with no title. A short excerpt supplies the compatibility title on a new post. Editing from the browser leaves legacy title, full description, date, and place values in SQLite. Public clients can still read them using the existing API. The kiosk and TV show the post text and photos only.
+The editor keeps the post text, photos and their order, optional MP3, tags, visibility, and publication order together. Create a post through the existing `/admin/posts/create` URL with no title. A short excerpt supplies the compatibility title on a new post. Editing from the browser leaves legacy title, full description, date, and place values in SQLite. Public clients can still read them using the existing API. The kiosk and TV show the post text and photos only.
 
 `save_event_form` stages media, writes the post and optional tag changes in one transaction, and increments the display version. `move_event` uses the same order as the published list and swaps adjacent positions even if existing values tie or have gaps. The editor previews uploaded and saved photos using the same story player. The full previews let you check the kiosk photo controls or the TV rotation. [Display behavior](../../../docs/WEB.md#moving-through-posts)
 

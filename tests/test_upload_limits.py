@@ -44,7 +44,7 @@ class UploadLimitTests(unittest.TestCase):
         files = {str(p.relative_to(self.root)): p.read_bytes() for directory in ('instance/uploads', 'static/uploads') for p in (self.root / directory).rglob('*') if p.is_file()}
         return dump, files
 
-    def upload(self, data, path='/admin/events/create'):
+    def upload(self, data, path='/admin/posts/create'):
         field = 'site_icon' if path == '/admin/settings' else 'event_image'
         return self.client.post(path, data={'title': 'Test', field: (io.BytesIO(data), 'photo.png')})
 
@@ -53,7 +53,7 @@ class UploadLimitTests(unittest.TestCase):
         self.app.config.update(MAX_UPLOAD_FILE_BYTES=len(data), MAX_IMAGE_PIXELS=100)
         self.assertEqual(self.upload(data).status_code, 302)
         before = self.snapshot()
-        for path in ('/admin/events/create', '/admin/events/1/edit', '/admin/settings'):
+        for path in ('/admin/posts/create', '/admin/posts/1/edit', '/admin/settings'):
             self.app.config['MAX_UPLOAD_FILE_BYTES'] = len(data)-1
             self.assertEqual(self.upload(data, path).status_code, 413)
             self.app.config['MAX_UPLOAD_FILE_BYTES'] = len(data)
@@ -62,7 +62,7 @@ class UploadLimitTests(unittest.TestCase):
             self.app.config['MAX_IMAGE_PIXELS'] = 100
             self.assertEqual(self.upload(b'broken', path).status_code, 400)
             self.assertEqual(self.snapshot(), before)
-        self.assertEqual(self.upload(data, '/admin/events/1/edit').status_code, 302)
+        self.assertEqual(self.upload(data, '/admin/posts/1/edit').status_code, 302)
         self.assertEqual(self.upload(data, '/admin/settings').status_code, 302)
 
     def test_partial_output_cleanup(self):
@@ -150,7 +150,7 @@ class UploadLimitTests(unittest.TestCase):
                 self.assertEqual(response.status, 200)
             before = self.snapshot()
             with self.assertRaises(urllib.error.HTTPError) as error:
-                urllib.request.urlopen(urllib.request.Request(base+'/admin/events/create', data=b'x'*257), timeout=5)
+                urllib.request.urlopen(urllib.request.Request(base+'/admin/posts/create', data=b'x'*257), timeout=5)
             self.assertEqual(error.exception.code, 413)
             error.exception.close()
             self.assertEqual(self.snapshot(), before)

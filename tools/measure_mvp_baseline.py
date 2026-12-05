@@ -195,10 +195,10 @@ def prepare_dataset(client, base, root, password, deadline, report):
             source_bytes = stream.tell()
             stream.seek(0)
             data["event_image"] = (stream, "baseline.png")
-        unused, sample = post_form(client, base, "/admin/events/create", deadline, report, data)
+        unused, sample = post_form(client, base, "/admin/posts/create", deadline, report, data)
         if source_bytes is not None:
             report["uploads"].append({**sample, "dimensions": list(size), "source_bytes": source_bytes})
-        post_form(client, base, f"/admin/events/{index + 1}/tags", deadline, report,
+        post_form(client, base, f"/admin/posts/{index + 1}/tags", deadline, report,
                   {"tag_ids": [str((index + offset) % 20 + 1) for offset in range(3)]})
     events = json.loads(checked(client, base, "/api/events", deadline, report)[0])["events"]
     tags = json.loads(checked(client, base, "/api/tags", deadline, report)[0])["tags"]
