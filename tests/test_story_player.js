@@ -25,14 +25,22 @@ function harness(screen) {
             this.handlers = {};
             this.classList = { add() {}, remove() {}, toggle() {} };
         }
-        appendChild(el) { this.children.push(el); }
+        appendChild(el) { this.children.push(el); el.parent = this; }
         get textContent() { return this.text || ""; }
         set textContent(value) { this.text = value; this.children = []; }
         set innerHTML(value) { this.textContent = value; }
         addEventListener(name, callback) { this.handlers[name] = callback; }
         setAttribute() {}
         removeAttribute(name) { this[name] = ""; }
-        getBoundingClientRect() { return {}; }
+        getBoundingClientRect() {
+            if (this.className === "story-progress-fill") {
+                let ancestor = this.parent;
+                while (ancestor && !ancestor.attached) ancestor = ancestor.parent;
+                assert.ok(ancestor, "The progress bar must be on the page before its initial layout");
+                assert.equal(this.style.transform, "scaleX(0)");
+            }
+            return {};
+        }
         click() { if (!this.disabled) this.handlers.click(); }
     }
 
@@ -72,7 +80,11 @@ function harness(screen) {
         document: {
             querySelector(selector) {
                 if (selector === "[data-tv-fullscreen]") return null;
-                if (!elements.has(selector)) elements.set(selector, new Element());
+                if (!elements.has(selector)) {
+                    const element = new Element();
+                    element.attached = true;
+                    elements.set(selector, element);
+                }
                 return elements.get(selector);
             },
             querySelectorAll: () => [],

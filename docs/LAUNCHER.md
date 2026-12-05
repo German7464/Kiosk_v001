@@ -31,6 +31,8 @@ Stop cancels the pending countdown and closes the child's control pipe. The chil
 
 The browser launch checks the process associated with the dedicated Chromium profile and waits up to 40 seconds for an uncloaked window that covers its monitor. Looking up the profile also handles Chrome or Edge forwarding the command from the starting process to another browser process. When the selected browser is missing or fails the fullscreen check, the launcher offers Settings and keeps the selected preference available to change. The server remains available. [Chromium process lookup](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/win/chrome_process_finder.cc) · [Microsoft Edge kiosk mode](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-configure-kiosk-mode)
 
+The launcher opens the browser with `--kiosk`. The fullscreen button on `/kiosk` uses the browser's page Fullscreen API. After the admin password is accepted, the page exits its own fullscreen session and returns to the browser's previous window state. In a launcher-opened kiosk window, that state is still fullscreen. In a regular browser window, it is the windowed state. Closing the launcher-opened Chrome window with **Alt+F4** leaves the Kiosk server running. [Fullscreen API](https://developer.mozilla.org/en-US/docs/Web/API/Document/exitFullscreen)
+
 Administrator operations run locally against the existing database. Both entries are masked. The password stays out of command arguments, diagnostics and the HTTP interface. Reset changes the existing credential token used to validate old admin sessions.
 
 ## Local diagnostic journal

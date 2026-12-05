@@ -145,6 +145,7 @@ function renderEvent() {
 
     const eventBody = document.createElement("div");
     eventBody.className = "event-card-body";
+    eventCard.appendChild(eventBody);
 
     if (playlist) {
         eventBody.classList.add("event-card-body--story");
@@ -166,7 +167,6 @@ function renderEvent() {
     const elements = text.map(([tag, className, value]) => createTextElement(tag, className, value));
     elements.forEach((element) => eventBody.appendChild(element));
     if (playlist) storyText = elements;
-    eventCard.appendChild(eventBody);
 }
 
 function eventHasTag(event, tagId) {
