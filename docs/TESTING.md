@@ -25,6 +25,7 @@ For a focused run, give unittest qualified test names. In a Git checkout, apply 
 | File, image, form and request limits | `tests.test_upload_limits` |
 | Feed gestures, timer, filters, pause and playback information | `test_story_player.js`, [feed walkthrough](#feed-playback-and-input) |
 | Slideshow changes, hiding posts and empty-state recovery | `test_tv_updates.js` |
+| TV caption timing, resize, both completion orders and blocked story audio | `test_story_player.js`, [TV walkthrough](#tv-photos-and-caption-playback) |
 | Benchmark reporting and cleanup | `tests.test_baseline_measurement` |
 
 ## Isolated data
@@ -52,3 +53,11 @@ Report what each check established. Flask route results describe HTTP and applic
 3. Use the wheel or a vertical trackpad gesture for posts and a horizontal trackpad gesture for photos. Keep scrolling through a gesture's momentum and check that it advances once. Verify arrows and Tab, then focus the feed and toggle pause and resume with Space. Test controls and long-caption scrolling separately.
 4. Open **Information** on photo two, compare the ID, image and playback times to the active media, wait more than five seconds and copy the details. Confirm the snapshot is stable, then close and compare the resumed positions. Repeat with an ordinary post, a silent story and muted audio.
 5. Repeat touch and Information in both phone orientations. Record hardware input, injected browser input, browser audio state and audible playback separately. On a TV client verify that the story reaches its next photo and post on schedule.
+
+### TV photos and caption playback
+
+1. Publish a wide photo with a short caption, a portrait photo without a caption, and a three-photo story with MP3 and a 100-word caption in several paragraphs. Also try a long URL and a story with a missing middle image. Keep the test data isolated.
+2. Open `/tv`. At Full HD, 4K, laptop, tablet and phone sizes, confirm that the photo fits, the fill stays within the photo area, and the caption, version and fullscreen button stay visible. A caption-free photo uses the full grid.
+3. Use a timer and capture the beginning, a point during scrolling, and the final held lines of the 100-word post. Check the same image, caption and header bounds at each phase. Expect about 51 seconds. The final photo holds after the story ends. Repeat with a short caption and confirm the last photo gets its full interval.
+4. While the text is moving, resize or enter fullscreen. On a USB-connected Samsung, use the [ADB lab procedure](LAB.md#samsung-по-usb-через-adb) and check both orientations. Confirm the same post and slide stay active, and that reading continues near the same place. Publish a change to another post and verify that the current caption and audio continue.
+5. In a clean Chrome profile, confirm that rejected autoplay leaves a silent TV story which advances. With playback allowed, check audio progress and the absence of sound controls. On the Xiaomi, separately check audibility, remote volume, scroll smoothness, and text legibility from the usual viewing distance. On `/kiosk/feed`, verify the speaker is still available.

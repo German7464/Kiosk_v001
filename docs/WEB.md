@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `/kiosk` | [kiosk_home.html](../kiosk/templates/kiosk_home.html), [kiosk_home.js](../kiosk/static/js/kiosk_home.js), [kiosk_controls.js](../kiosk/static/js/kiosk_controls.js) | Branding, post feed link and password-protected fullscreen exit. |
 | `/kiosk/feed` | `kiosk_feed` in [app.py](../kiosk/app.py), [kiosk_events.html](../kiosk/templates/kiosk_events.html), [kiosk_events.js](../kiosk/static/js/kiosk_events.js) | Full-frame feed with touch, mouse, wheel and keyboard input, hold-to-pause, tag search and a playback information dialog. The former `/kiosk/events` URL returns 404. |
-| `/tv` | [tv.html](../kiosk/templates/tv.html), [tv.js](../kiosk/static/js/tv.js) | Wide image and text layout, timed playback and TV fullscreen. The set and order come from the same unfiltered snapshot as the kiosk. |
+| `/tv` | [tv.html](../kiosk/templates/tv.html), [tv.css](../kiosk/static/css/tv.css), [tv.js](../kiosk/static/js/tv.js) | Adaptive photo and caption areas, timed reading and TV fullscreen. The set and order come from the same unfiltered snapshot as the kiosk. |
 | `/preview` | [preview.html](../kiosk/templates/preview.html), [preview.js](../kiosk/static/js/preview.js) | Display links and version. |
 | `/admin/events` and editor | [admin_events.html](../kiosk/templates/admin_events.html), [admin_event_form.html](../kiosk/templates/admin_event_form.html), [admin_event_preview.js](../kiosk/static/js/admin_event_preview.js) | Post editing and visual previews for kiosk and TV, including story playback. |
 
@@ -41,6 +41,16 @@ The local [Fluent SVGs and MIT license](../kiosk/static/img/fluent/LICENSE.txt) 
 ## Fitted photos and blur fill
 
 [createPhotoFrame](../kiosk/static/js/photo_frame.js) is shared by ordinary photos and story slides. Kiosk and TV fit the foreground inside the available space. When the aspect ratios differ, a thumbnail paints a darkened, blurred canvas with a longest edge of 160 pixels. A missing thumbnail falls back to the loaded foreground. A failed foreground uses the neutral placeholder and discards the old fill. A matching aspect ratio skips the canvas. Canvas work is limited to the visible photo and the two kiosk neighbor previews. The story prefetches at most the next frame. Add `?fill=soft` to either display URL to use a 20-pixel color backdrop with interpolation on lower-powered devices. Browsers without canvas filters use this path automatically. [CSS object-fit](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/object-fit)
+
+## TV playback and captions
+
+The TV uses a viewport-sized grid. Branding, the content version, and fullscreen share the header. The photo and caption sit side by side in landscape and stack in square or portrait windows. With an empty caption the photo uses the full content area. Both content tracks have bounded sizes, and the reading window clips the moving text. Short captions are centered vertically and stay still. Paragraph breaks and long unbroken words wrap within the text track.
+
+[playTvCaption](../kiosk/static/js/tv_caption.js) measures the overflow after wrapping. The first lines hold for two seconds, then the text moves once at a duration of 60 seconds per 130 words. The fully visible last lines hold for at least three seconds. A 100-word caption takes approximately 51 seconds. Resize, orientation, and fullscreen changes remeasure the overflow at the current reading progress. [Android TV layout guidance](https://developer.android.com/training/tv/playback/compose/layouts) · [Roll timing](https://helpx.adobe.com/premiere/desktop/add-text-images/insert-images-and-graphics/create-credit-rolls.html)
+
+[advanceTvWhenReady](../kiosk/static/js/tv.js) waits for both clocks. A regular photo uses the configured TV interval, or ten seconds by default. A story displays each frame for five seconds and holds the last frame if the caption needs more time. The finished caption holds its last lines while any story frames remain. The kiosk's reading limits in [post_timing.js](../kiosk/static/js/post_timing.js) apply to the feed. A snapshot that updates another post preserves the active photo, caption progress, and audio. Changes to the current text restart its reading timer, and changes to the current media restart its media timer.
+
+The TV attempts MP3 playback when a story opens. The TV has no audio button, and its volume uses the device controls. Browser autoplay rejection leaves the story silent and both clocks running. When playback is allowed, the track loops until the TV leaves the post. The kiosk speaker still supports a gesture-based retry. [Chrome autoplay policy](https://developer.chrome.com/blog/autoplay) · [TV walkthrough](TESTING.md#tv-photos-and-caption-playback)
 
 ## From save to display
 

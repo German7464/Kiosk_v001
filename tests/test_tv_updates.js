@@ -23,7 +23,7 @@ async function display(initialEvents, offline = false) {
     ]));
     elements[".tv-screen"] = {
         classList: classes(),
-        dataset: { slideDuration: "10000", versionPollInterval: "10000", updateDelayMax: "0", versionLabel: "Version", versionUnavailable: "Unavailable", imageArea: "Image area" },
+        dataset: { slideDuration: "11000", versionPollInterval: "10000", updateDelayMax: "0", versionLabel: "Version", versionUnavailable: "Unavailable", imageArea: "Image area" },
     };
     const context = vm.createContext({
         document: { querySelector: selector => elements[selector] || null, addEventListener() {} },
@@ -31,6 +31,11 @@ async function display(initialEvents, offline = false) {
             return { show({ url }) { container.displayedUrl = url; }, destroy() { container.displayedUrl = null; } };
         },
         createDisplayDiagnostics: () => ({ update() {}, clear() {}, failure() {} }),
+        playTvCaption(_window, _text, finished) {
+            const id = ++timerId;
+            timers.set(id, { callback: finished, delay: 2000 });
+            return () => timers.delete(id);
+        },
         window: {
             addEventListener() {},
             setInterval() {},
@@ -68,7 +73,6 @@ async function display(initialEvents, offline = false) {
         vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js", script), "utf8"), context);
     }
     await settle();
-    await advance(220);
     return {
         elements,
         timers,
@@ -77,16 +81,15 @@ async function display(initialEvents, offline = false) {
             events = nextEvents;
             version = nextVersion;
             await advance(10000);
-            await advance(220);
         },
         advertise(value) { advertisedVersion = value; },
         setOffline(value) { offline = value; },
         setStalled(value) { stalled = value; },
         async nextSlide() {
-            const timer = [...timers.values()].find(value => value.delay > 10000);
+            await advance(2000);
+            const timer = [...timers.values()].find(value => value.delay === 11000);
             assert.ok(timer, "A slideshow timer must be scheduled");
             await advance(timer.delay);
-            await advance(220);
         },
     };
 }

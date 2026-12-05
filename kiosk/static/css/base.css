@@ -79,8 +79,7 @@ body::before {
 .placeholder,
 .admin-panel,
 .kiosk-home,
-.events-screen,
-.tv-screen {
+.events-screen {
     animation: screen-enter 360ms ease-out backwards;
 }
 
@@ -190,8 +189,7 @@ h1 {
 }
 
 .kiosk-home::before,
-.events-screen::before,
-.tv-screen::before {
+.events-screen::before {
     content: "";
     position: absolute;
     left: -10%;
@@ -215,8 +213,7 @@ h1 {
 
 .kiosk-brand,
 .kiosk-content,
-.events-screen > *,
-.tv-screen > * {
+.events-screen > * {
     position: relative;
     z-index: 1;
 }
@@ -667,73 +664,7 @@ h1 {
     font-size: 22px;
 }
 
-.tv-screen {
-    position: relative;
-    width: min(100%, 1320px);
-    min-height: min(800px, calc(100vh - 64px));
-    overflow: hidden;
-    padding: clamp(58px, 6vw, 76px) clamp(26px, 4vw, 52px) clamp(42px, 5vw, 64px);
-    border-radius: 8px;
-    color: #f8fbff;
-    background:
-        linear-gradient(135deg, rgba(32, 25, 84, 0.96), rgba(37, 99, 235, 0.88)),
-        repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 112px),
-        repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.06) 0 1px, transparent 1px 112px);
-    box-shadow: 0 28px 82px rgba(32, 25, 84, 0.26);
-}
-
-.tv-screen::before {
-    top: auto;
-    bottom: -30%;
-    background: linear-gradient(90deg, rgba(167, 139, 250, 0.2), rgba(14, 165, 233, 0.18));
-}
-
-.tv-version,
-.tv-system-name {
-    position: absolute;
-    z-index: 2;
-    max-width: min(420px, calc(100% - 56px));
-    padding: 9px 12px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 8px;
-    color: #eef4ff;
-    background: rgba(23, 32, 51, 0.36);
-    backdrop-filter: blur(6px);
-    font-size: 13px;
-    font-weight: 800;
-    line-height: 1.2;
-}
-
-.tv-version {
-    top: 22px;
-    right: 28px;
-}
-
-.tv-system-name {
-    left: 28px;
-    bottom: 18px;
-    color: rgba(238, 244, 255, 0.72);
-    font-size: 12px;
-}
-
-.tv-screen--empty {
-    display: grid;
-    align-content: center;
-    justify-items: center;
-}
-
-.tv-screen--empty .tv-card {
-    display: none;
-}
-
-.tv-screen--empty .tv-empty-state {
-    width: min(100%, 900px);
-    min-height: auto;
-    margin: 0;
-}
-
-.kiosk-fullscreen-button,
-.tv-fullscreen-button {
+.kiosk-fullscreen-button {
     position: absolute;
     right: 18px;
     bottom: 18px;
@@ -758,16 +689,13 @@ h1 {
 }
 
 .kiosk-fullscreen-button:hover,
-.kiosk-fullscreen-button:focus-visible,
-.tv-fullscreen-button:hover,
-.tv-fullscreen-button:focus-visible {
+.kiosk-fullscreen-button:focus-visible {
     color: #ffffff;
     background: rgba(15, 23, 42, 0.48);
     opacity: 0.88;
 }
 
-.kiosk-fullscreen-button[hidden],
-.tv-fullscreen-button[hidden] {
+.kiosk-fullscreen-button[hidden] {
     display: none;
 }
 
@@ -883,43 +811,6 @@ h1 {
 
 .kiosk-unlock-modal .form-error {
     margin: 14px 0 0;
-}
-
-.tv-card {
-    min-height: calc(min(800px, 100vh - 64px) - 104px);
-    display: grid;
-    grid-template-columns: minmax(420px, 1.08fr) minmax(420px, 0.92fr);
-    gap: clamp(28px, 3.2vw, 46px);
-    align-items: stretch;
-    opacity: 0;
-    transform: translateX(18px);
-    transition: opacity 420ms ease, transform 420ms ease;
-}
-
-.tv-card.is-visible {
-    opacity: 1;
-    transform: translateX(0);
-}
-
-.tv-image-area {
-    display: grid;
-    place-items: center;
-    min-height: 540px;
-    overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 8px;
-    background:
-        linear-gradient(135deg, rgba(109, 93, 252, 0.42), rgba(14, 165, 233, 0.34)),
-        #202b4a;
-    background-position: center;
-    background-size: cover;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 26px 62px rgba(0, 0, 0, 0.18);
-}
-
-.tv-image-area > span:not(.story-position) {
-    color: rgba(248, 250, 252, 0.78);
-    font-size: clamp(30px, 3vw, 46px);
-    font-weight: 800;
 }
 
 .story-player {
@@ -1039,84 +930,6 @@ h1 {
         grid-row: span 4;
         max-height: min(54vh, 520px);
     }
-}
-
-.tv-card-content {
-    display: grid;
-    align-content: center;
-    gap: clamp(16px, 2vw, 24px);
-    min-width: 0;
-    padding: clamp(24px, 3vw, 42px);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 8px;
-    background: rgba(15, 23, 42, 0.58);
-    box-shadow: 0 26px 62px rgba(0, 0, 0, 0.2);
-    backdrop-filter: blur(6px);
-}
-
-.tv-card-content h1,
-.tv-empty-state h1 {
-    margin: 0;
-    font-size: clamp(42px, 5vw, 78px);
-    line-height: 1.06;
-    color: #ffffff;
-}
-
-.tv-date,
-.tv-place,
-.tv-description,
-.tv-empty-state p {
-    margin: 0;
-    line-height: 1.35;
-}
-
-.tv-date {
-    color: #c4b5fd;
-    font-size: clamp(22px, 2.2vw, 31px);
-    font-weight: 800;
-}
-
-.tv-place {
-    color: #bae6fd;
-    font-size: clamp(22px, 2.1vw, 30px);
-    font-weight: 800;
-}
-
-.tv-description,
-.tv-empty-state p {
-    color: #e6edff;
-    font-size: clamp(21px, 2vw, 29px);
-}
-
-.tv-empty-state {
-    min-height: calc(min(800px, 100vh - 64px) - 104px);
-    display: grid;
-    align-content: center;
-    gap: 26px;
-    max-width: 900px;
-    padding: clamp(24px, 3vw, 42px);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 8px;
-    background: rgba(15, 23, 42, 0.5);
-    backdrop-filter: blur(6px);
-}
-
-.tv-empty-state[hidden] {
-    display: none;
-}
-
-@media (min-width: 1280px) {
-    .tv-card {
-        grid-template-columns: minmax(520px, 1.1fr) minmax(420px, 0.9fr);
-    }
-}
-
-.tv-card-content h1,
-.tv-date,
-.tv-place,
-.tv-description {
-    overflow-wrap: break-word;
-    word-break: normal;
 }
 
 .admin-panel {
@@ -1896,24 +1709,6 @@ h1 {
         width: 100%;
     }
 
-    .tv-card {
-        grid-template-columns: 1fr;
-    }
-
-    .tv-image-area {
-        min-height: 320px;
-    }
-
-    .tv-system-name,
-    .tv-version {
-        position: relative;
-        top: auto;
-        left: auto;
-        right: auto;
-        display: inline-flex;
-        width: fit-content;
-        margin-bottom: 12px;
-    }
 }
 
 @media (max-width: 720px) {
@@ -2012,8 +1807,7 @@ textarea {
 .placeholder,
 .admin-panel,
 .kiosk-home,
-.events-screen,
-.tv-screen {
+.events-screen {
     width: min(100%, var(--screen-max, 1280px));
     max-width: calc(100vw - clamp(28px, 5.6vw, 64px));
 }
@@ -2168,43 +1962,6 @@ textarea {
     max-width: 100%;
 }
 
-.tv-screen {
-    --screen-max: 1360px;
-    min-height: min(840px, calc(100vh - clamp(28px, 5.6vw, 64px)));
-}
-
-.tv-card {
-    min-height: calc(min(840px, 100vh - clamp(28px, 5.6vw, 64px)) - 110px);
-    grid-template-columns: minmax(320px, 1.08fr) minmax(320px, 0.92fr);
-}
-
-.tv-image-area {
-    min-height: clamp(300px, 48vh, 560px);
-    aspect-ratio: 4 / 3;
-}
-
-.tv-image-area.story-player {
-    width: 100%;
-    min-width: 0;
-    aspect-ratio: auto;
-}
-
-.tv-card-content {
-    min-width: 0;
-}
-
-.tv-card-content h1,
-.tv-empty-state h1 {
-    font-size: clamp(42px, 5vw, 78px);
-}
-
-.tv-date,
-.tv-place,
-.tv-description,
-.tv-empty-state p {
-    font-size: clamp(21px, 2vw, 30px);
-}
-
 .admin-panel {
     --screen-max: 680px;
     align-self: start;
@@ -2293,18 +2050,6 @@ textarea {
     }
 }
 
-@media (max-width: 1100px) {
-    .tv-card {
-        grid-template-columns: 1fr;
-        gap: 28px;
-    }
-
-    .tv-card-content h1,
-    .tv-empty-state h1 {
-        font-size: clamp(38px, 6vw, 64px);
-    }
-}
-
 @media (max-width: 920px) {
     .events-header,
     .events-toolbar {
@@ -2347,20 +2092,17 @@ textarea {
     .placeholder,
     .admin-panel,
     .kiosk-home,
-    .events-screen,
-    .tv-screen {
+    .events-screen {
         max-width: calc(100vw - 28px);
     }
 
     .kiosk-home,
-    .events-screen,
-    .tv-screen {
+    .events-screen {
         min-height: calc(100vh - 28px);
     }
 
     .kiosk-home,
     .events-screen,
-    .tv-screen,
     .placeholder,
     .admin-panel,
     .tags-modal-panel {
@@ -2424,19 +2166,6 @@ textarea {
         width: 100%;
     }
 
-    .tv-system-name,
-    .tv-version {
-        max-width: 100%;
-    }
-
-    .tv-card {
-        min-height: auto;
-    }
-
-    .tv-image-area {
-        min-height: clamp(240px, 42vh, 360px);
-    }
-
     .admin-inline-form,
     .admin-actions,
     .admin-row-actions {
@@ -2477,15 +2206,13 @@ textarea {
     .placeholder,
     .admin-panel,
     .kiosk-home,
-    .events-screen,
-    .tv-screen {
+    .events-screen {
         max-width: calc(100vw - 20px);
         border-radius: 8px;
     }
 
     .kiosk-home,
     .events-screen,
-    .tv-screen,
     .placeholder,
     .admin-panel,
     .tags-modal-panel {
@@ -2511,10 +2238,6 @@ textarea {
         min-height: 64px;
     }
 
-    .tv-card-content h1,
-    .tv-empty-state h1 {
-        font-size: clamp(36px, 12vw, 54px);
-    }
 }
 
 .admin-events-panel {

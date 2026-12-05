@@ -68,6 +68,7 @@ function harness(screen) {
         }
         get clientHeight() { return 100; }
         get clientWidth() { return 200; }
+        get offsetHeight() { return this.measuredHeight ?? 50; }
         getContext() { return { filter: "none", fillRect() {}, drawImage() {} }; }
         get textContent() { return this.text || ""; }
         set textContent(value) { this.text = value; this.children = []; }
@@ -165,6 +166,11 @@ function harness(screen) {
                 return id;
             },
             clearTimeout(id) { timers.delete(id); },
+            requestAnimationFrame(callback) {
+                return this.setTimeout(() => callback(time), 16);
+            },
+            cancelAnimationFrame(id) { timers.delete(id); },
+            removeEventListener() {},
             setInterval(callback, delay) {
                 timers.set(++id, { time: time + delay, callback, interval: delay });
                 return id;
@@ -195,7 +201,7 @@ function harness(screen) {
         },
         watchDisplay(_labels, handler) { display = handler; },
     });
-    const screenScripts = screen === "tv" ? ["tv.js"] : ["feed_information.js", "kiosk_events.js"];
+    const screenScripts = screen === "tv" ? ["tv_caption.js", "tv.js"] : ["feed_information.js", "kiosk_events.js"];
     for (const script of ["photo_frame.js", "story_player.js", "post_timing.js", ...screenScripts]) {
         vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js", script), "utf8"), ctx);
     }
@@ -495,7 +501,8 @@ async function testStories() {
     const tv = harness("tv");
     tv.allowAudio();
     tv.apply([story, regular]);
-    tv.advance(220);
+    assert.equal(tv.find("story-sound"), null);
+    assert.equal(tv.audio[0].paused, false);
     tv.advance(5000);
     assert.equal(tv.find("story-position").textContent, "2 / 3");
     assert.equal(tv.find("story-placeholder").hidden, false);
@@ -503,18 +510,17 @@ async function testStories() {
     tv.advance(5000);
     assert.equal(tv.find("story-position").textContent, "3 / 3");
     assert.equal(tv.audio[0].attempts, 1);
-    tv.advance(5220);
+    tv.advance(5000);
     assert.equal(tv.elements.get("[data-tv-description]").textContent, "New post text");
     assert.equal(tv.audio[0].src, "");
 
     const single = harness("tv");
     single.allowAudio();
     single.apply([story]);
-    single.advance(15220);
+    single.advance(15000);
     assert.equal(single.find("story-position").textContent, "1 / 3");
     assert.equal(single.audio[0].attempts, 1);
     single.apply([{ ...story, story_slides: [story.story_slides[2]], story_audio: "" }]);
-    single.advance(220);
     assert.equal(single.audio[0].paused, true);
     assert.equal(single.find("story-position").textContent, "1 / 1");
     assert.equal(progress(single).length, 1);
@@ -524,4 +530,54 @@ async function testStories() {
     console.log("Story timers, image errors, manual controls, live updates, TV rotation and audio lifecycle passed.");
 }
 
-testStories().then(testFeedInputsAndInformation).catch(error => { console.error(error); process.exitCode = 1; });
+async function testTvReading() {
+    const tv = harness("tv");
+    const caption = tv.read("[data-tv-description]");
+    const longText = Array(100).fill("Words").join(" ");
+    const longStory = { ...story, short_description: longText };
+    caption.measuredHeight = 500;
+    tv.apply([longStory, regular]);
+    await Promise.resolve();
+    assert.equal(tv.audio[0].paused, true);
+    assert.equal(tv.find("story-sound"), null);
+    tv.advance(1999);
+    assert.equal(caption.style.transform, "translateY(0px)");
+    tv.advance(13001);
+    assert.equal(tv.view().slide, 3);
+    assert.notEqual(caption.style.transform, "translateY(0px)");
+    const inProgress = caption.style.transform;
+    tv.apply([longStory, { ...regular, short_description: "Updated" }]);
+    assert.equal(caption.style.transform, inProgress);
+    assert.equal(tv.view().slide, 3);
+    caption.measuredHeight = 900;
+    tv.windowEvents.get("resize")();
+    const offset = (value) => Number.parseFloat(value.slice(11));
+    assert.equal(offset(caption.style.transform), 2 * offset(inProgress));
+    tv.advance(33170);
+    assert.equal(caption.style.transform, "translateY(-800px)");
+    assert.equal(tv.view().post, 1);
+    tv.advance(2980);
+    assert.equal(tv.view().post, 1);
+    tv.advance(20);
+    assert.equal(tv.view().post, 2);
+    assert.equal(caption.textContent, "Updated");
+
+    const noText = harness("tv");
+    noText.apply([{ ...regular, short_description: "   " }, story]);
+    assert.equal(noText.read("[data-tv-copy]").hidden, true);
+    noText.advance(9999);
+    assert.equal(noText.view().post, 2);
+    noText.advance(1);
+    assert.equal(noText.view().post, 1);
+    noText.advance(6000);
+    assert.equal(noText.view().slide, 2);
+    assert.equal(noText.read("[data-tv-description]").style.transform, "translateY(0px)");
+    noText.advance(9000);
+    assert.equal(noText.view().post, 2);
+    console.log("TV caption holds, overflow, resizing, blocked autoplay and both completion orders passed.");
+}
+
+testStories().then(testFeedInputsAndInformation).then(testTvReading).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

@@ -3,6 +3,7 @@ const tvCard = document.querySelector("[data-tv-card]");
 const tvImage = document.querySelector("[data-tv-image]");
 const tvDescription = document.querySelector("[data-tv-description]");
 const tvCopy = document.querySelector("[data-tv-copy]");
+const tvReadingWindow = document.querySelector("[data-tv-reading-window]");
 const tvVersion = document.querySelector("[data-tv-version]");
 const tvEmptyState = document.querySelector("[data-tv-empty-state]");
 const tvFullscreenButton = document.querySelector("[data-tv-fullscreen]");
@@ -11,8 +12,8 @@ const labels = tvScreen.dataset;
 const tvDiagnostics = createDisplayDiagnostics("tv");
 
 let tvEvents = [];
-let tvEventIndex = 0;
-let transitionTimer = null;
+let tvPlayback = null;
+let tvResumeId;
 let slideTimer = null;
 let tvStory = null;
 let tvCover = null;
@@ -100,138 +101,126 @@ function setupTvFullscreenButton() {
     updateFullscreenButtonState();
 }
 
-function setTvEmptyMode(isEmpty) {
-    tvScreen.classList.toggle("tv-screen--empty", isEmpty);
-}
-
-function scheduleNextTvEvent(event) {
-    window.clearTimeout(slideTimer);
-
-    if (tvEvents.length < 2) {
-        return;
-    }
-
-    slideTimer = window.setTimeout(showNextTvEvent, postReadingDuration(event, baseSlideDuration));
-}
-
 function stopTvMedia() {
+    window.clearTimeout(slideTimer);
     tvStory?.destroy();
     tvCover?.destroy();
     tvStory = tvCover = null;
     tvSlide = tvSlideCount = null;
 }
 
-function setTvText(event) {
-    const text = postText(event);
-    tvDescription.textContent = text;
-    tvCopy.hidden = !text;
+function stopTvPlayback() {
+    tvPlayback?.stopCaption?.();
+    tvPlayback = null;
+    stopTvMedia();
 }
 
-function updateTvContext(event) {
-    const position = tvEvents.findIndex((entry) => entry.id === event.id) + 1;
-    if (position) tvDiagnostics.update(event.id, position, tvEvents.length, tvSlide, tvSlideCount);
+function startTvCaption(playback) {
+    playback.stopCaption?.();
+    const text = playback.text;
+    tvDescription.textContent = text;
+    tvCopy.hidden = !text;
+    tvCard.classList.toggle("tv-card--photo-only", !text);
+    playback.captionDone = !text;
+    playback.stopCaption = text ? playTvCaption(tvReadingWindow, tvDescription, () => {
+        playback.captionDone = true;
+        advanceTvWhenReady(playback);
+    }) : null;
+}
+
+function updateTvContext(id) {
+    const position = tvEvents.findIndex((entry) => entry.id === id) + 1;
+    if (position) tvDiagnostics.update(id, position, tvEvents.length, tvSlide, tvSlideCount);
+}
+
+function startTvMedia(event, playlist, playback) {
+    stopTvMedia();
+
+    function finishMedia() {
+        playback.mediaDone = true;
+        advanceTvWhenReady(playback);
+    }
+
+    if (playlist) {
+        tvStory = mountStory(tvImage, playlist, labels, {
+            fill: true,
+            showSoundButton: false,
+            onSlide(index, count) {
+                tvSlide = index;
+                tvSlideCount = count;
+                updateTvContext(event.id);
+            },
+            onError: tvDiagnostics.failure,
+            onEnd: finishMedia,
+        });
+        return;
+    }
+    updateTvContext(event.id);
+    tvCover = createPhotoFrame(tvImage, labels.imageArea, {
+        fill: true, onError: () => tvDiagnostics.failure("image_failed"),
+    });
+    tvCover.show({ url: event.image_tv || event.image_kiosk, thumbnail: event.image_thumb });
+    slideTimer = window.setTimeout(finishMedia, baseSlideDuration || 10000);
 }
 
 function applyTvEvent(event) {
-    const playlist = event.story_slides && storyPlaylist(event, "tv");
-    if (tvStory && playlist && tvStory.key === playlist.key) {
-        setTvText(event);
-        updateTvContext(event);
-        return;
+    const playlist = storyPlaylist(event, "tv");
+    const mediaKey = playlist?.key || JSON.stringify([event.image_tv || event.image_kiosk, event.image_thumb]);
+    const text = postText(event).trim();
+    if (tvPlayback?.id !== event.id) {
+        stopTvPlayback();
+        tvPlayback = { id: event.id };
     }
-    stopTvMedia();
-    window.clearTimeout(slideTimer);
-    window.clearTimeout(transitionTimer);
-    tvCard.classList.remove("is-visible");
-
-    transitionTimer = window.setTimeout(() => {
-        setTvText(event);
-        if (playlist) {
-            tvStory = mountStory(tvImage, playlist, labels, {
-                fill: true,
-                onSlide(index, count) {
-                    tvSlide = index;
-                    tvSlideCount = count;
-                    updateTvContext(event);
-                },
-                onError: tvDiagnostics.failure,
-                onEnd() {
-                    if (tvEvents.length === 1) return true;
-                    showNextTvEvent();
-                    return false;
-                },
-            });
-        } else {
-            updateTvContext(event);
-            tvCover = createPhotoFrame(tvImage, labels.imageArea, { fill: true, onError: () => tvDiagnostics.failure("image_failed") });
-            tvCover.show({ url: event.image_tv || event.image_kiosk, thumbnail: event.image_thumb });
-            scheduleNextTvEvent(event);
-        }
-        tvCard.classList.add("is-visible");
-    }, 220);
+    const playback = tvPlayback;
+    if (playback.text !== text) {
+        playback.text = text;
+        startTvCaption(playback);
+    }
+    if (playback.mediaKey !== mediaKey) {
+        playback.mediaKey = mediaKey;
+        playback.mediaDone = false;
+        startTvMedia(event, playlist, playback);
+    }
+    updateTvContext(event.id);
+    advanceTvWhenReady(playback);
 }
 
-function showNextTvEvent() {
-    if (tvEvents.length === 0) {
-        stopTvMedia();
-        return;
+function advanceTvWhenReady(playback) {
+    if (tvPlayback !== playback || !playback.mediaDone || !playback.captionDone) return;
+    if (tvEvents.length > 1) {
+        const index = tvEvents.findIndex((event) => event.id === playback.id);
+        applyTvEvent(tvEvents[(index + 1) % tvEvents.length]);
+    } else if (tvStory) {
+        playback.mediaDone = false;
+        startTvCaption(playback);
+        tvStory.restartSlides();
     }
-
-    applyTvEvent(tvEvents[tvEventIndex]);
-    tvEventIndex = (tvEventIndex + 1) % tvEvents.length;
 }
 
 function applyTvData(data) {
-    const currentEvent = tvEvents[(tvEventIndex + tvEvents.length - 1) % tvEvents.length];
-    const wasRotating = tvEvents.length > 1;
     tvEvents = data.events;
     tvVersion.textContent = `${labels.versionLabel} ${data.content_version}`;
-    if (tvEvents.length < 2) window.clearTimeout(slideTimer);
+    tvCard.hidden = !tvEvents.length;
+    tvEmptyState.hidden = Boolean(tvEvents.length);
 
     if (tvEvents.length === 0) {
-        window.clearTimeout(transitionTimer);
-        stopTvMedia();
+        stopTvPlayback();
         tvDiagnostics.clear();
-        tvCard.hidden = true;
-        tvEmptyState.hidden = false;
-        setTvEmptyMode(true);
-        return;
-    }
-
-    tvCard.hidden = false;
-    tvEmptyState.hidden = true;
-    setTvEmptyMode(false);
-
-    const currentIndex = currentEvent ? tvEvents.findIndex((event) => event.id === currentEvent.id) : -1;
-    tvEventIndex = currentIndex >= 0 ? (currentIndex + 1) % tvEvents.length : 0;
-
-    if (currentIndex < 0) {
-        showNextTvEvent();
     } else {
-        const updated = tvEvents[currentIndex];
-        if (tvCover && currentEvent.image_tv === updated.image_tv && currentEvent.image_kiosk === updated.image_kiosk
-            && currentEvent.image_thumb === updated.image_thumb
-            && !storyPlaylist(updated, "tv") && tvCard.classList.contains("is-visible")) {
-            setTvText(updated);
-            updateTvContext(updated);
-            if (!wasRotating) scheduleNextTvEvent(updated);
-        } else {
-            applyTvEvent(updated);
-        }
+        applyTvEvent(tvEvents.find((event) => event.id === tvPlayback?.id) || tvEvents[0]);
     }
 }
 
 setupTvFullscreenButton();
 
 window.addEventListener("pagehide", () => {
-    window.clearTimeout(slideTimer);
-    window.clearTimeout(transitionTimer);
-    stopTvMedia();
+    tvResumeId = tvPlayback?.id;
+    stopTvPlayback();
     tvDiagnostics.clear();
 });
 window.addEventListener("pageshow", (event) => {
     if (event.persisted && tvEvents.length) {
-        applyTvEvent(tvEvents[(tvEventIndex + tvEvents.length - 1) % tvEvents.length]);
+        applyTvEvent(tvEvents.find((entry) => entry.id === tvResumeId) || tvEvents[0]);
     }
 });
 
@@ -244,7 +233,6 @@ watchDisplay(labels, {
         if (!tvEvents.length) {
             tvCard.hidden = true;
             tvEmptyState.hidden = false;
-            setTvEmptyMode(true);
         }
     },
 });

@@ -11,7 +11,8 @@ function storyPlaylist(event, screen) {
 }
 
 function mountStory(container, playlist, labels, {
-    onEnd, onSlide, onError, manual = false, showPosition = true, fill = false, externalSound, preparedFrame,
+    onEnd, onSlide, onError, manual = false, showPosition = true, showSoundButton = true,
+    fill = false, externalSound, preparedFrame,
 } = {}) {
     let index = 0;
     let timer = null;
@@ -58,7 +59,8 @@ function mountStory(container, playlist, labels, {
     }
 
     const audio = playlist.audio ? document.createElement("audio") : null;
-    const sound = audio && !externalSound ? button("story-sound", labels.storyEnableSound, toggleSound) : null;
+    const sound = audio && showSoundButton && !externalSound
+        ? button("story-sound", labels.storyEnableSound, toggleSound) : null;
     if (audio) {
         audio.loop = true;
         audio.preload = "metadata";
@@ -75,7 +77,7 @@ function mountStory(container, playlist, labels, {
                 sound.disabled = true;
                 sound.textContent = labels.storyAudioUnavailable;
             } else {
-                externalSound.onState(true);
+                externalSound?.onState(true);
             }
         });
         if (externalSound) setSound(externalSound.level, externalSound.muted, true);

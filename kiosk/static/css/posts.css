@@ -70,7 +70,6 @@
 .photo-frame > canvas { object-fit: cover; }
 .photo-frame > .story-placeholder { z-index: 2; }
 
-.tv-image-area { position: relative; }
 .post-feed .story-progress { inset: 9px var(--feed-inset) auto; height: 3px; }
 
 .post-feed-empty { text-align: center; padding: 1rem; }
@@ -490,4 +489,3 @@
 }
 .admin-event-preview__description,
 .admin-event-preview-modal__text p:last-child,
-.tv-description { white-space: pre-wrap; overflow-wrap: anywhere; }

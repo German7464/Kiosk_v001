@@ -1,5 +1,13 @@
 # Technical Specification Progress
 
+## Adaptive TV and caption playback - 2026-12-05
+
+- TZ sections 17 and 21. The TV uses a media-first split grid in landscape and separate rows in portrait. The caption scrolls inside its own clipped reading window. An empty caption frees the full content area for the image. [Implementation](WEB.md#tv-playback-and-captions) · [Verification](TESTING.md#tv-photos-and-caption-playback)
+- Chrome on Windows checked Full HD, 4K, 1366 × 768, two tablet orientations and a short 780 × 300 viewport. A 100-word, three-paragraph story held the final photo after 15 seconds and changed posts after 51.2 seconds. Geometry samples through the scroll confirmed stationary media and controls and disjoint photo and text areas. Short text, an empty caption, a wrapped link and a missing middle story image were also checked. The caption and slide continued after resizing. A fresh profile blocked MP3 autoplay and continued the slideshow. A separate profile with autoplay enabled confirmed MP3 playback and no TV sound button. The kiosk speaker remained available.
+- Samsung SM-A307FN used Chrome through a temporary USB reverse mapping. The 411 × 757 portrait and 813 × 331 landscape checks passed. Turning the phone or entering and leaving fullscreen retained the post, slide and reading progress. The original rotation settings were restored and temporary mappings removed.
+- All 74 Python tests, three Node scripts and compilation passed. The Windows GUI EXE launched its isolated worker. The package served `/tv`, `/kiosk/feed`, `/api/display`, and the TV stylesheet and caption script with HTTP 200. The installed package verified 1,106 program files and preserved all 53 database, configuration, session and upload files in the manifest. The installed server restarted and served the updated TV and feed. GUI EXE SHA-256 `C061A6682644C5B53E0784D61638035BD971A28C052288F1A3EAFF468647FDD8`.
+- Physical Xiaomi readability at viewing distance, scroll smoothness and audible MP3 playback remain pending. Chrome did not grant fullscreen in the automated Windows session; Android Chrome confirmed the same control entering and leaving fullscreen. Local layout comparisons, captions at three phases and browser evidence are under `build/tv-qa`.
+
 ## Feed inputs and playback information - 2026-12-05
 
 - TZ sections 17 and 19. The feed shares pointer gestures across mouse and touch, accepts wheel and trackpad axes, and keeps each input burst to one change. Hold or Space pauses story progress and playing audio. The gear's Information dialog freezes and copies the active post, image, timing and audio details. [Behavior](WEB.md#playback-pause-and-information) · [Verification](TESTING.md#feed-playback-and-input)

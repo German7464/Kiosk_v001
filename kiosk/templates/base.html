@@ -7,8 +7,9 @@
     <title>{% block title %}Kiosk_v001{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/posts.css') }}">
+    {% block styles %}{% endblock %}
 </head>
-<body>
+<body{% block body_attributes %}{% endblock %}>
     <main class="page">
         {% with messages = get_flashed_messages() %}
         {% if messages %}

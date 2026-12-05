@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-05 | TV layout and caption playback
+
+- Gave TV photos and captions separate, bounded areas with responsive tracks and a shared fullscreen and version header. A photo without a caption uses the full content area.
+- Added one-pass caption scrolling at 130 words per minute with stationary opening and closing lines. TV advances when both the media and caption have completed.
+- Removed the TV sound button. Story audio still plays when the browser permits, and the kiosk retains its speaker. [TV playback and captions](WEB.md#tv-playback-and-captions)
+
 ## 2026-12-05 | Feed playback controls
 
 - Added hold-to-pause and Space pause for slides, progress and playing MP3. Mouse dragging, wheel and trackpad gestures share the feed's navigation and prepared backgrounds.

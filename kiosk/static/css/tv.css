@@ -1,0 +1,164 @@
+.tv-page {
+    min-height: 0;
+    overflow: hidden;
+    background: #10171c;
+}
+
+.tv-page .page {
+    min-height: 0;
+    padding: 0;
+}
+
+.tv-screen {
+    --tv-inset-x: max(clamp(12px, 4vw, 160px), env(safe-area-inset-left), env(safe-area-inset-right));
+    --tv-inset-y: max(clamp(8px, 4vh, 85px), env(safe-area-inset-top), env(safe-area-inset-bottom));
+    --tv-gap: clamp(10px, 1.65vw, 66px);
+    --tv-radius: clamp(8px, 0.8vw, 32px);
+    --tv-line: #ffffff19;
+    --tv-muted: #b7c5c6;
+    position: fixed;
+    inset: 0;
+    height: 100vh;
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: clamp(8px, 1.8vh, 40px);
+    padding: var(--tv-inset-y) var(--tv-inset-x);
+    overflow: hidden;
+    color: #f6f7f1;
+    background: radial-gradient(ellipse at 38% 12%, #202c33, #10171c 70%);
+    font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+.tv-screen [hidden] { display: none; }
+
+.tv-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: clamp(8px, 1.3vw, 48px);
+    min-width: 0;
+}
+
+.tv-system-name {
+    overflow: hidden;
+    color: #f0f3ef;
+    font-size: clamp(15px, 1.55vw, 60px);
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tv-version {
+    color: var(--tv-muted);
+    font-size: clamp(12px, 0.9vw, 35px);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.tv-fullscreen-button {
+    display: grid;
+    width: clamp(44px, 3vw, 116px);
+    height: clamp(44px, 3vw, 116px);
+    place-items: center;
+    border: 1px solid var(--tv-line);
+    border-radius: var(--tv-radius);
+    color: inherit;
+    background: #ffffff0b;
+    font: inherit;
+    font-size: clamp(23px, 1.65vw, 64px);
+    line-height: 1;
+    cursor: pointer;
+}
+
+.tv-fullscreen-button:hover,
+.tv-fullscreen-button[aria-pressed="true"] { background: #ffffff22; }
+
+.tv-fullscreen-button:focus-visible {
+    outline: 2px solid #d3ef9e;
+    outline-offset: 3px;
+}
+
+.tv-card {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1.55fr) minmax(0, 1fr);
+    gap: var(--tv-gap);
+    min-height: 0;
+    min-width: 0;
+}
+
+.tv-card.tv-card--photo-only { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+
+.tv-image-area,
+.tv-card-content {
+    position: relative;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--tv-line);
+    border-radius: var(--tv-radius);
+    background: #1c272d;
+}
+
+.tv-image-area {
+    display: grid;
+    place-items: center;
+    color: var(--tv-muted);
+}
+
+.tv-image-area .story-progress { inset: clamp(8px, 0.7vw, 27px) clamp(10px, 1vw, 38px) auto; }
+
+.tv-card-content {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    contain: layout paint;
+    padding: clamp(14px, 2.3vw, 90px);
+    background: #212d33;
+}
+
+.tv-reading-window {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.tv-description {
+    flex: none;
+    margin: auto 0;
+    font-size: clamp(19px, 2.24vw, 86px);
+    font-weight: 550;
+    line-height: 1.38;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.tv-empty-state {
+    display: grid;
+    min-height: 0;
+    place-content: center;
+    gap: .75em;
+    overflow: auto;
+    padding: var(--tv-gap);
+    text-align: center;
+}
+
+.tv-empty-state h1,
+.tv-empty-state p { margin: 0; }
+.tv-empty-state h1 { font-size: clamp(24px, 3vw, 110px); }
+.tv-empty-state p { color: var(--tv-muted); }
+
+@media (max-aspect-ratio: 1 / 1) {
+    .tv-card { grid-template: minmax(0, 1.4fr) minmax(0, 1fr) / minmax(0, 1fr); }
+    .tv-description { font-size: clamp(19px, 3.35vw, 42px); }
+}
+
+@media (max-height: 420px) and (orientation: landscape) {
+    .tv-screen {
+        --tv-inset-x: max(12px, 3vw, env(safe-area-inset-left), env(safe-area-inset-right));
+        --tv-inset-y: max(6px, 2vh, env(safe-area-inset-top), env(safe-area-inset-bottom));
+    }
+
+    .tv-card-content { padding: clamp(10px, 3vh, 18px); }
+    .tv-description { font-size: clamp(16px, 5.2vh, 24px); }
+}
