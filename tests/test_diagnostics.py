@@ -15,8 +15,8 @@ from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from kiosk.app import create_app
-from kiosk.core.credentials import local_admin_status, save_admin_password
-from kiosk.core.diagnostic_review import clean_filters, export_zip, overview
+from kiosk.core.credentials import local_admin_status, save_admin_password, validate_password
+from kiosk.core.diagnostic_review import clean_filters, export_zip, filter_rows, overview
 from kiosk.core.diagnostics import BUILD_VERSION, DiagnosticJournal, open_log, utc_timestamp
 from kiosk.launcher.service import ServerProcess, WORKER_TOKEN
 from kiosk.launcher.settings import Settings
@@ -98,6 +98,13 @@ class DiagnosticTests(unittest.TestCase):
         recovery = reports[("display_connection_lost", devices[0])]
         self.assertTrue(recovery["recovered"])
         self.assertTrue(any(event["event"] == "display_update_failed" for event in recovery["cases"][0]["related"]))
+        selected = clean_filters({
+            "start": original_time[:10], "end": original_time[:10], "query": "слайд 2",
+            "component": "tv", "device": devices[0], "event": "display_image_failed",
+        })
+        self.assertEqual(filter_rows(data, "reports", selected), [group])
+        selected["start"] = (datetime.fromisoformat(original_time) + timedelta(days=1)).date().isoformat()
+        self.assertEqual(filter_rows(data, "reports", selected), [])
 
     def test_reports_survive_rotation_respect_ttl_and_bound_capacity(self):
         directory = self.directory / "logs"
@@ -213,6 +220,23 @@ class DiagnosticTests(unittest.TestCase):
             self.assertTrue(summary["issues"])
             self.assertTrue(summary["search_applied"])
             self.assertNotIn(b"fixture-secret", archive.read("summary.json"))
+
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_background_exception_keeps_only_sanitized_location(self):
+        from kiosk.launcher.window import Launcher
+
+        launcher = Launcher.__new__(Launcher)
+        launcher.notices = queue.Queue()
+        launcher.background(lambda: validate_password("short"), Mock(), Mock())
+        notice, _, error = launcher.notices.get(timeout=5)
+        self.assertEqual(notice, "callback")
+        self.assertIsNone(error.__traceback__)
+        journal = DiagnosticJournal(self.directory / "logs", "launcher")
+        self.addCleanup(journal.close)
+        journal.record("ui_callback_failed", "invalid", error=error)
+        report, = overview(journal.directory)["reports"]
+        self.assertRegex(report["latest"]["location"], r"^kiosk/core/credentials\.py:[0-9]+$")
+        self.assertEqual(report["latest"]["kind"], "ValueError")
 
     def test_display_state_and_failure_context_are_bounded_and_copied(self):
         with tempfile.TemporaryDirectory() as temporary:

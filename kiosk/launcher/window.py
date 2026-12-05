@@ -11,7 +11,7 @@ from tkinter import ttk
 from kiosk.config import Config
 from kiosk.core.native_display import chrome_exit_token
 from kiosk.core.security import load_session_key
-from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
+from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason, exception_details
 from kiosk.launcher.browser import BrowserLaunchError, KioskBrowser
 from kiosk.launcher.diagnostic_panel import DiagnosticPanel
 from kiosk.launcher.panels import AccessPanel, SettingsPanel
@@ -475,6 +475,7 @@ class Launcher:
             try:
                 result = function()
             except Exception as error:
+                error._kiosk_diagnostic_details = exception_details(error)
                 error = error.with_traceback(None)
                 self.notices.put(("callback", failure, error))
             else:

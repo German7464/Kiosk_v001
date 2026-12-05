@@ -112,6 +112,9 @@ def matches(pattern, value):
 def exception_details(error):
     if error is None:
         return {}
+    saved = getattr(error, "_kiosk_diagnostic_details", None)
+    if isinstance(saved, dict) and isinstance(saved.get("kind"), str) and saved["kind"] in KINDS:
+        return {"kind": saved["kind"], **({"location": saved["location"]} if matches(LOCATION, saved.get("location")) else {})}
     kind = type(error).__name__
     fields = {"kind": "SQLiteError" if isinstance(error, sqlite3.Error) else kind if kind in KINDS else "Exception"}
     trace = error.__traceback__
