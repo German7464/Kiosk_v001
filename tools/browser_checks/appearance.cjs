@@ -64,8 +64,8 @@ async function observeAudio(tab) {
     return tab.run(`window.testAudio[0] && ({
         instances: window.testAudio.length, pauses: window.testPauses,
         position: window.testAudio[0].currentTime, paused: window.testAudio[0].paused,
-        frame: document.querySelector('.story-position')?.textContent || (typeof slide === "number" ? slide + 1 : null),
-        photo: document.querySelector('.story-frame img')?.src,
+        frame: document.querySelector('.story-position')?.textContent || (typeof slide === "number" ? slide : null),
+        photo: document.querySelector('.story-progress')?.parentElement.querySelector('.photo-front:not([hidden])')?.src,
         ready: window.testAudio[0].readyState
     })`);
 }
@@ -102,6 +102,7 @@ async function main() {
             await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: trackAudio });
             await tab.send("Page.bringToFront");
             await tab.open(origin + route, "window.testAudio?.[0]?.currentTime > 9 && !window.testAudio[0].paused");
+            await wait(async () => (await observeAudio(tab))?.photo);
         }
         await home.open(origin + urls.home, "!!document.querySelector('.primary-action')");
         const before = await Promise.all([observeAudio(feed), observeAudio(tv)]);
