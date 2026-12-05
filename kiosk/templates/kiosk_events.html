@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% from "kiosk_controls.html" import fullscreen_button, credential_dialog with context %}
 
+{% macro feed_icon(name) %}
+<img src="{{ url_for('static', filename='img/fluent/' ~ name ~ '.svg') }}" alt="">
+{% endmacro %}
+
+{% block viewport_options %}, interactive-widget=resizes-content{% endblock %}
 {% block title %}{{ t("kiosk.current_events") }}{% endblock %}
 
 {% block content %}
@@ -11,17 +16,14 @@
     data-update-delay-max="10000"
     data-version-label="{{ t('common.version') }}"
     data-version-unavailable="{{ t('common.version_unavailable') }}"
-    data-description-placeholder="{{ t('common.no_description') }}"
-    data-post-text="{{ t('admin.short_description') }}"
     data-image-area="{{ t('common.image_area') }}"
-    data-story-previous="{{ t('story.previous_photo') }}"
-    data-story-next="{{ t('story.next_photo') }}"
     data-no-tags="{{ t('common.no_tags_available') }}"
-    data-all-posts="{{ t('common.all_events') }}"
+    data-no-results="{{ t('kiosk.tag_no_results') }}"
     data-enable-sound="{{ t('story.enable_sound') }}"
-    data-mute="{{ t('story.mute') }}">
+    data-volume="{{ t('kiosk.volume') }}">
     <div class="post-feed-version" data-content-version>{{ t("common.version_loading") }}</div>
-    <div class="post-feed-scroll" data-feed-scroll aria-label="{{ t('kiosk.current_events') }}">
+    <div class="post-feed-scroll" data-feed-scroll tabindex="0" role="region"
+        aria-label="{{ t('kiosk.current_events') }}" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Space">
         <div class="post-feed-slot" data-feed-previous aria-hidden="true"></div>
         <article class="post-feed-slot" data-event-card>
             <div class="post-feed-empty" data-empty-state>
@@ -32,25 +34,37 @@
         <div class="post-feed-slot" data-feed-next aria-hidden="true"></div>
     </div>
 
-    <aside class="post-feed-rail" aria-label="{{ t('kiosk.feed_controls') }}">
-        <div class="post-feed-filter">
-            <button type="button" class="feed-pill" data-open-tags>{{ t("common.all_tags") }}</button>
-            <span class="post-feed-tag" data-selected-tag>{{ t("common.all_events") }}</span>
-            <button type="button" class="feed-reset" data-reset-tags disabled>{{ t("kiosk.reset_tags") }}</button>
+    <aside class="post-feed-tools" data-feed-chrome inert aria-label="{{ t('kiosk.feed_controls') }}">
+        <button type="button" class="feed-icon" data-open-tags aria-haspopup="dialog"
+            aria-label="{{ t('kiosk.tag_search') }}" title="{{ t('kiosk.tag_search') }}">{{ feed_icon("search") }}</button>
+        <button type="button" class="feed-icon" data-open-volume aria-expanded="false" aria-controls="feed-volume-panel"
+            aria-label="{{ t('kiosk.volume') }}" title="{{ t('kiosk.volume') }}">
+            <img data-volume-icon src="{{ url_for('static', filename='img/fluent/speaker.svg') }}"
+                data-on="{{ url_for('static', filename='img/fluent/speaker.svg') }}"
+                data-off="{{ url_for('static', filename='img/fluent/speaker-off.svg') }}" alt="">
+        </button>
+        <div class="post-feed-volume" id="feed-volume-panel" data-volume-panel hidden>
+            <output for="feed-volume" data-volume-value>100%</output>
+            <input id="feed-volume" type="range" min="0" max="100" step="1" value="100" data-volume-level
+                aria-label="{{ t('kiosk.volume') }}">
         </div>
-        <div class="post-feed-nav">
-            <button type="button" class="feed-icon" aria-label="{{ t('common.previous') }}" title="{{ t('common.previous') }}" data-previous-event disabled>↑</button>
-            <output class="post-feed-counter" data-card-counter>0 / 0</output>
-            <button type="button" class="feed-icon" aria-label="{{ t('common.next') }}" title="{{ t('common.next') }}" data-next-event disabled>↓</button>
-        </div>
-        <div class="post-feed-actions">
-            <button type="button" class="feed-icon" data-sound-toggle aria-label="{{ t('story.mute') }}" title="{{ t('story.mute') }}">♪</button>
-            <button type="button" class="feed-pill" data-open-volume>{{ t("kiosk.volume") }}</button>
-            {{ fullscreen_button("feed-icon") }}
-            <button type="button" class="feed-icon" aria-label="{{ t('kiosk.admin_sign_in') }}" title="{{ t('kiosk.admin_sign_in') }}" data-open-admin>⚙</button>
-            <a class="feed-icon" href="{{ url_for('kiosk_home') }}" aria-label="{{ t('common.back_to_home') }}" title="{{ t('common.back_to_home') }}">⌂</a>
+        <button type="button" class="feed-icon" data-open-settings aria-expanded="false" aria-controls="feed-settings"
+            aria-label="{{ t('kiosk.feed_settings') }}" title="{{ t('kiosk.feed_settings') }}">{{ feed_icon("settings") }}</button>
+        <div class="post-feed-settings" id="feed-settings" data-settings-panel hidden>
+            <a class="feed-action" href="{{ url_for('kiosk_home') }}">{{ feed_icon("home") }}<span>{{ t('common.back_to_home') }}</span></a>
+            {{ fullscreen_button("feed-action", menu=true) }}
+            <button type="button" class="feed-action" data-open-admin>{{ feed_icon("sign-in") }}<span>{{ t('kiosk.admin_sign_in') }}</span></button>
         </div>
     </aside>
+
+    <div class="post-feed-copy" data-feed-chrome data-feed-copy inert hidden>
+        <p data-feed-text></p>
+        <button type="button" class="feed-more" data-open-copy aria-haspopup="dialog" hidden>{{ t("kiosk.read_more") }}</button>
+    </div>
+    <dialog class="post-feed-dialog post-feed-reading" data-copy-modal aria-label="{{ t('kiosk.read_post') }}">
+        <form method="dialog"><button class="close-button" type="submit" autofocus>{{ t("common.close") }}</button></form>
+        <div class="post-feed-full-text" tabindex="0" data-full-text></div>
+    </dialog>
 
     <div class="post-feed-warning" data-inactivity-warning hidden role="status">
         <strong data-inactivity-warning-countdown>30</strong>
@@ -60,20 +74,15 @@
 
     <dialog class="post-feed-dialog" data-tags-modal aria-labelledby="tags-modal-title">
         <div class="tags-modal-header">
-            <h2 id="tags-modal-title">{{ t("common.all_tags") }}</h2>
+            <h2 id="tags-modal-title">{{ t("kiosk.tag_search") }}</h2>
+        </div>
+        <div class="post-feed-search">
+            <input type="search" data-tag-search aria-label="{{ t('kiosk.tag_search') }}"
+                placeholder="{{ t('kiosk.tag_search_placeholder') }}" autofocus>
+            <button type="button" class="close-button" data-reset-tags disabled>{{ t("kiosk.reset_tags") }}</button>
             <form method="dialog"><button class="close-button" type="submit">{{ t("common.close") }}</button></form>
         </div>
         <div class="tags-modal-body" data-all-tags></div>
-    </dialog>
-    <dialog class="post-feed-dialog post-feed-volume" data-volume-dialog aria-labelledby="volume-dialog-title">
-        <div class="tags-modal-header">
-            <h2 id="volume-dialog-title">{{ t("kiosk.volume") }}</h2>
-            <form method="dialog"><button class="close-button" type="submit">{{ t("common.close") }}</button></form>
-        </div>
-        <div class="post-feed-volume-control">
-            <input id="feed-volume" type="range" min="0" max="100" step="1" value="100" data-volume-level aria-labelledby="volume-dialog-title">
-            <output for="feed-volume" data-volume-value>100%</output>
-        </div>
     </dialog>
     {{ credential_dialog() }}
 </section>
@@ -81,6 +90,8 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/display_poll.js') }}"></script>
+<script src="{{ url_for('static', filename='js/display_diagnostics.js') }}"></script>
+<script src="{{ url_for('static', filename='js/photo_frame.js') }}"></script>
 <script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/post_timing.js') }}"></script>
 <script src="{{ url_for('static', filename='js/kiosk_controls.js') }}"></script>

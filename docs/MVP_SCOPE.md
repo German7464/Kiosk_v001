@@ -4,7 +4,7 @@
 
 - Local server startup
 - `/kiosk`
-- `/kiosk/events`
+- `/kiosk/feed`
 - `/tv`
 - `/preview`
 - `/admin`

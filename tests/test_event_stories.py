@@ -93,7 +93,9 @@ class EventStoryTests(unittest.TestCase):
         refs = self.saved_refs()
         self.assertEqual(len(old_slides), 3)
         self.assertEqual(old_slides[0]["image_tv"], event["image_tv"])
-        self.assertEqual(set(old_slides[1]), {"image_kiosk", "image_tv"})
+        self.assertEqual(set(old_slides[1]), {"image_kiosk", "image_tv", "image_thumb"})
+        with self.client.get(old_slides[1]["image_thumb"]) as thumbnail:
+            self.assertEqual(thumbnail.status_code, 200)
         with self.client.get(old_slides[1]["image_tv"]) as response:
             with Image.open(io.BytesIO(response.data)) as image:
                 self.assertEqual(image.size, (1920, 960))
@@ -188,6 +190,6 @@ class EventStoryTests(unittest.TestCase):
         self.assertEqual(self.event(), event)
         self.assertEqual(self.version(), old_version)
         self.assertEqual(self.files(), old_files)
-        for url in ("/kiosk/events", "/tv", "/static/js/story_player.js", "/api/display"):
+        for url in ("/kiosk/feed", "/tv", "/static/js/story_player.js", "/api/display"):
             with self.client.get(url) as response:
                 self.assertEqual(response.status_code, 200)

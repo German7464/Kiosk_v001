@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-05 | Full-frame post feed
+
+- Moved the kiosk feed to `/kiosk/feed` and updated the launcher, home and preview links. The former URL returns 404.
+- Added tap-to-show controls, tag search, an expandable caption, and a compact speaker slider. The layouts adapt to portrait, landscape and short Chrome keyboard viewports.
+- Added thumbnail blur fill for kiosk and TV photos, prepared the two neighbor backgrounds for swipes, and segmented the story progress line.
+- Included the latest post and slide context in launcher diagnostics, with contextual records for display failures. [Web interface](WEB.md) · [Diagnostics](LAUNCHER.md#local-diagnostic-journal)
+
 ## 2026-12-05 | Post feed
 
 - Added a vertical circular feed, one-tag filters, idle autoplay, per-browser sound and a shared kiosk credential dialog. Updated the TV and admin previews to show post media and text. [Web interface](WEB.md)

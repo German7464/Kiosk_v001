@@ -10,7 +10,7 @@
 8. Implement system title editing.
 9. Implement icon editing.
 10. Implement image upload and Pillow compression.
-11. Implement kiosk mode at `/kiosk` and `/kiosk/events`.
+11. Implement kiosk mode at `/kiosk` and `/kiosk/feed`.
 12. Implement TV mode at `/tv`.
 13. Implement preview mode at `/preview`.
 14. Implement admin panel at `/admin`.

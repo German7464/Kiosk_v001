@@ -1,5 +1,7 @@
-from flask import Blueprint
+from flask import Blueprint, current_app, request
 
+from kiosk.core.diagnostics import VIEW_ERRORS, valid_view
+from kiosk.core.request_security import valid_csrf
 from kiosk.database import get_database, read_story_media
 
 
@@ -39,7 +41,7 @@ def row_to_event(row, tags, slides, audio):
         "updated_at": row["updated_at"],
         "tags": tags,
         "story_slides": [
-            {"image_kiosk": slide["image_kiosk"], "image_tv": slide["image_tv"]}
+            {name: slide[name] for name in ("image_kiosk", "image_tv", "image_thumb")}
             for slide in (row, *slides)
         ] if slides or audio else [],
         "story_audio": audio,
@@ -169,3 +171,21 @@ def get_display():
             "events": active_events(database),
             "tags": all_tags(database),
         }
+
+
+@api_blueprint.post("/display/diagnostics")
+def report_display_diagnostics():
+    if not valid_csrf(request.headers.get("X-CSRF-Token")):
+        return "", 403
+    if request.content_length is None or request.content_length > 512:
+        return "", 413
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) not in ({"view"}, {"view", "error"}) or not valid_view(data["view"]):
+        return "", 400
+    error = data.get("error")
+    if "error" in data and (not isinstance(error, str) or error not in VIEW_ERRORS):
+        return "", 400
+    journal = current_app.extensions.get("diagnostics")
+    if journal is not None:
+        journal.report_view(data["view"], error)
+    return "", 204

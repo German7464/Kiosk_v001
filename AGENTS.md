@@ -93,7 +93,7 @@ For each task:
 The first version must include:
 - local server startup
 - /kiosk
-- /kiosk/events
+- /kiosk/feed
 - /tv
 - /preview
 - /admin

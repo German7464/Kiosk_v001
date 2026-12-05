@@ -1,4 +1,4 @@
-function watchDisplay(settings, { apply, snapshot = false, initialVersion = null, onError = () => {} }) {
+function watchDisplay(settings, { apply, snapshot = false, initialVersion = null, onError = () => {}, onFailure = () => {} }) {
     const interval = Number(settings.versionPollInterval);
     const maxDelay = Number(settings.updateDelayMax);
     let version = initialVersion;
@@ -42,6 +42,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
                 version = data.content_version;
             }
         } catch (_error) {
+            onFailure();
             if (version === null) {
                 onError();
             }

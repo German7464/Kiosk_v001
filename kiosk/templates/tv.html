@@ -9,9 +9,6 @@
     data-update-delay-max="10000"
     data-version-label="{{ t('common.version') }}"
     data-version-unavailable="{{ t('common.version_unavailable') }}"
-    data-date-placeholder="{{ t('common.date_to_be_announced') }}"
-    data-place-placeholder="{{ t('common.place_to_be_announced') }}"
-    data-description-placeholder="{{ t('common.no_description') }}"
     data-image-area="{{ t('common.image_area') }}"
     data-story-enable-sound="{{ t('story.enable_sound') }}"
     data-story-mute="{{ t('story.mute') }}"
@@ -22,9 +19,8 @@
         <div class="tv-image-area" data-tv-image>
             <span>{{ t("common.image_area") }}</span>
         </div>
-        <div class="tv-card-content">
-            <p class="post-feed-caption">{{ t("admin.short_description") }}</p>
-            <p class="tv-description" data-tv-description>{{ t("tv.ready_description") }}</p>
+        <div class="tv-card-content" data-tv-copy>
+            <p class="tv-description" data-tv-description></p>
         </div>
     </article>
     <div class="tv-empty-state" data-tv-empty-state {% if has_active_events %}hidden{% endif %}>
@@ -45,6 +41,8 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/display_poll.js') }}"></script>
+<script src="{{ url_for('static', filename='js/display_diagnostics.js') }}"></script>
+<script src="{{ url_for('static', filename='js/photo_frame.js') }}"></script>
 <script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/post_timing.js') }}"></script>
 <script src="{{ url_for('static', filename='js/tv.js') }}"></script>

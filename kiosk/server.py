@@ -37,7 +37,7 @@ def active_urls(host, port):
     root = base_url(host, port)
     return [
         f"{root}/kiosk",
-        f"{root}/kiosk/events",
+        f"{root}/kiosk/feed",
         f"{root}/tv",
         f"{root}/preview",
         f"{root}/admin/login",

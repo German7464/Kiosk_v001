@@ -27,7 +27,7 @@ from kiosk.core.credentials import save_admin_password
 from tools.baseline_metrics import environment_details, summarize, working_memory
 
 
-ROUTES = ("/kiosk", "/kiosk/events", "/tv", "/preview", "/api/version", "/api/events", "/api/tags")
+ROUTES = ("/kiosk", "/kiosk/feed", "/tv", "/preview", "/api/version", "/api/events", "/api/tags")
 PROFILE = {
     "events": 100, "active_events": 80, "tags": 20, "tags_per_event": 3,
     "images": 10, "landscape": [1920, 1080], "portrait": [1080, 1920],

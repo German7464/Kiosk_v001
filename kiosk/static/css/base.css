@@ -960,10 +960,17 @@ h1 {
     position: absolute;
     inset: 10px 12px auto;
     height: 5px;
+    display: flex;
+    gap: clamp(2px, .34vw, 5px);
+}
+
+.story-progress-segment {
+    flex: 1 1 0;
+    min-width: 0;
     overflow: hidden;
     border-radius: 8px;
-    background: rgba(15, 23, 42, 0.75);
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
+    background: #e6edf266;
+    box-shadow: 0 0 0 1px #10212755;
 }
 
 .story-progress-fill {

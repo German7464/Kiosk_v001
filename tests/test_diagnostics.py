@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from kiosk.app import create_app
 from kiosk.core.diagnostics import BUILD_VERSION, DiagnosticJournal
 from kiosk.launcher.service import ServerProcess, WORKER_TOKEN
 from kiosk.launcher.settings import Settings
@@ -29,6 +30,50 @@ sys.exit(worker(sys.argv[2], int(sys.argv[3])))
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_display_state_and_failure_context_are_bounded_and_copied(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            instance = directory / "instance"
+            journal = DiagnosticJournal(instance / "logs", "server")
+            copy = DiagnosticJournal(instance / "logs", "launcher")
+            try:
+                app = create_app({
+                    "BASE_DIR": directory, "INSTANCE_DIR": instance, "DATABASE_PATH": instance / "kiosk.sqlite",
+                    "PUBLIC_UPLOAD_DIR": directory / "public", "PRIVATE_UPLOAD_DIR": instance / "uploads", "TESTING": True,
+                }, diagnostics=journal)
+                client = app.test_client()
+                for route in ("/kiosk/feed", "/tv"):
+                    self.assertEqual(client.get(route).status_code, 200)
+                with client.session_transaction() as session:
+                    headers = {"X-CSRF-Token": session["csrf_token"]}
+                route = "/api/display/diagnostics"
+                view = {"screen": "kiosk", "post": 42, "position": 3, "total": 12, "slide": 2, "slides": 5}
+                self.assertEqual(client.post(route, json={"view": view}).status_code, 403)
+                for invalid in (
+                    {"view": view, "error": ["image_failed"]}, {"view": {**view, "post": True}},
+                    {"view": {**view, "slide": 6}}, {"view": {**view, "url": "fixture-secret"}},
+                    {"view": view, "error": "fixture-secret"},
+                ):
+                    self.assertEqual(client.post(route, json=invalid, headers=headers).status_code, 400)
+                self.assertEqual(client.post(route, json={"view": "x" * 512}, headers=headers).status_code, 413)
+                with patch("kiosk.core.diagnostics.time.monotonic", return_value=1) as clock:
+                    self.assertEqual(client.post(route, json={"view": view}, headers=headers).status_code, 204)
+                    clock.return_value = 2
+                    next_view = {**view, "slide": 3}
+                    self.assertEqual(client.post(route, json={"view": next_view}, headers=headers).status_code, 204)
+                    self.assertFalse((journal.directory / "server.log").read_bytes())
+                    self.assertEqual(client.post(route, json={"view": view, "error": "image_failed"}, headers=headers).status_code, 204)
+                summary = copy.summary()
+                self.assertIn("пост 42 · 3 из 12 · слайд 3 из 5", summary)
+                self.assertIn("display_image_failed", summary)
+                self.assertIn('"slide":2', summary)
+                self.assertNotIn("fixture-secret", summary)
+                self.assertEqual(len(list(journal.directory.glob("view-*"))), 1)
+                self.assertEqual(client.get("/static/uploads/view-kiosk.json").status_code, 404)
+            finally:
+                copy.close()
+                journal.close()
+
     def test_rotation_persistence_writer_lease_and_copy_allowlist(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

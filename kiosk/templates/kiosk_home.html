@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "kiosk_controls.html" import fullscreen_button, credential_dialog with context %}
 
+{% block viewport_options %}, interactive-widget=resizes-content{% endblock %}
 {% block title %}{{ settings.kiosk_heading or t("kiosk.home_heading") }}{% endblock %}
 
 {% block content %}
@@ -24,7 +25,7 @@
         <p class="kiosk-description">
             {{ settings.kiosk_description or t("kiosk.home_description") }}
         </p>
-        <a class="primary-action" href="/kiosk/events">{{ t("kiosk.open_events") }}</a>
+        <a class="primary-action" href="{{ url_for('kiosk_feed') }}">{{ t("kiosk.open_events") }}</a>
     </div>
     {{ fullscreen_button() }}
     {{ credential_dialog() }}

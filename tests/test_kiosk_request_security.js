@@ -9,7 +9,7 @@ async function run() {
     let lastRequest;
     let destination;
     let modalOpen = true;
-    const element = () => ({ hidden: true, textContent: "", dataset: {}, addEventListener() {}, setAttribute() {}, focus() {} });
+    const element = () => ({ hidden: true, textContent: "", dataset: {}, querySelector: () => null, addEventListener() {}, setAttribute() {}, focus() {} });
     const error = element();
     const password = { value: "test-password", focus() {} };
     const submit = element();

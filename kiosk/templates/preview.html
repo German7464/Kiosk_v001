@@ -14,7 +14,7 @@
     <div class="version-badge" data-preview-version>{{ t("common.version_loading") }}</div>
     <nav class="links" aria-label="{{ t('preview.label') }}">
         <a href="{{ url_for('kiosk_home') }}">{{ t("preview.kiosk") }}</a>
-        <a href="/kiosk/events">{{ t("preview.kiosk_events") }}</a>
+        <a href="{{ url_for('kiosk_feed') }}">{{ t("preview.kiosk_events") }}</a>
         <a href="/tv">{{ t("preview.tv") }}</a>
         <a href="/admin">{{ t("preview.admin") }}</a>
     </nav>

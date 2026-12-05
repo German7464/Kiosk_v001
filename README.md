@@ -130,7 +130,7 @@ Waitress mode prints active local URLs for:
 
 ```text
 http://127.0.0.1:5000/kiosk
-http://127.0.0.1:5000/kiosk/events
+http://127.0.0.1:5000/kiosk/feed
 http://127.0.0.1:5000/tv
 http://127.0.0.1:5000/preview
 http://127.0.0.1:5000/admin/login

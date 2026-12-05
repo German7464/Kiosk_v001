@@ -99,8 +99,8 @@ def create_app(config_overrides=None, diagnostics=None):
     def kiosk_home():
         return render_template("kiosk_home.html", settings=system_settings())
 
-    @app.get("/kiosk/events")
-    def kiosk_events():
+    @app.get("/kiosk/feed")
+    def kiosk_feed():
         return render_template("kiosk_events.html", settings=system_settings())
 
     @app.get("/tv")

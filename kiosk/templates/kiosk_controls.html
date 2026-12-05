@@ -1,8 +1,16 @@
-{% macro fullscreen_button(extra_class="") %}
+{% macro fullscreen_button(extra_class="", menu=false) %}
 <button class="kiosk-fullscreen-button {{ extra_class }}" type="button" data-kiosk-fullscreen
         data-fullscreen-enter="{{ t('kiosk.fullscreen_enter') }}"
         data-fullscreen-exit="{{ t('kiosk.fullscreen_exit') }}"
-        aria-label="{{ t('kiosk.fullscreen_enter') }}" title="{{ t('kiosk.fullscreen_enter') }}">⛶</button>
+        aria-label="{{ t('kiosk.fullscreen_enter') }}" title="{{ t('kiosk.fullscreen_enter') }}">
+    {% if menu %}
+    <img data-fullscreen-icon
+        data-enter="{{ url_for('static', filename='img/fluent/fullscreen-enter.svg') }}"
+        data-exit="{{ url_for('static', filename='img/fluent/fullscreen-exit.svg') }}"
+        src="{{ url_for('static', filename='img/fluent/fullscreen-enter.svg') }}" alt="">
+    <span data-fullscreen-label>{{ t('kiosk.fullscreen_enter') }}</span>
+    {% else %}⛶{% endif %}
+</button>
 {% endmacro %}
 
 {% macro credential_dialog() %}

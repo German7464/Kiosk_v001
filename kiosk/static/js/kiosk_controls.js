@@ -1,4 +1,6 @@
 const fullscreenButton = document.querySelector("[data-kiosk-fullscreen]");
+const fullscreenMenuIcon = fullscreenButton.querySelector("[data-fullscreen-icon]");
+const fullscreenMenuLabel = fullscreenButton.querySelector("[data-fullscreen-label]");
 const credentialDialog = document.querySelector("[data-kiosk-credentials]");
 const credentialForm = credentialDialog.querySelector("[data-credential-form]");
 const credentialSubmit = credentialForm.querySelector("[data-credential-submit]");
@@ -35,6 +37,10 @@ function updateKioskFullscreenButton() {
     fullscreenButton.setAttribute("aria-label", label);
     fullscreenButton.title = label;
     fullscreenButton.setAttribute("aria-pressed", String(active));
+    if (fullscreenMenuLabel) {
+        fullscreenMenuLabel.textContent = label;
+        fullscreenMenuIcon.src = active ? fullscreenMenuIcon.dataset.exit : fullscreenMenuIcon.dataset.enter;
+    }
 }
 
 function showCredentialError(message) {

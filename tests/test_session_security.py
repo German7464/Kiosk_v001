@@ -69,7 +69,7 @@ class SessionSecurityTests(unittest.TestCase):
         save_admin_password(app, "session-test-password", setup=True)
         client = browser_client(app)
         statuses = {path: client.get(path).status_code for path in
-                    ('/kiosk', '/kiosk/events', '/tv', '/preview', '/admin/login',
+                    ('/kiosk', '/kiosk/feed', '/tv', '/preview', '/admin/login',
                      '/api/version', '/api/events', '/api/tags')}
         self.assertEqual(set(statuses.values()), {200})
         self.assertEqual(client.get('/admin').status_code, 302)

@@ -14,7 +14,7 @@ Kiosk_v001 is a local event display system for a diploma project. It lets admini
 ## Main Routes
 
 - `/kiosk` for kiosk display mode
-- `/kiosk/events` for kiosk event cards
+- `/kiosk/feed` for kiosk event cards
 - `/tv` for TV display mode
 - `/preview` for preview display mode
 - `/admin` for administration

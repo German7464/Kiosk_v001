@@ -18,7 +18,7 @@ async function display(initialEvents, offline = false) {
         const values = new Set();
         return { add: value => values.add(value), remove: value => values.delete(value), contains: value => values.has(value), toggle() {} };
     };
-    const elements = Object.fromEntries(["card", "image", "date", "title", "place", "description", "version", "empty-state"].map(name => [
+    const elements = Object.fromEntries(["card", "image", "copy", "description", "version", "empty-state"].map(name => [
         `[data-tv-${name}]`, { textContent: "", hidden: false, innerHTML: "", style: {}, classList: classes() },
     ]));
     elements[".tv-screen"] = {
@@ -27,6 +27,10 @@ async function display(initialEvents, offline = false) {
     };
     const context = vm.createContext({
         document: { querySelector: selector => elements[selector] || null, addEventListener() {} },
+        createPhotoFrame(container) {
+            return { show({ url }) { container.displayedUrl = url; }, destroy() { container.displayedUrl = null; } };
+        },
+        createDisplayDiagnostics: () => ({ update() {}, clear() {}, failure() {} }),
         window: {
             addEventListener() {},
             setInterval() {},
@@ -91,7 +95,7 @@ async function run() {
     const single = await display([event(1, "Original", "/old.jpg")]);
     await single.update([event(1, "Edited", "/new.jpg")]);
     assert.equal(single.elements["[data-tv-description]"].textContent, "Edited");
-    assert.equal(single.elements["[data-tv-image]"].style.backgroundImage, 'url("/new.jpg")');
+    assert.equal(single.elements["[data-tv-image]"].displayedUrl, "/new.jpg");
     assert.equal(single.elements["[data-tv-version]"].textContent, "Version 2");
     await single.update([event(1, "Edited"), event(2, "Second")]);
     assert.equal(single.elements["[data-tv-description]"].textContent, "Edited");

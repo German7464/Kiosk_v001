@@ -6,15 +6,18 @@ function storyPlaylist(event, screen) {
         ? slide.image_tv || slide.image_kiosk
         : slide.image_kiosk || slide.image_tv);
     const audio = event.story_audio || "";
-    return { images, audio, key: JSON.stringify([event.id, images, audio]) };
+    const thumbnails = event.story_slides.map((slide) => slide.image_thumb);
+    return { images, thumbnails, audio, key: JSON.stringify([event.id, images, thumbnails, audio]) };
 }
 
-function mountStory(container, playlist, labels, { onEnd, manual = false, externalSound } = {}) {
+function mountStory(container, playlist, labels, {
+    onEnd, onSlide, onError, manual = false, showPosition = true, fill = false, externalSound, preparedFrame,
+} = {}) {
     let index = 0;
     let timer = null;
-    let current = null;
     let prefetched = null;
     let disposed = false;
+    let preserve = Boolean(preparedFrame);
 
     function append(tag, className, parent = container) {
         const element = document.createElement(tag);
@@ -32,14 +35,12 @@ function mountStory(container, playlist, labels, { onEnd, manual = false, extern
     }
 
     container.classList.add("story-player");
-    container.textContent = "";
-    const frame = append("div", "story-frame");
-    const placeholder = append("span", "story-placeholder");
-    placeholder.textContent = labels.imageArea;
+    const frame = preparedFrame || createPhotoFrame(container, labels.imageArea, { fill });
     const progress = append("div", "story-progress");
     progress.setAttribute("aria-hidden", "true");
-    const bar = append("div", "story-progress-fill", progress);
-    const position = append("span", "story-position");
+    const bars = playlist.images.map(() =>
+        append("div", "story-progress-fill", append("div", "story-progress-segment", progress)));
+    const position = showPosition ? append("span", "story-position") : null;
     const previous = manual && playlist.images.length > 1
         ? button("story-step story-previous", "‹", () => show(index - 1)) : null;
     const next = previous ? button("story-step story-next", "›", () => show(index + 1)) : null;
@@ -56,6 +57,8 @@ function mountStory(container, playlist, labels, { onEnd, manual = false, extern
         audio.addEventListener("playing", updateSound);
         audio.addEventListener("pause", updateSound);
         audio.addEventListener("error", () => {
+            if (disposed) return;
+            onError?.("audio_failed");
             if (sound) {
                 sound.disabled = true;
                 sound.textContent = labels.storyAudioUnavailable;
@@ -108,26 +111,14 @@ function mountStory(container, playlist, labels, { onEnd, manual = false, extern
         window.clearTimeout(timer);
         index = nextIndex;
         const url = playlist.images[index];
-        release(current);
-        frame.textContent = "";
-        current = url && prefetched && prefetched.url === url ? prefetched.image : null;
+        const current = url && prefetched && prefetched.url === url ? prefetched.image : null;
         if (prefetched && current !== prefetched.image) release(prefetched.image);
         prefetched = null;
-        placeholder.hidden = Boolean(url);
-        if (url) {
-            const image = current || new Image();
-            image.alt = "";
-            image.draggable = false;
-            image.onerror = () => {
-                image.hidden = true;
-                placeholder.hidden = false;
-            };
-            image.onload = () => { placeholder.hidden = true; };
-            frame.appendChild(image);
-            if (!current) image.src = url;
-            if (image.complete && !image.naturalWidth) image.onerror();
-            current = image;
-        }
+        onSlide?.(index + 1, playlist.images.length);
+        frame.show({ url, thumbnail: playlist.thumbnails?.[index] }, current, {
+            preserve, reportError: () => onError?.("image_failed"),
+        });
+        preserve = false;
         const nextUrl = playlist.images[index + 1];
         if (nextUrl && nextUrl !== url) {
             const image = new Image();
@@ -138,9 +129,12 @@ function mountStory(container, playlist, labels, { onEnd, manual = false, extern
             previous.disabled = index === 0;
             next.disabled = index === playlist.images.length - 1;
         }
-        position.textContent = `${index + 1} / ${playlist.images.length}`;
-        bar.style.transition = "none";
-        bar.style.transform = "scaleX(0)";
+        if (position) position.textContent = `${index + 1} / ${playlist.images.length}`;
+        for (const [step, bar] of bars.entries()) {
+            bar.style.transition = "none";
+            bar.style.transform = step < index ? "scaleX(1)" : "scaleX(0)";
+        }
+        const bar = bars[index];
         bar.getBoundingClientRect();
         bar.style.transition = `transform ${storySlideDuration}ms linear`;
         bar.style.transform = "scaleX(1)";
@@ -154,11 +148,12 @@ function mountStory(container, playlist, labels, { onEnd, manual = false, extern
     return {
         key: playlist.key,
         setSound,
+        step(direction) { show(index + direction); },
         restartSlides() { show(0); },
         destroy() {
             disposed = true;
             window.clearTimeout(timer);
-            release(current);
+            frame.destroy();
             if (prefetched) release(prefetched.image);
             if (audio) {
                 audio.pause();

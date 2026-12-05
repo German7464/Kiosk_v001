@@ -14,6 +14,8 @@ Reports are written under `logs/measurements/`. HTTP requests have a ten-second 
 
 ## Historical comparison
 
+The figures below preserve the paths used by that build. The current benchmark uses `/kiosk/feed`.
+
 The retained measurement dated 2026-10-18 UTC used Windows 10 x64 and CPython 3.14.5. It recorded 350 sequential and 1,000 concurrent HTTP 200 responses. The concurrent run measured 403.92 requests/s and 54.59 ms overall p95. Ten uploads completed in about 0.63–1.09 seconds apiece including readback. The largest sampled working set was 79.14 MiB. The total scenario including preparation and shutdown took 91.71 seconds.
 
 | Route | Sequential p95 (ms) | Concurrent p95 (ms) |

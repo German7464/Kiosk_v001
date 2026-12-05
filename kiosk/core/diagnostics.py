@@ -21,6 +21,7 @@ EVENTS = frozenset({
     "settings_read_failed", "settings_write_failed", "database_failed", "file_write_failed",
     "browser_start_failed", "ui_callback_failed", "pipe_failed", "server_stop_failed",
     "journal_unavailable",
+    "display_image_failed", "display_audio_failed", "display_update_failed",
 })
 REASONS = frozenset({
     "normal", "unexpected", "permission", "disk_full", "storage", "database", "busy",
@@ -31,7 +32,37 @@ REASONS = frozenset({
 FAILURES = frozenset(event for event in EVENTS if event.endswith("failed"))
 TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}\+00:00")
 VERSION = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-light\.[0-9]{1,6}")
-FIELDS = {"time", "version", "component", "event", "reason", "code", "count"}
+FIELDS = {"time", "version", "component", "event", "reason", "code", "count", "view"}
+VIEW_ERRORS = {"image_failed": "display_image_failed", "audio_failed": "display_audio_failed", "update_failed": "display_update_failed"}
+VIEW_SCREENS = {"kiosk": "Киоск", "tv": "ТВ"}
+
+
+def valid_view(view):
+    if not isinstance(view, dict) or set(view) not in (
+        {"screen", "post", "position", "total"}, {"screen", "post", "position", "total", "slide", "slides"}
+    ):
+        return False
+    screen = view["screen"]
+    if not isinstance(screen, str) or screen not in VIEW_SCREENS:
+        return False
+    if any(type(view[key]) is not int for key in view.keys() - {"screen"}):
+        return False
+    return (
+        1 <= view["post"] <= 2 ** 53 - 1
+        and 1 <= view["position"] <= view["total"] <= 2 ** 31
+        and ("slide" not in view or 1 <= view["slide"] <= view["slides"] <= 20)
+    )
+
+
+def view_text(view):
+    text = f'{VIEW_SCREENS[view["screen"]]} · пост {view["post"]} · {view["position"]} из {view["total"]}'
+    if "slide" in view:
+        text += f' · слайд {view["slide"]} из {view["slides"]}'
+    return text
+
+
+def utc_timestamp():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
 def error_code(error):
@@ -104,6 +135,8 @@ class DiagnosticJournal:
         self.lock = threading.RLock()
         self.history = deque(maxlen=32)
         self.pending = {}
+        self.view_updates = {}
+        self.view_errors = {screen: deque(maxlen=60) for screen in VIEW_SCREENS}
         self.writer = None
         self.handler = None
         self.logger = logging.Logger("kiosk.diagnostic." + component, logging.INFO)
@@ -120,31 +153,35 @@ class DiagnosticJournal:
             self.unavailable = True
             self.on_unavailable()
 
-    def record(self, event, reason="normal", code=None):
+    def record(self, event, reason="normal", code=None, view=None):
         if event not in EVENTS or reason not in REASONS or (code is not None and (type(code) is not int or not -(2 ** 31) <= code < 2 ** 32)):
+            return
+        if view is not None and (event not in VIEW_ERRORS.values() or not valid_view(view)):
             return
         with self.lock:
             now = time.monotonic()
             self.flush_repeats(now)
             if event in FAILURES:
-                key = event, reason
+                key = event, reason, tuple(sorted(view.items())) if view else ()
                 if key in self.pending:
                     deadline, previous_code, count = self.pending[key]
                     self.pending[key] = deadline, previous_code, count + 1
                     return
-                self.pending[key] = now + 30, code, 0
-            self.emit(event, reason, code)
+                if len(self.pending) < 128:
+                    self.pending[key] = now + 30, code, 0
+            self.emit(event, reason, code, view=view)
 
     def flush_repeats(self, now):
         for key, (deadline, code, count) in list(self.pending.items()):
             if now >= deadline:
                 del self.pending[key]
                 if count:
-                    self.emit(*key, code, count)
+                    event, reason, view = key
+                    self.emit(event, reason, code, count, dict(view) if view else None)
 
-    def emit(self, event, reason, code, count=None):
+    def emit(self, event, reason, code, count=None, view=None):
         record = {
-            "time": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+            "time": utc_timestamp(),
             "version": BUILD_VERSION,
             "component": self.component,
             "event": event,
@@ -155,10 +192,49 @@ class DiagnosticJournal:
             record["code"] = code
         if count is not None:
             record["count"] = count
+        if view is not None:
+            record["view"] = view
         line = json.dumps(record, separators=(",", ":"))
         self.history.append(line)
         if self.handler is not None:
             self.logger.info(line)
+
+    def report_view(self, view, error=None):
+        if self.component != "server" or not valid_view(view) or (error is not None and error not in VIEW_ERRORS):
+            return
+        screen = view["screen"]
+        with self.lock:
+            now = time.monotonic()
+            if (
+                error is None and self.handler is not None and not self.unavailable
+                and now - self.view_updates.get(screen, -float("inf")) >= 0.4
+            ):
+                self.view_updates[screen] = now
+                path = self.directory / f"view-{screen}.json"
+                temporary = path.with_suffix(".tmp")
+                try:
+                    temporary.write_text(json.dumps({"time": utc_timestamp(), "view": view}), encoding="ascii")
+                    temporary.replace(path)
+                except OSError:
+                    self.mark_unavailable()
+            if error is not None:
+                recent = self.view_errors[screen]
+                if len(recent) < recent.maxlen or now - recent[0] >= 60:
+                    recent.append(now)
+                    self.record(VIEW_ERRORS[error], view=view)
+
+    def recent_views(self):
+        for screen in VIEW_SCREENS:
+            try:
+                with (self.directory / f"view-{screen}.json").open("rb") as stream:
+                    record = json.loads(stream.read(513))
+                if (
+                    isinstance(record, dict) and set(record) == {"time", "view"} and TIMESTAMP.fullmatch(record["time"])
+                    and valid_view(record["view"]) and record["view"]["screen"] == screen
+                ):
+                    yield f'{record["time"]} · {view_text(record["view"])}'
+            except (OSError, ValueError, TypeError):
+                continue
 
     def summary(self):
         with self.lock:
@@ -174,7 +250,7 @@ class DiagnosticJournal:
                 except OSError:
                     continue
         records = {safe for line in lines if (safe := safe_record(line)) is not None}
-        lines = [f"Kiosk Light v1 · {BUILD_VERSION}", *sorted(records, key=record_time)[-16:]]
+        lines = [f"Kiosk Light v1 · {BUILD_VERSION}", *self.recent_views(), *sorted(records, key=record_time)[-16:]]
         return "\n".join(lines)
 
     def close(self):
@@ -210,6 +286,7 @@ def safe_record(line):
             and record.get("reason", "normal") in REASONS
             and ("code" not in record or type(record["code"]) is int and -(2 ** 31) <= record["code"] < 2 ** 32)
             and ("count" not in record or type(record["count"]) is int and 1 <= record["count"] <= 2 ** 31)
+            and ("view" not in record or record["event"] in VIEW_ERRORS.values() and valid_view(record["view"]))
         ):
             return json.dumps(record, separators=(",", ":"), sort_keys=True)
     except (ValueError, KeyError, TypeError):

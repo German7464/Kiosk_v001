@@ -16,7 +16,7 @@ from kiosk.core.credentials import save_admin_password
 from kiosk.core.media import IMAGE_KEYS, media_path, orphan_media
 from kiosk.database import get_database, increase_content_version
 from kiosk.features.api import routes as api_routes
-from kiosk.server import find_clientkiosk_executable, launch_clientkiosk, local_server_is_ready, reset_admin_password_command, startup_launch_lines, startup_message, run_waitress_with_launcher
+from kiosk.server import active_urls, find_clientkiosk_executable, launch_clientkiosk, local_server_is_ready, reset_admin_password_command, startup_launch_lines, startup_message, run_waitress_with_launcher
 from serve import parse_args
 
 
@@ -47,7 +47,7 @@ class MvpSmokeTests(unittest.TestCase):
     def test_main_routes_and_authentication(self):
         expected_statuses = {
             "/kiosk": 200,
-            "/kiosk/events": 200,
+            "/kiosk/feed": 200,
             "/tv": 200,
             "/preview": 200,
             "/admin": 302,
@@ -354,10 +354,18 @@ class MvpSmokeTests(unittest.TestCase):
         self.assertEqual(self.client.post(f"/admin/events/{event_id}/delete").status_code, 302)
         self.assertEqual(self.client.get(f"/api/events/{event_id}").status_code, 404)
 
-    def test_kiosk_events_inactivity_warning_and_preview_link(self):
+    def test_kiosk_feed_route_home_link_and_inactivity_warning(self):
+        retired_route = self.client.get("/kiosk/events")
+        self.assertEqual(retired_route.status_code, 404)
+        self.assertNotIn("Location", retired_route.headers)
+        self.assertIn('href="/kiosk/feed"', self.client.get("/kiosk").get_data(as_text=True))
+        self.assertIn('href="/kiosk/feed"', self.client.get("/preview").get_data(as_text=True))
+        links = active_urls("127.0.0.1", 5000)
+        self.assertIn("http://127.0.0.1:5000/kiosk/feed", links)
+        self.assertNotIn("http://127.0.0.1:5000/kiosk/events", links)
         self.login()
 
-        kiosk_events_response = self.client.get("/kiosk/events")
+        kiosk_events_response = self.client.get("/kiosk/feed")
         self.assertEqual(kiosk_events_response.status_code, 200)
         self.assertIn("data-inactivity-warning", kiosk_events_response.get_data(as_text=True))
         self.assertNotIn("kiosk.inactivity_warning_title", kiosk_events_response.get_data(as_text=True))

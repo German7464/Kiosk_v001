@@ -78,9 +78,7 @@ def protect_admin_request():
         return None
     if any(len(value.encode("utf-8")) > current_app.config["MAX_FORM_MEMORY_SIZE"] for name, values in request.form.lists() for value in values):
         raise RequestEntityTooLarge()
-    expected = session.get("csrf_token")
-    supplied = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
-    if not isinstance(expected, str) or not isinstance(supplied, str) or len(expected) != 64 or len(supplied) != 64 or not expected.isascii() or not supplied.isascii() or not hmac.compare_digest(expected, supplied):
+    if not valid_csrf(request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")):
         return security_error("security.request_expired", 403)
     if request.endpoint in KIOSK_PASSWORD_ENDPOINTS:
         payload = request.get_json(silent=True) if request.is_json else request.form
@@ -94,6 +92,15 @@ def protect_admin_request():
     if wait:
         return security_error("security.too_many_attempts", 429, retry_after=wait)
     return None
+
+
+def valid_csrf(supplied):
+    expected = session.get("csrf_token")
+    return (
+        isinstance(expected, str) and isinstance(supplied, str)
+        and len(expected) == len(supplied) == 64 and expected.isascii() and supplied.isascii()
+        and hmac.compare_digest(expected, supplied)
+    )
 
 
 def configure_request_security(app):
