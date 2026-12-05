@@ -66,16 +66,17 @@ def update_theme(database, action, theme_id, data):
     row = database.execute("SELECT palette FROM appearance_themes WHERE id=?", (theme_id,)).fetchone()
     if not row and theme_id not in BUILTINS and not (theme_id == "" and action == "save"):
         return {"error": "appearance.missing"}, 404
+    fields = []
     if action == "apply":
-        activate(database, theme_id, normalize_palette(json.loads(row["palette"])) if row else BUILTINS[theme_id])
+        palette = normalize_palette(json.loads(row["palette"])) if row else BUILTINS[theme_id]
+        fields = contrast_issues(palette)
+        activate(database, theme_id, palette)
     elif theme_id in BUILTINS:
         return {"error": "appearance.builtin_locked"}, 400
     elif action == "save":
         name, name_key = normalize_name(data["name"])
         palette = normalize_palette(data["palette"])
-        issues = contrast_issues(palette)
-        if issues:
-            return {"error": "appearance.contrast_error", "fields": issues}, 422
+        fields = contrast_issues(palette)
         if not theme_id and database.execute("SELECT COUNT(*) FROM appearance_themes").fetchone()[0] >= 100:
             return {"error": "appearance.limit"}, 409
         theme_id = theme_id or uuid4().hex
@@ -89,7 +90,7 @@ def update_theme(database, action, theme_id, data):
         if read_active(database)["id"] == theme_id:
             activate(database, "classic", CLASSIC)
         theme_id = read_active(database)["id"]
-    return {**catalog(database), "selected": theme_id}
+    return {**catalog(database), "selected": theme_id, "contrast_fields": fields}
 
 
 def render_sample(screen, settings, build_version):

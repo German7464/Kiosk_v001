@@ -5,6 +5,7 @@
 - Added built-in Classic and Dark themes and a named custom theme library in Settings. The live preview uses the kiosk home, feed and TV templates and the regular admin controls.
 - Separated saving a theme from applying it. SQLite keeps the applied palette snapshot, and displays pick it up through the content version without restarting story playback. The Windows launcher reads the applied palette locally, including while its server is stopped.
 - Added server-side color, font and contrast checks, administrator and CSRF coverage, and a managed Chrome case for desktop and mobile layouts. [Appearance](WEB.md#installation-appearance)
+- Corrected theme validation messages and made contrast checks advisory. Saved and applied themes report colors to review in the preview.
 
 ## 2026-12-06 | TV story audio at cycle restart
 

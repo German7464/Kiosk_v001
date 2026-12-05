@@ -133,8 +133,8 @@
             }
             const result = await response.json();
             if (!response.ok) {
-                const fields = result.fields?.map(key => labels[key]).join(", ");
-                notice((labels[result.error] || labels.network_error) + (fields ? " " + fields : ""), true);
+                const errorKey = result.error?.replace(/^appearance\./, "");
+                notice(labels[errorKey] || labels.network_error, true);
                 return;
             }
             active = result.active;
@@ -142,7 +142,8 @@
             select(result.selected);
             if (action !== "save") applyAppearance(appearance(active.palette));
             const messages = { save: labels.saved, apply: labels.applied, delete: labels.deleted };
-            notice(messages[action]);
+            const contrast = result.contrast_fields?.map(key => labels[key]).join(", ");
+            notice(messages[action] + (contrast ? " " + labels.contrast_warning + " " + contrast : ""));
         } catch {
             notice(labels.network_error, true);
         } finally {

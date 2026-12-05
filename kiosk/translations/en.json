@@ -357,7 +357,7 @@
   "appearance.missing": "This theme was deleted. Reopen Settings.",
   "appearance.builtin_locked": "You can apply or copy a built-in theme.",
   "appearance.limit": "The limit of 100 custom themes has been reached.",
-  "appearance.contrast_error": "Increase the contrast of these colors against their backgrounds:",
+  "appearance.contrast_warning": "Check these colors for readability in the preview:",
   "appearance.active_option": "active",
   "appearance.javascript": "The theme editor needs JavaScript.",
   "appearance.sample_caption": "Announcements and events on kiosk displays.",

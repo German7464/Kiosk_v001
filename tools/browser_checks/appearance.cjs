@@ -136,6 +136,14 @@ async function main() {
         await field(settings, '[name="button"]', "#92e8dc");
         await field(settings, '[name="background"]', "#13111f");
         await field(settings, '[name="font"]', "verdana");
+        const beforeSave = await server();
+        await field(settings, '[name="text"]', "#1c2940");
+        await click(settings, "[data-appearance-save]", mobile);
+        await done("Тема сохранена");
+        assert.match(await status(), /Проверьте на предпросмотре.*Основной текст/);
+        assert.equal(await settings.run(`${node('[name="text"]')}.value`), "#1c2940");
+        assert.deepEqual(await server(), beforeSave);
+        await field(settings, '[name="text"]', "#eff3fc");
         await click(settings, "[data-appearance-save]", mobile);
         await done("Тема сохранена");
         const custom = await currentId();

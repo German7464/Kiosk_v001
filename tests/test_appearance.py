@@ -101,7 +101,17 @@ class AppearanceTests(unittest.TestCase):
         for fields in ({"font": "url(//example.com)"}, {"background": "#abc"},
                        {"text": "#000000; color:red"}, {"extra": "value"}, {"background_mode": []}):
             self.assertEqual(self.change("save", name="Invalid", palette={**CLASSIC, **fields}).status_code, 400)
-        self.assertEqual(self.change("save", name="Low contrast", palette={**CLASSIC, "text": CLASSIC["panel"]}).status_code, 422)
+        original = self.version()
+        palette = {**CLASSIC, "background": "#151823", "background_end": "#22252e"}
+        saved = self.change("save", name="Low contrast", palette=palette)
+        self.assertEqual(saved.status_code, 200)
+        self.assertIn("text", saved.json["contrast_fields"])
+        self.assertEqual(self.version(), original)
+        applied = self.change("apply", saved.json["selected"])
+        self.assertEqual(applied.status_code, 200)
+        self.assertEqual(applied.json["contrast_fields"], saved.json["contrast_fields"])
+        self.assertEqual(self.version()["appearance"]["palette"], palette)
+        self.assertEqual(self.change("apply", "classic").status_code, 200)
         self.assertEqual(self.change("save", name="Классическая", palette=CLASSIC).status_code, 400)
         self.assertEqual(self.change("delete", "classic").status_code, 400)
         self.assertEqual(self.change("save", "dark", name="Edited", palette=CLASSIC).status_code, 400)
@@ -112,6 +122,6 @@ class AppearanceTests(unittest.TestCase):
         with self.app.app_context():
             database = get_database()
             with database:
-                database.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)", (ACTIVE_KEY, "{", "test"))
+                database.execute("UPDATE settings SET value=? WHERE key=?", ("{", ACTIVE_KEY))
         self.assertEqual(load_local_palette(self.database), CLASSIC)
         self.assertEqual(self.version()["appearance"]["palette"], CLASSIC)

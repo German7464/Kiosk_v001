@@ -357,7 +357,7 @@
   "appearance.missing": "Тема была удалена. Откройте настройки заново.",
   "appearance.builtin_locked": "Встроенную тему можно применить или скопировать.",
   "appearance.limit": "Достигнут предел в 100 пользовательских тем.",
-  "appearance.contrast_error": "Увеличьте контраст этих цветов относительно фона:",
+  "appearance.contrast_warning": "Проверьте на предпросмотре, хорошо ли различимы эти цвета:",
   "appearance.active_option": "активна",
   "appearance.javascript": "Для редактора тем нужен JavaScript.",
   "appearance.sample_caption": "Объявления и события на экранах киоска.",
