@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-light.9
+
+- Check Windows profile, staging and recovery paths before maintenance. Distinguish a path limit, a missing file and a file sharing error.
+- Notify open admin pages, confirm browser editor backups and drain admitted requests before closing managed Chrome and stopping the server.
+- Keep recoverable local editor changes and selected media by tab. Check transactional receipts for saved or published requests whose responses were lost.
+
 ## 1.0.0-light.7
 
 - Collapse optional account password fields and require explicit password-change intent. Show validation beside the affected input.

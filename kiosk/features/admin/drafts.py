@@ -10,6 +10,7 @@ from werkzeug.datastructures import FileStorage
 from kiosk.core.images import IMAGE_SIZES, copy_upload, discard_images, process_event_image, save_optimized_image, save_uploaded_original
 from kiosk.core.media import media_change, media_path, media_paths
 from kiosk.core.story_audio import InvalidStoryAudio, mp3_profile, process_story_audio
+from kiosk.features.admin.editor_receipts import receipt, record
 from kiosk.features.admin.story import MAX_STORY_PHOTOS, stored_story, story_media_paths, write_event_story
 
 
@@ -176,11 +177,13 @@ def normalized_state(data, photo_sources, audio_sources):
             "tags": sorted({whole_number(tag, 1, 2**53 - 1) for tag in tags}), "frames": frames, "audio": audio}
 
 
-def store_draft(database, owner, post_id, revision, base_version, data, upload, upload_target, read_event):
+def store_draft(database, owner, post_id, revision, base_version, data, upload, upload_target, read_event, operation=""):
     created = []
     try:
         with database:
             database.execute("BEGIN IMMEDIATE")
+            if receipt(database, owner, operation):
+                raise DraftError("conflict", 409)
             event = read_event(post_id) if post_id else None
             row = draft_row(database, owner, post_id)
             version = event["updated_at"] if event is not None else None
@@ -232,6 +235,7 @@ def store_draft(database, owner, post_id, revision, base_version, data, upload, 
                 """,
                 (owner, post_id, new_revision, version, json.dumps(state)),
             )
+            record(database, operation, owner, "draft", post_id, post_id, new_revision, version or "")
         discard_images(folder / name for name in asset_names(previous) - asset_names(state))
         return state, new_revision
     except BaseException:
@@ -330,11 +334,13 @@ def frame_settings(frame):
     return {key: frame[key] for key in DEFAULT_FRAME}
 
 
-def publish_draft(database, owner, post_id, revision, read_event):
+def publish_draft(database, owner, post_id, revision, read_event, operation=""):
     folder = draft_folder(owner, post_id)
     new_paths = set()
     try:
         with media_change(database) as retired:
+            if receipt(database, owner, operation):
+                raise DraftError("conflict", 409)
             event = read_event(post_id) if post_id else None
             row = draft_row(database, owner, post_id)
             if not row or revision != row["revision"] or broken_draft(row, event):
@@ -402,6 +408,7 @@ def publish_draft(database, owner, post_id, revision, read_event):
             database.execute("DELETE FROM event_tags WHERE event_id = ?", (post_id,))
             database.executemany("INSERT INTO event_tags SELECT ?, id FROM tags WHERE id = ?", ((post_id, tag) for tag in state["tags"]))
             database.execute("DELETE FROM post_drafts WHERE owner_id = ? AND post_id = ?", (owner, row["post_id"]))
+            record(database, operation, owner, "publish", row["post_id"], post_id, revision, now)
             retired.update(story_media_paths(photos, old_audio) - story_media_paths(planned, audio))
     except BaseException:
         discard_images(new_paths)

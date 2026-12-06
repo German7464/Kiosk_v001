@@ -1,5 +1,6 @@
 import json
 import subprocess
+import time
 import uuid
 from pathlib import Path
 from tkinter import filedialog, messagebox, StringVar, ttk
@@ -12,9 +13,10 @@ from kiosk.updates.data import roomy_copy_bytes
 from kiosk.updates.migrations import validate_schema
 from kiosk.updates.operations import close_profiles, reason
 from kiosk.updates.package import SUFFIX, compatible, ensure_space, open_package, trust_keys
+from kiosk.updates.paths import project_paths
 from kiosk.updates.platform import Busy, file_lock, launcher_process
 from kiosk.updates.progress import REASONS, describe
-from kiosk.updates.storage import ENTRY, Installation, load
+from kiosk.updates.storage import ENTRY, Installation, load, write
 
 
 TERMINAL = ("installed", "failed", "cancelled", "restored")
@@ -32,6 +34,7 @@ class UpdatePanel(ttk.Frame):
         self.running_before = False
         self.checking = False
         self.stopped_once = False
+        self.preparation_deadline = None
         self.selected = StringVar()
         self.external = StringVar()
         self.username = StringVar()
@@ -140,6 +143,7 @@ class UpdatePanel(ttk.Frame):
                 validate_schema(installation.data(active["slot"]), active["schema"])
                 with open_package(Path(path), trust_keys(installation)) as package:
                     compatible(package.manifest, active)
+                    project_paths(installation, active, package.manifest["files"])
                     ensure_space(installation.state, package.bytes +
                                  roomy_copy_bytes(installation.data(active["slot"]), installation.program(active["slot"])))
                     package.transfer()
@@ -151,6 +155,7 @@ class UpdatePanel(ttk.Frame):
             self.status.set("Подпись и содержимое проверены. Введите учётные данные и нажмите «Установить».")
             self.refresh()
             self.password_entry.focus_set()
+            self.check_external()
 
         def failed(error):
             self.checking = False
@@ -164,8 +169,34 @@ class UpdatePanel(ttk.Frame):
         path = filedialog.askdirectory(parent=self, mustexist=True)
         if path:
             self.external.set(path)
+            self.check_external()
         elif self.external.get() and messagebox.askyesno("Внешняя копия", "Убрать выбранный диск?", parent=self):
             self.external.set("")
+
+    def check_external(self):
+        if not self.prepared or not self.external.get():
+            return
+        self.checking = True
+        self.toggle()
+        destination = Path(self.external.get())
+        manifest = self.prepared
+
+        def verify():
+            project_paths(self.installation, self.installation.active(), manifest["files"], destination)
+
+        def verified(_):
+            self.checking = False
+            self.status.set("Путь внешней копии проверен.")
+            self.toggle()
+
+        def failed(error):
+            self.checking = False
+            code = reason(error)
+            self.external.set("")
+            self.status.set(REASONS.get(code, code))
+            self.toggle()
+
+        self.app.background(verify, verified, failed)
 
     def install(self):
         if self.busy or not self.prepared or self.checking:
@@ -182,8 +213,9 @@ class UpdatePanel(ttk.Frame):
         self.running_before = self.app.state == "running"
         self.identifier = uuid.uuid4().hex
         self.stopped_once = False
+        self.preparation_deadline = None
         plan = {"username": self.username.get(), "password": self.password.get(), "package": self.selected.get(),
-                "external": self.external.get(), "running": self.running_before}
+                "external": self.external.get(), "running": self.running_before, "maintenance": True}
         self.password.set("")
         try:
             self.job = launcher_process([str(installation.program(active["slot"]) / ENTRY),
@@ -222,10 +254,35 @@ class UpdatePanel(ttk.Frame):
                 self.app.stop_server(drain=True)
 
         def failed(_):
-            self.status.set("Закройте окно Kiosk в браузере и повторите обновление.")
-            self.cancel()
+            self.refuse_stop("chrome_profile_cannot_be_closed")
 
         self.app.background(lambda: close_profiles(data), stopped, failed)
+
+    def refuse_stop(self, code):
+        self.stopping = True
+        path = self.installation.request(self.identifier).with_suffix(".drain")
+        try:
+            write(path, {"result": code})
+            self.job.stdin.write(b"E")
+            self.job.stdin.flush()
+        except OSError:
+            self.cancel()
+
+    def prepare_stop(self, report):
+        if not report.get("prepared_admin"):
+            self.stop()
+            return
+        path = self.installation.request(self.identifier).with_suffix(".drain")
+        if self.preparation_deadline is None:
+            self.preparation_deadline = time.monotonic() + 40
+        if path.exists():
+            code = load(path)["result"]
+            if code == "ready":
+                self.stop()
+            else:
+                self.refuse_stop(code)
+        elif time.monotonic() >= self.preparation_deadline:
+            self.refuse_stop("maintenance_timeout")
 
     def poll(self):
         if self.job is None:
@@ -235,13 +292,17 @@ class UpdatePanel(ttk.Frame):
             report = load(path)
             self.status.set(describe(report))
             if report["state"] == "stop_requested" and not self.stopping:
-                self.stop()
+                self.prepare_stop(report)
         if self.job.poll() is not None:
             if self.stopping and self.stopped_once and self.app.worker_active:
                 return
             self.job.stdin.close()
             self.job = None
             self.stopping = False
+            if path.exists() and load(path).get("reason") in (
+                "windows_path_limit", "FileNotFoundError", "update_file_busy", "PermissionError",
+            ):
+                self.prepared = None
             self.recover_interrupted_handoff()
             self.app.lock_update_tabs(False)
             if self.stopped_once and self.running_before:

@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import json
 import sqlite3
@@ -18,13 +19,17 @@ from kiosk.core.images import IMAGE_SIZES, InvalidImage, discard_images, private
 from kiosk.core.kiosk_auth import check_kiosk_credentials, kiosk_attempt_status
 from kiosk.core.native_display import chrome_exit_token
 from kiosk.core.media import icon_media, media_change
+from kiosk.core.request_security import valid_csrf
 from kiosk.database import get_database, increase_content_version, read_story_media
 from kiosk.features.admin import appearance, drafts, logo
+from kiosk.features.admin.editor_receipts import OPERATION, receipt
 from kiosk.features.admin.story import InvalidStory, prepare_story_uploads, retire_event_story, save_event_story, stored_story
 from kiosk.features.api.routes import get_event_tags, row_to_event, content_version
+from kiosk.updates.storage import HEX, valid_id
 
 
 admin_blueprint = Blueprint("admin", __name__, url_prefix="/admin")
+EDITOR_PROTOCOL = 1
 
 
 def admin_required(route_handler):
@@ -61,6 +66,40 @@ def current_admin():
 def authenticate_admin_credentials(username, password):
     user = current_admin()
     return user if user is not None and user["username"] == username and admin_password_matches(user, password) else None
+
+
+@admin_blueprint.get("/update/status")
+@admin_required
+def update_status():
+    maintenance = current_app.extensions.get("maintenance")
+    status = maintenance.status(request.args.get("editor")) if maintenance else {"state": "idle", "ready": True}
+    operation = request.args.get("operation")
+    if maintenance and status["ready"] and valid_id(operation, HEX) and operation != status.get("id"):
+        from kiosk.updates.maintenance import TERMINAL
+        from kiosk.updates.storage import load
+
+        try:
+            report = load(maintenance.installation.request(operation)) if maintenance.installation else {}
+        except (OSError, ValueError):
+            report = {}
+        if report.get("prepared_admin") and report.get("state") in TERMINAL:
+            status.update(id=operation, state=report["state"])
+    return {**status, "build": BUILD_ID, "version": BUILD_VERSION, "protocol": EDITOR_PROTOCOL}, 200, {"Cache-Control": "no-store"}
+
+
+@admin_blueprint.post("/update/ack")
+@admin_required
+def update_ack():
+    if not valid_csrf(request.headers.get("X-CSRF-Token")):
+        abort(403)
+    maintenance = current_app.extensions.get("maintenance")
+    payload = request.get_json(silent=True)
+    if (not isinstance(payload, dict) or not valid_id(payload.get("id"), HEX)
+            or not valid_id(payload.get("editor"), HEX) or type(payload.get("saved")) is not bool):
+        abort(400)
+    if maintenance:
+        maintenance.acknowledge(payload["id"], payload["editor"], payload["saved"])
+    return "", 204
 
 
 def get_event_by_id(event_id):
@@ -435,6 +474,11 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
     if form_data and not revision:
         state["text"] = form_data["short_description"]
     tags, _ = event_tag_selection(database, post_id)
+    secret = current_app.secret_key
+    if isinstance(secret, str):
+        secret = secret.encode()
+    scope = hmac.new(secret, f"editor:{owner}:{current_app.config.get('INSTALL_DIR') or current_app.config['INSTANCE_DIR']}".encode(),
+                     hashlib.sha256).hexdigest()
     return render_template(
         "admin_event_form.html",
         post_id=post_id,
@@ -443,9 +487,36 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
         story_error=story_error,
         tags=tags,
         editor=drafts.editor_state(state, post_id, revision, event),
+        editor_scope=scope,
         conflict=drafts.broken_draft(row, event),
         active=event is not None and event["status"] == "active",
     ), 400 if (error or story_error) else 200
+
+
+def editor_operation():
+    operation = request.form.get("operation", "")
+    if operation and not OPERATION.fullmatch(operation):
+        abort(400)
+    return operation
+
+
+@admin_blueprint.get("/posts/<int:post_id>/result/<operation>")
+@admin_required
+def post_editor_result(post_id, operation):
+    database = get_database()
+    owner = session["admin_user_id"]
+    result = receipt(database, owner, operation)
+    if result is None or result["post"] != post_id:
+        return {"result": None}, 200, {"Cache-Control": "no-store"}
+    if result["kind"] == "publish":
+        result["url"] = url_for("admin.edit_event", event_id=result["result"])
+    else:
+        row = drafts.draft_row(database, owner, post_id)
+        if row and row["revision"] == result["revision"]:
+            event = get_event_by_id(post_id) if post_id else None
+            if not drafts.broken_draft(row, event):
+                result["state"] = drafts.editor_state(json.loads(row["payload"]), post_id, row["revision"], event)
+    return result, 200, {"Cache-Control": "no-store"}
 
 
 @admin_blueprint.post("/posts/<int:post_id>/draft")
@@ -457,7 +528,7 @@ def save_post_draft(post_id):
         state, revision = drafts.store_draft(
             database, owner, post_id, request.form.get("revision", ""), request.form.get("baseVersion", ""),
             json.loads(request.form.get("state", "")), request.files.get("media"),
-            request.form.get("target"), get_event_by_id,
+            request.form.get("target"), get_event_by_id, editor_operation(),
         )
     except drafts.DraftError as error:
         return {"error": error.code}, error.status
@@ -490,7 +561,7 @@ def discard_post_draft(post_id):
 def publish_post(post_id):
     try:
         result = drafts.publish_draft(get_database(), session["admin_user_id"], post_id,
-                                      request.form.get("revision", ""), get_event_by_id)
+                                      request.form.get("revision", ""), get_event_by_id, editor_operation())
     except drafts.DraftError as error:
         return {"error": error.code}, error.status
     flash("flash.event_saved" if post_id else "flash.event_created")

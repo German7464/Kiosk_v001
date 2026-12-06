@@ -1,5 +1,11 @@
 # Technical Specification Progress
 
+## Administration during offline updates
+
+- Scope: §9.3 draft preservation and §15.3–15.4 preflight, quiescence and update outcome. Both the stable release and the preceding .7 use SQLite schema 1.
+- The fixed runtime adds path preflight, an operation-bound admin status, a bounded write gate, local browser checkpoints and transactional editor receipts. The .5/.7 long-path preflight remains a source-side limit.
+- Windows results, browser scenarios and remaining physical-device coverage are recorded in the release verification matrix.
+
 ## Account form and system settings feedback
 
 - TZ 8 and 18. The account page collapses the optional password fields, and the server requires explicit password-change intent. Chrome desktop and mobile emulation checked login-only changes with filled hidden fields, independent visibility, keyboard disclosure, field errors and session revocation.

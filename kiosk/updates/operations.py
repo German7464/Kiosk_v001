@@ -15,6 +15,7 @@ from kiosk.updates.data import (
 from kiosk.updates.health import probe
 from kiosk.updates.migrations import migrate, validate_schema
 from kiosk.updates.package import compatible, ensure_space, open_package, trust_keys
+from kiosk.updates.paths import path_error, project_paths
 from kiosk.updates.platform import Busy, file_lock, launcher_process, running_programs
 from kiosk.updates.storage import (
     CLI, ENTRY, ROOT_ENV, SLOT_ENV, TRIAL_ENV, Installation, UpdateError, decode, load, require, sync_file, write,
@@ -26,6 +27,8 @@ class Cancelled(UpdateError):
 
 
 def reason(error):
+    if isinstance(error, OSError) and (code := path_error(error)):
+        return code
     value = str(error) if isinstance(error, UpdateError) else getattr(error, "sqlite_errorname", "")
     if value and value.isascii() and all(character.isalnum() or character == "_" for character in value):
         return value
@@ -177,11 +180,13 @@ class Update:
         data = installation.data(source)
         program = installation.program(source)
         verify = self.cancelled
-        validate_schema(data, self.active["schema"])
         with open_package(Path(plan["package"]), trust_keys(installation)) as package:
             compatible(package.manifest, self.active)
             self.target = release_info(package.manifest, uuid.uuid4().hex)
             self.report.update(target=self.target["version"], target_build=self.target["build"])
+            external = Path(plan["external"]) if plan.get("external") else None
+            project_paths(installation, self.active, package.manifest["files"], external)
+            validate_schema(data, self.active["schema"])
             ensure_space(installation.state, package.bytes + roomy_copy_bytes(data, program))
             self.show("checking", phase="verify_payload")
             slot = installation.slot(self.target["slot"])
@@ -192,10 +197,13 @@ class Update:
                 path = slot / name
                 path.write_bytes(value)
                 sync_file(path)
+            project_paths(installation, self.active, package.manifest["files"], external)
         verify()
         write(installation.intent, {"id": self.request, "previous": source, "target": self.target["slot"],
                                     "running": bool(plan["running"])})
-        self.show("stop_requested", phase="stop_server")
+        prepare_admin = bool(plan.get("running") and plan.get("maintenance"))
+        self.show("stop_requested", phase="prepare_admin" if prepare_admin else "stop_server",
+                  prepared_admin=prepare_admin)
 
     def wait_for_launcher(self):
         state = []
@@ -212,6 +220,9 @@ class Update:
         while not signal.wait(0.1):
             self.cancelled()
             require(time.monotonic() < end, "launcher_stop_timeout")
+        if state == [b"E"]:
+            outcome = load(self.installation.request(self.request).with_suffix(".drain"))["result"]
+            require(False, outcome)
         require(state == [b"S"], "launcher_did_not_confirm_stop")
         self.left = True
         self.cancelled()

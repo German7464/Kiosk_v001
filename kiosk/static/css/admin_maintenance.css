@@ -1,0 +1,48 @@
+.admin-maintenance {
+    box-sizing: border-box;
+    width: min(32rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    padding: clamp(1rem, 4vw, 2rem);
+    border: 1px solid var(--theme-border, currentColor);
+    border-radius: 1rem;
+    background: var(--theme-panel, Canvas);
+    color: var(--theme-text, CanvasText);
+}
+
+.admin-maintenance::backdrop {
+    background: rgb(0 0 0 / 65%);
+}
+
+.admin-maintenance h2 {
+    margin: 0;
+    line-height: 1.25;
+}
+
+.admin-maintenance progress {
+    width: 100%;
+}
+
+.admin-maintenance-actions,
+.editor-recovery-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .55rem;
+}
+
+.admin-maintenance button,
+.editor-recovery button {
+    min-height: 44px;
+}
+
+.editor-recovery:not([hidden]) {
+    display: grid;
+    gap: .5rem;
+    padding: .8rem;
+    border: 1px solid currentColor;
+    border-radius: .75rem;
+}
+
+.editor-recovery p {
+    margin: 0;
+}

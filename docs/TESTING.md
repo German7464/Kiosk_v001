@@ -139,6 +139,8 @@ Report what each check established. Flask route results describe HTTP and applic
 
 ## Offline update checks
 
+Run `python -m unittest tests.test_update_maintenance tests.test_post_editor` for write admission, late HTTP 503, bounded waits, authenticated operation status, path failure classification and transactional editor receipts. For a native acceptance run, start the source launcher on isolated, populated data. Keep an editor open, hold a write across the admission boundary and verify that the late request receives 503 while the accepted one survives. Reopen the browser with the same profile to restore IndexedDB work. Verify application both directions of the test matrix: an earlier release delivering the fix and a fixed launcher preparing the next release.
+
 ```powershell
 python -m compileall run.py serve.py update_entry.py kiosk
 python -m unittest tests.test_updates tests.test_launcher tests.test_credentials tests.test_session_security tests.test_post_editor tests.test_event_stories tests.test_upload_limits tests.test_appearance tests.test_diagnostics tests.test_mvp_smoke tests.test_request_security

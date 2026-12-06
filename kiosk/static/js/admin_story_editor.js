@@ -39,6 +39,35 @@ function setupStoryEditor(form) {
     let panel = "frame";
     let displayed = 0;
     let editSequence = 0;
+    let frozen = false;
+    let unknown = null;
+    let localSaved = true;
+    let localWrites = Promise.resolve();
+    let localRevision = 0;
+    const recovery = setupEditorRecovery(form, labels);
+
+    function currentCopy() {
+        return { format: 1, state, pending, dirty, unknown, editSequence };
+    }
+
+    function checkpoint() {
+        const copy = structuredClone(currentCopy());
+        const revision = ++localRevision;
+        localSaved = false;
+        const write = localWrites.then(() => recovery.store(copy));
+        localWrites = write.catch(() => {});
+        return write.then(() => {
+            if (localRevision === revision) localSaved = true;
+            return true;
+        }, () => {
+            recovery.warn(labels.localFailed);
+            return false;
+        });
+    }
+
+    function workExists() {
+        return Boolean(dirty || pending.length || unknown);
+    }
 
     function message(text, failed = false) {
         feedback.textContent = text;
@@ -48,15 +77,15 @@ function setupStoryEditor(form) {
     }
 
     function syncActions() {
-        for (const button of actions.querySelectorAll("button")) button.disabled = busy || conflict || Boolean(pending.length);
-        save.disabled = busy || conflict || Boolean(pending.length);
-        retry.hidden = !(error && !conflict && (dirty || pending.length));
-        retry.disabled = busy;
+        for (const button of actions.querySelectorAll("button")) button.disabled = frozen || busy || conflict || Boolean(unknown || pending.length);
+        save.disabled = frozen || busy || conflict || Boolean(unknown || pending.length);
+        retry.hidden = !(unknown || (!conflict && (pending.length || (error && dirty))));
+        retry.disabled = frozen || busy;
         cancel.hidden = !pending.length;
         cancel.disabled = busy;
         discard.hidden = !state.revision;
         discard.disabled = busy;
-        settings.disabled = busy || conflict || Boolean(pending.length);
+        settings.disabled = frozen || busy || conflict || Boolean(pending.length);
     }
 
     async function request(url, data) {
@@ -68,9 +97,34 @@ function setupStoryEditor(form) {
             const details = await response.json().catch(() => ({}));
             const issue = new Error(labels[details.error] || (response.status === 413 ? labels.fileLimit : labels.failed));
             issue.conflict = response.status === 409;
+            issue.rejected = response.status < 500 || (response.status === 503 && details.error === "maintenance");
+            if (details.error === "maintenance" && response.headers.get("X-Kiosk-Update") === details.operation) {
+                window.kioskMaintenance?.begin(details.operation);
+            }
             throw issue;
         }
         return response.json();
+    }
+
+    async function trackedRequest(url, data, kind) {
+        if (frozen || unknown) throw new Error(frozen ? labels.maintenance : labels.unknownResult);
+        unknown = { id: adminWorkId(), kind, sequence: editSequence };
+        data.set("operation", unknown.id);
+        try {
+            await Promise.race([checkpoint(), new Promise((resolve) => setTimeout(resolve, 3500))]);
+            if (frozen) {
+                const issue = new Error(labels.maintenance);
+                issue.rejected = true;
+                throw issue;
+            }
+            return await request(url, data);
+        } catch (issue) {
+            if (issue.rejected) {
+                unknown = null;
+                checkpoint();
+            }
+            throw issue;
+        }
     }
 
     function revisionData() {
@@ -81,7 +135,7 @@ function setupStoryEditor(form) {
     }
 
     function failed(problem) {
-        conflict = Boolean(problem.conflict);
+        conflict ||= Boolean(problem.conflict);
         message(problem.message && Object.values(labels).includes(problem.message) ? problem.message : labels.failed, true);
     }
 
@@ -90,7 +144,8 @@ function setupStoryEditor(form) {
         dirty = true;
         message(labels.pending);
         clearTimeout(saveTimer);
-        if (!pending.length && !busy) saveTimer = setTimeout(() => persist().catch(failed), 650);
+        checkpoint();
+        if (!frozen && !unknown && !pending.length && !busy && !conflict) saveTimer = setTimeout(() => persist().catch(failed), 650);
     }
 
     function saveRequest(snapshot, upload) {
@@ -100,13 +155,15 @@ function setupStoryEditor(form) {
             data.set("media", upload.file);
             data.set("target", upload.kind);
         }
-        return request(form.dataset.save, data);
+        return trackedRequest(form.dataset.save, data, upload ? "upload" : "draft");
     }
 
     function mergeSaved(result, sequence) {
         state.baseVersion = result.baseVersion;
         state.revision = result.revision;
         dirty = sequence !== editSequence;
+        unknown = null;
+        checkpoint();
         if (dirty) message(labels.pending);
         else message(labels.saved);
     }
@@ -114,6 +171,7 @@ function setupStoryEditor(form) {
     async function persist(force = false) {
         clearTimeout(saveTimer);
         if (inFlight) await inFlight;
+        if (frozen || unknown) throw new Error(frozen ? labels.maintenance : labels.unknownResult);
         if (!dirty && !(force && !state.revision)) return;
         const sequence = editSequence;
         const snapshot = structuredClone(state);
@@ -263,7 +321,7 @@ function setupStoryEditor(form) {
         markChanged();
     });
     async function uploadPending() {
-        if (busy) return;
+        if (busy || frozen || unknown || conflict) return;
         busy = true;
         syncActions();
         timeline.stop();
@@ -271,7 +329,7 @@ function setupStoryEditor(form) {
             clearTimeout(saveTimer);
             if (inFlight) await inFlight;
             const total = pending.length;
-            while (pending.length) {
+            while (pending.length && !frozen) {
                 const item = pending[0];
                 const snapshot = structuredClone(state);
                 if (item.kind === "photo") {
@@ -288,9 +346,11 @@ function setupStoryEditor(form) {
                 state = result;
                 dirty = false;
                 pending.shift();
+                unknown = null;
+                checkpoint();
                 renderMedia();
             }
-            message(labels.saved);
+            if (!pending.length) message(labels.saved);
         } catch (problem) {
             failed(problem);
         } finally {
@@ -300,12 +360,17 @@ function setupStoryEditor(form) {
     }
 
     function queue(files, kind, index) {
-        if (!files.length) return;
+        if (!files.length || frozen || busy || unknown || pending.length) return;
+        if (files.some((file) => file.size > Number(form.dataset.fileLimit))) {
+            message(labels.fileLimit, true);
+            return;
+        }
         if (kind === "photo" && index === undefined && state.frames.length + files.length > 20) {
             message(labels.limit, true);
             return;
         }
         pending = files.map((file) => ({ kind, file, index }));
+        checkpoint();
         uploadPending();
     }
 
@@ -343,10 +408,15 @@ function setupStoryEditor(form) {
         setAudio({ ...state.audio, end: end ?? (loop ? null : duration), loop });
     });
 
-    form.elements.mode.value = state.mode;
-    form.elements.screens.value = state.screens;
-    form.elements.short_description.value = state.text;
-    form.elements.sort_order.value = state.sort;
+    function fillForm() {
+        form.elements.mode.value = state.mode;
+        form.elements.screens.value = state.screens;
+        form.elements.short_description.value = state.text;
+        form.elements.sort_order.value = state.sort;
+        for (const tag of form.querySelectorAll('input[name="tag_ids"]')) tag.checked = state.tags.includes(Number(tag.value));
+        updateTags();
+        renderMedia();
+    }
 
     function updateTags() {
         state.tags = Array.from(form.querySelectorAll('input[name="tag_ids"]:checked'), (tag) => Number(tag.value));
@@ -358,6 +428,11 @@ function setupStoryEditor(form) {
         else if (event.target === form.elements.caption) {
             state.frames[selected].caption = event.target.value;
             refreshCaption();
+        } else if (event.target === form.elements.duration && state.frames[selected] && Number.isFinite(event.target.valueAsNumber)) {
+            state.frames[selected].duration = Math.max(1000, Math.min(60000, Math.round(event.target.valueAsNumber * 1000)));
+            timeline.refreshDurations();
+        } else if (event.target === form.elements.sort_order && Number.isFinite(event.target.valueAsNumber)) {
+            state.sort = event.target.valueAsNumber;
         }
         else return;
         markChanged();
@@ -398,7 +473,7 @@ function setupStoryEditor(form) {
     });
 
     async function runAction(action, publishing = false) {
-        if (busy) return;
+        if (busy || frozen || unknown || conflict) return;
         busy = true;
         if (publishing) {
             publishLabel.textContent = labels.publishing;
@@ -425,21 +500,25 @@ function setupStoryEditor(form) {
 
     form.addEventListener("submit", (event) => {
         event.preventDefault();
-        if (busy || conflict || pending.length) return;
+        if (busy || conflict || frozen || unknown || pending.length) return;
         runAction(async () => {
-            const result = await request(form.dataset.publish, revisionData());
+            const result = await trackedRequest(form.dataset.publish, revisionData(), "publish");
             dirty = false;
+            unknown = null;
+            await checkpoint();
             location.assign(result.url);
         }, true);
     });
     find("[data-editor-preview]").addEventListener("click", () => runAction(() => showPostPreview(form.dataset.preview)));
     save.addEventListener("click", () => runAction(() => message(labels.saved)));
-    retry.addEventListener("click", () => {
-        if (pending.length) uploadPending();
+    retry.addEventListener("click", async () => {
+        if (unknown) await reconcile();
+        else if (pending.length) uploadPending();
         else runAction(() => message(labels.saved));
     });
     cancel.addEventListener("click", () => {
         pending = [];
+        checkpoint();
         message(dirty ? labels.pending : state.revision ? labels.saved : labels.idle);
         if (dirty) markChanged();
     });
@@ -452,6 +531,7 @@ function setupStoryEditor(form) {
             if (inFlight) await inFlight;
             await request(form.dataset.discard, revisionData());
             dirty = false;
+            await checkpoint();
             location.reload();
         } catch (problem) {
             failed(problem);
@@ -462,7 +542,7 @@ function setupStoryEditor(form) {
     });
 
     window.addEventListener("beforeunload", (event) => {
-        if (dirty || pending.length || inFlight) event.preventDefault();
+        if (workExists() && !localSaved) event.preventDefault();
     });
     window.addEventListener("pagehide", timeline.stop);
     const viewport = window.visualViewport;
@@ -479,8 +559,119 @@ function setupStoryEditor(form) {
             }
         });
     });
-    renderMedia();
-    updateTags();
+    function reportConflict() {
+        conflict = true;
+        recovery.warn(labels.recoveryConflict);
+        find("[data-recovery-current]").hidden = false;
+        message(labels.conflict, true);
+    }
+
+    async function resultFor(operation) {
+        const response = await fetch(form.dataset.result.replace(/0$/, operation.id), {
+            headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(3500),
+        });
+        if (!response.ok || response.redirected) throw new Error(labels.unknownResult);
+        return response.json();
+    }
+
+    async function reconcile() {
+        if (!unknown) return true;
+        const submitted = unknown;
+        try {
+            const result = await resultFor(submitted);
+            if (unknown?.id !== submitted.id) return localSaved;
+            if (result.kind === "publish") {
+                if (frozen) {
+                    recovery.warn(labels.publishedCheck, false);
+                    const link = find("[data-recovery-current]");
+                    link.href = result.url;
+                    link.hidden = false;
+                    conflict = true;
+                } else location.assign(result.url);
+                dirty = false;
+            } else if (result.kind === "draft") {
+                if (!result.state) reportConflict();
+                else {
+                    if (submitted.kind === "upload") {
+                        state = result.state;
+                        pending.shift();
+                        fillForm();
+                    } else {
+                        state.revision = result.revision;
+                        state.baseVersion = result.baseVersion;
+                    }
+                    dirty = submitted.sequence !== editSequence;
+                    message(dirty ? labels.restoredLocal : labels.saved);
+                }
+            }
+            unknown = null;
+            syncActions();
+            return checkpoint();
+        } catch (problem) {
+            recovery.warn(labels.unknownResult);
+            return localSaved;
+        }
+    }
+
+    async function restore(copy) {
+        if (busy || frozen || workExists()) return false;
+        let candidate = copy;
+        try {
+            if (copy.format === 1 && copy.unknown) {
+                const result = await resultFor(copy.unknown);
+                if (result.kind === "publish") {
+                    await recovery.remove(copy.key);
+                    location.assign(result.url);
+                    return true;
+                }
+                if (result.kind === "draft" && result.state && result.revision === state.revision) {
+                    const same = copy.editSequence === copy.unknown.sequence;
+                    candidate = {
+                        ...copy, unknown: null, dirty: !same,
+                        state: copy.unknown.kind === "upload" ? result.state :
+                            { ...copy.state, revision: result.revision, baseVersion: result.baseVersion },
+                        pending: copy.unknown.kind === "upload" ? copy.pending.slice(1) : copy.pending,
+                    };
+                }
+            }
+            if (copy.format !== 1 || candidate.state.revision !== state.revision || candidate.state.baseVersion !== state.baseVersion || conflict) {
+                recovery.warn(labels.recoveryConflict, false);
+                find("[data-recovery-current]").hidden = false;
+                return false;
+            }
+            state = candidate.state;
+            pending = candidate.pending;
+            unknown = candidate.unknown;
+            editSequence = candidate.editSequence;
+            dirty = candidate.dirty;
+            fillForm();
+            message(labels.restoredLocal);
+            if (!(await checkpoint())) return false;
+            await recovery.remove(copy.key);
+            return true;
+        } catch {
+            recovery.warn(labels.localFailed);
+            return false;
+        }
+    }
+
+    window.kioskMaintenance?.attach({
+        async freeze() {
+            frozen = true;
+            clearTimeout(saveTimer);
+            timeline.cancel();
+            timeline.stop();
+            syncActions();
+            if (!workExists()) return true;
+            return Promise.race([checkpoint(), new Promise((resolve) => setTimeout(() => resolve(false), 3500))]);
+        },
+        resume() { frozen = false; syncActions(); },
+        reconcile,
+        hasWork: workExists,
+        exportWork() { recovery.exportWork(currentCopy()); },
+    });
+    fillForm();
+    recovery.list(restore, currentCopy);
     message(conflict ? labels.conflict : state.revision ? labels.restore : labels.idle, conflict);
 }
 

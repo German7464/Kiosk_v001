@@ -1,0 +1,18 @@
+<dialog class="admin-maintenance" data-admin-maintenance
+        data-status="{{ url_for('admin.update_status') }}" data-ack="{{ url_for('admin.update_ack') }}"
+        aria-labelledby="admin-maintenance-title" aria-describedby="admin-maintenance-detail">
+    <h2 id="admin-maintenance-title" data-update-title tabindex="-1"></h2>
+    <p id="admin-maintenance-detail" data-update-detail role="status"></p>
+    <progress data-update-progress aria-label="{{ t('maintenance.waiting') }}" hidden></progress>
+    <div class="admin-maintenance-actions">
+        <button type="button" class="secondary" data-update-export hidden>{{ t("maintenance.export") }}</button>
+        <button type="button" data-update-continue hidden>{{ t("maintenance.continue") }}</button>
+    </div>
+</dialog>
+<script type="application/json" id="admin-maintenance-labels">{{ dict(
+    preparing=t("maintenance.preparing"), draining=t("maintenance.draining"), waiting=t("maintenance.waiting"),
+    check=t("maintenance.check"), done=t("maintenance.done"), rolledBack=t("maintenance.rollback"),
+    cancelled=t("maintenance.cancelled"), retentionError=t("maintenance.backup_error"),
+    offline=t("maintenance.offline"), reload=t("maintenance.reload"), signIn=t("maintenance.sign_in")
+)|tojson }}</script>
+<script src="{{ url_for('static', filename='js/admin_maintenance.js') }}"></script>

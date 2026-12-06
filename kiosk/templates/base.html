@@ -9,6 +9,9 @@
     <title>{% block title %}Kiosk_v001{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/posts.css') }}">
+    {% if g.admin_user and request.endpoint not in ('admin.post_preview', 'admin.appearance_preview') %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_maintenance.css') }}">
+    {% endif %}
     {% block styles %}{% endblock %}
 </head>
 <body{% block body_attributes %}{% endblock %}>
@@ -26,6 +29,9 @@
         {% block content %}{% endblock %}
     </main>
     <script src="{{ url_for('static', filename='js/appearance.js') }}"></script>
+    {% if g.admin_user and request.endpoint not in ('admin.post_preview', 'admin.appearance_preview') %}
+    {% include "admin_maintenance.html" %}
+    {% endif %}
     {% block scripts %}{% endblock %}
 </body>
 </html>

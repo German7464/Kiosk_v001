@@ -421,6 +421,11 @@ function setupStoryTimeline(root, labels, actions) {
 
     return {
         stop, select,
+        cancel() {
+            if (!gesture) return;
+            finish(false);
+            interact.stop();
+        },
         refreshTrack(value) {
             stop();
             track = value;

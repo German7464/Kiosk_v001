@@ -6,6 +6,11 @@ Provides admin authentication, posts, stories, tags, system branding, language s
 
 ## Related Files
 
+- `admin_maintenance.html`, `admin_maintenance.js` and `admin_editor_recovery.js` coordinate the update modal and per-tab IndexedDB recovery.
+- `editor_receipts.py` records draft and publish outcomes transactionally in the `settings` namespace `editor-operation:` for 30 days. The authenticated `GET /admin/posts/<id>/result/<operation>` matches the administrator, post and operation. It does not replay a mutation or increment the content version.
+
+Local editor copies contain the draft model and selected media files. Their keys scope access to this installation, administrator, post and browser tab. Recovery checks the original draft and published-post versions and keeps divergent copies available for download. Reopening offers recovery without publishing or uploading automatically.
+
 - `kiosk/features/admin/routes.py`
 - `kiosk/features/admin/logo.py`, `kiosk/static/js/admin_logo.js`, `kiosk/static/css/admin_logo.css`
 - `kiosk/templates/admin_workspace.html`, `kiosk/templates/admin_navigation.html`, `kiosk/static/css/admin_workspace.css`

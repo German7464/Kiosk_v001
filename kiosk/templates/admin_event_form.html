@@ -17,11 +17,22 @@
     <noscript><p class="form-error">{{ t("editor.javascript") }}</p></noscript>
     <form class="admin-form publication-form" data-story-editor
         data-state='{{ editor | tojson }}'
+        data-post-id="{{ post_id }}" data-recovery-scope="{{ editor_scope }}"
+        data-file-limit="{{ config.MAX_UPLOAD_FILE_BYTES }}"
+        data-result="{{ url_for('admin.post_editor_result', post_id=post_id, operation='0') }}"
         data-save="{{ url_for('admin.save_post_draft', post_id=post_id) }}"
         data-publish="{{ url_for('admin.publish_post', post_id=post_id) }}"
         data-discard="{{ url_for('admin.discard_post_draft', post_id=post_id) }}"
         data-preview="{{ url_for('admin.post_preview', post_id=post_id, screen='kiosk') }}"
         {% if conflict %}data-conflict{% endif %}>
+        <section class="editor-recovery" data-editor-recovery hidden aria-label="{{ t('maintenance.recover') }}">
+            <p data-recovery-status role="status"></p>
+            <div data-recovery-items></div>
+            <div class="editor-recovery-actions">
+                <button type="button" class="secondary" data-recovery-export hidden>{{ t("maintenance.export") }}</button>
+                <a href="{{ request.path }}" target="_blank" rel="noopener" data-recovery-current hidden>{{ t("maintenance.current") }}</a>
+            </div>
+        </section>
         <fieldset class="publication-fields" data-editor-fields>
             <section class="publication-content">
                 <fieldset class="publication-mode" aria-label="{{ t('editor.mode') }}">
@@ -202,7 +213,12 @@
     unknown=t("editor.duration_unknown"), audio_outside=t("editor.audio_outside"),
     audio_clipped=t("editor.audio_clipped"),
     excerpt=t("editor.music_excerpt"), waveLoading=t("editor.wave_loading"), silence=t("editor.silence"),
-    selectMusic=t("editor.edit_music"), play=t("editor.play_story"), pause=t("editor.pause_story")
+    selectMusic=t("editor.edit_music"), play=t("editor.play_story"), pause=t("editor.pause_story"),
+    maintenance=t("maintenance.preparing"), localFailed=t("maintenance.backup_error"),
+    localFound=t("maintenance.local_found"), recover=t("maintenance.recover"), forget=t("maintenance.forget"),
+    exportLocal=t("maintenance.export"), openElsewhere=t("maintenance.other_tab"),
+    recoveryConflict=t("maintenance.conflict"), publishedCheck=t("maintenance.published"),
+    unknownResult=t("maintenance.unknown"), restoredLocal=t("maintenance.restored")
 )|tojson }}</script>
 {% endblock %}
 {% block scripts %}
@@ -214,5 +230,6 @@
 <script src="{{ url_for('static', filename='js/admin_audio_editor.js') }}"></script>
 <script src="{{ url_for('static', filename='js/vendor/interact-1.10.27.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_story_timeline.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin_editor_recovery.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_story_editor.js') }}"></script>
 {% endblock %}

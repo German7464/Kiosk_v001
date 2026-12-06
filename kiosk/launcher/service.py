@@ -15,7 +15,8 @@ from kiosk.config import Config
 from kiosk.core.native_display import chrome_profile
 from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
 from kiosk.server import create_managed_server, detected_lan_addresses, launch_host
-from kiosk.updates.storage import TRIAL_ENV
+from kiosk.updates.maintenance import Maintenance
+from kiosk.updates.storage import ROOT_ENV, SLOT_ENV, TRIAL_ENV, Installation
 
 
 PROBE_HEADER = "X-Kiosk-Launcher-Probe"
@@ -114,16 +115,11 @@ def worker(host, port):
                 app.wsgi_app = trial_application
             stage = "waitress"
             socket_map = {}
-            draining = threading.Event()
-            served_wsgi = app.wsgi_app
-
-            def suspend_writes(environ, start_response):
-                if draining.is_set():
-                    start_response("503 Service Unavailable", [("Content-Length", "0"), ("Retry-After", "30")])
-                    return [b""]
-                return served_wsgi(environ, start_response)
-
-            app.wsgi_app = suspend_writes
+            installation = Installation(os.environ[ROOT_ENV]) if not trial and ROOT_ENV in os.environ else None
+            maintenance = Maintenance(installation, os.environ.get(SLOT_ENV))
+            app.extensions["maintenance"] = maintenance
+            app.wsgi_app = maintenance.wrap(app.wsgi_app)
+            stopped = threading.Event()
             server = create_managed_server(app, listener, socket_map)
 
             def close_server():
@@ -139,17 +135,17 @@ def worker(host, port):
                     command = control.read(1)
                 finally:
                     if command == b"U":
-                        draining.set()
-                        dispatcher = server.task_dispatcher
-                        dispatcher.shutdown(timeout=4)
-                        with dispatcher.lock:
-                            while dispatcher.threads:
-                                dispatcher.thread_exit_cv.wait()
+                        maintenance.stop_after_writes()
                     server.trigger.pull_trigger(close_server)
 
             threading.Thread(target=watch_parent, daemon=True).start()
+            if installation:
+                threading.Thread(target=maintenance.watch, args=(stopped,), daemon=True).start()
             print(json.dumps({"host": host, "port": port}), file=report, flush=True)
-            server.run()
+            try:
+                server.run()
+            finally:
+                stopped.set()
             journal.record("server_stopped", operation=operation)
             return 0
     except Exception as error:

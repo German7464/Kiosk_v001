@@ -73,6 +73,41 @@ class PostEditorTests(unittest.TestCase):
     def snapshot(self, screen=None):
         return self.client.get("/api/display" + (f"?screen={screen}" if screen else "")).json
 
+    def test_editor_receipts_confirm_lost_upload_and_publication_without_replay(self):
+        state = self.state()
+        state["frames"].append({**DEFAULT_FRAME, "source": "upload"})
+        upload = "a" * 32
+        publish = "b" * 32
+        fields = {"state": json.dumps(state), "revision": "", "baseVersion": "", "target": "photo",
+                  "media": (io.BytesIO(image()), "sample.png"), "operation": upload}
+        saved = self.client.post("/admin/posts/0/draft", data=fields)
+        self.assertEqual(saved.status_code, 200)
+        result = self.client.get(f"/admin/posts/0/result/{upload}").json
+        self.assertEqual(result["state"], saved.json)
+        fields = {"revision": saved.json["revision"], "operation": publish}
+        posted = self.client.post("/admin/posts/0/publish", data=fields)
+        self.assertEqual(posted.status_code, 200)
+        self.assertEqual(self.client.post("/admin/posts/0/publish", data=fields).status_code, 409)
+        result = self.client.get(f"/admin/posts/0/result/{publish}").json
+        self.assertEqual((result["kind"], result["url"]), ("publish", posted.json["url"]))
+        self.assertEqual(len(self.snapshot()["events"]), 1)
+        self.assertIsNone(self.client.get(f"/admin/posts/1/result/{publish}").json["result"])
+        self.assertEqual(self.app.test_client().get(f"/admin/posts/0/result/{publish}").status_code, 302)
+
+    def test_authenticated_maintenance_poll_and_protected_ack(self):
+        editor = "c" * 32
+        operation = "d" * 32
+        self.assertEqual(self.app.test_client().get("/admin/update/status").status_code, 302)
+        response = self.client.get(f"/admin/update/status?editor={editor}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["state"], "idle")
+        payload = {"id": operation, "editor": editor, "saved": True}
+        self.assertEqual(self.client.open("/admin/update/ack", method="POST", json=payload).status_code, 403)
+        with self.client.session_transaction() as session:
+            csrf = session["csrf_token"]
+        response = self.client.post("/admin/update/ack", json=payload, headers={"X-CSRF-Token": csrf})
+        self.assertEqual(response.status_code, 204)
+
     def test_waveform_placement_follows_photos_until_manually_trimmed(self):
         state = self.state()
         state["mode"] = "story"
