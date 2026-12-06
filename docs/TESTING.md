@@ -127,3 +127,16 @@ Report what each check established. Flask route results describe HTTP and applic
 2. Open TV in two separate browser profiles. Interrupt the second slide's image request in one profile and verify the corresponding screen ID, post ID and slide. Interrupt content polling and diagnostic delivery for at least three polls. Restore connectivity and verify the original occurrence time, confirmed recovery and one stored case when the same delivery is retried.
 3. Use **Diagnostics** in the launcher with the worker stopped. Select **Copy brief summary** and check the version and recent events in the clipboard. Open a journal entry and a report. Save **All logs**, **All reports**, **Current filter**, a report and **Collect everything**. Inspect the files and summary for correct filter results, read errors and the absence of seeded test secrets. Repeat review and downloads through `/admin/diagnostics` on an isolated LAN connection and check that direct links require sign-in after logout.
 4. Run `python -m unittest tests.test_diagnostics tests.test_launcher tests.test_request_security` and `node tests/test_display_diagnostics.js`. Controlled tests cover archived logs, reports after rotation and restart, inclusive dates, duplicate delivery, retained recovery, sanitization and expiration after 30 days.
+
+## Offline update checks
+
+```powershell
+python -m compileall run.py serve.py update_entry.py kiosk
+python -m unittest tests.test_updates tests.test_launcher tests.test_credentials tests.test_post_editor tests.test_event_stories tests.test_upload_limits tests.test_appearance tests.test_diagnostics tests.test_mvp_smoke tests.test_request_security
+node tests/test_story_player.js
+node tests/test_tv_updates.js
+```
+
+On a dedicated Windows VM, transfer the exact legacy onedir build into an empty managed installation with disposable credentials and documented copies of its data. Record the version route and running process identity before the update. Install a signed build with the same schema and then a separately signed fixture build targeting schema 3 from schema 1. Observe both intermediate steps. Exercise the **Updates** tab and the optional external copy. Disconnect the VM from the Internet for the application test.
+
+Preserve a verified copy outside of the VM before injecting failures. After a failed authentication, altered package, incompatible source, unknown schema, insufficient disk space or file lock, compare the active record and content. For a failed migration, candidate-process failure or cancellation, verify the old server mode and inspect the report even with the server stopped. On a dedicated VM, interrupt migration and power off during switching. On the next boot compare the active pointer, schema, post IDs, media and story presentation, retry and then write a new post after success. Confirm later boots retain it. Test restoring an external copy into a separate empty installation.

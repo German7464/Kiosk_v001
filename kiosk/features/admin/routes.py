@@ -8,7 +8,7 @@ from time import time
 from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from kiosk.core.credentials import session_credential_token, uses_default_credentials, validate_password
+from kiosk.core.credentials import admin_password_matches, session_credential_token, uses_default_credentials, validate_password
 from kiosk.core.diagnostic_review import (
     MESSAGES, PAGE_SIZE, clean_filters, event_text, export_zip, filter_rows, overview, report_text,
 )
@@ -70,11 +70,7 @@ def find_user_by_id(user_id):
 
 def authenticate_admin_credentials(username, password):
     user = find_user_by_username(username)
-
-    if user is None or uses_default_credentials(user) or not check_password_hash(user["password_hash"], password):
-        return None
-
-    return user
+    return user if admin_password_matches(user, password) else None
 
 
 def get_event_by_id(event_id):

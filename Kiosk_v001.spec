@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import os
 import re
 
@@ -16,9 +17,20 @@ if re.fullmatch(r"[a-f0-9]{40}", revision):
     identity_file.write_text(revision, encoding="ascii")
     build_data.append((str(identity_file), "."))
 
+release = os.environ.get("KIOSK_RELEASE_VERSION")
+if release:
+    if not re.fullmatch(r"[a-f0-9]{40}", revision) or not re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,6}){2}-light\.[0-9]{1,6}", release):
+        raise SystemExit("Set a valid release version and Git build ID.")
+    schema = int(os.environ.get("KIOSK_RELEASE_SCHEMA", "1"))
+    if schema != 1 and not (schema in (2, 3) and os.environ.get("KIOSK_TEST_MIGRATIONS") == "1"):
+        raise SystemExit("Fixture schemas require the isolated test build option.")
+    release_file = identity_file.with_name("update-release.json")
+    release_file.write_text(json.dumps({"version": release, "build": revision, "schema": schema}), encoding="ascii")
+    build_data.append((str(release_file), "."))
+
 if not tcltk_info.available:
     raise SystemExit("Tkinter could not initialize Tcl/Tk. Build with a working Windows Python Tcl/Tk installation.")
-if any((output / relative).exists() for relative in ("instance", "kiosk/static/uploads")):
+if any((output / relative).exists() for relative in ("instance", "kiosk/static/uploads", "store", "seed")):
     raise SystemExit("The output folder contains runtime data. Choose a fresh --distpath.")
 
 

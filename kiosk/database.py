@@ -25,6 +25,14 @@ def initialize_database(app):
 
     with app.app_context():
         database = get_database()
+        managed_schema = app.config.get("DATA_SCHEMA")
+        if managed_schema is not None:
+            empty = database.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone() is None
+            actual = database.execute("PRAGMA user_version").fetchone()[0]
+            if not empty and actual != managed_schema:
+                raise RuntimeError("The installed data schema does not match the running release.")
+            if empty and managed_schema != 1:
+                raise RuntimeError("Only the initial release can create an empty data store.")
         database.executescript(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -127,6 +135,8 @@ def initialize_database(app):
             """
         )
         seed_settings(database)
+        if managed_schema is not None and empty:
+            database.execute("PRAGMA user_version=1")
         database.commit()
 
 

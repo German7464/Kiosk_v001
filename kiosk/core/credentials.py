@@ -21,6 +21,10 @@ def uses_default_credentials(user):
     return user is not None and user["username"] == "admin" and check_password_hash(user["password_hash"], "admin")
 
 
+def admin_password_matches(user, password):
+    return bool(user is not None and not uses_default_credentials(user) and check_password_hash(user["password_hash"], password))
+
+
 def session_credential_token(user):
     key = current_app.secret_key
     if isinstance(key, str):

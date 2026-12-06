@@ -1,5 +1,9 @@
+import os
 import sys
 from pathlib import Path
+
+from kiosk.updates.storage import ROOT_ENV, SLOT_ENV, Installation
+from kiosk.updates.storage import load
 
 
 def resource_directory():
@@ -10,6 +14,8 @@ def resource_directory():
 
 
 def runtime_directory():
+    if getattr(sys, "frozen", False) and ROOT_ENV in os.environ:
+        return Installation(os.environ[ROOT_ENV]).data(os.environ.get(SLOT_ENV))
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
 
@@ -17,8 +23,10 @@ def runtime_directory():
 
 
 class Config:
+    INSTALL_DIR = Path(os.environ[ROOT_ENV]).resolve() if getattr(sys, "frozen", False) and ROOT_ENV in os.environ else None
     BASE_DIR = runtime_directory()
     RESOURCE_DIR = resource_directory()
+    DATA_SCHEMA = load(RESOURCE_DIR / "update-release.json")["schema"] if INSTALL_DIR else None
     RESOURCE_STATIC_DIR = RESOURCE_DIR / "kiosk" / "static"
     STATIC_DIR = BASE_DIR / "kiosk" / "static"
     INSTANCE_DIR = BASE_DIR / "instance"

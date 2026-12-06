@@ -1,0 +1,382 @@
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from kiosk.updates.backup import PROOF, external_copy, recovery_point, restore_copy
+from kiosk.updates.data import (
+    copy_data, compare_data, database_path, inspect_media, read_database, roomy_copy_bytes, snapshot_program, verify_legacy,
+)
+from kiosk.updates.health import probe
+from kiosk.updates.migrations import migrate, validate_schema
+from kiosk.updates.package import compatible, ensure_space, open_package, trust_keys
+from kiosk.updates.platform import Busy, file_lock, launcher_process, running_programs
+from kiosk.updates.storage import (
+    CLI, ENTRY, ROOT_ENV, SLOT_ENV, TRIAL_ENV, Installation, UpdateError, decode, load, require, sync_file, write,
+)
+
+
+class Cancelled(UpdateError):
+    pass
+
+
+def reason(error):
+    value = str(error) if isinstance(error, UpdateError) else ""
+    if value and value.isascii() and all(character.isalnum() or character == "_" for character in value):
+        return value
+    return type(error).__name__
+
+
+def administrator(data, username, password):
+    from kiosk.core.credentials import admin_password_matches
+
+    require(isinstance(username, str) and isinstance(password, str) and len(username) <= 128 and len(password) <= 128,
+            "invalid_credentials")
+    with read_database(database_path(data)) as db:
+        import sqlite3
+
+        db.row_factory = sqlite3.Row
+        user = db.execute("SELECT id,username,password_hash FROM users WHERE username=?", (username.strip(),)).fetchone()
+        require(admin_password_matches(user, password), "invalid_credentials")
+
+
+def access_control():
+    if os.name == "nt":
+        from kiosk.launcher.windows import inherited_stream
+
+        return inherited_stream(-10, "rb")
+    return sys.stdin.buffer
+
+
+def publish(installation, request, report, *, retained=True):
+    write(installation.request(request), report)
+    if retained:
+        write(installation.history, report)
+
+
+def release_info(manifest, slot):
+    return {**{key: manifest[key] for key in ("version", "build", "schema")}, "slot": slot}
+
+
+def close_profiles(data):
+    from kiosk.launcher.browser import KioskBrowser
+    from kiosk.launcher.settings import available_browsers
+
+    options = available_browsers()
+    directory = data / "instance/browser"
+    if not directory.exists():
+        return
+    profiles = tuple(path for path in directory.iterdir() if path.is_dir() and path.name.startswith("chrome-"))
+    if profiles:
+        require("chrome" in options, "chrome_profile_cannot_be_checked")
+        browser = KioskBrowser()
+        for profile in profiles:
+            browser.release_display(profile, options["chrome"], "Google Chrome")
+
+
+def configured_listener(data):
+    from kiosk.launcher.service import managed_listener
+    from kiosk.launcher.settings import SettingsFile
+
+    settings = SettingsFile(data / "instance/launcher.json").load()
+    host = socket.getaddrinfo(settings.host, settings.port, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+    with managed_listener(host, settings.port) as listener:
+        listener.listen(1)
+
+
+def migrate_target(installation, old, target, on_progress, cancelled):
+    slot = target["slot"]
+    progress = installation.slot(slot) / "migration.json"
+    executable = installation.program(slot) / CLI
+    env = installation.environment(slot, **{TRIAL_ENV: "migration"})
+    command = [str(executable), "--update-migrate", str(old), str(target["schema"])]
+    process = launcher_process(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+    current = None
+    try:
+        deadline = time.monotonic() + 1800
+        while True:
+            if progress.exists():
+                name = load(progress).get("migration")
+                if current != name:
+                    current = name
+                    on_progress(current)
+            cancelled()
+            code = process.poll()
+            if code is not None:
+                require(code == 0, "migration_failed")
+                return
+            require(time.monotonic() < deadline, "migration_timeout")
+            time.sleep(0.1)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+
+
+def open_previous_mode(installation):
+    try:
+        launcher_process([str(installation.root / ENTRY)], env=installation.environment(installation.active()["slot"]),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return False
+    return True
+
+
+def timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+class Update:
+    def __init__(self, installation, request, control):
+        self.installation = installation
+        self.request = request
+        self.control = control
+        self.cancel_path = installation.request(request).with_suffix(".cancel")
+        self.active = None
+        self.target = None
+        self.left = False
+        self.commit_started = False
+        self.visual = None
+        self.report = {"id": request, "state": "checking", "phase": "preflight", "started_at": timestamp()}
+
+    def show(self, state, **values):
+        self.report.update(state=state, **values)
+        publish(self.installation, self.request, self.report)
+        if self.visual is not None:
+            self.visual.update(self.report)
+
+    def cancelled(self):
+        if self.visual is not None:
+            self.visual.pump()
+        if not self.commit_started and self.cancel_path.exists():
+            raise Cancelled("cancelled_by_operator")
+
+    def read_plan(self):
+        raw = self.control.readline(65537)
+        require(0 < len(raw) <= 65536, "invalid_update_request")
+        plan = decode(raw)
+        self.active = self.installation.active()
+        self.report.update(active=self.active["version"], source=self.active["version"], source_build=self.active["build"])
+        require(os.environ.get(SLOT_ENV) == self.active["slot"], "inactive_runtime")
+        administrator(self.installation.data(self.active["slot"]), plan["username"], plan.pop("password"))
+        return plan
+
+    def before_stop(self, plan):
+        installation = self.installation
+        source = self.active["slot"]
+        data = installation.data(source)
+        program = installation.program(source)
+        verify = self.cancelled
+        validate_schema(data, self.active["schema"])
+        with open_package(Path(plan["package"]), trust_keys(installation)) as package:
+            compatible(package.manifest, self.active)
+            self.target = release_info(package.manifest, uuid.uuid4().hex)
+            self.report.update(target=self.target["version"], target_build=self.target["build"])
+            ensure_space(installation.state, package.bytes + roomy_copy_bytes(data, program))
+            self.show("checking", phase="verify_payload")
+            slot = installation.slot(self.target["slot"])
+            slot.mkdir()
+            package.transfer(slot / "program", verify)
+            package.check_release(slot / "program")
+            for name, value in zip(PROOF, (package.raw, package.signature), strict=True):
+                path = slot / name
+                path.write_bytes(value)
+                sync_file(path)
+        verify()
+        write(installation.intent, {"id": self.request, "previous": source, "target": self.target["slot"],
+                                    "running": bool(plan["running"])})
+        self.show("stop_requested", phase="stop_server")
+
+    def wait_for_launcher(self):
+        state = []
+        signal = threading.Event()
+
+        def wait():
+            try:
+                state.append(self.control.read(1))
+            finally:
+                signal.set()
+
+        threading.Thread(target=wait, daemon=True).start()
+        end = time.monotonic() + 180
+        while not signal.wait(0.1):
+            self.cancelled()
+            require(time.monotonic() < end, "launcher_stop_timeout")
+        require(state == [b"S"], "launcher_did_not_confirm_stop")
+        self.left = True
+        self.cancelled()
+
+    def prepare_data(self, plan):
+        from kiosk.updates.progress import Progress
+
+        installation = self.installation
+        self.visual = Progress(self.cancel_path)
+        self.show("processing", phase="recovery_point")
+        data = installation.data(self.active["slot"])
+        close_profiles(data)
+        point = recovery_point(installation, self.active, self.request, self.cancelled)
+        self.report["recovery"] = self.request
+        if plan.get("external"):
+            self.show("processing", phase="external_copy")
+            parent = Path(plan["external"])
+            while parent is not None:
+                self.cancelled()
+                try:
+                    copied = external_copy(point, parent, installation, self.cancelled)
+                    self.report["external_copy"] = "verified"
+                    self.report["external_folder"] = copied.name
+                    break
+                except Cancelled:
+                    raise
+                except (OSError, ValueError, UpdateError) as error:
+                    self.report["external_copy"] = "failed"
+                    self.show("processing", phase="external_copy", external_reason=reason(error))
+                    parent = self.visual.copy_failed(parent, reason(error))
+            if parent is None:
+                self.report["external_copy"] = "skipped_after_error"
+        else:
+            self.report["external_copy"] = "skipped"
+        source = point / "data"
+        destination = installation.data(self.target["slot"])
+        self.show("processing", phase="migrate")
+        copy_data(source, destination, self.cancelled)
+        migrate_target(installation, self.active["schema"], self.target,
+                       lambda identifier: self.show("processing", migration=identifier), self.cancelled)
+        compare_data(source, destination)
+        inspect_media(destination)
+        self.show("processing", phase="validate")
+        probe(installation, self.target, self.cancelled)
+        compare_data(source, destination)
+        if plan["running"]:
+            configured_listener(destination)
+        self.cancelled()
+
+    def run(self):
+        installation = self.installation
+        try:
+            with file_lock(installation.gate):
+                self.show("checking")
+                try:
+                    require(not installation.intent.exists(), "recovery_required")
+                    plan = self.read_plan()
+                    self.before_stop(plan)
+                    self.wait_for_launcher()
+                    with file_lock(installation.lease, timeout=25):
+                        self.prepare_data(plan)
+                        self.commit_started = True
+                        self.show("processing", phase="activate")
+                        installation.commit(self.target)
+                    self.show("installed", phase="complete", active=self.target["version"], finished_at=timestamp())
+                except Exception as error:
+                    selected = installation.active() if installation.active_path.exists() else self.active
+                    activated = self.target is not None and selected is not None and selected["slot"] == self.target["slot"]
+                    if not self.left and self.target is not None and installation.intent.exists():
+                        journal = load(installation.intent)
+                        if journal["id"] == self.request:
+                            installation.intent.unlink()
+                    status = "installed" if activated else ("cancelled" if isinstance(error, Cancelled) else "failed")
+                    self.show(status, reason=reason(error), active=selected["version"] if selected else "",
+                              finished_at=timestamp())
+        except Busy:
+            publish(installation, self.request, {**self.report, "state": "failed", "reason": "another_update_running"},
+                    retained=False)
+        finally:
+            if self.visual is not None:
+                self.visual.close()
+        if self.left:
+            open_previous_mode(installation)
+        return 0 if self.report.get("state") == "installed" else 1
+
+
+def transfer_autostart(source, target):
+    import winreg
+    from kiosk.launcher.windows import RUN_KEY, installation_id, startup_command, startup_name
+
+    try:
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, access=winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE)
+    except FileNotFoundError:
+        return
+    with key:
+        name = startup_name(installation_id(source))
+        try:
+            command, kind = winreg.QueryValueEx(key, name)
+        except FileNotFoundError:
+            return
+        if kind == winreg.REG_SZ and command == startup_command(source):
+            destination = startup_command(target)
+            require(len(destination) <= 260, "startup_path_too_long")
+            write(target / "store/startup.json", {"identity": installation_id(source)})
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, destination)
+
+
+def import_legacy(installation, source):
+    from kiosk.updates.platform import deny_running_executables
+
+    require(not source.is_relative_to(installation.root) and not installation.root.is_relative_to(source),
+            "source_and_target_overlap")
+    executables = (source / ENTRY, source / CLI)
+    require(not running_programs(executables), "legacy_installation_running")
+    verify_legacy(source)
+    identifier = uuid.uuid4().hex
+    active = installation.active()
+    release = {**active, "slot": identifier}
+    slot = installation.slot(identifier)
+    slot.mkdir()
+    ensure_space(installation.state, roomy_copy_bytes(source, installation.program(active["slot"])))
+    with deny_running_executables(executables):
+        require(not running_programs(executables), "legacy_installation_running")
+        close_profiles(source)
+        copy_data(source, slot / "data")
+        compare_data(source, slot / "data")
+        snapshot_program(installation.program(active["slot"]), slot / "program", lambda: None)
+        migrate_target(installation, 0, release, lambda _name: None, lambda: None)
+        compare_data(source, slot / "data")
+        inspect_media(slot / "data")
+        probe(installation, release, lambda: None)
+        installation.commit(release)
+        transfer_autostart(source, installation.root)
+    return release
+
+
+def dispatch_update(arguments):
+    from kiosk.updates.bootstrap import message
+
+    require(os.environ.get(ROOT_ENV) is not None, "managed_installation_required")
+    installation = Installation(os.environ[ROOT_ENV])
+    command, *args = arguments
+    try:
+        if command == "--update-worker" and len(args) == 1:
+            with access_control() as control:
+                return Update(installation, args[0], control).run()
+        if command == "--update-migrate" and len(args) == 2:
+            slot = os.environ[SLOT_ENV]
+            release = load(installation.program(slot) / "_internal/update-release.json")
+            require(release["schema"] == int(args[1]), "candidate_schema_mismatch")
+            migrate(installation.data(slot), int(args[0]), int(args[1]), installation.slot(slot) / "migration.json",
+                    fixture=release["schema"] in (2, 3))
+            return 0
+        require(command in ("--import-legacy", "--restore-copy") and len(args) == 1, "invalid_update_arguments")
+        with file_lock(installation.gate), file_lock(installation.lease):
+            active = installation.active()
+            require(not database_path(installation.data(active["slot"])).exists(), "target_installation_not_empty")
+            source = Path(args[0]).resolve(strict=True)
+            if command == "--restore-copy":
+                updated = restore_copy(installation, source)
+                probe(installation, updated, lambda: None)
+                installation.commit(updated)
+            else:
+                updated = import_legacy(installation, source)
+            write(installation.history, {"state": "installed", "phase": command.removeprefix("--"), "active": updated["version"],
+                                         "target_build": updated["build"], "finished_at": timestamp()})
+        print(updated["version"])
+        return 0
+    except Exception as error:
+        if command != "--update-migrate":
+            message(f"Операция обновления прервана. Код: {reason(error)}.")
+        return 1

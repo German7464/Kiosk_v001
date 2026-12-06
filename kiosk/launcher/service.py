@@ -15,6 +15,7 @@ from kiosk.config import Config
 from kiosk.core.native_display import chrome_profile
 from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
 from kiosk.server import create_managed_server, detected_lan_addresses, launch_host
+from kiosk.updates.storage import TRIAL_ENV
 
 
 PROBE_HEADER = "X-Kiosk-Launcher-Probe"
@@ -84,21 +85,45 @@ def worker(host, port):
         except (OSError, ValueError):
             pass
 
-    journal = DiagnosticJournal(Config.INSTANCE_DIR / "logs", "server", report_unavailable)
+    trial = os.environ.get(TRIAL_ENV) == "probe"
+    if trial and (host != "127.0.0.1" or int(port) != 0):
+        return 2
+    journal_dir = Config.BASE_DIR.parent / "probe-logs" if trial else Config.INSTANCE_DIR / "logs"
+    journal = DiagnosticJournal(journal_dir, "server", report_unavailable)
     journal.record("worker_started", operation=operation)
     stage = "bind"
     try:
         with managed_listener(host, int(port)) as listener:
             host, port = listener.getsockname()
             stage = "database"
-            app = create_app({"SERVER_HOST": host, "SERVER_PORT": port}, diagnostics=journal)
-            if os.name == "nt":
+            app = create_app({"SERVER_HOST": host, "SERVER_PORT": port}, diagnostics=None if trial else journal)
+            if os.name == "nt" and not trial:
                 from kiosk.launcher.browser import close_chrome_display
 
                 app.extensions["close_chrome_display"] = lambda: close_chrome_display(chrome_profile(Config.INSTANCE_DIR, port))
             app.wsgi_app = identify_probe(app.wsgi_app, token, lambda: journal.record("server_ready", operation=operation))
+            if trial:
+                probe_wsgi = app.wsgi_app
+
+                def trial_application(environ, start_response):
+                    if environ.get("REQUEST_METHOD") not in ("GET", "HEAD") or environ.get("HTTP_X_KIOSK_LAUNCHER_PROBE") != token:
+                        start_response("403 Forbidden", [("Content-Length", "0")])
+                        return [b""]
+                    return probe_wsgi(environ, start_response)
+
+                app.wsgi_app = trial_application
             stage = "waitress"
             socket_map = {}
+            draining = threading.Event()
+            served_wsgi = app.wsgi_app
+
+            def suspend_writes(environ, start_response):
+                if draining.is_set():
+                    start_response("503 Service Unavailable", [("Content-Length", "0"), ("Retry-After", "30")])
+                    return [b""]
+                return served_wsgi(environ, start_response)
+
+            app.wsgi_app = suspend_writes
             server = create_managed_server(app, listener, socket_map)
 
             def close_server():
@@ -109,9 +134,17 @@ def worker(host, port):
                     channel.close()
 
             def watch_parent():
+                command = b""
                 try:
-                    control.read(1)
+                    command = control.read(1)
                 finally:
+                    if command == b"U":
+                        draining.set()
+                        dispatcher = server.task_dispatcher
+                        dispatcher.shutdown(timeout=4)
+                        with dispatcher.lock:
+                            while dispatcher.threads:
+                                dispatcher.thread_exit_cv.wait()
                     server.trigger.pull_trigger(close_server)
 
             threading.Thread(target=watch_parent, daemon=True).start()
@@ -165,19 +198,23 @@ class ServerProcess:
         self.journal = journal
         self.thread = None
         self.stop_requested = threading.Event()
+        self.draining = threading.Event()
         self.operation = None
 
     def start(self, settings):
         if self.thread and self.thread.is_alive():
             return False
         self.stop_requested.clear()
+        self.draining.clear()
         self.operation = secrets.token_hex(16)
         self.log("server_start_requested")
         self.thread = threading.Thread(target=self.supervise, args=(settings,), daemon=True)
         self.thread.start()
         return True
 
-    def stop(self):
+    def stop(self, drain=False):
+        if drain:
+            self.draining.set()
         self.stop_requested.set()
         self.log("server_stop_requested")
 
@@ -210,6 +247,8 @@ class ServerProcess:
                     self.log("server_stop_failed", error_reason(error), error_code(error), error)
                     self.report("stop_error", "Не удалось проверить завершение процесса Kiosk.")
                     process.wait()
+                    if self.draining.is_set():
+                        terminal = ("server_error", "Сервер не подтвердил штатное завершение. Обновление остановлено.")
             if terminal[0] == "stopped":
                 self.log("server_stopped")
             self.report(*terminal)
@@ -286,8 +325,19 @@ class ServerProcess:
 
     def release(self, process):
         try:
+            if self.draining.is_set():
+                try:
+                    process.stdin.write(b"U")
+                    process.stdin.flush()
+                except OSError:
+                    pass
             if not close_pipe(process.stdin):
                 self.log("pipe_failed", "close")
+            if self.draining.is_set():
+                process.wait()
+                if process.returncode:
+                    raise OSError("graceful_stop_failed")
+                return
             while process.poll() is None:
                 try:
                     try:

@@ -109,3 +109,52 @@ PC4 and PC5 ran the same Windows x64 package built with CPython 3.14.5 and PyIns
 - On PC4 and PC5, the interactive controller check passed link opening and copying, countdown cancellation, local admin setup and reset with revocation, tray hide and restore, cancellation and confirmation of exit, stop and restart, occupied port, unavailable browser handling, independent startup switches, and manual and timed fullscreen. The manual path also opened the selected Edge profile. Fullscreen was checked through the native browser process and monitor bounds. PC5 passed the controller check on an isolated rerun after the first run's restart observation timed out.
 - A new packaged launcher process on each VM read the preferences saved by the preceding run. It served the saved port on loopback and the guest LAN address, kept Edge selected, and left kiosk auto-open disabled.
 - Windows startup registration and removal were exercised with disposable app paths on both VMs. After a fresh Windows sign-in on PC5, the registered EXE appeared in the new interactive session and served `/api/version` successfully. The sign-in fixture had kiosk auto-open disabled. A LAN connection from a separate device remains pending.
+
+## Offline updates
+
+Use the managed installation with `Kiosk_v001.exe`, `Kiosk_v001_cli.exe`, `seed` and `update-trust.json` in the same folder. The two entry executables stay at those paths across updates. The active program and data are under `store/slots/<id>/program` and `store/slots/<id>/data`. That data directory preserves the relative `instance` and `kiosk/static/uploads` paths. `instance` includes the database, private uploads, originals, drafts, session key, launcher settings, reports, logs and persistent Chrome profiles. The launcher continues to use the same host, port and browser preferences. Windows startup points to the permanent entry. Normal updates use the existing registry entry. The one-time legacy transfer retargets the exact legacy registration when it exists.
+
+### One-time transfer
+
+The supported legacy GUI and CLI have version `1.0.0-light.1`, build `56f589dbc4c67ee1c50833f9e853a5e622eb7c35`. Their SHA-256 values are `6e0c6cf9a11f994b7af52d2897e8dc70e8697078f2fa3bb51b6f2c3d3db6791c` and `7dd22a3524df2385a62259d8d6ea6bd0823d7b7993ede3e83b92470b0248d894`. The importer checks all packaged program files and the original SQLite fingerprint. Use an empty managed installation and stop the old launcher and its server before the transfer.
+
+```powershell
+.\Kiosk_v001_cli.exe --import-legacy 'D:\Kiosk-Legacy'
+.\Kiosk_v001.exe
+```
+
+Open the existing posts and account in the new installation before retiring the legacy shortcut. The original source folder stays available for inspection. Subsequent updates run from the **Updates** launcher tab.
+
+### Install and recover
+
+Choose the `.kiosk-update` file, check the installed and target versions, enter the existing Kiosk administrator credentials, and select **Install**. The preflight runs while the server is available. The installer confirms the contents again before the restart. Choose a directory on a separate local volume for the optional external copy. Its filesystem must support Windows ACLs. If that copy fails, retry, choose another destination, or continue with the verified mandatory local recovery point. Cancellation is available through preparation until activation begins.
+
+The update report is available while the server is stopped. Export it from **Updates**, or copy `store/update-report.json` if the launcher cannot open. Previous request records are under `store/requests`. Each entry records the versions, stage, migration ID when applicable, and sanitized reason. The local recovery point lives under `store/recovery/<request-id>`. Keep recovery directories private. They contain credentials as stored hashes, the session key and the full working data.
+
+To verify a copy on a separate, empty managed installation, use:
+
+```powershell
+.\Kiosk_v001_cli.exe --restore-copy 'E:\Kiosk-recovery-<id>'
+```
+
+Use a managed starter with the same trusted signing keys and the matching seed if the restored version was the seed. The restore verifies both the recovery manifest and trusted program before probing it. A restoration is refused when the target already has a database. After a successful activation, use a newer signed repair release with the active data. Starting the permanent launcher never rewinds the database to an older recovery point.
+
+### Build and sign a release
+
+Use the normal PyInstaller environment. Create or export a release public trust file on the dedicated signing workstation. Private RSA keys stay in the Windows certificate store or signing hardware. With PowerShell 7, the signing helper can export the public components and sign the canonical manifest without exporting the private key.
+
+```powershell
+$key = .\tools\sign_update.ps1 -Thumbprint $releaseCertificateThumbprint -Trust $trust
+$build = (git rev-parse HEAD).Trim()
+python -m tools.build_update build --version 1.0.0-light.2 --build-id $build --runtime-out build/release-2 --work build/release-work --installation dist/managed/Kiosk_v001 --trust $trust
+python -m tools.build_update build --version 1.0.0-light.3 --build-id $build --runtime-out build/release-3 --work build/release-work
+python -m tools.build_update manifest build/release-3/Kiosk_v001 $key build/release-3.json --from 1.0.0-light.2:1
+.\tools\sign_update.ps1 -Thumbprint $releaseCertificateThumbprint -Trust $trust -Manifest build/release-3.json -Signature build/release-3.sig
+python -m tools.build_update pack build/release-3/Kiosk_v001 build/release-3.json build/release-3.sig $trust dist/Kiosk-Light-1.0.0-light.3.kiosk-update
+```
+
+Repeat `--from version:schema` for every independently verified source release. Use `--test-schema` only with isolated data and separate test signing keys. The signed canonical manifest binds the product, Windows x64 platform, release, Git build ID, source pairs, target schema and every payload file's size and SHA-256. Windows CNG verifies RSA PKCS#1 with SHA-256 against the keys shipped with the installation. [Microsoft CNG signature verification](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptverifysignature)
+
+Rotate the public trust store through a separately verified installation maintenance action. Start with a dual-key trust file obtained on the signing workstation. Verify both public key fingerprints over the release channel, and install the new trust file while the launcher and updater are closed. Pilot a package signed by the new key before retiring the previous key. Use the same verified maintenance procedure to remove a revoked key. Update payloads carry no authority to alter the permanent trust file.
+
+See the [migration contract](../kiosk/updates/README.md#transaction-and-migration-contract) and [offline update checks](TESTING.md#offline-update-checks).

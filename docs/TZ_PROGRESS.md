@@ -1,5 +1,9 @@
 # Technical Specification Progress
 
+## Offline Windows updates — implementation checkpoint
+
+- TZ 15–16. Implemented the offline package, migration registry, separate Windows installer process and durable activation pointer. Added recovery snapshots, one-time import and a local diagnostic report. Source checks cover concurrent access, the known legacy format, an additive two-step migration, bad packages and recovery selection. Actual EXE and VM verification is recorded separately as each case is exercised.
+
 ## Admin workspace and launcher startup page - 2026-12-06
 
 - TZ 4.2, 4.3, 5.2, 5.3 and 17. Added a shared administration layout, independent password visibility toggles, settings logo cropping with original retention, short-viewport kiosk home sizing and a configurable launcher startup destination.

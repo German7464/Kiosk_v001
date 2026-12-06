@@ -1,5 +1,6 @@
 import ctypes
 import hashlib
+import re
 import msvcrt
 import os
 import subprocess
@@ -7,6 +8,9 @@ import sys
 import winreg
 from ctypes import wintypes as wt
 from pathlib import Path
+
+from kiosk.config import Config
+from kiosk.updates.storage import load
 
 
 user = ctypes.WinDLL("user32", use_last_error=True)
@@ -100,7 +104,20 @@ def lock_instance(identity):
 
 
 def startup_name(identity):
+    if Config.INSTALL_DIR is not None and identity == installation_id(Config.INSTALL_DIR):
+        registration = Config.INSTALL_DIR / "store/startup.json"
+        if registration.exists():
+            saved = load(registration)["identity"]
+            if re.fullmatch(r"[a-f0-9]{20}", saved):
+                identity = saved
     return "Kiosk_v001_" + identity
+
+
+def startup_command(directory=None):
+    executable = directory / "Kiosk_v001.exe" if directory is not None else (
+        Config.INSTALL_DIR / "Kiosk_v001.exe" if Config.INSTALL_DIR is not None else sys.executable
+    )
+    return subprocess.list2cmdline([str(executable)])
 
 
 def startup_enabled(identity):
@@ -109,7 +126,7 @@ def startup_enabled(identity):
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
             command, kind = winreg.QueryValueEx(key, startup_name(identity))
-            return kind == winreg.REG_SZ and command == subprocess.list2cmdline([sys.executable])
+            return kind == winreg.REG_SZ and command == startup_command()
     except FileNotFoundError:
         return False
 
@@ -118,7 +135,7 @@ def set_startup(identity, enabled):
     if not getattr(sys, "frozen", False):
         raise ValueError("Автозагрузка доступна в собранном EXE.")
     if enabled:
-        command = subprocess.list2cmdline([sys.executable])
+        command = startup_command()
         if len(command) > 260:
             raise ValueError("Путь к EXE слишком длинный для автозагрузки Windows.")
         with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, access=winreg.KEY_SET_VALUE) as key:

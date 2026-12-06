@@ -27,8 +27,26 @@ def parse_args(argv=None):
 
 def main(argv=None):
     arguments = list(sys.argv[1:] if argv is None else argv)
+    from kiosk.updates.bootstrap import runtime_access, message
+    from kiosk.updates.platform import Busy
+    from kiosk.updates.storage import UpdateError
+
+    try:
+        with runtime_access(arguments):
+            return dispatch(arguments)
+    except (Busy, UpdateError) as error:
+        message(str(error))
+        return 2
+
+
+def dispatch(arguments):
     frozen = getattr(sys, "frozen", False)
     windowed = frozen and Path(sys.executable).stem.lower() == "kiosk_v001"
+
+    if arguments[:1] in (["--update-worker"], ["--update-migrate"], ["--import-legacy"], ["--restore-copy"]):
+        from kiosk.updates.operations import dispatch_update
+
+        return dispatch_update(arguments)
 
     if arguments[:1] == ["--launcher-worker"]:
         from kiosk.launcher.service import worker

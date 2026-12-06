@@ -1,0 +1,256 @@
+import json
+import subprocess
+import uuid
+from pathlib import Path
+from tkinter import filedialog, messagebox, StringVar, ttk
+
+from kiosk.config import Config
+from kiosk.updates.data import roomy_copy_bytes
+from kiosk.updates.migrations import validate_schema
+from kiosk.updates.operations import close_profiles, reason
+from kiosk.updates.package import SUFFIX, compatible, ensure_space, open_package, trust_keys
+from kiosk.updates.platform import file_lock, launcher_process
+from kiosk.updates.progress import REASONS, describe
+from kiosk.updates.storage import ENTRY, Installation, load
+
+
+TERMINAL = ("installed", "failed", "cancelled", "restored")
+
+
+class UpdatePanel(ttk.Frame):
+    def __init__(self, parent, app):
+        super().__init__(parent, padding=(17, 12))
+        self.app = app
+        self.installation = Installation(Config.INSTALL_DIR) if Config.INSTALL_DIR is not None else None
+        self.job = None
+        self.identifier = None
+        self.prepared = None
+        self.stopping = False
+        self.running_before = False
+        self.checking = False
+        self.stopped_once = False
+        self.selected = StringVar()
+        self.external = StringVar()
+        self.username = StringVar(value="admin")
+        self.password = StringVar()
+        self.version = StringVar(value="Обновления доступны в установленной Windows-сборке.")
+        self.status = StringVar()
+        ttk.Label(self, text="Обновления", style="Heading.TLabel").pack(anchor="w", pady=(0, 5))
+        ttk.Label(self, textvariable=self.version, wraplength=565).pack(anchor="w")
+        ttk.Label(self, text="Подписанный файл обновления", style="Muted.TLabel").pack(anchor="w", pady=(13, 3))
+        self.package_button = self.path_row(self.selected, self.select_package)
+        ttk.Label(self, text="Внешняя копия на другом диске · по желанию", style="Muted.TLabel").pack(anchor="w", pady=(10, 3))
+        self.copy_button = self.path_row(self.external, self.select_external)
+        ttk.Label(self, text="Локальная точка восстановления создаётся при каждом обновлении.",
+                  style="Muted.TLabel", wraplength=560).pack(anchor="w", pady=(5, 0))
+
+        credentials = ttk.Frame(self)
+        credentials.pack(fill="x", pady=(13, 0))
+        credentials.columnconfigure((0, 1), weight=1)
+        ttk.Label(credentials, text="Логин администратора Kiosk").grid(row=0, column=0, sticky="w")
+        ttk.Label(credentials, text="Пароль администратора Kiosk").grid(row=0, column=1, sticky="w", padx=(8, 0))
+        self.login_entry = ttk.Entry(credentials, textvariable=self.username)
+        self.login_entry.grid(row=1, column=0, sticky="ew", pady=(3, 0))
+        self.password_entry = ttk.Entry(credentials, textvariable=self.password, show="•")
+        self.password_entry.grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=(3, 0))
+        self.password_entry.bind("<Return>", lambda _: self.install())
+        ttk.Label(self, text="На время переноса подключённые экраны потеряют связь с сервером.",
+                  wraplength=560, style="Muted.TLabel").pack(anchor="w", pady=(12, 0))
+        actions = ttk.Frame(self)
+        actions.pack(fill="x", pady=(10, 0))
+        self.install_button = ttk.Button(actions, text="Установить", command=self.install, style="Primary.TButton")
+        self.install_button.pack(side="left")
+        self.cancel_button = ttk.Button(actions, text="Отменить", command=self.cancel)
+        self.cancel_button.pack(side="left", padx=7)
+        self.report_button = ttk.Button(actions, text="Выгрузить отчёт", command=self.export)
+        self.report_button.pack(side="right")
+        self.progress = ttk.Progressbar(self, mode="indeterminate")
+        self.status_label = ttk.Label(self, textvariable=self.status, wraplength=565)
+        self.status_label.pack(anchor="w", pady=(10, 0), fill="x")
+        self.refresh()
+
+    def path_row(self, variable, command):
+        row = ttk.Frame(self)
+        row.pack(fill="x")
+        ttk.Entry(row, textvariable=variable, state="readonly").pack(side="left", fill="x", expand=True)
+        button = ttk.Button(row, text="Выбрать…", command=command)
+        button.pack(side="left", padx=(7, 0))
+        return button
+
+    def refresh(self):
+        if self.installation:
+            active = self.installation.active()
+            suffix = f"  →  {self.prepared['version']}" if self.prepared else ""
+            self.version.set(f"Установлена версия {active['version']}{suffix}")
+            if self.process_report_exists and not self.status.get():
+                self.status.set(describe(load(self.installation.history)))
+        self.toggle()
+
+    @property
+    def busy(self):
+        return self.job is not None or self.stopping
+
+    @property
+    def process_report_exists(self):
+        return bool(self.installation and self.installation.history.exists())
+
+    def toggle(self):
+        idle = self.installation is not None and not self.busy and not self.checking
+        for button in (self.package_button, self.copy_button, self.login_entry, self.password_entry):
+            button.state(["!disabled" if idle else "disabled"])
+        self.install_button.state(["!disabled" if idle and self.prepared else "disabled"])
+        self.cancel_button.state(["!disabled" if self.busy else "disabled"])
+        self.report_button.state(["!disabled" if self.process_report_exists else "disabled"])
+        if self.checking or self.busy:
+            self.progress.pack(before=self.status_label, fill="x", pady=(8, 0))
+            self.progress.start(14)
+        else:
+            self.progress.stop()
+            self.progress.pack_forget()
+
+    def select_package(self):
+        path = filedialog.askopenfilename(parent=self, filetypes=[("Обновление Kiosk Light", "*" + SUFFIX)])
+        if not path:
+            return
+        self.prepared = None
+        self.selected.set(path)
+        self.checking = True
+        self.status.set("Проверяем подпись, совместимость и место на диске…")
+        self.refresh()
+
+        def inspect():
+            installation = self.installation
+            with file_lock(installation.gate):
+                active = installation.active()
+                validate_schema(installation.data(active["slot"]), active["schema"])
+                with open_package(Path(path), trust_keys(installation)) as package:
+                    compatible(package.manifest, active)
+                    ensure_space(installation.state, package.bytes +
+                                 roomy_copy_bytes(installation.data(active["slot"]), installation.program(active["slot"])))
+                    package.transfer()
+                    return package.manifest
+
+        def verified(manifest):
+            self.checking = False
+            self.prepared = manifest
+            self.status.set("Подпись и содержимое проверены. Введите учётные данные и нажмите «Установить».")
+            self.refresh()
+            self.password_entry.focus_set()
+
+        def failed(error):
+            self.checking = False
+            code = reason(error)
+            self.status.set(REASONS.get(code, f"Проверка пакета прервана. Код {code}."))
+            self.refresh()
+
+        self.app.background(inspect, verified, failed)
+
+    def select_external(self):
+        path = filedialog.askdirectory(parent=self, mustexist=True)
+        if path:
+            self.external.set(path)
+        elif self.external.get() and messagebox.askyesno("Внешняя копия", "Убрать выбранный диск?", parent=self):
+            self.external.set("")
+
+    def install(self):
+        if self.busy or not self.prepared or self.checking:
+            return
+        if not self.password.get() or not self.username.get().strip():
+            self.status.set("Введите логин и пароль администратора Kiosk.")
+            self.password_entry.focus_set()
+            return
+        if self.app.state in ("starting", "stopping") or self.app.opening_browser or self.app.access.busy or self.app.exit_dialog:
+            self.status.set("Дождитесь завершения текущего действия в лаунчере.")
+            return
+        installation = self.installation
+        active = installation.active()
+        self.running_before = self.app.state == "running"
+        self.identifier = uuid.uuid4().hex
+        self.stopped_once = False
+        plan = {"username": self.username.get(), "password": self.password.get(), "package": self.selected.get(),
+                "external": self.external.get(), "running": self.running_before}
+        self.password.set("")
+        try:
+            self.job = launcher_process([str(installation.program(active["slot"]) / ENTRY),
+                                         "--update-worker", self.identifier], env=installation.environment(active["slot"]),
+                                        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.job.stdin.write((json.dumps(plan) + "\n").encode("utf-8"))
+            self.job.stdin.flush()
+        except OSError:
+            self.status.set("Не удалось запустить обновление. Проверьте доступ к папке установки.")
+            if self.job is not None:
+                self.job.stdin.close()
+                self.job = None
+            return
+        finally:
+            plan.pop("password", None)
+        self.app.lock_update_tabs(True)
+        self.status.set("Подтверждаем учётные данные и готовим обновление…")
+        self.toggle()
+
+    def cancel(self):
+        if self.job:
+            self.installation.request(self.identifier).with_suffix(".cancel").touch(exist_ok=True)
+            self.cancel_button.state(["disabled"])
+            self.status.set("Отменяем в безопасной точке…")
+
+    def stop(self):
+        self.stopping = True
+        self.toggle()
+        self.app.cancel_countdown()
+        active = self.installation.active()
+        data = self.installation.data(active["slot"])
+
+        def stopped(_):
+            if self.job is not None and self.job.poll() is None:
+                self.stopped_once = True
+                self.app.stop_server(drain=True)
+
+        def failed(_):
+            self.status.set("Закройте окно Kiosk в браузере и повторите обновление.")
+            self.cancel()
+
+        self.app.background(lambda: close_profiles(data), stopped, failed)
+
+    def poll(self):
+        if self.job is None:
+            return
+        path = self.installation.request(self.identifier)
+        if path.exists():
+            report = load(path)
+            self.status.set(describe(report))
+            if report["state"] == "stop_requested" and not self.stopping:
+                self.stop()
+        if self.job.poll() is not None:
+            if self.stopping and self.stopped_once and self.app.worker_active:
+                return
+            self.job.stdin.close()
+            self.job = None
+            self.stopping = False
+            self.app.lock_update_tabs(False)
+            if self.stopped_once and self.running_before:
+                self.app.start_server()
+            if not path.exists() or load(path)["state"] not in TERMINAL:
+                self.status.set("Процесс обновления завершился. Проверьте отчёт.")
+            self.refresh()
+        elif self.stopping and self.stopped_once and not self.app.worker_active:
+            if self.app.state == "error":
+                self.cancel()
+                return
+            try:
+                self.job.stdin.write(b"S")
+                self.job.stdin.flush()
+            except OSError:
+                return
+            self.job.stdin.close()
+            self.app.finish()
+
+    def export(self):
+        if not self.process_report_exists:
+            return
+        name = filedialog.asksaveasfilename(parent=self, defaultextension=".json", initialfile="kiosk-update-report.json")
+        if name:
+            try:
+                Path(name).write_bytes(self.installation.history.read_bytes())
+            except OSError:
+                self.status.set("Не удалось записать отчёт. Выберите другую папку.")

@@ -34,6 +34,19 @@ def build_id():
 
 
 BUILD_ID = build_id()
+
+
+def build_version():
+    import sys
+
+    if getattr(sys, "frozen", False):
+        release_file = Path(sys._MEIPASS) / "update-release.json"
+        if release_file.exists():
+            return json.loads(release_file.read_bytes())["version"]
+    return BUILD_VERSION
+
+
+BUILD_VERSION = build_version()
 MAX_BYTES = 2 * 1024 * 1024
 BACKUPS = 2
 COMPONENTS = ("launcher", "server")

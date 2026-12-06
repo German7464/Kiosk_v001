@@ -1,5 +1,10 @@
 # Changelog
 
+## Offline Windows updates
+
+- Added a permanent Windows entry point, signed local update files, an authenticated Updates tab, verified recovery points and isolated schema migrations.
+- Added a one-time transfer for the verified 1.0.0-light.1 onedir build and full-copy recovery into an empty installation.
+
 ## 2026-12-06 | Admin workspace and launcher startup page
 
 - Unified admin navigation, post management, global tags, diagnostics and system settings using the applied theme.

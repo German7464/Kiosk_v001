@@ -19,8 +19,11 @@ from kiosk.launcher.diagnostic_panel import DiagnosticPanel
 from kiosk.launcher.panels import AccessPanel, SettingsPanel
 from kiosk.launcher.service import ServerProcess
 from kiosk.launcher.settings import SettingsFile
+from kiosk.launcher.update_panel import UpdatePanel
 from kiosk.launcher.windows import Tray, close_handle, installation_id, lock_instance
 from kiosk.server import active_urls, display_url, launch_host
+from kiosk.updates.bootstrap import acknowledge_resume
+from kiosk.updates.storage import RESUME_ENV
 
 
 STATUS = {
@@ -97,7 +100,9 @@ class Launcher:
             self.show_problem(initial_error)
             self.preferences.status.set(initial_error)
         root.after(70, self.poll)
-        if not self.settings_recovery:
+        if os.environ.get(RESUME_ENV) == "stopped":
+            acknowledge_resume(self.updates.installation)
+        elif not self.settings_recovery:
             root.after(100, self.start_server)
         root.after(250, self.access.refresh)
         root.after(3000, self.poll_appearance)
@@ -174,7 +179,19 @@ class Launcher:
         self.tabs.add(self.access, text="Администратор")
         self.diagnostics = DiagnosticPanel(self.tabs, self)
         self.tabs.add(self.diagnostics, text="Диагностика")
+        self.updates = UpdatePanel(self.tabs, self)
+        self.tabs.add(self.updates, text="Обновления")
+        if os.environ.get(RESUME_ENV):
+            self.tabs.select(self.updates)
         self.tabs.bind("<<NotebookTabChanged>>", self.on_tab_changed)
+
+    def lock_update_tabs(self, locked):
+        for panel in (self.dashboard, self.preferences, self.access, self.diagnostics):
+            self.tabs.tab(panel, state="disabled" if locked else "normal")
+
+    def update_in_progress(self):
+        panel = getattr(self, "updates", None)
+        return panel is not None and panel.busy
 
     def on_tab_changed(self, _event):
         selected = self.tabs.select()
@@ -237,7 +254,7 @@ class Launcher:
             self.update_state(self.state)
 
     def start_server(self):
-        if self.worker_active or self.quit_pending or self.settings_recovery:
+        if self.worker_active or self.quit_pending or self.settings_recovery or self.update_in_progress():
             return
         self.clear_problem()
         self.bind = None
@@ -247,10 +264,10 @@ class Launcher:
             self.worker_active = True
             self.update_state("starting")
 
-    def stop_server(self):
+    def stop_server(self, drain=False):
         if self.worker_active:
             self.cancel_countdown()
-            self.server.stop()
+            self.server.stop(drain=drain)
             self.update_state("stopping")
 
     def server_notice(self, event, *values):
@@ -264,6 +281,8 @@ class Launcher:
             if self.settings.auto_kiosk:
                 self.countdown = time.monotonic() + self.settings.delay
             self.update_state("running")
+            if os.environ.get(RESUME_ENV):
+                acknowledge_resume(self.updates.installation)
         elif event == "lan":
             if self.state == "running" and self.bind == ("0.0.0.0", values[0]):
                 self.lan_hosts = values[1]
@@ -285,6 +304,8 @@ class Launcher:
                 self.target = None
             self.update_state("stopped" if event == "stopped" else "error")
             if event == "server_error":
+                if os.environ.get(RESUME_ENV):
+                    acknowledge_resume(self.updates.installation)
                 self.show_problem(values[0])
                 self.tabs.select(self.dashboard)
                 self.show()
@@ -359,7 +380,7 @@ class Launcher:
         self.update_timer()
 
     def open_kiosk(self, url=None):
-        if self.state != "running" or self.opening_browser:
+        if self.state != "running" or self.opening_browser or self.update_in_progress():
             return
         host, port = self.bind
         use_startup_page = url is None and self.countdown is not None
@@ -404,6 +425,8 @@ class Launcher:
         self.browser_settings.grid_remove()
 
     def hide(self):
+        if self.update_in_progress():
+            return
         self.access.mask_password()
         if self.tray and self.tray.available:
             self.root.withdraw()
@@ -417,7 +440,7 @@ class Launcher:
         self.root.focus_force()
 
     def request_exit(self):
-        if self.quit_pending or self.exit_dialog:
+        if self.quit_pending or self.exit_dialog or self.update_in_progress():
             return
         if not self.worker_active:
             self.finish()
@@ -505,6 +528,8 @@ class Launcher:
                 self.update_timer()
                 if time.monotonic() >= self.countdown and not self.exit_dialog:
                     self.open_kiosk()
+            if hasattr(self, "updates"):
+                self.updates.poll()
         finally:
             if not self.closed:
                 self.root.after(70, self.poll)
@@ -518,7 +543,7 @@ class Launcher:
 def launch():
     if os.name != "nt":
         raise RuntimeError("The graphical launcher requires Windows.")
-    identity = installation_id(Path(Config.BASE_DIR))
+    identity = installation_id(Path(Config.INSTALL_DIR or Config.BASE_DIR))
     mutex = lock_instance(identity)
     if not mutex:
         return 0
