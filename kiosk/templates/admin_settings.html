@@ -53,7 +53,7 @@
                 data-selection="{{ settings.site_icon_crop }}" data-invalid="{{ t('admin.logo_invalid') }}"
                 data-max-bytes="{{ config.MAX_UPLOAD_FILE_BYTES }}" data-max-pixels="{{ config.MAX_IMAGE_PIXELS }}">
                 <legend>{{ t("admin.system_icon") }}</legend>
-                {% set icon = settings.site_icon or url_for('static', filename='img/site_icon.png') %}
+                {% set icon = settings.site_icon or url_for('static', filename=brand_icon) %}
                 <img class="system-icon-image" data-logo-preview src="{{ icon }}" alt="{{ t('admin.logo_preview') }}">
                 <input type="hidden" name="site_icon_base" value="{{ settings.site_icon }}">
                 <input type="hidden" name="site_icon_crop">

@@ -11,7 +11,7 @@ from time import time
 from flask.testing import FlaskClient
 
 from kiosk.app import create_app
-from kiosk.core.appearance import ACTIVE_KEY, BUILTINS, CLASSIC, DARK, blend, contrast, contrast_issues, load_local_palette
+from kiosk.core.appearance import ACTIVE_KEY, BUILTINS, CLASSIC, DARK, DEFAULT_THEME, SCREEN_AXIS, blend, contrast, contrast_issues, load_local_palette
 from kiosk.core.credentials import save_admin_password
 from kiosk.database import get_database
 from tests.browser_client import browser_client
@@ -61,7 +61,7 @@ class AppearanceTests(unittest.TestCase):
                     event.pop("story_audio_clip", None)
                 self.assertEqual(snapshot, public)
                 self.assertEqual([event["id"] for event in snapshot["events"]], ids)
-                self.assertNotIn("/static/img/site_icon.png", response.text)
+                self.assertNotIn('class="system-icon-image"', response.text)
                 self.assertNotIn("Private draft", response.text)
                 if screen == "kiosk" and not ids:
                     self.assertIn("No published posts for this screen yet.", response.text)
@@ -122,17 +122,46 @@ class AppearanceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.database)) as database, database:
             database.execute("DROP TABLE appearance_themes")
             database.execute("UPDATE settings SET value='Existing installation' WHERE key='site_title'")
-        self.assertEqual(load_local_palette(self.database), CLASSIC)
-        self.assertEqual(load_local_palette(self.database.with_name("missing.sqlite")), CLASSIC)
+        self.assertEqual(load_local_palette(self.database), SCREEN_AXIS)
+        self.assertEqual(load_local_palette(self.database.with_name("missing.sqlite")), SCREEN_AXIS)
         self.assertFalse(self.database.with_name("missing.sqlite").exists())
         self.app = create_app(self.config)
         self.client = browser_client(self.app)
         page = self.client.get("/kiosk")
         self.assertIn(b"Existing installation", page.data)
-        self.assertIn(b"data-theme-standard-decor", page.data)
-        self.assertEqual(self.version()["appearance"]["palette"], CLASSIC)
+        self.assertNotIn(b"data-theme-standard-decor", page.data)
+        self.assertEqual(self.version()["appearance"]["palette"], SCREEN_AXIS)
         self.assertEqual(contrast_issues(CLASSIC), [])
         self.assertEqual(contrast_issues(DARK), [])
+
+    def test_branding_and_explicit_classic_survive_restart(self):
+        with closing(sqlite3.connect(self.database)) as database, database:
+            database.execute("UPDATE settings SET value='Kiosk_v001' WHERE key='site_title'")
+        for path in ("/kiosk", "/kiosk/feed", "/tv", "/preview", "/admin/login"):
+            with self.subTest(path=path):
+                page = self.client.get(path)
+                self.assertEqual(page.status_code, 200)
+                self.assertIn(b"<title>SCREEN AXIS", page.data)
+                self.assertIn(b'/static/img/screen-axis.ico', page.data)
+                self.assertNotIn(b">Kiosk_v001<", page.data)
+        self.assertIn(b'/static/img/screen-axis.png', self.client.get("/kiosk").data)
+        for asset in ("screen-axis.ico", "screen-axis.png"):
+            with self.client.get("/static/img/" + asset) as response:
+                self.assertEqual(response.status_code, 200)
+        self.login()
+        original = self.version()
+        applied = self.change("apply", DEFAULT_THEME)
+        self.assertEqual(applied.status_code, 200)
+        self.assertEqual(applied.json["active"]["id"], DEFAULT_THEME)
+        with closing(sqlite3.connect(self.database)) as database:
+            self.assertEqual(json.loads(database.execute("SELECT value FROM settings WHERE key=?", (ACTIVE_KEY,)).fetchone()[0])["id"], DEFAULT_THEME)
+        self.assertEqual(self.version(), original)
+        copy = self.change("save", name="Venue palette", palette=SCREEN_AXIS)
+        self.assertEqual(copy.status_code, 200)
+        self.assertEqual(self.change("apply", "classic").status_code, 200)
+        reboot = create_app(self.config).test_client()
+        self.assertEqual(reboot.get("/api/version").json["appearance"]["palette"], CLASSIC)
+        self.assertEqual(load_local_palette(self.database), CLASSIC)
 
     def test_saved_and_applied_versions_are_independent(self):
         self.login()
@@ -173,6 +202,7 @@ class AppearanceTests(unittest.TestCase):
         settings = self.client.get("/admin/settings")
         self.assertEqual(settings.status_code, 200)
         presets = {
+            DEFAULT_THEME: "SCREEN AXIS",
             "orange": "Orange", "ocean": "Ocean", "forest": "Forest",
             "plum": "Plum", "graphite": "Graphite", "sand": "Sand",
         }
@@ -234,5 +264,5 @@ class AppearanceTests(unittest.TestCase):
             database = get_database()
             with database:
                 database.execute("UPDATE settings SET value=? WHERE key=?", ("{", ACTIVE_KEY))
-        self.assertEqual(load_local_palette(self.database), CLASSIC)
-        self.assertEqual(self.version()["appearance"]["palette"], CLASSIC)
+        self.assertEqual(load_local_palette(self.database), SCREEN_AXIS)
+        self.assertEqual(self.version()["appearance"]["palette"], SCREEN_AXIS)

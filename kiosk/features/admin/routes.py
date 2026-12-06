@@ -9,6 +9,7 @@ from time import time
 from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 
+from kiosk.core.branding import site_title
 from kiosk.core.credentials import AccountError, admin_password_matches, change_admin_credentials, local_admin, session_credential_token, uses_default_credentials
 from kiosk.core.diagnostic_review import (
     MESSAGES, PAGE_SIZE, clean_filters, event_text, export_zip, filter_rows, overview, report_text,
@@ -201,7 +202,7 @@ def get_admin_settings():
     ).fetchall()
     settings = {row["key"]: row["value"] for row in rows}
     return {
-        "site_title": settings.get("site_title", "Kiosk_v001"),
+        "site_title": site_title(settings.get("site_title")),
         "interface_language": settings.get("interface_language", "en"),
         "site_icon": settings.get("site_icon", ""),
         "site_icon_crop": settings.get("site_icon_crop", ""),
@@ -330,7 +331,7 @@ def appearance_sample(screen):
 def save_admin_settings():
     fields = ("site_title", "interface_language", "kiosk_label", "kiosk_heading", "kiosk_description")
     edits = {field: request.form.get(field, "").strip() for field in fields}
-    edits["site_title"] = edits["site_title"] or "Kiosk_v001"
+    edits["site_title"] = site_title(edits["site_title"])
     if edits["interface_language"] not in {"ru", "en", "de"}:
         edits["interface_language"] = "en"
     database = get_database()

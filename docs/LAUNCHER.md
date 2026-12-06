@@ -42,7 +42,7 @@ Administrator operations run locally against the existing database, including wh
 
 ## Appearance
 
-The launcher uses the applied theme from `instance/kiosk.sqlite`. It reads the same palette as the web app, maps it to Tk/ttk colors and fonts, and checks for palette changes every three seconds. It can read the last applied theme while the HTTP server is stopped. An installation without an accessible valid theme uses Classic. The Windows window frame and native file dialogs follow Windows appearance.
+The launcher uses the applied theme from `instance/kiosk.sqlite`. It reads the same palette as the web app, maps it to Tk/ttk colors and fonts, and checks for palette changes every three seconds. It can read the last applied theme while the HTTP server is stopped. When there is no accessible valid selection, the launcher and the web app use SCREEN AXIS. The Windows window frame and native file dialogs follow Windows appearance. See the [operator guide](PILOT_OPERATOR.md#refresh-the-starter-exes-on-an-existing-installation) for refreshing the two root EXEs after a signed update.
 
 ## Local diagnostic journal
 

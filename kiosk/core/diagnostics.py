@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from kiosk.core.branding import PRODUCT_NAME
 from kiosk.core.diagnostic_reports import REPORT_EXCLUSIONS, RETENTION, ReportStore, stamp
 
 
@@ -433,7 +434,7 @@ class DiagnosticJournal:
                 except OSError:
                     continue
         records = {safe for line in lines if (safe := safe_record(line)) is not None}
-        lines = [f"Kiosk Light v1 · {BUILD_VERSION}", *self.recent_views(), *sorted(records, key=record_time)[-16:]]
+        lines = [f"{PRODUCT_NAME} · {BUILD_VERSION}", *self.recent_views(), *sorted(records, key=record_time)[-16:]]
         return "\n".join(lines)
 
     def close(self):

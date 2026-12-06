@@ -11,7 +11,7 @@
         <div>
             <a href="{{ url_for('admin.admin_home') }}">{{ t("admin.home") }}</a>
             <h1>{{ t("diagnostics.title") }}</h1>
-            <p>Kiosk Light · {{ version }}{% if build %} <code>{{ build }}</code>{% endif %}</p>
+            <p>{{ product_name }} · {{ version }}{% if build %} <code>{{ build }}</code>{% endif %}</p>
         </div>
         <a class="diagnostic-primary workspace-button workspace-primary" href="{{ url_for('admin.download_diagnostics', kind='all') }}">{{ t("diagnostics.collect") }}</a>
     </header>

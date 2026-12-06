@@ -6,6 +6,7 @@ from contextlib import closing
 
 
 ACTIVE_KEY = "active_appearance"
+DEFAULT_THEME = "screen_axis"
 CLASSIC = {
     "background": "#fbfcff", "background_end": "#edf2ff", "background_mode": "decorative",
     "accent": "#4f46e5", "button": "#6d5dfc", "button_end": "#2563eb", "on_button": "#ffffff",
@@ -18,8 +19,15 @@ DARK = {
     "text": "#eff3fc", "muted": "#bcc8dd", "panel": "#1c2940", "border": "#8191b2",
     "link": "#a7ceff", "focus": "#f0ca82", "font": "system",
 }
+SCREEN_AXIS = {
+    "background": "#0a142d", "background_end": "#222355", "background_mode": "gradient",
+    "accent": "#64e7fa", "button": "#70e9fa", "button_end": "#a4baff", "on_button": "#101835",
+    "text": "#f2f6ff", "muted": "#becbeb", "panel": "#152348", "border": "#788ebc",
+    "link": "#8fe6ff", "focus": "#f7cd81", "font": "system",
+}
 BUILTINS = {
     "classic": CLASSIC,
+    DEFAULT_THEME: SCREEN_AXIS,
     "dark": DARK,
     "orange": {
         "background": "#fff9ef", "background_end": "#ffe5ca", "background_mode": "gradient",
@@ -127,16 +135,23 @@ def contrast_issues(palette):
     return [key for key, colors, minimum in checks if any(contrast(palette[key], color) < minimum for color in colors)]
 
 
-def read_active(database):
+def read_saved_appearance(database):
     row = database.execute("SELECT value FROM settings WHERE key=?", (ACTIVE_KEY,)).fetchone()
     if row:
         try:
             data = json.loads(row[0])
             if isinstance(data, dict) and isinstance(data.get("id"), str):
-                return {"id": data["id"], "palette": normalize_palette(data.get("palette"))}
+                theme_id = data["id"]
+                if theme_id in BUILTINS or database.execute(
+                    "SELECT 1 FROM appearance_themes WHERE id=?", (theme_id,)
+                ).fetchone():
+                    return {"id": theme_id, "palette": normalize_palette(data.get("palette"))}
         except ValueError:
             pass
-    return {"id": "classic", "palette": CLASSIC}
+
+
+def read_active(database):
+    return read_saved_appearance(database) or {"id": DEFAULT_THEME, "palette": SCREEN_AXIS}
 
 
 def public_appearance(database):
@@ -153,4 +168,4 @@ def load_local_palette(path):
         with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=0.15)) as database:
             return read_active(database)["palette"]
     except (OSError, sqlite3.Error):
-        return CLASSIC
+        return SCREEN_AXIS

@@ -2,6 +2,9 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
 
+from kiosk.config import Config
+from kiosk.core.branding import BRAND_ICON, PRODUCT_NAME
+
 
 PHASES = {
     "preflight": "Проверка пакета и установки",
@@ -18,8 +21,8 @@ PHASES = {
     "restore-copy": "Восстановление из внешней копии",
 }
 REASONS = {
-    "invalid_credentials": "Проверьте логин и пароль администратора Kiosk.",
-    "ambiguous_administrator": "В этой базе не удалось однозначно определить администратора Kiosk.",
+    "invalid_credentials": f"Проверьте логин и пароль администратора {PRODUCT_NAME}.",
+    "ambiguous_administrator": f"В этой базе не удалось однозначно определить администратора {PRODUCT_NAME}.",
     "damaged_package": "Файл пакета повреждён. Получите его заново.",
     "invalid_signature": "Подпись пакета не подтверждена.",
     "untrusted_signing_key": "Установка не доверяет ключу этого выпуска.",
@@ -90,7 +93,9 @@ class Progress:
             raise
 
     def build(self):
-        self.root.title("Kiosk · Установка обновления")
+        self.root.title(f"{PRODUCT_NAME} · Установка обновления")
+        self.icon = tk.PhotoImage(file=str(Config.RESOURCE_STATIC_DIR / BRAND_ICON))
+        self.root.iconphoto(True, self.icon)
         self.root.minsize(510, 210)
         self.root.protocol("WM_DELETE_WINDOW", self.cancel)
         panel = ttk.Frame(self.root, padding=22)

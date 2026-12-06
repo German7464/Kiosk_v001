@@ -4,6 +4,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from kiosk.core.branding import PRODUCT_NAME
 from kiosk.updates.data import database_path, snapshot_program
 from kiosk.updates.package import validate_keys
 from kiosk.updates.platform import Busy, file_lock, launcher_process
@@ -59,11 +60,11 @@ def acknowledge_resume(installation):
 
 def message(reason):
     if sys.stderr:
-        print(f"Kiosk Light: {reason}", file=sys.stderr)
+        print(f"{PRODUCT_NAME}: {reason}", file=sys.stderr)
     elif os.name == "nt":
         import ctypes
 
-        ctypes.windll.user32.MessageBoxW(None, str(reason), "Kiosk Light", 0x30)
+        ctypes.windll.user32.MessageBoxW(None, str(reason), PRODUCT_NAME, 0x30)
 
 
 def start(root, arguments, console):

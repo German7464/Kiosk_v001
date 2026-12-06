@@ -4,6 +4,7 @@ import sqlite3
 from datetime import date, datetime, timezone
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from kiosk.core.branding import PRODUCT_NAME
 from kiosk.core.diagnostic_reports import RELATED_LIMIT, ReportStore, report_key
 from kiosk.core.diagnostics import (
     BACKUPS, BUILD_ID, BUILD_VERSION, COMPONENTS, EVENTS, IDENTIFIER, MAX_BYTES, REPORT_EVENTS, VIEW_SCREENS,
@@ -300,7 +301,7 @@ def export_zip(data, selection, filters=None, report_id=None):
 
         write_json("summary.json", summary)
         notes = [
-            f"Kiosk Light · {BUILD_VERSION}", f"Сборка: {BUILD_ID or 'не указана'}",
+            f"{PRODUCT_NAME} · {BUILD_VERSION}", f"Сборка: {BUILD_ID or 'не указана'}",
             f"Выгрузка: {summary['exported_at']} (UTC)",
         ]
         for section in sections:

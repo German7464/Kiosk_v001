@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Install a complete, signed Kiosk Light Windows release from a local file. The launcher checks compatibility and creates a verified recovery point before preparing data for the next release.
+Install a complete, signed SCREEN AXIS Windows release from a local file. The launcher checks compatibility and creates a verified recovery point before preparing data for the next release. For the optional manual refresh of the permanent file icons and Windows version metadata, see the [operator guide](../../docs/PILOT_OPERATOR.md#refresh-the-starter-exes-on-an-existing-installation).
 
 ## Related files
 

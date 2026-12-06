@@ -46,7 +46,7 @@ Local editor copies contain the draft model and selected media files. Their keys
 - `serve.py`
 - `kiosk/database.py`
 - `kiosk/app.py`
-- `kiosk/static/img/site_icon.png`
+- `kiosk/static/img/screen-axis.png` and `kiosk/static/img/screen-axis.ico`
 - `kiosk/static/js/admin_event_preview.js`
 - `kiosk/static/js/admin_frame_crop.js`
 - `kiosk/static/js/vendor/cropper-1.7.0.min.js` and its MIT license
@@ -141,7 +141,7 @@ The `settings` table continues to reference the uploaded original and public PNG
 
 ## Appearance
 
-The theme library lives in `appearance_themes`. The built-in palettes come from `kiosk/core/appearance.py`. The applied ID and a palette snapshot are stored together under `settings.active_appearance`. With no snapshot, existing installations use Classic. Both kiosk and TV use the palette on the first paint and update it from the display poll without remounting their player. Protected publication previews use the applied theme.
+The theme library lives in `appearance_themes`. The built-in palettes come from `kiosk/core/appearance.py`. The applied ID and a palette snapshot are stored together under `settings.active_appearance`. The web renderer and the offline launcher use SCREEN AXIS when a valid saved selection is unavailable. Existing Classic and custom selections keep their stored palettes. Restore Classic still selects Classic. Both kiosk and TV use the palette on the first paint and update it from the display poll without remounting their player. Protected publication previews use the applied theme.
 
 The Appearance section below System settings edits a copy of a built-in theme or a saved custom theme. Its four previews reflect the selected palette and unsaved edits. Feed and TV use a silent snapshot of the published content for their screen, with the same filtering and ordering as `GET /api/display?screen=kiosk|tv`. Reopening a tab loads a fresh snapshot. Home and Admin use the current browser viewport proportions. Admin shows the current account workspace in a read-only frame. Appearance has its own save action and updates live screens only when applied. See the [editor and display behavior](../../../docs/WEB.md#installation-appearance).
 

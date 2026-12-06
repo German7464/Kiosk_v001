@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 
 from flask import current_app, g
 
+from kiosk.core.branding import PRODUCT_NAME
+
 
 def get_database():
     if "database" not in g:
@@ -151,7 +153,7 @@ def seed_settings(database):
     updated_at = datetime.now(timezone.utc).isoformat()
     settings = {
         "interface_language": "en",
-        "site_title": "Kiosk_v001",
+        "site_title": PRODUCT_NAME,
         "site_icon": "",
         "tv_slide_duration": "10",
         "kiosk_label": "",

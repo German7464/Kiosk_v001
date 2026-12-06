@@ -1,8 +1,8 @@
-# Kiosk_v001
+# SCREEN AXIS
 
-Kiosk_v001 is a diploma project for a local client-server kiosk system that displays event cards on kiosks, Smart TV screens, preview screens, and an admin panel.
+One hub. Every screen.
 
-For the first pilot, start with the [operator guide](docs/PILOT_OPERATOR.md). Obtain the approved `Kiosk-Light-1.0.0-light.11-Windows-x64.zip` and its SHA-256 from the owner. The signed `Kiosk-Light-1.0.0-light.11.kiosk-update` is for existing compatible managed installations.
+SCREEN AXIS is a local system for publishing posts and stories to kiosks and TV screens. The [operator guide](docs/PILOT_OPERATOR.md) covers the Windows x64 ZIP, the signed update and the optional starter EXE refresh.
 
 The [Windows launcher guide](docs/LAUNCHER.md) maps launcher scenarios to source and checks and covers packaging, settings, and local recovery.
 The [Kiosk Light v1 scenario map](docs/README.md) links event stories and display updates to their implementation and checks.

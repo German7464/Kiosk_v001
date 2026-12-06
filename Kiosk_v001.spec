@@ -5,9 +5,12 @@ import re
 
 from PyInstaller.utils.hooks.tcl_tk import tcltk_info
 
+from kiosk.core.branding import WINDOWS_ICON
+from tools.windows_version import version_resource
+
 
 project_root = Path(SPECPATH)
-icon = str(project_root / "kiosk" / "static" / "img" / "site_icon.png")
+icon = str(project_root / "kiosk" / "static" / WINDOWS_ICON)
 output = Path(DISTPATH) / "Kiosk_v001"
 build_data = []
 revision = os.environ.get("KIOSK_BUILD_ID", "")
@@ -67,6 +70,7 @@ exe = EXE(
     upx=True,
     console=False,
     icon=icon,
+    version=version_resource("Kiosk_v001.exe", release),
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
@@ -81,6 +85,7 @@ cli = EXE(
     name="Kiosk_v001_cli",
     console=True,
     icon=icon,
+    version=version_resource("Kiosk_v001_cli.exe", release, console=True),
 )
 coll = COLLECT(
     exe,

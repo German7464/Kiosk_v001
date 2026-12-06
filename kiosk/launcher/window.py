@@ -10,6 +10,7 @@ from tkinter import messagebox, ttk
 
 from kiosk.config import Config
 from kiosk.core.appearance import load_local_palette
+from kiosk.core.branding import BRAND_ICON, PRODUCT_NAME
 from kiosk.core.native_display import chrome_exit_token
 from kiosk.core.security import load_session_key
 from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason, exception_details
@@ -85,10 +86,10 @@ class Launcher:
 
         self.palette = load_local_palette(Config.DATABASE_PATH)
         configure_style(root, self.palette)
-        root.title("Kiosk · Лаунчер")
+        root.title(f"{PRODUCT_NAME} · Лаунчер")
         root.geometry("770x625")
         root.minsize(655, 595)
-        icon_path = Config.RESOURCE_STATIC_DIR / "img" / "site_icon.png"
+        icon_path = Config.RESOURCE_STATIC_DIR / BRAND_ICON
         self.icon = tk.PhotoImage(file=str(icon_path))
         root.iconphoto(True, self.icon)
         self.build()
@@ -116,7 +117,7 @@ class Launcher:
     def build(self):
         header = ttk.Frame(self.root, style="Header.TFrame", padding=(22, 12))
         header.pack(fill="x")
-        ttk.Label(header, text="Kiosk", style="Header.TLabel").pack(side="left")
+        ttk.Label(header, text=PRODUCT_NAME, style="Header.TLabel").pack(side="left")
         ttk.Label(header, text="Управление сервером", style="HeaderCaption.TLabel").pack(side="left", padx=13, pady=(6, 0))
         ttk.Button(header, text="Выйти", command=self.request_exit).pack(side="right")
 
@@ -484,7 +485,7 @@ class Launcher:
             return
         self.show()
         dialog = self.exit_dialog = tk.Toplevel(self.root)
-        dialog.title("Выход из Kiosk")
+        dialog.title(f"Выход из {PRODUCT_NAME}")
         dialog.transient(self.root)
         dialog.resizable(False, False)
         body = ttk.Frame(dialog, padding=22)

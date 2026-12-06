@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-light.14 | SCREEN AXIS
+
+- Apply the SCREEN AXIS name, SA icon and Windows file metadata while preserving each venue's configured branding.
+- Add the SCREEN AXIS default palette while retaining saved palette selections, all existing presets and Restore Classic.
+- Document the separate starter EXE refresh for existing managed installations.
+
 ## Unreleased
 
 - Return HTTP 413 on Windows while an oversized upload is already in transit, with a bounded discard period after the response. Run HTTP test shutdown on the Waitress loop and fail the test on loop errors.

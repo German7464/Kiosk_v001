@@ -7,7 +7,7 @@ from flask import abort, render_template, request
 
 from kiosk.core.appearance import (
     ACTIVE_KEY, BACKGROUNDS, BUILTINS, CLASSIC, DECORATION, FONTS, contrast_issues,
-    normalize_name, normalize_palette, read_active,
+    normalize_name, normalize_palette, read_active, read_saved_appearance,
 )
 from kiosk.database import get_database, increase_content_version
 from kiosk.features.api.routes import DISPLAY_SCREENS, active_events, all_tags, content_version
@@ -29,14 +29,16 @@ def editor_context():
 
 def activate(database, theme_id, palette):
     next_theme = {"id": theme_id, "palette": palette}
-    if read_active(database) == next_theme:
+    if read_saved_appearance(database) == next_theme:
         return
+    changed = read_active(database) != next_theme
     database.execute(
         """INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
            ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at""",
         (ACTIVE_KEY, json.dumps(next_theme), datetime.now(timezone.utc).isoformat()),
     )
-    increase_content_version(database)
+    if changed:
+        increase_content_version(database)
 
 
 def change_theme():
@@ -85,9 +87,9 @@ def update_theme(database, action, theme_id, data):
             (theme_id, name, name_key, json.dumps(palette)),
         )
     else:
-        database.execute("DELETE FROM appearance_themes WHERE id=?", (theme_id,))
         if read_active(database)["id"] == theme_id:
             activate(database, "classic", CLASSIC)
+        database.execute("DELETE FROM appearance_themes WHERE id=?", (theme_id,))
         theme_id = read_active(database)["id"]
     return {**catalog(database), "selected": theme_id, "contrast_fields": fields}
 

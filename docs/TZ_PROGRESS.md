@@ -1,5 +1,10 @@
 # Technical Specification Progress
 
+## SCREEN AXIS 1.0.0-light.14
+
+- TZ 17. SCREEN AXIS is the built-in fallback palette for the web and the stopped launcher. The theme editor keeps explicit selections and the Classic reset. The app brand is separate from the configured venue name and logo.
+- TZ 15–16 and 21. Managed 1.0.0-light.13, schema 1, is the source for exact artifact acceptance. The stable paths, package identity and release trust are unchanged. The operator guide covers the separate replacement of only the two starter EXEs and their rollback.
+
 ## Kiosk Light MVP acceptance follow-up
 
 - TZ 18 and 21, F12. Managed Windows .11 and .12 returned HTTP 413 on headers with `Expect: 100-continue`. They reset the connection once the client started sending a 20 MiB + 1 byte body. The common Waitress channel now returns the rejection and half-closes the response before discarding a bounded amount of outstanding input. The request size and processing limits are unchanged.

@@ -7,6 +7,7 @@ from tkinter import filedialog, messagebox, StringVar, ttk
 
 from kiosk.app import create_app
 from kiosk.config import Config
+from kiosk.core.branding import PRODUCT_NAME
 from kiosk.core.credentials import local_admin_status
 from kiosk.updates.backup import review_storage
 from kiosk.updates.bootstrap import recover
@@ -54,8 +55,8 @@ class UpdatePanel(ttk.Frame):
         credentials = ttk.Frame(self)
         credentials.pack(fill="x", pady=(13, 0))
         credentials.columnconfigure((0, 1), weight=1)
-        ttk.Label(credentials, text="Логин администратора Kiosk").grid(row=0, column=0, sticky="w")
-        ttk.Label(credentials, text="Пароль администратора Kiosk").grid(row=0, column=1, sticky="w", padx=(8, 0))
+        ttk.Label(credentials, text="Логин администратора").grid(row=0, column=0, sticky="w")
+        ttk.Label(credentials, text="Пароль администратора").grid(row=0, column=1, sticky="w", padx=(8, 0))
         self.login_entry = ttk.Entry(credentials, textvariable=self.username)
         self.login_entry.grid(row=1, column=0, sticky="ew", pady=(3, 0))
         self.password_entry = ttk.Entry(credentials, textvariable=self.password, show="•")
@@ -131,7 +132,7 @@ class UpdatePanel(ttk.Frame):
             self.progress.pack_forget()
 
     def select_package(self):
-        path = filedialog.askopenfilename(parent=self, filetypes=[("Обновление Kiosk Light", "*" + SUFFIX)])
+        path = filedialog.askopenfilename(parent=self, filetypes=[(f"Обновление {PRODUCT_NAME}", "*" + SUFFIX)])
         if not path:
             return
         self.prepared = None
@@ -206,7 +207,7 @@ class UpdatePanel(ttk.Frame):
         if self.busy or not self.prepared or self.checking:
             return
         if not self.password.get() or not self.username.get().strip():
-            self.status.set("Введите логин и пароль администратора Kiosk.")
+            self.status.set(f"Введите логин и пароль администратора {PRODUCT_NAME}.")
             self.password_entry.focus_set()
             return
         if self.app.state in ("starting", "stopping") or self.app.opening_browser or self.app.access.busy or self.app.exit_dialog:

@@ -11,6 +11,7 @@ from ctypes import wintypes as wt
 from pathlib import Path
 
 from kiosk.config import Config
+from kiosk.core.branding import PRODUCT_NAME, WINDOWS_ICON
 from kiosk.updates.storage import load
 
 
@@ -206,14 +207,17 @@ class Tray:
             user, "CreateWindowExW", wt.HWND, wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD,
             ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID,
         )
-        self.hwnd = create(0, self.class_name, "Kiosk", 0, 0, 0, 0, 0, None, None, self.instance, None)
+        self.hwnd = create(0, self.class_name, PRODUCT_NAME, 0, 0, 0, 0, 0, None, None, self.instance, None)
         if not self.hwnd:
             raise ctypes.WinError(ctypes.get_last_error())
         load_icon = api(user, "LoadIconW", wt.HICON, wt.HINSTANCE, ctypes.c_void_p)
-        icon = load_icon(self.instance, 1) or load_icon(None, 32512)
+        load_image = api(user, "LoadImageW", wt.HICON, wt.HINSTANCE, wt.LPCWSTR, wt.UINT, ctypes.c_int, ctypes.c_int, wt.UINT)
+        metric = api(user, "GetSystemMetrics", ctypes.c_int, ctypes.c_int)
+        self.icon = load_image(None, str(Config.RESOURCE_STATIC_DIR / WINDOWS_ICON), 1, metric(49), metric(50), 0x10)
+        icon = self.icon or load_icon(self.instance, 1) or load_icon(None, 32512)
         self.notification = NotifyIcon(
             size=ctypes.sizeof(NotifyIcon), window=self.hwnd, id=1, flags=7, callback=TRAY_MESSAGE,
-            icon=icon, tip="Kiosk · управление сервером",
+            icon=icon, tip=f"{PRODUCT_NAME} · управление сервером",
         )
         self.notify = api(shell, "Shell_NotifyIconW", wt.BOOL, wt.DWORD, ctypes.POINTER(NotifyIcon))
         self.available = bool(self.notify(0, ctypes.byref(self.notification)))
@@ -245,7 +249,7 @@ class Tray:
         if not menu:
             return
         try:
-            append(menu, 0, 1, "Открыть Kiosk")
+            append(menu, 0, 1, f"Открыть {PRODUCT_NAME}")
             append(menu, 0x0800, 0, None)
             append(menu, 0, 2, "Выйти")
             cursor = wt.POINT()
@@ -262,6 +266,8 @@ class Tray:
 
     def close(self):
         self.notify(2, ctypes.byref(self.notification))
+        if self.icon:
+            api(user, "DestroyIcon", wt.BOOL, wt.HICON)(self.icon)
         destroy_window(self.hwnd)
         api(user, "UnregisterClassW", wt.BOOL, wt.LPCWSTR, wt.HINSTANCE)(self.class_name, self.instance)
 

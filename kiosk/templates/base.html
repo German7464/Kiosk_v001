@@ -8,7 +8,9 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     {% endif %}
     <meta name="viewport" content="width=device-width, initial-scale=1{% block viewport_options %}{% endblock %}">
-    <title>{% block title %}Kiosk_v001{% endblock %}</title>
+    {% set page_title %}{% block title %}{% endblock %}{% endset %}
+    <title>{{ product_name }}{% if page_title|trim %} · {{ page_title }}{% endif %}</title>
+    <link rel="icon" type="image/x-icon" sizes="16x16 24x24 32x32 48x48 256x256" href="{{ url_for('static', filename=windows_icon) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/posts.css') }}">
     {% if g.admin_user and request.endpoint not in ('admin.post_preview', 'admin.appearance_sample') %}

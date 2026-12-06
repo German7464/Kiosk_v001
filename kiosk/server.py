@@ -22,6 +22,7 @@ from waitress.utilities import RequestEntityTooLarge
 
 from kiosk.app import create_app
 from kiosk.config import Config
+from kiosk.core.branding import PRODUCT_NAME
 from kiosk.core.credentials import admin_password_command
 from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
 from kiosk.core.security import LOCAL_CHALLENGE, LOCAL_PROOF, load_session_key, local_server_proof
@@ -246,7 +247,7 @@ def server_information_lines(host, port):
 def startup_message(app):
     host = app.config["SERVER_HOST"]
     port = app.config["SERVER_PORT"]
-    lines = ["Starting Kiosk_v001 with Waitress", *server_information_lines(host, port)]
+    lines = [f"Starting {PRODUCT_NAME} with Waitress", *server_information_lines(host, port)]
     return "\n".join(lines)
 
 

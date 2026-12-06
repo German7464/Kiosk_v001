@@ -4,6 +4,7 @@ from flask import Flask, got_request_exception, render_template, send_from_direc
 
 from kiosk.config import Config
 from kiosk.core.appearance import css_variables, public_appearance
+from kiosk.core.branding import BRAND_ICON, PRODUCT_NAME, WINDOWS_ICON, site_title
 from kiosk.core.diagnostics import BUILD_VERSION, error_code, error_reason
 from kiosk.core.i18n import translate
 from kiosk.core.media import serve_referenced_media
@@ -78,7 +79,7 @@ def create_app(config_overrides=None, diagnostics=None):
         ).fetchall()
         settings = {row["key"]: row["value"] for row in rows}
         return {
-            "site_title": settings.get("site_title", "Kiosk_v001"),
+            "site_title": site_title(settings.get("site_title")),
             "interface_language": settings.get("interface_language", "en"),
             "site_icon": settings.get("site_icon", ""),
             "tv_slide_duration": settings.get("tv_slide_duration", "10"),
@@ -98,6 +99,7 @@ def create_app(config_overrides=None, diagnostics=None):
 
         appearance = public_appearance(get_database())
         return {"t": t, "active_language": language, "settings": settings,
+                "product_name": PRODUCT_NAME, "brand_icon": BRAND_ICON, "windows_icon": WINDOWS_ICON,
                 "appearance": appearance, "appearance_css": css_variables(appearance["palette"])}
 
     @app.get("/kiosk")
