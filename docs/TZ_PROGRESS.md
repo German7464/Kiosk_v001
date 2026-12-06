@@ -1,5 +1,13 @@
 # Technical Specification Progress
 
+## Account form and system settings feedback
+
+- TZ 8 and 18. The account page collapses the optional password fields, and the server requires explicit password-change intent. Chrome desktop and mobile emulation checked login-only changes with filled hidden fields, independent visibility, keyboard disclosure, field errors and session revocation.
+- TZ 5 and 17. System settings return one inline confirmation by Save. Logo-processing errors focus the logo section and retain the saved logo. Repeated saves, invalid crop, cancel and original reuse passed.
+- TZ 15–16. Installed signed 1.0.0-light.7 from 1.0.0-light.5 through the native Windows Updates tab with the server running and stopped. The published package retains schema 1. The six-publication run had a 5.222-second outage. The stopped-server run used 36 publications and about 51.2 MB including the Chrome profile, and completed in 13.924 seconds with the server still stopped. The snapshots agreed before new edits. Both fixtures supported old credentials, continued drafts, old-record edits and new publications.
+- A separate test-key package exercised schema 1→2→3, candidate launch failure, process interruption, a retry, an occupied file, a separate-volume space refusal and recovery from an NTFS VHD. VM power loss, Samsung and a physical TV remain pending.
+- The .5 launcher reproduced a blocking preflight failure in a deep managed path with an ordinary Chrome profile on Windows with long paths disabled. The original slot and server stayed available. The next update task needs a verified transition for installations whose .5 preflight fails on these paths. The current package is ready for controlled review on verified paths.
+
 ## Administrator identity, settings and live feed repeat
 
 - TZ 8 and 18. The account form lives at `/admin#account`. Launcher, HTTP login and offline update authorization use the installation administrator's record. A credential change retains its ID and revokes authenticated web sessions. SQLite schema 1 remains compatible.

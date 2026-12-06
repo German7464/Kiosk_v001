@@ -4,6 +4,7 @@
 
 - Collapse optional account password fields and require explicit password-change intent. Show validation beside the affected input.
 - Show system settings save results by the save action and logo errors by the logo controls.
+- Verified the signed .5-to-.7 transition with schema 1. The existing .5 preflight failure on deep Chrome profile paths limits .7 to controlled verification until the source transition is addressed.
 
 ## 1.0.0-light.5 | Account management and feed repeat
 

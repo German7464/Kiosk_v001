@@ -129,6 +129,10 @@ Open the existing posts and account in the new installation before retiring the 
 
 ### Install and recover
 
+The 1.0.0-light.7 package accepts installed release 1.0.0-light.5 with SQLite schema 1. It keeps schema 1. For an older installation, use its separately verified route to 1.0.0-light.5 before selecting this package.
+
+The .5 launcher can report `FileNotFoundError` during preflight if a deep installation path and the Chrome profile exceed Windows directory enumeration limits. The existing server and data remain active. Record the failing path and keep the installation in place. The .7 package cannot correct a failure that occurs before the .5 installer starts.
+
 Choose the `.kiosk-update` file, check the installed and target versions, enter the current Kiosk administrator credentials, and select **Install**. The username follows the administrator record after it is renamed. The preflight runs while the server is available. The installer confirms the contents again before the restart. Choose a directory on a separate local volume for the optional external copy. Its filesystem must support Windows ACLs. If that copy fails, retry, choose another destination, or continue with the verified mandatory local recovery point. Cancellation is available through preparation until activation begins.
 
 The update report is available while the server is stopped. Export it from **Updates**, or copy `store/update-report.json` if the launcher cannot open. Previous request records are under `store/requests`. Each entry records the versions, stage, migration ID when applicable, and sanitized reason. The local recovery point lives under `store/recovery/<request-id>`. Keep recovery directories private. They contain credentials as stored hashes, the session key and the full working data.

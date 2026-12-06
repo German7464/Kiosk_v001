@@ -97,7 +97,7 @@ async function checkPasswordForms(tab) {
     } else {
         await tab.run(`${element(summary)}.focus()`);
         for (const type of ["keyDown", "keyUp"])
-            await tab.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+            await tab.send("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32 });
     }
     await wait(() => tab.run(`${element(disclosure)}.open && !${element("#new_password")}.matches(":disabled")`));
     const names = ["current_password", "new_password", "confirm_password"];

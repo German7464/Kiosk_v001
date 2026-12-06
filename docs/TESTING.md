@@ -95,6 +95,8 @@ For visual checks use a synthetic JPG or PNG from [the local fixtures](../upload
 
 For a run on PC4, PC5 or the Samsung phone, use the [browser test lab guide](LAB.md) to identify the target and confirm network or USB access.
 
+Run `python -m tools.browser_checks --scenario admin` and repeat with `--mobile` for the Account and System settings forms. Check that closing the new-password section removes both fields from the submitted form, that a username-only change keeps the password, and that short or mismatched passwords reopen the section at the affected field. For System settings, save twice, crop and cancel a logo, then submit an invalid selection. Verify focus reaches the inline result, the saved logo remains published after an error, and the settings confirmation appears once beside Save.
+
 1. Start a disposable server and open the kiosk cards and TV pages before editing.
 2. In Posts, save a draft with an image and a tag. Confirm preview shows the image and the public API omits the draft.
 3. Publish it for both screens. Observe a new version, the public card and its image, then verify both open pages update without manual reload.
@@ -139,7 +141,7 @@ Report what each check established. Flask route results describe HTTP and applic
 
 ```powershell
 python -m compileall run.py serve.py update_entry.py kiosk
-python -m unittest tests.test_updates tests.test_launcher tests.test_credentials tests.test_post_editor tests.test_event_stories tests.test_upload_limits tests.test_appearance tests.test_diagnostics tests.test_mvp_smoke tests.test_request_security
+python -m unittest tests.test_updates tests.test_launcher tests.test_credentials tests.test_session_security tests.test_post_editor tests.test_event_stories tests.test_upload_limits tests.test_appearance tests.test_diagnostics tests.test_mvp_smoke tests.test_request_security
 node tests/test_story_player.js
 node tests/test_tv_updates.js
 ```
@@ -147,3 +149,5 @@ node tests/test_tv_updates.js
 On a dedicated Windows VM, transfer the exact legacy onedir build into an empty managed installation with disposable credentials and documented copies of its data. Record the version route and running process identity before the update. Install a signed build with the same schema and then a separately signed fixture build targeting schema 3 from schema 1. Observe both intermediate steps. Exercise the **Updates** tab and the optional external copy. Disconnect the VM from the Internet for the application test.
 
 Preserve a verified copy outside of the VM before injecting failures. After a failed authentication, altered package, incompatible source, unknown schema, insufficient disk space or file lock, compare the active record and content. For a failed migration, candidate-process failure or cancellation, verify the old server mode and inspect the report even with the server stopped. On a dedicated VM, interrupt migration and power off during switching. On the next boot compare the active pointer, schema, post IDs, media and story presentation, retry and then write a new post after success. Confirm later boots retain it. Test restoring an external copy into a separate empty installation.
+
+Use the incoming Windows launcher to test a feature release. Publish the fixture through its editor routes and save both a new draft and an edit draft. Record the relational projection, media hashes, active theme, account ID, settings and server mode before installing. Compare the records before editing anything in the new version. Finish the two drafts, edit an existing story and create new posts. Restart and check that all edits remain visible on their assigned displays. Repeat from the same source build with the server stopped. Keep migration-failure injection and alternative signing keys in a separate lab installation.
