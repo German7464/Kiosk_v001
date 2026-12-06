@@ -1,64 +1,96 @@
 {% extends "base.html" %}
 
 {% block title %}{{ t("admin.system_settings") }}{% endblock %}
-
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/appearance_editor.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_workspace.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/cropper-1.7.0.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_logo.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/kiosk_home_responsive.css') }}">
 {% endblock %}
 
 {% block content %}
 <div class="settings-layout">
-{% include "appearance_editor.html" %}
-<section class="admin-panel">
-    <p class="label">{{ t("admin.settings") }}</p>
-    <h1>{{ t("admin.system_settings") }}</h1>
-    {% if error %}
-    <p class="form-error">{{ error }}</p>
-    {% endif %}
-    <form class="admin-form" method="post" action="{{ url_for('admin.save_admin_settings') }}" enctype="multipart/form-data">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if settings.site_icon %}
-        <div class="admin-icon-preview">
-            <img src="{{ settings.site_icon }}" alt="{{ settings.site_title }}">
-        </div>
-        {% endif %}
-        <label>
-            <span>{{ t("admin.system_title") }}</span>
-            <input type="text" name="site_title" value="{{ settings.site_title }}" required>
-        </label>
-        <label>
-            <span>{{ t("admin.kiosk_home_label") }}</span>
-            <input type="text" name="kiosk_label" value="{{ settings.kiosk_label }}" placeholder="{{ t('kiosk.home_label') }}">
-        </label>
-        <label>
-            <span>{{ t("admin.kiosk_home_heading") }}</span>
-            <input type="text" name="kiosk_heading" value="{{ settings.kiosk_heading }}" placeholder="{{ t('kiosk.home_heading') }}">
-        </label>
-        <label>
-            <span>{{ t("admin.kiosk_home_description") }}</span>
-            <textarea name="kiosk_description" rows="3" placeholder="{{ t('kiosk.home_description') }}">{{ settings.kiosk_description }}</textarea>
-        </label>
-        <label>
-            <span>{{ t("admin.interface_language") }}</span>
-            <select name="interface_language">
-                <option value="ru" {% if settings.interface_language == "ru" %}selected{% endif %}>ru</option>
-                <option value="en" {% if settings.interface_language == "en" %}selected{% endif %}>en</option>
-                <option value="de" {% if settings.interface_language == "de" %}selected{% endif %}>de</option>
-            </select>
-        </label>
-        <label>
-            <span>{{ t("admin.system_icon") }}</span>
-            <input type="file" name="site_icon" accept="image/*">
-        </label>
-        <div class="admin-actions">
-            <button type="submit">{{ t("admin.save_settings") }}</button>
-            <a href="{{ url_for('admin.admin_home') }}">{{ t("common.back_to_admin") }}</a>
-        </div>
-    </form>
-</section>
+    {% include "appearance_editor.html" %}
+    <div class="settings-system-nav" id="system-settings">
+        {% include "admin_navigation.html" %}
+        <section class="workspace-panel">
+            <h1>{{ t("admin.system_settings") }}</h1>
+            {% if error %}<p class="form-error" role="alert">{{ t(error) }}</p>{% endif %}
+            <form class="workspace-form workspace-form-narrow" method="post" action="{{ url_for('admin.save_admin_settings', _anchor='system-settings') }}" enctype="multipart/form-data" data-logo-form>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label>
+                    <span>{{ t("admin.system_title") }}</span>
+                    <input type="text" name="site_title" value="{{ settings.site_title }}" required>
+                </label>
+                <label>
+                    <span>{{ t("admin.kiosk_home_label") }}</span>
+                    <input type="text" name="kiosk_label" value="{{ settings.kiosk_label }}" placeholder="{{ t('kiosk.home_label') }}">
+                </label>
+                <label>
+                    <span>{{ t("admin.kiosk_home_heading") }}</span>
+                    <input type="text" name="kiosk_heading" value="{{ settings.kiosk_heading }}" placeholder="{{ t('kiosk.home_heading') }}">
+                </label>
+                <label>
+                    <span>{{ t("admin.kiosk_home_description") }}</span>
+                    <textarea name="kiosk_description" rows="3" placeholder="{{ t('kiosk.home_description') }}">{{ settings.kiosk_description }}</textarea>
+                </label>
+                <label>
+                    <span>{{ t("admin.interface_language") }}</span>
+                    <select name="interface_language">
+                        {% for code in ('ru', 'en', 'de') %}
+                        <option value="{{ code }}"{% if settings.interface_language == code %} selected{% endif %}>{{ code }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <fieldset class="workspace-logo" data-logo-settings
+                    data-source="{{ url_for('admin.settings_logo_original') if has_logo_source else '' }}"
+                    data-selection="{{ settings.site_icon_crop }}" data-invalid="{{ t('admin.logo_invalid') }}"
+                    data-max-bytes="{{ config.MAX_UPLOAD_FILE_BYTES }}" data-max-pixels="{{ config.MAX_IMAGE_PIXELS }}">
+                    <legend>{{ t("admin.system_icon") }}</legend>
+                    {% set icon = settings.site_icon or url_for('static', filename='img/site_icon.png') %}
+                    <img class="system-icon-image" data-logo-preview src="{{ icon }}" alt="{{ t('admin.logo_preview') }}">
+                    <input type="hidden" name="site_icon_base" value="{{ settings.site_icon }}">
+                    <input type="hidden" name="site_icon_crop">
+                    <div class="workspace-logo-controls">
+                        <label>
+                            <span>{{ t("admin.logo_file") }}</span>
+                            <input type="file" name="site_icon" accept="image/*">
+                        </label>
+                        <div class="workspace-actions">
+                            <button type="button" class="workspace-button" data-logo-edit hidden>{{ t("admin.logo_crop") }}</button>
+                        </div>
+                        <p class="form-error" data-logo-error role="alert" hidden></p>
+                    </div>
+                </fieldset>
+                <div class="workspace-actions">
+                    <button type="submit" class="workspace-button workspace-primary">{{ t("admin.save_settings") }}</button>
+                    <a class="workspace-button workspace-quiet" href="#appearance-heading">{{ t("appearance.title") }}</a>
+                </div>
+            </form>
+        </section>
+    </div>
 </div>
+<dialog class="logo-crop-dialog" data-logo-dialog aria-labelledby="logo-crop-title"
+    data-loading="{{ t('admin.logo_loading') }}" data-error="{{ t('admin.logo_invalid') }}">
+    <h2 id="logo-crop-title">{{ t("admin.logo_crop") }}</h2>
+    <div class="logo-crop-stage" data-crop-stage tabindex="0" aria-label="{{ t('admin.logo_crop') }}">
+        <img alt="">
+        <p data-crop-status role="status"></p>
+    </div>
+    <form class="publication-crop-tools workspace-actions" method="dialog">
+        <button type="button" class="workspace-button" data-crop-zoom="-0.15" aria-label="{{ t('editor.zoom_out') }}">−</button>
+        <button type="button" class="workspace-button" data-crop-zoom="0.15" aria-label="{{ t('editor.zoom_in') }}">+</button>
+        <button type="button" class="workspace-button" data-reset-crop>{{ t("editor.reset_crop") }}</button>
+        <button type="button" class="workspace-button" data-crop-cancel>{{ t("common.cancel") }}</button>
+        <button type="submit" class="workspace-button workspace-primary">{{ t("editor.apply_crop") }}</button>
+    </form>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/appearance_editor.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vendor/cropper-1.7.0.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin_frame_crop.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin_logo.js') }}"></script>
 {% endblock %}

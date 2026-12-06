@@ -10,6 +10,7 @@ from kiosk.server import browser_candidates
 
 
 BROWSERS = {"chrome": "Google Chrome", "edge": "Microsoft Edge"}
+STARTUP_PAGES = {"/kiosk": "Главный экран", "/kiosk/feed": "Лента", "/tv": "ТВ"}
 
 
 def available_browsers():
@@ -29,6 +30,7 @@ class Settings:
     auto_kiosk: bool = True
     delay: int = 10
     browser: str = ""
+    startup_page: str = "/kiosk"
 
     def __post_init__(self):
         if not isinstance(self.host, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}", self.host):
@@ -41,6 +43,8 @@ class Settings:
             raise ValueError("Задержка должна быть от 0 до 3600 секунд.")
         if self.browser not in ("", *BROWSERS):
             raise ValueError("Выберите браузер из списка.")
+        if self.startup_page not in tuple(STARTUP_PAGES):
+            raise ValueError("Выберите страницу автозапуска из списка.")
 
 
 class SettingsFile:

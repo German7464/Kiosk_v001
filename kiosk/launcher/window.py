@@ -178,6 +178,8 @@ class Launcher:
 
     def on_tab_changed(self, _event):
         selected = self.tabs.select()
+        if selected != str(self.access):
+            self.access.mask_password()
         if selected == str(self.diagnostics):
             self.diagnostics.refresh()
         elif selected == str(self.access):
@@ -356,7 +358,9 @@ class Launcher:
         if self.state != "running" or self.opening_browser:
             return
         host, port = self.bind
-        url = url or display_url(port, "/kiosk", launch_host(host))
+        use_startup_page = url is None and self.countdown is not None
+        page = self.settings.startup_page if use_startup_page else "/kiosk"
+        url = url or display_url(port, page, launch_host(host))
         selected = self.settings.browser
         self.opening_browser = True
         self.cancel_countdown()
@@ -378,9 +382,9 @@ class Launcher:
 
         def launch_display():
             exit_token = None
-            if selected == "chrome" and urlsplit(url).hostname == "127.0.0.1":
+            if selected == "chrome" and page != "/tv" and urlsplit(url).hostname == "127.0.0.1":
                 exit_token = chrome_exit_token(load_session_key(Config.INSTANCE_DIR), port)
-            return self.browser.open(selected, url, exit_token)
+            return self.browser.open(selected, url, exit_token, fullscreen=page != "/tv", replace_display=use_startup_page)
 
         self.background(launch_display, opened, failed)
 
@@ -396,6 +400,7 @@ class Launcher:
         self.browser_settings.grid_remove()
 
     def hide(self):
+        self.access.mask_password()
         if self.tray and self.tray.available:
             self.root.withdraw()
         else:

@@ -1,19 +1,19 @@
-{% extends "base.html" %}
+{% extends "admin_workspace.html" %}
 
 {% block title %}{{ t("diagnostics.title") }}{% endblock %}
-{% block styles %}
+{% block workspace_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/diagnostics.css') }}">
 {% endblock %}
 
-{% block content %}
-<section class="admin-panel diagnostic-panel">
+{% block workspace %}
+<section class="workspace-panel diagnostic-panel">
     <header class="diagnostic-header">
         <div>
             <a href="{{ url_for('admin.admin_home') }}">{{ t("admin.home") }}</a>
             <h1>{{ t("diagnostics.title") }}</h1>
             <p>Kiosk Light · {{ version }}{% if build %} <code>{{ build }}</code>{% endif %}</p>
         </div>
-        <a class="diagnostic-primary" href="{{ url_for('admin.download_diagnostics', kind='all') }}">{{ t("diagnostics.collect") }}</a>
+        <a class="diagnostic-primary workspace-button workspace-primary" href="{{ url_for('admin.download_diagnostics', kind='all') }}">{{ t("diagnostics.collect") }}</a>
     </header>
     <nav class="diagnostic-tabs" aria-label="{{ t('diagnostics.title') }}">
         {% for key in ('logs', 'reports') %}
@@ -53,7 +53,7 @@
             {% for event in events %}<option{% if filters.event == event %} selected{% endif %}>{{ event }}</option>{% endfor %}
         </select></label>
         <div class="diagnostic-actions">
-            <button type="submit">{{ t("diagnostics.apply") }}</button>
+            <button type="submit" class="workspace-button">{{ t("diagnostics.apply") }}</button>
             <a href="{{ url_for('admin.diagnostics_home', section=section) }}">{{ t("diagnostics.reset") }}</a>
         </div>
     </form>

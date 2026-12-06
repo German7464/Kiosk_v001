@@ -1,28 +1,30 @@
 {% extends "base.html" %}
+{% from "admin_password_field.html" import password_field with context %}
 
 {% block title %}{{ t("admin.login_label") }}{% endblock %}
+{% block viewport_options %}, interactive-widget=resizes-content{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_workspace.css') }}">
+{% endblock %}
 
 {% block content %}
-<section class="admin-panel">
-    <p class="label">{{ t("admin.login_label") }}</p>
-    <h1>{{ t("admin.sign_in") }}</h1>
-    {% if setup_message %}
-    <p class="form-error">{{ t(setup_message) }}</p>
-    {% endif %}
-    {% if error %}
-    <p class="form-error">{{ error }}</p>
-    {% endif %}
-    <form class="admin-form" method="post" action="{{ url_for('admin.login_post') }}">
+<section class="admin-auth" aria-labelledby="admin-auth-title">
+    <h1 id="admin-auth-title">{{ t("kiosk.admin_sign_in") }}</h1>
+    <p class="kiosk-credential-copy">{{ t("kiosk.admin_sign_in_description") }}</p>
+    {% if setup_message %}<p class="form-error" role="status">{{ t(setup_message) }}</p>{% endif %}
+    {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+    <form class="workspace-form kiosk-unlock-form" method="post" action="{{ url_for('admin.login_post') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>
             <span>{{ t("admin.username") }}</span>
             <input type="text" name="username" autocomplete="username" required>
         </label>
-        <label>
-            <span>{{ t("admin.password") }}</span>
-            <input type="password" name="password" autocomplete="current-password" required>
-        </label>
-        <button type="submit">{{ t("admin.login") }}</button>
+        {{ password_field("password", "admin.password", "current-password") }}
+        <button type="submit" class="kiosk-unlock-primary">{{ t("admin.login") }}</button>
     </form>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/admin_password.js') }}"></script>
 {% endblock %}

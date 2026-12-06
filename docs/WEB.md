@@ -66,6 +66,10 @@ The same [controls template](../kiosk/templates/kiosk_controls.html) and script 
 
 [core/i18n.py](../kiosk/core/i18n.py) loads `ru`, `en` and `de` from [translations](../kiosk/translations/). Check long text, both orientations, keyboard focus, the empty state, and a missing image. [Browser walkthrough](TESTING.md#browser-walkthrough)
 
+The admin home, post list, global tags, diagnostics and password change share a navigation menu. System settings below Appearance use the same menu and preserve a separate save action for branding. The direct login page follows the feed's credential dialog layout and submits through the original direct login route. Each password visibility control is local to its form field. [Admin controls and logo cropping](../kiosk/features/admin/README.md#how-the-feature-is-managed-in-admin-panel)
+
+Kiosk home scales its vertical spacing and logo to short viewports so the feed action is visible with the default text. Long titles and descriptions can wrap and scroll.
+
 ## Installation appearance
 
 Open **Appearance** in `/admin/settings` and choose a preset under **Built-in themes**. The options are Classic, Dark, Orange, Ocean, Forest, Plum, Graphite and Sand. **Create a copy** opens a preset for editing. Saved custom themes appear under **My themes** and can be renamed, duplicated, applied or deleted. **Restore Classic** applies the original theme. Deleting the active custom theme applies Classic in the same transaction. The system title, language and icon use their own save action.

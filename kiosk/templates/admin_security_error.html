@@ -1,9 +1,15 @@
 {% extends "base.html" %}
+{% set admin_auth_error = request.endpoint in ('admin.login_post', 'admin.change_password_post', 'admin.save_admin_settings') %}
 
 {% block title %}{{ t("admin.security") }}{% endblock %}
+{% block styles %}
+{% if admin_auth_error %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_workspace.css') }}">
+{% endif %}
+{% endblock %}
 
 {% block content %}
-<section class="admin-panel">
+<section class="{{ 'admin-auth' if admin_auth_error else 'admin-panel' }}">
     <h1>{{ t("admin.security") }}</h1>
     <p class="form-error" role="alert">{{ t(message) }}</p>
     <a href="{{ url_for('admin.login') }}">{{ t("admin.sign_in") }}</a>

@@ -1,22 +1,21 @@
-{% extends "base.html" %}
+{% extends "admin_workspace.html" %}
 
 {% block title %}{{ t("admin.edit_tag") }}{% endblock %}
 
-{% block content %}
-<section class="admin-panel">
-    <p class="label">{{ t("admin.tags") }}</p>
+{% block workspace %}
+<section class="workspace-panel">
     <h1>{{ t("admin.edit_tag") }}</h1>
     {% if error %}
-    <p class="form-error">{{ error }}</p>
+    <p class="form-error" role="alert">{{ error }}</p>
     {% endif %}
-    <form class="admin-form" method="post" action="{{ url_for('admin.edit_tag_post', tag_id=tag.id) }}">
+    <form class="workspace-form workspace-form-narrow" method="post" action="{{ url_for('admin.edit_tag_post', tag_id=tag.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>
             <span>{{ t("admin.tag_name") }}</span>
             <input type="text" name="name" value="{{ tag.name }}" required>
         </label>
-        <div class="admin-actions">
-            <button type="submit">{{ t("admin.save_tag") }}</button>
+        <div class="workspace-actions">
+            <button type="submit" class="workspace-button workspace-primary">{{ t("admin.save_tag") }}</button>
             <a href="{{ url_for('admin.admin_tags') }}">{{ t("common.back_to_tags") }}</a>
         </div>
     </form>

@@ -1,0 +1,96 @@
+.workspace-logo {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+    min-width: 0;
+    margin: 0;
+    padding: .8rem 1rem 1rem;
+    border: 1px solid var(--workspace-line);
+    border-radius: .75rem;
+}
+
+.workspace-logo legend {
+    padding-inline: .35rem;
+    font-weight: 700;
+}
+
+.workspace-logo .system-icon-image {
+    aspect-ratio: 1;
+    box-shadow: none;
+    border: 1px solid var(--workspace-line);
+}
+
+.workspace-logo-controls {
+    display: grid;
+    gap: .65rem;
+    min-width: 0;
+}
+
+.workspace-logo [hidden] {
+    display: none;
+}
+
+.logo-crop-dialog {
+    width: min(45rem, calc(100vw - 1.5rem));
+    max-height: calc(100dvh - 1.5rem);
+    padding: clamp(.85rem, 3vw, 1.5rem);
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    background: var(--panel);
+    color: var(--ink);
+}
+
+.logo-crop-dialog::backdrop {
+    background: #071014bd;
+}
+
+.logo-crop-dialog h2 {
+    margin: 0 0 .75rem;
+    font-size: 1.25rem;
+}
+
+.logo-crop-stage {
+    position: relative;
+    height: clamp(8rem, 52dvh, 29rem);
+    background-color: #353a44;
+    color: #fff;
+    touch-action: none;
+}
+
+.logo-crop-stage img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    margin-inline: auto;
+}
+
+.logo-crop-stage [data-crop-status] {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    padding: .5rem;
+    text-align: center;
+    pointer-events: none;
+}
+
+.logo-crop-dialog .workspace-actions {
+    margin-top: .75rem;
+}
+
+.logo-crop-dialog .workspace-button {
+    touch-action: manipulation;
+}
+
+.logo-crop-dialog .workspace-button:disabled {
+    opacity: .6;
+    cursor: default;
+}
+
+@media (max-width: 420px) {
+    .workspace-logo {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

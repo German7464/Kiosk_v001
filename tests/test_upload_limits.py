@@ -104,6 +104,60 @@ class UploadLimitTests(unittest.TestCase):
         self.assertEqual(self.upload(data[:len(data)//2]).status_code, 400)
         self.assertEqual(self.snapshot(), before)
 
+    def test_logo_crop_reuses_original_and_preserves_alpha(self):
+        source = Image.new("RGBA", (80, 40), (0, 0, 0, 0))
+        source.paste((50, 86, 220, 95), (40, 0, 80, 40))
+        original = io.BytesIO()
+        source.save(original, "PNG")
+        original_bytes = original.getvalue()
+        path = "/admin/settings"
+        original_url = path + "/logo/original"
+        self.assertEqual(browser_client(self.app).get(original_url).status_code, 302)
+        self.assertEqual(self.client.get(original_url).status_code, 404)
+        uploaded = self.client.post(path, data={"site_icon": (io.BytesIO(original_bytes), "wide.png"),
+                                                "site_icon_crop": "[500,0,500,1000]"})
+        self.assertEqual(uploaded.status_code, 302)
+        with closing(sqlite3.connect(self.config["DATABASE_PATH"])) as database:
+            settings = dict(database.execute("SELECT key, value FROM settings"))
+        with Image.open(self.root / "static" / settings["site_icon"].removeprefix("/static/")) as cropped:
+            self.assertEqual((cropped.size, cropped.getpixel((0, 0))[3]), ((256, 256), 95))
+        response = self.client.get(original_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+        with Image.open(io.BytesIO(response.data)) as preview:
+            self.assertEqual(preview.size, (80, 40))
+        original_path = self.root / settings["site_icon_original"]
+        before = self.snapshot()
+        for value, base, expected in (("[0,0,2000,1000]", settings["site_icon"], 400),
+                                      ("[0,0,500,1000]", "", 409)):
+            self.assertEqual(self.client.post(path, data={"site_icon_crop": value,
+                                                          "site_icon_base": base}).status_code, expected)
+            self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.client.post(path, data={"site_icon_crop": "[0,0,500,1000]",
+                                                      "site_icon_base": settings["site_icon"]}).status_code, 302)
+        self.assertEqual(original_path.read_bytes(), original_bytes)
+        with closing(sqlite3.connect(self.config["DATABASE_PATH"])) as database:
+            recropped_url = database.execute("SELECT value FROM settings WHERE key='site_icon'").fetchone()[0]
+        with Image.open(self.root / "static" / recropped_url.removeprefix("/static/")) as recropped:
+            self.assertEqual(recropped.getpixel((0, 0))[3], 0)
+        self.assertIn(recropped_url, self.client.get("/kiosk").get_data(as_text=True))
+
+    def test_old_logo_without_original_can_be_cropped(self):
+        self.assertEqual(self.upload(self.png((40, 30)), "/admin/settings").status_code, 302)
+        with closing(sqlite3.connect(self.config["DATABASE_PATH"])) as database:
+            settings = dict(database.execute("SELECT key, value FROM settings"))
+            database.execute("DELETE FROM settings WHERE key='site_icon_original'")
+            database.commit()
+        (self.root / settings["site_icon_original"]).unlink()
+        old_image = (self.root / "static" / settings["site_icon"].removeprefix("/static/")).read_bytes()
+        self.assertIn(settings["site_icon"], self.client.get("/kiosk").get_data(as_text=True))
+        self.assertEqual(self.client.get("/admin/settings/logo/original").status_code, 200)
+        self.assertEqual(self.client.post("/admin/settings", data={"site_icon_crop": "[0,0,500,1000]",
+                                                                   "site_icon_base": settings["site_icon"]}).status_code, 302)
+        with closing(sqlite3.connect(self.config["DATABASE_PATH"])) as database:
+            restored = database.execute("SELECT value FROM settings WHERE key='site_icon_original'").fetchone()[0]
+        self.assertEqual((self.root / restored).read_bytes(), old_image)
+
     def test_actual_stream_size_ignores_declared_length(self):
         before = self.snapshot()
         self.app.config['MAX_UPLOAD_FILE_BYTES'] = 4

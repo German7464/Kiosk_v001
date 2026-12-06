@@ -27,7 +27,7 @@ class KioskBrowser:
     def __init__(self):
         self.sessions = {}
 
-    def open(self, browser, url, exit_token=None):
+    def open(self, browser, url, exit_token=None, *, fullscreen=True, replace_display=False):
         path = available_browsers().get(browser)
         name = BROWSERS.get(browser, "Браузер")
         if path is None:
@@ -36,7 +36,7 @@ class KioskBrowser:
         previous = self.sessions.get((browser, url))
         if previous:
             profile, pid = previous
-            hwnd = browser_window(pid) if browser_profile_pid(profile, path) == pid else None
+            hwnd = browser_window(pid, fullscreen) if browser_profile_pid(profile, path) == pid else None
             if hwnd and foreground(hwnd):
                 return
 
@@ -44,15 +44,20 @@ class KioskBrowser:
         if persistent:
             profile = chrome_profile(Config.INSTANCE_DIR, urlsplit(url).port or 80)
             profile.mkdir(parents=True, exist_ok=True)
+            if replace_display:
+                self.release_display(profile, path, name)
         else:
             profile = Path(tempfile.mkdtemp(prefix="Kiosk-v001-browser-"))
         destination = f"{url}#kiosk-native={exit_token}" if exit_token else url
         arguments = [
             f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
-            "--disable-background-mode", "--kiosk", destination,
+            "--disable-background-mode",
         ]
-        if browser == "edge":
+        if fullscreen:
+            arguments.append("--kiosk")
+        if browser == "edge" and fullscreen:
             arguments.extend(["--edge-kiosk-type=fullscreen", "--inprivate"])
+        arguments.append(destination)
         try:
             process = start_browser_process(path, arguments)
         except OSError as error:
@@ -66,7 +71,7 @@ class KioskBrowser:
         while time.monotonic() < deadline:
             exit_code = process.poll()
             pid = browser_profile_pid(profile, path) or (process.pid if exit_code is None else 0)
-            if pid and browser_window(pid):
+            if pid and browser_window(pid, fullscreen):
                 self.sessions[browser, url] = (profile, pid)
                 if not persistent:
                     self.cleanup_after_exit(profile, pid)
@@ -87,6 +92,16 @@ class KioskBrowser:
             else:
                 rmtree(profile, ignore_errors=True)
         raise BrowserLaunchError(f"{name} не открыл окно на весь экран. Выберите другой браузер в настройках.", "fullscreen_timeout")
+
+    def release_display(self, profile, path, name):
+        pid = browser_profile_pid(profile, path)
+        if not pid:
+            return
+        hwnd = browser_window(pid, fullscreen=False)
+        if hwnd:
+            close_browser_window(hwnd)
+        if not wait_for_browser_exit(pid, 5000):
+            raise BrowserLaunchError(f"Закройте предыдущее окно Kiosk в {name} и повторите открытие.", "browser_profile_busy")
 
     def cleanup_after_exit(self, profile, pid):
         def cleanup():

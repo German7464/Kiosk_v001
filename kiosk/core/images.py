@@ -72,6 +72,8 @@ def process_image(uploaded_file, category, *, rotation=0, crop=None):
             output_path.parent.mkdir(parents=True, exist_ok=True)
             if category == "events":
                 save_optimized_image(original_path, output_path, IMAGE_SIZES[version], rotation=rotation, crop=crop)
+            elif crop:
+                save_optimized_icon(original_path, output_path, crop=crop)
             else:
                 save_optimized_icon(original_path, output_path)
     except Exception:
@@ -86,8 +88,28 @@ def process_event_image(uploaded_file, *, rotation=0, crop=None):
     return process_image(uploaded_file, "events", rotation=rotation, crop=crop)
 
 
-def process_system_icon(uploaded_file):
-    return process_image(uploaded_file, "icons")
+def process_system_icon(uploaded_file, *, crop=None):
+    return process_image(uploaded_file, "icons", crop=crop)
+
+
+def recrop_system_icon(source_path, crop):
+    output = current_app.config["PUBLIC_UPLOAD_DIR"] / "icons" / f"{uuid4().hex}.png"
+    try:
+        save_optimized_icon(source_path, output, crop=crop)
+    except Exception:
+        discard_images([output])
+        raise
+    return {"site_icon": public_path_value(output)}
+
+
+def crop_image(image, crop):
+    if not crop:
+        return image
+    x, y, width, height = crop
+    left, top = int(x * image.width), int(y * image.height)
+    right = max(left + 1, round((x + width) * image.width))
+    bottom = max(top + 1, round((y + height) * image.height))
+    return image.crop((left, top, right, bottom))
 
 
 def save_optimized_image(source_path, output_path, size, *, rotation=0, crop=None, upscale=True):
@@ -95,12 +117,7 @@ def save_optimized_image(source_path, output_path, size, *, rotation=0, crop=Non
         image = ImageOps.exif_transpose(image)
         if rotation:
             image = image.rotate(-rotation, expand=True)
-        if crop:
-            x, y, width, height = crop
-            left, top = int(x * image.width), int(y * image.height)
-            right = max(left + 1, round((x + width) * image.width))
-            bottom = max(top + 1, round((y + height) * image.height))
-            image = image.crop((left, top, right, bottom))
+        image = crop_image(image, crop)
         if upscale or image.width > size[0] or image.height > size[1]:
             image = ImageOps.contain(image, size)
 
@@ -110,14 +127,14 @@ def save_optimized_image(source_path, output_path, size, *, rotation=0, crop=Non
         image.save(output_path, "JPEG", quality=82, optimize=True, progressive=True)
 
 
-def save_optimized_icon(source_path, output_path):
+def save_optimized_icon(source_path, output_path, *, crop=None, size=(256, 256), upscale=True):
     with Image.open(source_path) as image:
         image = ImageOps.exif_transpose(image)
-        image = ImageOps.contain(image, (256, 256))
-
         if image.mode != "RGBA":
             image = image.convert("RGBA")
-
+        image = crop_image(image, crop)
+        if upscale or image.width > size[0] or image.height > size[1]:
+            image = ImageOps.contain(image, size)
         image.save(output_path, "PNG", optimize=True)
 
 

@@ -1,9 +1,9 @@
-function setupFrameCrop(dialog, labels, apply) {
+function setupFrameCrop(dialog, labels, apply, { transparent = false } = {}) {
     const stage = dialog.querySelector("[data-crop-stage]");
     const image = stage.querySelector("img");
     const status = stage.querySelector("[data-crop-status]");
     const fields = Array.from(dialog.querySelectorAll("[data-crop-edge]"));
-    const buttons = Array.from(dialog.querySelectorAll(".publication-crop-tools button"));
+    const buttons = Array.from(dialog.querySelectorAll(".publication-crop-tools button:not([data-crop-cancel])"));
     const tools = dialog.querySelector(".publication-crop-tools");
     const full = { rotation: 0, crop: [0, 0, 1000, 1000] };
     let cropper;
@@ -37,7 +37,8 @@ function setupFrameCrop(dialog, labels, apply) {
 
     function syncFields() {
         if (!ready || resizing || fields.includes(document.activeElement)) return;
-        selection().crop.forEach((value, index) => { fields[index].value = value / 10; });
+        const { crop } = selection();
+        fields.forEach((field, index) => { field.value = crop[index] / 10; });
     }
 
     function showSelection(transform) {
@@ -57,7 +58,7 @@ function setupFrameCrop(dialog, labels, apply) {
         cropper.crop();
         cropper.setData({ x, y, width: w, height: h });
         resizing = false;
-        transform.crop.forEach((value, index) => { fields[index].value = value / 10; });
+        fields.forEach((field, index) => { field.value = transform.crop[index] / 10; });
     }
 
     function available(value) {
@@ -99,13 +100,16 @@ function setupFrameCrop(dialog, labels, apply) {
         field.addEventListener("change", () => {
             const values = fields.map((input) => input.valueAsNumber * 10);
             if (values.every(Number.isFinite)) showSelection({ ...selection(), crop: normalized(values) });
-            else selection().crop.forEach((value, index) => { fields[index].value = value / 10; });
+            else {
+                const { crop } = selection();
+                fields.forEach((input, index) => { input.value = crop[index] / 10; });
+            }
         });
     }
     for (const button of dialog.querySelectorAll("[data-crop-zoom]")) {
         button.addEventListener("click", () => cropper.zoom(Number(button.dataset.cropZoom)));
     }
-    dialog.querySelector("[data-crop-rotate]").addEventListener("click", () => {
+    dialog.querySelector("[data-crop-rotate]")?.addEventListener("click", () => {
         const { rotation, crop: [x, y, width, height] } = selection();
         showSelection({ rotation: (rotation + 90) % 360, crop: [1000 - y - height, x, height, width] });
     });
@@ -131,9 +135,11 @@ function setupFrameCrop(dialog, labels, apply) {
         if (!ready) return;
         const transform = selection();
         showSelection(transform);
-        const rendered = cropper.getCroppedCanvas({ maxWidth: 1080, maxHeight: 1080, fillColor: "#000" });
+        const rendered = cropper.getCroppedCanvas({
+            maxWidth: 1080, maxHeight: 1080, fillColor: transparent ? "transparent" : "#000",
+        });
         dialog.close("apply");
-        apply(source, transform, rendered.toDataURL("image/jpeg", .88));
+        apply(source, transform, rendered.toDataURL(transparent ? "image/png" : "image/jpeg", .88));
     });
     function releaseImage() {
         cropper?.destroy();

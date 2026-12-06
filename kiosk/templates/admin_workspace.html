@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block viewport_options %}, interactive-widget=resizes-content{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_workspace.css') }}">
+{% block workspace_styles %}{% endblock %}
+{% endblock %}
+
+{% block content %}
+<div class="admin-workspace">
+    {% include "admin_navigation.html" %}
+    {% block workspace %}{% endblock %}
+</div>
+{% block workspace_overlays %}{% endblock %}
+{% endblock %}

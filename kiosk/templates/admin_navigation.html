@@ -1,0 +1,16 @@
+{% set endpoint = request.endpoint %}
+{% set sections = (
+    ('admin.admin_home', 'admin.home', ('admin.admin_home',)),
+    ('admin.admin_events', 'admin.events', ('admin.admin_events',)),
+    ('admin.admin_tags', 'admin.tags', ('admin.admin_tags', 'admin.create_tag', 'admin.edit_tag', 'admin.edit_tag_post', 'admin.delete_tag')),
+    ('admin.admin_settings', 'admin.system_settings', ('admin.admin_settings', 'admin.save_admin_settings')),
+    ('admin.diagnostics_home', 'diagnostics.title', ('admin.diagnostics_home', 'admin.diagnostic_report')),
+    ('admin.change_password', 'admin.change_password', ('admin.change_password', 'admin.change_password_post'))
+) %}
+<nav class="workspace-nav" aria-label="{{ t('admin.home') }}">
+    <ul>
+        {% for route, label, active_routes in sections %}
+        <li><a href="{{ url_for(route, _anchor='system-settings') if route == 'admin.admin_settings' else url_for(route) }}"{% if endpoint in active_routes %} aria-current="{{ 'page' if endpoint == route else 'location' }}"{% endif %}>{{ t(label) }}</a></li>
+        {% endfor %}
+    </ul>
+</nav>

@@ -3,6 +3,11 @@
 
 {% block viewport_options %}, interactive-widget=resizes-content{% endblock %}
 {% block title %}{{ settings.kiosk_heading or t("kiosk.home_heading") }}{% endblock %}
+{% block styles %}
+{% if not appearance_sample %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/kiosk_home_responsive.css') }}">
+{% endif %}
+{% endblock %}
 
 {% block content %}
 <section class="kiosk-home"

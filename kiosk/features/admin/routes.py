@@ -14,12 +14,12 @@ from kiosk.core.diagnostic_review import (
 )
 from kiosk.core.diagnostics import BUILD_ID, BUILD_VERSION, IDENTIFIER, matches
 from kiosk.core.i18n import translate
-from kiosk.core.images import IMAGE_SIZES, InvalidImage, discard_images, process_system_icon
+from kiosk.core.images import IMAGE_SIZES, InvalidImage, discard_images, private_path_value
 from kiosk.core.kiosk_auth import check_kiosk_credentials, kiosk_attempt_status
 from kiosk.core.native_display import chrome_exit_token
 from kiosk.core.media import icon_media, media_change
 from kiosk.database import get_database, increase_content_version, read_story_media
-from kiosk.features.admin import appearance, drafts
+from kiosk.features.admin import appearance, drafts, logo
 from kiosk.features.admin.story import InvalidStory, prepare_story_uploads, retire_event_story, save_event_story, stored_story
 from kiosk.features.api.routes import get_event_tags, row_to_event, content_version
 
@@ -152,15 +152,16 @@ def get_admin_settings():
         """
         SELECT key, value
         FROM settings
-        WHERE key IN (?, ?, ?, ?, ?, ?)
+        WHERE key IN (?, ?, ?, ?, ?, ?, ?)
         """,
-        ("site_title", "interface_language", "site_icon", "kiosk_label", "kiosk_heading", "kiosk_description"),
+        ("site_title", "interface_language", "site_icon", "kiosk_label", "kiosk_heading", "kiosk_description", "site_icon_crop"),
     ).fetchall()
     settings = {row["key"]: row["value"] for row in rows}
     return {
         "site_title": settings.get("site_title", "Kiosk_v001"),
         "interface_language": settings.get("interface_language", "en"),
         "site_icon": settings.get("site_icon", ""),
+        "site_icon_crop": settings.get("site_icon_crop", ""),
         "kiosk_label": settings.get("kiosk_label", ""),
         "kiosk_heading": settings.get("kiosk_heading", ""),
         "kiosk_description": settings.get("kiosk_description", ""),
@@ -242,9 +243,20 @@ def admin_settings():
     return render_admin_settings()
 
 
-def render_admin_settings(error=None):
-    return render_template("admin_settings.html", settings=get_admin_settings(),
+def render_admin_settings(error=None, edits=None):
+    settings = get_admin_settings()
+    source, _ = logo.source_for_icon(get_database(), settings)
+    if edits:
+        settings.update(edits)
+    return render_template("admin_settings.html", settings=settings, has_logo_source=source is not None,
                            appearance_editor=appearance.editor_context(), error=error)
+
+
+@admin_blueprint.get("/settings/logo/original")
+@admin_required
+def settings_logo_original():
+    source, _ = logo.source_for_icon(get_database(), get_admin_settings())
+    return logo.icon_source_response(source)
 
 
 @admin_blueprint.post("/settings/appearance")
@@ -262,35 +274,45 @@ def appearance_sample(screen):
 @admin_blueprint.post("/settings")
 @admin_required
 def save_admin_settings():
-    site_title = request.form.get("site_title", "").strip() or "Kiosk_v001"
-    interface_language = request.form.get("interface_language", "en")
-    kiosk_label = request.form.get("kiosk_label", "").strip()
-    kiosk_heading = request.form.get("kiosk_heading", "").strip()
-    kiosk_description = request.form.get("kiosk_description", "").strip()
-
-    if interface_language not in {"ru", "en", "de"}:
-        interface_language = "en"
-
-    try:
-        icon_paths = process_system_icon(request.files.get("site_icon"))
-    except ValueError as error:
-        return render_admin_settings(str(error)), 400
-
+    fields = ("site_title", "interface_language", "kiosk_label", "kiosk_heading", "kiosk_description")
+    edits = {field: request.form.get(field, "").strip() for field in fields}
+    edits["site_title"] = edits["site_title"] or "Kiosk_v001"
+    if edits["interface_language"] not in {"ru", "en", "de"}:
+        edits["interface_language"] = "en"
     database = get_database()
+    settings = get_admin_settings()
+    upload = request.files.get("site_icon")
+    recropping = bool(request.form.get("site_icon_crop")) and not (upload and upload.filename)
+    expected_icon = request.form.get("site_icon_base")
+    source, has_original = logo.source_for_icon(database, settings) if recropping else (None, False)
     updated_at = datetime.now(timezone.utc).isoformat()
-    with media_change(database, icon_paths) as retired:
-        save_setting(database, "site_title", site_title, updated_at)
-        save_setting(database, "interface_language", interface_language, updated_at)
-        save_setting(database, "kiosk_label", kiosk_label, updated_at)
-        save_setting(database, "kiosk_heading", kiosk_heading, updated_at)
-        save_setting(database, "kiosk_description", kiosk_description, updated_at)
-        if icon_paths is not None:
-            retired.update(icon_media(database, current_app.config))
-            save_setting(database, "site_icon", icon_paths["site_icon"], updated_at)
-            save_setting(database, "site_icon_original", icon_paths["icon_original"], updated_at)
+    try:
+        if recropping and settings["site_icon"] != expected_icon:
+            return render_admin_settings("admin.logo_stale", edits), 409
+        crop = logo.icon_crop(request.form.get("site_icon_crop"))
+        icon_paths = logo.prepare_icon(upload, crop, source, has_original)
+        with media_change(database, icon_paths) as retired:
+            if recropping and get_admin_settings()["site_icon"] != expected_icon:
+                raise StaleLogo
+            for key, value in edits.items():
+                save_setting(database, key, value, updated_at)
+            if icon_paths is not None:
+                retired.update(icon_media(database, current_app.config))
+                save_setting(database, "site_icon", icon_paths["site_icon"], updated_at)
+                save_setting(database, "site_icon_original",
+                             private_path_value(source) if has_original else icon_paths["icon_original"], updated_at)
+                save_setting(database, "site_icon_crop", json.dumps(crop) if crop else "", updated_at)
+    except StaleLogo:
+        return render_admin_settings("admin.logo_stale", edits), 409
+    except (InvalidImage, ValueError):
+        return render_admin_settings("admin.logo_invalid", edits), 400
     flash("flash.settings_saved")
 
-    return redirect(url_for("admin.admin_settings"))
+    return redirect(url_for("admin.admin_settings", _anchor="system-settings"))
+
+
+class StaleLogo(ValueError):
+    pass
 
 
 @admin_blueprint.get("/tags")

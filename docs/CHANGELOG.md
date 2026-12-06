@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-06 | Admin workspace and launcher startup page
+
+- Unified admin navigation, post management, global tags, diagnostics and system settings using the applied theme.
+- Updated the direct sign-in page and added independent password visibility controls to the web password form.
+- Added transparent logo cropping and recropping from the original in system settings.
+- Adjusted kiosk home sizing for short and narrow viewports.
+- Added a password visibility checkbox and a configurable startup page in the Windows launcher.
+
 ## 2026-12-06 | Installation appearance
 
 - Removed the separate Bright Orange preset.

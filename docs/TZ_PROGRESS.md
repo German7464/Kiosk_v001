@@ -1,5 +1,10 @@
 # Technical Specification Progress
 
+## Admin workspace and launcher startup page - 2026-12-06
+
+- TZ 4.2, 4.3, 5.2, 5.3 and 17. Added a shared administration layout, independent password visibility toggles, settings logo cropping with original retention, short-viewport kiosk home sizing and a configurable launcher startup destination.
+- The affected Python suite passed 74 checks. Managed Chrome covered direct sign-in and return to an existing editor, password form visibility and mismatch, logo crop cancellation and save, and viewport fit from 320 × 640 to 1920 × 1080. The mobile browser run used emulation and a reduced viewport for keyboard layout. Physical Samsung verification remains pending.
+
 ## Installation appearance - 2026-12-06
 
 - Removed Bright Orange from the built-in catalog and restored the previously verified Windows package. All 851 runtime files matched across the replacement.

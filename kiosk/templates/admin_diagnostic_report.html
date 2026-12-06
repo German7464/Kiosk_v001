@@ -1,18 +1,18 @@
-{% extends "base.html" %}
+{% extends "admin_workspace.html" %}
 
 {% block title %}{{ t("diagnostics.reports") }}{% endblock %}
-{% block styles %}
+{% block workspace_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/diagnostics.css') }}">
 {% endblock %}
 
-{% block content %}
-<section class="admin-panel diagnostic-panel">
+{% block workspace %}
+<section class="workspace-panel diagnostic-panel">
     <header class="diagnostic-header">
         <div>
             <a href="{{ url_for('admin.diagnostics_home', section='reports') }}">{{ t("diagnostics.reports") }}</a>
             <h1>{{ report.latest.message }}</h1>
         </div>
-        <a class="diagnostic-primary" href="{{ url_for('admin.download_diagnostics', kind='report', id=report.id) }}">{{ t("diagnostics.download_report") }}</a>
+        <a class="diagnostic-primary workspace-button workspace-primary" href="{{ url_for('admin.download_diagnostics', kind='report', id=report.id) }}">{{ t("diagnostics.download_report") }}</a>
     </header>
     <pre class="diagnostic-report">{{ details }}</pre>
 </section>

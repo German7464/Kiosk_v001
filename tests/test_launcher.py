@@ -114,14 +114,65 @@ class LauncherTests(unittest.TestCase):
             with patch("kiosk.launcher.settings.available_browsers", return_value={"edge": Path("msedge.exe")}):
                 defaults = store.load()
             self.assertEqual(defaults, Settings(browser="edge"))
-            replacement = Settings(host="127.0.0.1", port=51491, auto_kiosk=False, delay=34, browser="chrome")
+            store.path.parent.mkdir()
+            store.path.write_text('{"browser":"chrome","auto_kiosk":false}', encoding="utf-8")
+            self.assertEqual(store.load().startup_page, "/kiosk")
+            replacement = Settings(host="127.0.0.1", port=51491, auto_kiosk=False, delay=34, browser="chrome",
+                                   startup_page="/tv")
             store.save(replacement)
             with patch("kiosk.launcher.settings.available_browsers", return_value={}):
                 self.assertEqual(store.load(), replacement)
             for invalid in ({"host": "http://localhost"}, {"port": 0}, {"delay": -1},
-                            {"browser": "unknown"}, {"auto_kiosk": "false"}):
+                            {"browser": "unknown"}, {"auto_kiosk": "false"}, {"startup_page": "/admin"}):
                 with self.subTest(settings=invalid), self.assertRaises(ValueError):
                     Settings(**invalid)
+
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_autostart_only_changes_countdown_destination(self):
+        from kiosk.launcher.window import Launcher
+
+        launcher = Launcher.__new__(Launcher)
+        launcher.state = "running"
+        launcher.bind = ("127.0.0.1", 51491)
+        launcher.browser = Mock()
+        launcher.clear_problem = Mock()
+        launcher.update_timer = Mock()
+        launcher.background = lambda task, ok, fail: ok(task())
+        launcher.opening_browser = False
+        for page in ("/kiosk", "/kiosk/feed", "/tv"):
+            launcher.settings = Settings(browser="edge", startup_page=page)
+            launcher.countdown = 1
+            launcher.open_kiosk()
+            launcher.browser.open.assert_called_with("edge", f"http://127.0.0.1:51491{page}", None,
+                                                     fullscreen=page != "/tv", replace_display=True)
+            self.assertIsNone(launcher.countdown)
+        launcher.open_kiosk()
+        launcher.browser.open.assert_called_with("edge", "http://127.0.0.1:51491/kiosk", None,
+                                                 fullscreen=True, replace_display=False)
+
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_show_password_masks_both_entries_when_leaving(self):
+        from kiosk.launcher.panels import AccessPanel
+        from kiosk.launcher.window import Launcher
+
+        access = AccessPanel.__new__(AccessPanel)
+        access._w = ".admin"
+        access.entries = [Mock(), Mock()]
+        access.password_visible = Mock()
+        access.password_visible.get.return_value = True
+        access.update_password_visibility()
+        for entry in access.entries:
+            entry.configure.assert_called_once_with(show="")
+        access.password_visible.get.return_value = False
+        launcher = Launcher.__new__(Launcher)
+        launcher.access = access
+        launcher.diagnostics = Mock()
+        launcher.tabs = Mock()
+        launcher.tabs.select.return_value = "settings"
+        launcher.on_tab_changed(None)
+        access.password_visible.set.assert_called_once_with(False)
+        for entry in access.entries:
+            entry.configure.assert_called_with(show="•")
 
 
 if __name__ == "__main__":

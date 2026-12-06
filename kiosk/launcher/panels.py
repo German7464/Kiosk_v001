@@ -4,7 +4,7 @@ from tkinter import ttk
 from kiosk.app import create_app
 from kiosk.core.credentials import local_admin_status, save_admin_password, validate_password
 from kiosk.core.diagnostics import error_code, error_reason
-from kiosk.launcher.settings import BROWSERS, Settings, available_browsers
+from kiosk.launcher.settings import BROWSERS, STARTUP_PAGES, Settings, available_browsers
 from kiosk.launcher.windows import set_startup, startup_enabled
 
 
@@ -18,6 +18,7 @@ class SettingsPanel(ttk.Frame):
         self.auto = tk.BooleanVar(value=settings.auto_kiosk)
         self.delay = tk.StringVar(value=str(settings.delay))
         self.browser = tk.StringVar()
+        self.startup_page = tk.StringVar(value=STARTUP_PAGES[settings.startup_page])
         self.startup = tk.BooleanVar()
         self.status = tk.StringVar()
         self.startup_status = tk.StringVar()
@@ -42,6 +43,10 @@ class SettingsPanel(ttk.Frame):
         ttk.Label(kiosk, text="Браузер киоска").grid(row=2, column=0, sticky="w", padx=(0, 16), pady=(7, 0))
         self.browsers = ttk.Combobox(kiosk, state="readonly", textvariable=self.browser, width=33)
         self.browsers.grid(row=2, column=1, sticky="w", pady=(7, 0))
+        ttk.Label(kiosk, text="Страница автозапуска").grid(row=3, column=0, sticky="w", padx=(0, 16), pady=(7, 0))
+        self.startup_pages = ttk.Combobox(kiosk, state="readonly", textvariable=self.startup_page,
+                                          width=33, values=tuple(STARTUP_PAGES.values()))
+        self.startup_pages.grid(row=3, column=1, sticky="w", pady=(7, 0))
         self.refresh_browsers(settings.browser)
         self.update_delay()
 
@@ -59,6 +64,7 @@ class SettingsPanel(ttk.Frame):
 
     def update_delay(self):
         self.delay_entry.state(["!disabled" if self.auto.get() else "disabled"])
+        self.startup_pages.state(["!disabled" if self.auto.get() else "disabled"])
 
     def refresh_browsers(self, selected):
         installed = available_browsers()
@@ -93,6 +99,7 @@ class SettingsPanel(ttk.Frame):
             settings = Settings(
                 host=self.host.get().strip(), port=int(self.port.get()), auto_kiosk=self.auto.get(),
                 delay=int(self.delay.get()), browser=self.browser_names.get(self.browser.get(), ""),
+                startup_page=next((path for path, label in STARTUP_PAGES.items() if label == self.startup_page.get()), ""),
             )
             previous = self.app.settings
             self.app.save_settings(settings)
@@ -112,6 +119,7 @@ class AccessPanel(ttk.Frame):
         self.busy = False
         self.password = tk.StringVar()
         self.confirmation = tk.StringVar()
+        self.password_visible = tk.BooleanVar(value=False)
         self.status = tk.StringVar()
         self.help = tk.StringVar()
         self.account = tk.StringVar()
@@ -129,6 +137,9 @@ class AccessPanel(ttk.Frame):
             entry.pack(anchor="w", pady=(4, 12))
             entry.bind("<Return>", lambda _: self.submit())
             self.entries.append(entry)
+        self.show_password = ttk.Checkbutton(form, text="Показать пароль", variable=self.password_visible,
+                                              command=self.update_password_visibility)
+        self.show_password.pack(anchor="w", pady=(0, 8))
         ttk.Label(form, text="От 12 до 128 символов", style="Muted.TLabel").pack(anchor="w", pady=(0, 14))
         self.action = ttk.Button(form, text="Сохранить пароль", command=self.submit, style="Primary.TButton")
         self.action.pack(anchor="w")
@@ -136,6 +147,15 @@ class AccessPanel(ttk.Frame):
         self.retry.pack(anchor="w", pady=(12, 0))
         ttk.Label(self, textvariable=self.status, wraplength=550).pack(anchor="w", pady=(10, 0))
         self.update_mode("")
+
+    def update_password_visibility(self):
+        mask = "" if self.password_visible.get() else "•"
+        for entry in self.entries:
+            entry.configure(show=mask)
+
+    def mask_password(self):
+        self.password_visible.set(False)
+        self.update_password_visibility()
 
     def update_mode(self, mode, login=None):
         self.mode = mode
@@ -158,7 +178,7 @@ class AccessPanel(ttk.Frame):
         }[mode])
         self.action["text"] = "Создать администратора" if mode == "setup" else "Сбросить пароль"
         enabled = not self.busy and mode in ("setup", "reset", "reset_required")
-        for entry in (*self.entries, self.action):
+        for entry in (*self.entries, self.show_password, self.action):
             entry.state(["!disabled" if enabled else "disabled"])
         self.retry.state(["disabled" if self.busy else "!disabled"])
         self.app.show_access_hint(mode == "setup")
@@ -196,6 +216,7 @@ class AccessPanel(ttk.Frame):
             return
         self.password.set("")
         self.confirmation.set("")
+        self.mask_password()
         mode = self.mode
         login = self.login.get().removeprefix("Логин · ") or None
         self.busy = True

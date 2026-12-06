@@ -2,6 +2,15 @@
 
 ## Running checks
 
+For admin layout, password controls, logo cropping and kiosk home fit, run the managed Chrome case twice.
+
+```powershell
+python -m tools.browser_checks --scenario admin
+python -m tools.browser_checks --scenario admin --mobile
+```
+
+The case uses disposable credentials, posts and branding. The mobile case emulates a touch viewport and a shorter viewport for the form layout with a keyboard. A physical phone check is separate.
+
 From the workspace root with the [local environment](../README.md#environment), run the Python suite and the standalone Node scripts.
 
 ```powershell

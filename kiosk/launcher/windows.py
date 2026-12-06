@@ -290,14 +290,14 @@ def browser_uses_profile(pid, profile, executable):
         close_handle(process)
 
 
-def wait_for_browser_exit(pid):
+def wait_for_browser_exit(pid, timeout_ms=0xFFFFFFFF):
     open_process = api(kernel, "OpenProcess", wt.HANDLE, wt.DWORD, wt.BOOL, wt.DWORD)
     process = open_process(0x00100000, False, pid)
     if not process:
         return ctypes.get_last_error() == 87
     try:
         wait = api(kernel, "WaitForSingleObject", wt.DWORD, wt.HANDLE, wt.DWORD)
-        return wait(process, 0xFFFFFFFF) == 0
+        return wait(process, timeout_ms) == 0
     finally:
         close_handle(process)
 
@@ -325,8 +325,8 @@ def close_browser_window(hwnd):
     return post(hwnd, 0x0010, 0, 0)
 
 
-def browser_window(pid):
-    return next((hwnd for hwnd, owner in chromium_windows() if owner == pid and fills_monitor(hwnd)), None)
+def browser_window(pid, fullscreen=True):
+    return next((hwnd for hwnd, owner in chromium_windows() if owner == pid and (not fullscreen or fills_monitor(hwnd))), None)
 
 
 def fills_monitor(hwnd):

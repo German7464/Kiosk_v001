@@ -7,6 +7,8 @@ Provides admin authentication, posts, stories, tags, system branding, language s
 ## Related Files
 
 - `kiosk/features/admin/routes.py`
+- `kiosk/features/admin/logo.py`, `kiosk/static/js/admin_logo.js`, `kiosk/static/css/admin_logo.css`
+- `kiosk/templates/admin_workspace.html`, `kiosk/templates/admin_navigation.html`, `kiosk/static/css/admin_workspace.css`
 - `kiosk/features/admin/story.py`
 - `kiosk/features/admin/drafts.py`
 - `kiosk/core/story_audio.py`
@@ -94,6 +96,7 @@ Provides admin authentication, posts, stories, tags, system branding, language s
 - `POST /admin/posts/<id>/tags`
 - `GET /admin/settings`
 - `POST /admin/settings`
+- `GET /admin/settings/logo/original`
 - `POST /admin/settings/appearance`
 - `GET /admin/settings/appearance/preview/<home|kiosk|tv|admin>`
 
@@ -118,7 +121,15 @@ TV mode receives published posts assigned to TV and optimized TV images through 
 
 ## How the Feature Is Managed in Admin Panel
 
-The admin panel uses Flask session authentication. In Posts, edit or preview a publication, change visibility, move its order, or delete it. Manage shared tags in Tags and branding in Settings. The home page links to `/preview` for opening the running public displays. Password recovery uses the local launcher or CLI. The kiosk's fullscreen prompt validates the same administrator credentials.
+The admin panel uses Flask session authentication. Its navigation links to Posts, Tags, System settings, Diagnostics and Change password. The home page offers Create post, Preview and Sign out. Open a post's action menu for tags, visibility, order and deletion. Edit and Preview remain visible on the row. The publication editor and its player continue to use their existing layouts.
+
+The direct login page at `/admin/login` uses its own handler and resumes supported destinations after sign-in. Its password visibility checkbox and the three independent checkboxes on Change password start unchecked. Credential validation, attempt limits and session invalidation continue to use the existing server handlers.
+
+### System logo
+
+In System settings, choose an image or use **Crop logo** on the installed logo. Drag the selection, zoom by pinching or using the controls, then apply it to the form preview. **Reset** selects the full source. **Cancel** returns to the previous selection. **Save settings** publishes the result. The authenticated source route provides an orientation-corrected PNG. Its selection coordinates are relative to the source, so the browser preview and server output use the same frame.
+
+The `settings` table continues to reference the uploaded original and public PNG. The optional `site_icon_crop` value reopens the applied frame. Legacy logos keep working and can use their published PNG as the editing source when the original is missing. A concurrent change to the installed logo requires reopening the settings form before recropping it.
 
 ## Appearance
 
