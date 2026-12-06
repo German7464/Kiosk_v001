@@ -5,11 +5,12 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, StringVar, ttk
 
 from kiosk.config import Config
+from kiosk.updates.bootstrap import recover
 from kiosk.updates.data import roomy_copy_bytes
 from kiosk.updates.migrations import validate_schema
 from kiosk.updates.operations import close_profiles, reason
 from kiosk.updates.package import SUFFIX, compatible, ensure_space, open_package, trust_keys
-from kiosk.updates.platform import file_lock, launcher_process
+from kiosk.updates.platform import Busy, file_lock, launcher_process
 from kiosk.updates.progress import REASONS, describe
 from kiosk.updates.storage import ENTRY, Installation, load
 
@@ -227,6 +228,7 @@ class UpdatePanel(ttk.Frame):
             self.job.stdin.close()
             self.job = None
             self.stopping = False
+            self.recover_interrupted_handoff()
             self.app.lock_update_tabs(False)
             if self.stopped_once and self.running_before:
                 self.app.start_server()
@@ -244,6 +246,20 @@ class UpdatePanel(ttk.Frame):
                 return
             self.job.stdin.close()
             self.app.finish()
+
+    def recover_interrupted_handoff(self):
+        installation = self.installation
+        if not installation.intent.exists():
+            return
+        try:
+            with file_lock(installation.gate):
+                intent = load(installation.intent)
+                active = installation.active()
+                if intent["id"] == self.identifier and intent["previous"] == active["slot"]:
+                    recover(installation, active)
+                    installation.intent.unlink()
+        except (Busy, FileNotFoundError):
+            return
 
     def export(self):
         if not self.process_report_exists:

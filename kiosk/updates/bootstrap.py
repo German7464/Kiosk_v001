@@ -35,7 +35,10 @@ def recover(installation, active):
     else:
         require(intent["previous"] == active["slot"], "recovery_pointer_mismatch")
         state = "restored"
-    report = load(installation.history) if installation.history.exists() else {}
+    try:
+        report = load(installation.history)
+    except (OSError, ValueError, UpdateError):
+        report = {}
     if report.get("state") not in ("installed", "restored", "cancelled", "failed") or report.get("id") != intent["id"]:
         report.update({"id": intent["id"], "state": state, "reason": "interrupted", "active": active["version"]})
         write(installation.history, report)

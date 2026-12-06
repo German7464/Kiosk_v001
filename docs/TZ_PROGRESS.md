@@ -1,8 +1,11 @@
 # Technical Specification Progress
 
-## Offline Windows updates — implementation checkpoint
+## Offline Windows updates
 
 - TZ 15–16. Implemented the offline package, migration registry, separate Windows installer process and durable activation pointer. Added recovery snapshots, one-time import and a local diagnostic report. Source checks cover concurrent access, the known legacy format, an additive two-step migration, bad packages and recovery selection. Actual EXE and VM verification is recorded separately as each case is exercised.
+- A Windows host run copied the exact legacy EXE set and imported its isolated content into managed release 1.0.0-light.2. The importer refused both a running source and a second import into the populated target. A test-signed release 1.0.0-light.3 preserved schema 1 and resumed the running server after about 10.5 seconds. Release 1.0.0-light.4 advanced from schema 1 through schemas 2 and 3. It retained the stopped server mode. Login, publication IDs, the story presentation, logo, theme, media and an edit saved after the first activation were preserved. The external-copy round trip used a separate installation on the same host volume.
+- An isolated Windows process-termination run interrupted preparation during the migration phase. The permanent entry resumed the previous version and opened its server with the edit saved after the first update. A signed retry installed schema 3. The unknown-schema and occupied-file checks also kept the previous pointer. Source and Windows EXE checks do not establish recovery from VM power loss.
+- PC5 was available to start, but the available SSH identity did not authenticate and the follow-up connection timed out. The VM switching and power-off cases remain pending. The native EXE window rendered the Updates tab entry. Windows automation could capture the launcher but could not activate the test window for interactive input.
 
 ## Admin workspace and launcher startup page - 2026-12-06
 

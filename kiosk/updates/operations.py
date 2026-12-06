@@ -26,7 +26,7 @@ class Cancelled(UpdateError):
 
 
 def reason(error):
-    value = str(error) if isinstance(error, UpdateError) else ""
+    value = str(error) if isinstance(error, UpdateError) else getattr(error, "sqlite_errorname", "")
     if value and value.isascii() and all(character.isalnum() or character == "_" for character in value):
         return value
     return type(error).__name__
@@ -97,17 +97,17 @@ def migrate_target(installation, old, target, on_progress, cancelled):
     command = [str(executable), "--update-migrate", str(old), str(target["schema"])]
     process = launcher_process(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
-    current = None
+    current = {}
     try:
         deadline = time.monotonic() + 1800
         while True:
-            if progress.exists():
-                name = load(progress).get("migration")
-                if current != name:
-                    current = name
-                    on_progress(current)
-            cancelled()
             code = process.poll()
+            if progress.exists():
+                latest = load(progress)
+                if current != latest:
+                    current = latest
+                    on_progress(**current)
+            cancelled()
             if code is not None:
                 require(code == 0, "migration_failed")
                 return
@@ -247,7 +247,7 @@ class Update:
         self.show("processing", phase="migrate")
         copy_data(source, destination, self.cancelled)
         migrate_target(installation, self.active["schema"], self.target,
-                       lambda identifier: self.show("processing", migration=identifier), self.cancelled)
+                       lambda **progress: self.show("processing", **progress), self.cancelled)
         compare_data(source, destination)
         inspect_media(destination)
         self.show("processing", phase="validate")
@@ -335,7 +335,7 @@ def import_legacy(installation, source):
         copy_data(source, slot / "data")
         compare_data(source, slot / "data")
         snapshot_program(installation.program(active["slot"]), slot / "program", lambda: None)
-        migrate_target(installation, 0, release, lambda _name: None, lambda: None)
+        migrate_target(installation, 0, release, lambda **_progress: None, lambda: None)
         compare_data(source, slot / "data")
         inspect_media(slot / "data")
         probe(installation, release, lambda: None)
@@ -358,8 +358,13 @@ def dispatch_update(arguments):
             slot = os.environ[SLOT_ENV]
             release = load(installation.program(slot) / "_internal/update-release.json")
             require(release["schema"] == int(args[1]), "candidate_schema_mismatch")
-            migrate(installation.data(slot), int(args[0]), int(args[1]), installation.slot(slot) / "migration.json",
-                    fixture=release["schema"] in (2, 3))
+            progress = installation.slot(slot) / "migration.json"
+            try:
+                migrate(installation.data(slot), int(args[0]), int(args[1]), progress, fixture=release["schema"] in (2, 3))
+            except Exception as error:
+                status = load(progress) if progress.exists() else {}
+                write(progress, {**status, "migration_error": reason(error)})
+                return 1
             return 0
         require(command in ("--import-legacy", "--restore-copy") and len(args) == 1, "invalid_update_arguments")
         with file_lock(installation.gate), file_lock(installation.lease):

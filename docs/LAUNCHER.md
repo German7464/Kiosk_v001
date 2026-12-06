@@ -61,6 +61,8 @@ The interactive PC5 check of the diagnostics checkpoint (`7ba2be7`) verified the
 
 From the repository root, use the Windows x64 CPython 3.14.5 project environment documented in the [root README](../README.md#environment).
 
+For distribution with the offline updater, use the [managed release command](#build-and-sign-a-release). The direct spec command below builds the application runtime used inside a managed release.
+
 ```powershell
 $env:KIOSK_BUILD_ID = git rev-parse HEAD
 python -m PyInstaller --noconfirm --distpath dist --workpath build/launcher Kiosk_v001.spec

@@ -98,6 +98,7 @@ def restore_copy(installation, point):
     for name in PROOF:
         if (point / name).exists():
             copy_file(point / name, target / name)
+    verify_program(target, installation, known)
     copy_data(point / "data", target / "data")
     compare_data(point / "data", target / "data")
     inspect_media(target / "data")

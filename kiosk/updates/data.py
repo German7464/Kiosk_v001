@@ -189,14 +189,6 @@ def snapshot_program(source, target, cancelled):
         copy_file(path, destination, cancelled)
 
 
-def copy_tree(source, target, cancelled):
-    target.mkdir()
-    for path in files(source):
-        destination = target / path.relative_to(source)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        copy_file(path, destination, cancelled)
-
-
 def roomy_copy_bytes(source, program):
     files_size = data_size(source)
     program_size = sum(path.stat().st_size for path in program_files(program))
