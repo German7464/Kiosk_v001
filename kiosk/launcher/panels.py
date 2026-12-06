@@ -33,14 +33,17 @@ class SettingsPanel(ttk.Frame):
         ttk.Label(network, text="0.0.0.0 — локальная сеть   ·   127.0.0.1 — только этот компьютер",
                   style="Muted.TLabel").grid(row=2, column=0, columnspan=3, sticky="w")
 
-        kiosk = ttk.LabelFrame(self, text="Полноэкранный киоск", padding=(14, 8))
+        kiosk = ttk.LabelFrame(self, text="Автооткрытие в браузере", padding=(14, 8))
         kiosk.pack(fill="x", pady=(0, 10))
-        ttk.Checkbutton(kiosk, text="Открывать киоск после запуска сервера", variable=self.auto,
+        ttk.Checkbutton(kiosk, text="Открывать страницу после запуска сервера", variable=self.auto,
                         command=self.update_delay).grid(row=0, column=0, columnspan=2, sticky="w")
-        ttk.Label(kiosk, text="Задержка, с").grid(row=1, column=0, sticky="w", pady=(7, 0))
-        self.delay_entry = ttk.Entry(kiosk, textvariable=self.delay, width=8)
-        self.delay_entry.grid(row=1, column=1, sticky="w", pady=(7, 0))
-        ttk.Label(kiosk, text="Браузер киоска").grid(row=2, column=0, sticky="w", padx=(0, 16), pady=(7, 0))
+        ttk.Label(kiosk, text="Открыть через (сек.)").grid(row=1, column=0, sticky="w", pady=(7, 0))
+        delay_row = ttk.Frame(kiosk)
+        delay_row.grid(row=1, column=1, sticky="w", pady=(7, 0))
+        self.delay_entry = ttk.Spinbox(delay_row, from_=0, to=3600, textvariable=self.delay, width=8)
+        self.delay_entry.pack(side="left")
+        ttk.Label(delay_row, text="0 — сразу", style="Muted.TLabel").pack(side="left", padx=(9, 0))
+        ttk.Label(kiosk, text="Браузер").grid(row=2, column=0, sticky="w", padx=(0, 16), pady=(7, 0))
         self.browsers = ttk.Combobox(kiosk, state="readonly", textvariable=self.browser, width=33)
         self.browsers.grid(row=2, column=1, sticky="w", pady=(7, 0))
         ttk.Label(kiosk, text="Страница автозапуска").grid(row=3, column=0, sticky="w", padx=(0, 16), pady=(7, 0))

@@ -7,6 +7,7 @@
 - Added transparent logo cropping and recropping from the original in system settings.
 - Adjusted kiosk home sizing for short and narrow viewports.
 - Added a password visibility checkbox and a configurable startup page in the Windows launcher.
+- Made the browser auto-open delay adjustable in seconds and applied changes to a pending countdown.
 
 ## 2026-12-06 | Installation appearance
 

@@ -34,8 +34,9 @@ def configure_style(root, palette):
     style.configure("Primary.TButton", background=primary, foreground=on_primary)
     style.map("Primary.TButton", background=[("disabled", soft), ("pressed", primary_end), ("active", primary_end)],
               foreground=[("disabled", muted), ("!disabled", on_primary)], bordercolor=[("focus", focus)])
-    style.configure("TEntry", padding=4)
-    style.map("TEntry", bordercolor=[("focus", focus)])
+    for field in ("TEntry", "TSpinbox"):
+        style.configure(field, padding=4)
+        style.map(field, bordercolor=[("focus", focus)])
     style.map("TCombobox", fieldbackground=[("readonly", panel)], foreground=[("readonly", text)],
               selectbackground=[("readonly", primary)], selectforeground=[("readonly", on_primary)],
               bordercolor=[("focus", focus)])

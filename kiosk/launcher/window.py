@@ -217,6 +217,7 @@ class Launcher:
         self.root.after(3000, self.poll_appearance)
 
     def save_settings(self, settings):
+        previous_delay = self.settings.delay
         try:
             self.settings_file.save(settings)
         except OSError as error:
@@ -228,6 +229,9 @@ class Launcher:
             self.clear_problem()
         if not settings.auto_kiosk:
             self.cancel_countdown()
+        elif self.countdown is not None and settings.delay != previous_delay:
+            self.countdown += settings.delay - previous_delay
+            self.update_timer()
         if not self.worker_active:
             self.target = None
             self.update_state(self.state)

@@ -122,7 +122,7 @@ class LauncherTests(unittest.TestCase):
             store.save(replacement)
             with patch("kiosk.launcher.settings.available_browsers", return_value={}):
                 self.assertEqual(store.load(), replacement)
-            for invalid in ({"host": "http://localhost"}, {"port": 0}, {"delay": -1},
+            for invalid in ({"host": "http://localhost"}, {"port": 0}, {"delay": -1}, {"delay": 3601},
                             {"browser": "unknown"}, {"auto_kiosk": "false"}, {"startup_page": "/admin"}):
                 with self.subTest(settings=invalid), self.assertRaises(ValueError):
                     Settings(**invalid)
@@ -189,6 +189,41 @@ class LauncherTests(unittest.TestCase):
         launcher.hide()
         access.password_visible.set.assert_called_once_with(False)
         launcher.root.withdraw.assert_called_once()
+
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_saving_delay_recalculates_pending_countdown_from_readiness(self):
+        from kiosk.launcher.window import Launcher
+
+        with tempfile.TemporaryDirectory() as temporary:
+            launcher = Launcher.__new__(Launcher)
+            launcher.settings_file = SettingsFile(Path(temporary) / "launcher.json")
+            launcher.settings = Settings(delay=10)
+            launcher.countdown = None
+            launcher.settings_recovery = False
+            launcher.worker_active = True
+            launcher.state = "starting"
+            launcher.update_state = Mock()
+            launcher.update_timer = Mock()
+            launcher.open_kiosk = Mock(side_effect=launcher.cancel_countdown)
+            launcher.notices = queue.Queue()
+            launcher.root = Mock()
+            launcher.closed = False
+            launcher.exit_dialog = None
+            with patch("kiosk.launcher.window.time.monotonic", return_value=100):
+                launcher.server_notice("running", "127.0.0.1", 51491)
+            self.assertEqual(launcher.countdown, 110)
+            with patch("kiosk.launcher.window.time.monotonic", return_value=104):
+                launcher.save_settings(Settings(delay=30))
+                self.assertEqual(launcher.countdown, 130)
+                launcher.poll()
+                launcher.open_kiosk.assert_not_called()
+                launcher.save_settings(Settings(delay=0))
+                self.assertEqual(launcher.countdown, 100)
+                launcher.poll()
+                launcher.open_kiosk.assert_called_once()
+            self.assertEqual(launcher.settings_file.load().delay, 0)
+            launcher.save_settings(Settings(delay=60))
+            self.assertIsNone(launcher.countdown)
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher")
     def test_existing_display_profile_uses_top_level_browser_windows(self):
