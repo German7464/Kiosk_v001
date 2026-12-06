@@ -42,6 +42,8 @@ if os.name == "nt":
     create_directory = bind(kernel, "CreateDirectoryW", wt.BOOL, wt.LPCWSTR, ctypes.POINTER(SecurityAttributes))
     create_file = bind(kernel, "CreateFileW", wt.HANDLE, wt.LPCWSTR, wt.DWORD, wt.DWORD,
                        wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE)
+    peek_pipe = bind(kernel, "PeekNamedPipe", wt.BOOL, wt.HANDLE, wt.LPVOID, wt.DWORD,
+                     wt.LPVOID, ctypes.POINTER(wt.DWORD), wt.LPVOID)
     convert_descriptor = bind(advapi, "ConvertStringSecurityDescriptorToSecurityDescriptorW", wt.BOOL, wt.LPCWSTR,
                               wt.DWORD, ctypes.POINTER(wt.LPVOID), wt.LPVOID)
     volume_info = bind(kernel, "GetVolumeInformationW", wt.BOOL, wt.LPCWSTR, wt.LPWSTR, wt.DWORD, wt.LPVOID,
@@ -194,3 +196,17 @@ def check_read_access(path):
         error.filename = str(path)
         raise error
     close_handle(handle)
+
+
+def read_control_byte(stream):
+    if os.name != "nt":
+        from select import select
+
+        return stream.read(1) if select([stream], [], [], 0)[0] else None
+    available = wt.DWORD()
+    if not peek_pipe(msvcrt.get_osfhandle(stream.fileno()), None, 0, None, ctypes.byref(available), None):
+        error = ctypes.get_last_error()
+        if error in (109, 232, 233):
+            return b""
+        raise ctypes.WinError(error)
+    return stream.read(1) if available.value else None

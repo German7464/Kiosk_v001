@@ -51,14 +51,14 @@ TRAY_MESSAGE = 0x8001
 SHOW_MESSAGE = 0x8002
 
 
-def inherited_stream(stream_id, mode):
+def inherited_stream(stream_id, mode, buffering=-1):
     process = get_current_process()
     copy = wt.HANDLE()
     if not duplicate_handle(process, get_std_handle(stream_id), process, ctypes.byref(copy), 0, False, 2):
         raise ctypes.WinError(ctypes.get_last_error())
     fd = msvcrt.open_osfhandle(copy.value, os.O_BINARY | (os.O_RDONLY if mode == "rb" else os.O_WRONLY))
     if mode == "rb":
-        return os.fdopen(fd, mode)
+        return os.fdopen(fd, mode, buffering=buffering)
     return os.fdopen(fd, mode, encoding="utf-8")
 
 

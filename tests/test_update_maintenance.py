@@ -7,7 +7,8 @@ from wsgiref.util import setup_testing_defaults
 
 from kiosk.updates.maintenance import ACK_PATH, Maintenance
 from kiosk.updates.paths import check_target, path_error
-from kiosk.updates.platform import check_read_access, deny_running_executables
+from kiosk.updates.operations import Cancelled, Update
+from kiosk.updates.platform import check_read_access, deny_running_executables, read_control_byte
 from kiosk.updates.storage import Installation, UpdateError, load, write
 
 
@@ -126,3 +127,16 @@ class MaintenanceTests(unittest.TestCase):
                 check_read_access(path)
         self.assertEqual(path_error(problem.exception), "update_file_busy")
         check_read_access(path)
+
+    def test_cancel_does_not_wait_for_a_launcher_with_an_open_pipe(self):
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb", buffering=0) as control, os.fdopen(writer, "wb", buffering=0) as launcher:
+            self.assertIsNone(read_control_byte(control))
+            operation = Update(self.installation, self.operation, control)
+            operation.cancel_path.touch()
+            with self.assertRaises(Cancelled):
+                operation.wait_for_launcher()
+            launcher.write(b"S")
+            with self.assertRaises(Cancelled):
+                operation.wait_for_launcher()
+            self.assertTrue(operation.left)

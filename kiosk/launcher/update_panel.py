@@ -269,6 +269,8 @@ class UpdatePanel(ttk.Frame):
             self.cancel()
 
     def prepare_stop(self, report):
+        if self.installation.request(self.identifier).with_suffix(".cancel").exists():
+            return
         if not report.get("prepared_admin"):
             self.stop()
             return

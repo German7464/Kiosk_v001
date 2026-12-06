@@ -2,7 +2,6 @@ import os
 import socket
 import subprocess
 import sys
-import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -16,7 +15,7 @@ from kiosk.updates.health import probe
 from kiosk.updates.migrations import migrate, validate_schema
 from kiosk.updates.package import compatible, ensure_space, open_package, trust_keys
 from kiosk.updates.paths import path_error, project_paths
-from kiosk.updates.platform import Busy, file_lock, launcher_process, running_programs
+from kiosk.updates.platform import Busy, file_lock, launcher_process, read_control_byte, running_programs
 from kiosk.updates.storage import (
     CLI, ENTRY, ROOT_ENV, SLOT_ENV, TRIAL_ENV, Installation, UpdateError, decode, load, require, sync_file, write,
 )
@@ -56,8 +55,8 @@ def access_control():
     if os.name == "nt":
         from kiosk.launcher.windows import inherited_stream
 
-        return inherited_stream(-10, "rb")
-    return sys.stdin.buffer
+        return inherited_stream(-10, "rb", buffering=0)
+    return os.fdopen(os.dup(sys.stdin.fileno()), "rb", buffering=0)
 
 
 def publish(installation, request, report, *, retained=True):
@@ -206,24 +205,15 @@ class Update:
                   prepared_admin=prepare_admin)
 
     def wait_for_launcher(self):
-        state = []
-        signal = threading.Event()
-
-        def wait():
-            try:
-                state.append(self.control.read(1))
-            finally:
-                signal.set()
-
-        threading.Thread(target=wait, daemon=True).start()
         end = time.monotonic() + 180
-        while not signal.wait(0.1):
+        while (signal := read_control_byte(self.control)) is None:
             self.cancelled()
             require(time.monotonic() < end, "launcher_stop_timeout")
-        if state == [b"E"]:
+            time.sleep(0.1)
+        if signal == b"E":
             outcome = load(self.installation.request(self.request).with_suffix(".drain"))["result"]
             require(False, outcome)
-        require(state == [b"S"], "launcher_did_not_confirm_stop")
+        require(signal == b"S", "launcher_did_not_confirm_stop")
         self.left = True
         self.cancelled()
 
