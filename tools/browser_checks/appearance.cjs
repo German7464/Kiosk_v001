@@ -289,11 +289,6 @@ async function main() {
         assert.equal(initial.appearance.palette.background, "#0a142d");
         assert.match(await home.run("document.title"), /^SCREEN AXIS/);
         assert.match(await home.run(`document.querySelector('link[rel="icon"]').href`), /\/screen-axis\.ico$/);
-        await snapshot(home, "screen-axis-home");
-        await feed.run("showChrome()");
-        await snapshot(feed, "screen-axis-feed");
-        await snapshot(tv, "screen-axis-tv");
-        await snapshot(settings, "screen-axis-settings");
         await field(settings, "[data-appearance-select]", "dark", "change");
         assert.equal(await rootColor(settings), "#0a142d");
         await click(settings, "[data-appearance-apply]", mobile);
