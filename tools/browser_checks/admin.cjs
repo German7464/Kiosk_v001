@@ -83,7 +83,7 @@ async function checkPasswordForms(tab) {
     await form(tab, ".admin-auth form", { username: "admin", password });
     await wait(() => tab.run("location.pathname === '/admin/posts/3/edit'"));
     await tab.send("Page.navigate", { url: origin + "/admin/password/change" });
-    await wait(() => tab.run("location.pathname === '/admin' && location.hash === '#account' && !!document.querySelector('#current_password')"));
+    await wait(() => tab.run("location.pathname === '/admin' && location.hash === '#account' && document.readyState === 'complete' && !!document.querySelector('#current_password')"));
     const names = ["current_password", "new_password", "confirm_password"];
     const types = () => tab.run("Array.from(document.querySelectorAll('.workspace-password-field > input'), field => field.type)");
     assert.deepEqual(await types(), ["password", "password", "password"]);
@@ -97,9 +97,11 @@ async function checkPasswordForms(tab) {
             await tab.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
             await tab.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
         }
+        await wait(async () => (await types())[index] === "text");
         assert.deepEqual(await types(), names.map((_, position) => position === index ? "text" : "password"));
         assert.equal(await tab.run(`${element("#" + name)}.value`), "retained-value");
         await click(tab, toggle);
+        await wait(async () => (await types())[index] === "password");
     }
     await form(tab, ".workspace-form", { username: "release-operator", current_password: password, new_password: updatedPassword, confirm_password: "mismatch" });
     await wait(() => tab.run("!!document.querySelector('.workspace-panel [role=alert]')"));

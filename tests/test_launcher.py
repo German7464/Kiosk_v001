@@ -161,13 +161,13 @@ class LauncherTests(unittest.TestCase):
         launcher.browser.open.assert_not_called()
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher")
-    def test_show_password_masks_both_entries_when_leaving(self):
+    def test_show_password_masks_all_entries_when_leaving(self):
         from kiosk.launcher.panels import AccessPanel
         from kiosk.launcher.window import Launcher
 
         access = AccessPanel.__new__(AccessPanel)
         access._w = ".admin"
-        access.entries = [Mock(), Mock()]
+        access.entries = [Mock(), Mock(), Mock()]
         access.password_visible = Mock()
         access.password_visible.get.return_value = True
         access.update_password_visibility()

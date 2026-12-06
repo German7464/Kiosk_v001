@@ -9,7 +9,14 @@ python -m tools.browser_checks --scenario admin
 python -m tools.browser_checks --scenario admin --mobile
 ```
 
-The case uses disposable credentials, posts and branding. The mobile case emulates a touch viewport and a shorter viewport for the form layout with a keyboard. A physical phone check is separate.
+The case uses disposable credentials, posts and branding. It covers the account form, the three translated display shortcuts, the settings anchors, logo cropping and diagnostics export. The mobile case emulates a touch viewport and a shorter viewport for the form layout with a keyboard. A physical phone check is separate.
+
+Run the live feed repeat check with Chrome audio enabled. It observes two full story cycles and the start of the third using an actual MP3, then checks that the regular post retains its media while pinned.
+
+```powershell
+python -m tools.browser_checks --scenario feed-repeat --autoplay
+python -m tools.browser_checks --scenario feed-repeat --autoplay --mobile
+```
 
 From the workspace root with the [local environment](../README.md#environment), run the Python suite and the standalone Node scripts.
 
@@ -30,7 +37,7 @@ For a focused run, give unittest qualified test names. In a Git checkout, apply 
 | --- | --- |
 | Startup, routes, cards, tags, settings | `tests.test_mvp_smoke` |
 | Appearance, old database, saved and applied palettes, offline launcher | `tests.test_appearance`, [managed appearance checks](#managed-appearance-checks) |
-| Account setup, password reset and sessions | `tests.test_credentials`, `tests.test_session_security` |
+| Account setup, rename, password recovery and session revocation | `tests.test_credentials`, `tests.test_session_security` |
 | CSRF, throttling and kiosk unlock | `tests.test_request_security`, `test_kiosk_request_security.js` |
 | File, image, form and request limits | `tests.test_upload_limits` |
 | Draft recovery, publication, screen targeting and authenticated preview | `tests.test_post_editor`, [publication walkthrough](#publication-editor-and-preview) |

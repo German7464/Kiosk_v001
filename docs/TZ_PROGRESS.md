@@ -4,6 +4,8 @@
 
 - TZ 8 and 18. The account form lives at `/admin#account`. Launcher, HTTP login and offline update authorization use the installation administrator's record. A credential change retains its ID and revokes authenticated web sessions. SQLite schema 1 remains compatible.
 - TZ 4.2 and 17. Settings use the shared navigation and separate the theme editor from the system form. Live feed repeat follows the selected post ID and uses the existing story restart operation for both frames and soundtrack. The TV and post preview do not expose this control.
+- TZ 15–16. Installed the release-key-signed 1.0.0-light.5 package through the Windows Updates tab from isolated copies of 1.0.0-light.2 and 1.0.0-light.3. Schema 1 and the full database projection matched. The observed loopback outages were 6.05 and 5.73 seconds respectively. The upgraded GUI renamed the administrator with the server stopped and reset its password. The installed web server revoked prior sessions and accepted the new credentials from the direct and feed login forms.
+- A separate test-key launcher rejected a damaged signature, restored the previous slot and stopped-server mode after installer termination during preparation, and accepted a valid retry with the renamed administrator. Local Chrome checked desktop and emulated mobile layouts, three languages, logo cropping and two feed story cycles with real audio. The physical Samsung was absent from ADB.
 
 ## Offline Windows updates
 

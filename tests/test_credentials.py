@@ -179,9 +179,13 @@ class CredentialTests(unittest.TestCase):
             db = get_database()
             self.assertEqual(db.execute("SELECT id FROM users WHERE username='new-desk'").fetchone()[0], admin_id)
             self.assertEqual(db.execute("SELECT owner_id, revision FROM post_drafts").fetchone()[:], (admin_id, "draft"))
-        self.assertEqual(save_admin_password(self.app, "local-test-reset-password"), "new-desk")
+        replacement = "local-test-reset-password"
+        with patch("kiosk.core.credentials.sys.stdin.isatty", return_value=True), patch("kiosk.core.credentials.getpass.getpass", side_effect=[replacement] * 2), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(reset_admin_password_command(self.app), 0)
+        self.assertIn("new-desk", output.getvalue())
+        self.assertNotIn(replacement, output.getvalue())
         self.assertEqual(fresh.get("/admin").status_code, 302)
-        self.assertEqual(self.login(fresh, username="new-desk", password="local-test-reset-password").status_code, 302)
+        self.assertEqual(self.login(fresh, username="new-desk", password=replacement).status_code, 302)
 
     def test_invalid_or_occupied_username_and_ambiguous_installation(self):
         self.setup_admin()
