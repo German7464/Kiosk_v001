@@ -59,7 +59,7 @@ The interactive PC5 check of the diagnostics checkpoint (`7ba2be7`) verified the
 
 ## Build and CLI
 
-From the repository root, use the Windows x64 CPython 3.14.5 project environment documented in the [root README](../README.md#environment).
+For a complete pilot starter use the [operator guide](PILOT_OPERATOR.md). For development builds, use Windows x64 CPython 3.15.2 and the environment in the [root README](../README.md#environment). The earlier Windows VM results below used CPython 3.14.5.
 
 For distribution with the offline updater, use the [managed release command](#build-and-sign-a-release). The direct spec command below builds the application runtime used inside a managed release.
 
@@ -129,7 +129,7 @@ Open the existing posts and account in the new installation before retiring the 
 
 ### Install and recover
 
-The 1.0.0-light.7 package accepts installed release 1.0.0-light.5 with SQLite schema 1. It keeps schema 1. For an older installation, use its separately verified route to 1.0.0-light.5 before selecting this package.
+The pilot 1.0.0-light.11 package accepts managed 1.0.0-light.9 with SQLite schema 1 and preserves schema 1. Use the complete starter for an empty first installation. Historical packages retain their own compatibility rules. The production 1.0.0-light.9 package accepts .7 with schema 1, and .7 accepts .5 with schema 1. The .10 packages were laboratory fixtures.
 
 The .5 launcher can report `FileNotFoundError` during preflight if a deep installation path and the Chrome profile exceed Windows directory enumeration limits. The existing server and data remain active. Record the failing path and keep the installation in place. The .7 package cannot correct a failure that occurs before the .5 installer starts.
 
@@ -143,36 +143,28 @@ To verify a copy on a separate, empty managed installation, use:
 .\Kiosk_v001_cli.exe --restore-copy 'E:\Kiosk-recovery-<id>'
 ```
 
-Use a managed starter with the same trusted signing keys and the matching seed if the restored version was the seed. The restore verifies both the recovery manifest and trusted program before probing it. A restoration is refused when the target already has a database. After a successful activation, use a newer signed repair release with the active data. Starting the permanent launcher never rewinds the database to an older recovery point.
+Use a private, empty managed starter with compatible embedded trust and the matching seed when the restored program was the original seed. Use only a copy created and kept by the owner. The recovery receipt verifies file consistency. The independently trusted seed or release signature verifies the program. The receipt alone cannot establish who supplied the data. A restoration is refused when the target already has a database.
 
 The current launcher checks actual nested paths and the planned snapshot and candidate locations before stopping the server. An unusable external destination can be replaced or omitted. Windows settings are not changed. The already installed .5 and .7 launchers cannot accept a normal update package if their own preflight fails on a deep profile path. Use the corrected starter for first delivery.
 
 On a running installation the Updates tab warns web admins, waits for local editor confirmations and drains writes before closing its managed Chrome profile. A timeout or storage failure leaves the existing server running. The update report records the stage and reason.
 
+Use **Copies and space** in the Updates tab to review occupied space and the last verified recovery point. Confirm cleanup to remove inactive versions and older or incomplete local copies. Cleanup preserves the active program/data slot and the most recent point that passes verification. Copies selected on separate disks are left under the owner's control.
+
+### Repair an active installation
+
+If the active version accepts writes and the GUI fails, keep the existing data and stop the installation's server and launcher. From a verified pilot starter, run the stable CLI in an interactive terminal and use the exact signed package for the active version or a newer compatible package.
+
+```powershell
+.\Kiosk_v001_cli.exe --repair-installation 'C:\Users\Operator\Kiosk' 'D:\Delivery\Kiosk-Light-1.0.0-light.11.kiosk-update'
+```
+
+In an installation whose permanent CLI already supports repair, `--repair-update <package>` selects that installation. The command authenticates the current Kiosk account and requires exclusive access. It prepares a recovery point with current data, checks the candidate and moves the active pointer only after validation. A same-release repair requires the signed build and schema already recorded for that version. It resumes the launcher with the server stopped. Start it manually after reviewing the report.
+
+If an exact older .7 handoff to .9 fails before activation, keep the .7 installation and export the report. The later launcher fix does not change .7. Use the verified .7-to-.9 route only in an environment that passes that exact handoff. Keep the release acceptance result with the installation.
+
 ### Build and sign a release
 
-Use the normal PyInstaller environment. Create or export a release public trust file on the dedicated signing workstation. Private RSA keys stay in the Windows certificate store or signing hardware. With PowerShell 7, the signing helper can export the public components and sign the canonical manifest without exporting the private key.
-
-```powershell
-$key = .\tools\sign_update.ps1 -Thumbprint $releaseCertificateThumbprint -Trust $trust
-$build = (git rev-parse HEAD).Trim()
-python -m tools.build_update build --version 1.0.0-light.2 --build-id $build --runtime-out build/release-2 --work build/release-work --installation dist/managed/Kiosk_v001 --trust $trust
-python -m tools.build_update build --version 1.0.0-light.3 --build-id $build --runtime-out build/release-3 --work build/release-work
-python -m tools.build_update manifest build/release-3/Kiosk_v001 $key build/release-3.json --from 1.0.0-light.2:1
-.\tools\sign_update.ps1 -Thumbprint $releaseCertificateThumbprint -Trust $trust -Manifest build/release-3.json -Signature build/release-3.sig
-python -m tools.build_update pack build/release-3/Kiosk_v001 build/release-3.json build/release-3.sig $trust dist/Kiosk-Light-1.0.0-light.3.kiosk-update
-```
-
-Repeat `--from version:schema` for every independently verified source release. Use `--test-schema` only with isolated data and separate test signing keys. The signed canonical manifest binds the product, Windows x64 platform, release, Git build ID, source pairs, target schema and every payload file's size and SHA-256. Windows CNG verifies RSA PKCS#1 with SHA-256. Both permanent entry executables embed the chosen public trust file and pass it to their managed runtime. The adjacent JSON is a public copy for release tools. Changing it cannot change the runtime trust decision. [Microsoft CNG signature verification](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptverifysignature)
-
-Rotate the public trust store through a separately verified installation maintenance action. Build new permanent entries with a dual-key trust file obtained on the signing workstation. Verify both public fingerprints through the release channel, and replace the two permanent entries and the companion public JSON while the launcher and updater are closed. Pilot a package signed by the new key before retiring the previous key. Use the same verified procedure to remove a revoked key. Runtime update payloads cannot alter permanent entry points.
-
-The production public trust file is `tools/release-trust.json`. To back up an exportable release key, use the Windows certificate export wizard, choose PFX with AES-256/SHA-256 and enter a dedicated password in Windows. Keep the PFX in the approved private location outside source control, packages and installations. A local recovery test can open the PFX with `EphemeralKeySet`, sign a fresh challenge and verify with the permanent launcher's embedded key:
-
-```powershell
-.\Kiosk_v001_cli.exe --verify-release-proof $key $challengeFile $signatureFile
-```
-
-The challenge is the ASCII prefix `KioskLight-PFX-Proof` followed by 32 cryptographically random bytes. The signature is raw RSA PKCS#1 with SHA-256. For a cross-machine test, open the PFX on the trusted destination computer and return only the challenge signature. [Microsoft certificate backup and import](https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/inspect-certificates-manage-certificate-stores)
+See the [developer release and signing guide](../kiosk/updates/README.md#build-and-sign-a-release) for package creation and key custody.
 
 See the [migration contract](../kiosk/updates/README.md#transaction-and-migration-contract) and [offline update checks](TESTING.md#offline-update-checks).

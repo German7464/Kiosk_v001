@@ -22,16 +22,19 @@ def kiosk_attempt_status(source, now):
 
 def check_kiosk_credentials(source, now, verify, reserve):
     database = get_database()
+    failures, _, blocked_until = current_state(database, source)
+    if blocked_until > now:
+        return None, attempt_status(failures, blocked_until, now), True
+    wait = reserve()
+    if wait:
+        return None, attempt_status(0 if blocked_until else failures, now + wait, now), True
+    user = verify()
     database.execute("BEGIN IMMEDIATE")
     try:
         failures, step, blocked_until = current_state(database, source)
         if blocked_until > now:
             return None, attempt_status(failures, blocked_until, now), True
         failures = 0 if blocked_until else failures
-        wait = reserve()
-        if wait:
-            return None, attempt_status(failures, now + wait, now), True
-        user = verify()
         if user is not None:
             database.execute("DELETE FROM kiosk_auth_attempts WHERE source = ?", (source,))
             database.commit()

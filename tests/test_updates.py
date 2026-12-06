@@ -44,6 +44,7 @@ class UpdateTests(unittest.TestCase):
         (private / "post-drafts/1/5/draft.jpg").write_bytes(b"test-draft-content")
         (data / "instance/launcher.json").write_text('{"host":"127.0.0.1","port":5089,"startup_page":"/tv"}', encoding="ascii")
         with closing(sqlite3.connect(database)) as db, db:
+            db.execute("DROP TABLE admin_sessions")
             db.execute("INSERT INTO events(id,title,created_at,updated_at) VALUES (5,'Old post','stamp','stamp')")
             db.execute("INSERT INTO event_story_slides VALUES (5,1,NULL,'/static/uploads/events/kiosk/frame.jpg',NULL,NULL)")
             db.execute("INSERT INTO event_story_audio VALUES (5,'/static/uploads/events/audio/sample.mp3')")

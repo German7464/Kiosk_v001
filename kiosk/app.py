@@ -6,6 +6,7 @@ from kiosk.config import Config
 from kiosk.core.appearance import css_variables, public_appearance
 from kiosk.core.diagnostics import BUILD_VERSION, error_code, error_reason
 from kiosk.core.i18n import translate
+from kiosk.core.media import serve_referenced_media
 from kiosk.core.request_security import configure_request_security
 from kiosk.core.security import configure_session_security
 from kiosk.database import close_database, get_database, initialize_database
@@ -53,8 +54,7 @@ def create_app(config_overrides=None, diagnostics=None):
     @app.get("/static/<path:filename>", endpoint="static")
     def static_file(filename):
         if filename.startswith("uploads/"):
-            mimetype = "audio/mpeg" if filename.startswith("uploads/events/audio/") and filename.endswith(".mp3") else None
-            return send_from_directory(app.config["PUBLIC_UPLOAD_DIR"], filename.removeprefix("uploads/"), mimetype=mimetype)
+            return serve_referenced_media(get_database(), filename.removeprefix("uploads/"))
 
         return send_from_directory(app.config["RESOURCE_STATIC_DIR"], filename)
 

@@ -60,7 +60,7 @@
                 <div class="workspace-logo-controls">
                     <label>
                         <span>{{ t("admin.logo_file") }}</span>
-                        <input type="file" name="site_icon" accept="image/*" aria-describedby="settings-logo-error"
+                        <input type="file" name="site_icon" accept="image/jpeg,image/png,image/webp" aria-describedby="settings-logo-error"
                             {% if error %}aria-invalid="true"{% endif %}>
                     </label>
                     <div class="workspace-actions">

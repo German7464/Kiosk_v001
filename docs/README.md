@@ -1,5 +1,7 @@
 # Kiosk Light v1 scenario map
 
+Start with [AGENTS.md](../AGENTS.md). Follow the [pilot operator route](PILOT_OPERATOR.md) for a managed Windows installation, [testing](TESTING.md) for source and artifact evidence, and [TZ progress](TZ_PROGRESS.md) for stage history. The [historical MVP scope](MVP_SCOPE.md) excludes a general backup product. Managed offline updates have their own mandatory local recovery point.
+
 Start with [AGENTS.md](../AGENTS.md) and the [branch workflow](CODEX_WORKFLOW.md).
 
 ## Task map
@@ -18,7 +20,7 @@ Start with [AGENTS.md](../AGENTS.md) and the [branch workflow](CODEX_WORKFLOW.md
 | Edit branding, language, tags, or visibility | `/admin/settings`, `/admin/tags`, `/admin/posts` | [Admin reference](../kiosk/features/admin/README.md) | `tests.test_mvp_smoke`, `tests.test_upload_limits` |
 | Swipe, drag, scroll, filter, reveal controls, or let the feed play automatically | `/kiosk/feed` | `trackPointer`, `finishPointer`, `settleFeed`, `showChrome`, `renderTags`, `scheduleAutoplay` in [kiosk_events.js](../kiosk/static/js/kiosk_events.js) | `node tests/test_story_player.js`, [input walkthrough](TESTING.md#feed-playback-and-input) |
 | Pin the current post, pause on a frame or copy playback details | `/kiosk/feed`, Repeat below the gear or gear → Information | [Live feed](../kiosk/static/js/kiosk_events.js), `restartSlides`, `setPaused` and `snapshot` in [story_player.js](../kiosk/static/js/story_player.js), [playback information](../kiosk/static/js/feed_information.js) | `node tests/test_story_player.js`, [input walkthrough](TESTING.md#feed-playback-and-input) |
-| Fit a photo, blur the side areas, or continue after a media error | `/kiosk/feed`, `/tv` | `createPhotoFrame` in [photo_frame.js](../kiosk/static/js/photo_frame.js), [blur fill reference](WEB.md#fitted-photos-and-blur-fill) | Show wide, tall and square photos, then block a story photo in browser DevTools. |
+| Fit a photo, retry an unchanged image, or withdraw published media | `/kiosk/feed`, `/tv`, `/static/uploads/…` | [Photo frame](../kiosk/static/js/photo_frame.js) and [media authorization](../kiosk/core/media.py) | `node tests/test_story_player.js`, `tests.test_event_stories`, `tests.test_mvp_smoke`, [browser walkthrough](TESTING.md#browser-walkthrough) |
 | Diagnose a fault, review a screen, or export logs and reports | Launcher → Diagnostics, or `/admin/diagnostics` | [diagnostic_review.py](../kiosk/core/diagnostic_review.py) `overview`, `export_zip`; [diagnostic_reports.py](../kiosk/core/diagnostic_reports.py) `ReportStore`; [launcher guide](LAUNCHER.md#local-diagnostic-journal) | `tests.test_diagnostics`, [diagnostics walkthrough](TESTING.md#diagnostics-and-recovery) |
 | Deliver display failures after reconnecting | `/kiosk/feed`, `/tv` → `POST /api/display/diagnostics` | `createDisplayDiagnostics` in [display_diagnostics.js](../kiosk/static/js/display_diagnostics.js); `report_identified_display` in [api/routes.py](../kiosk/features/api/routes.py) | `node tests/test_display_diagnostics.js`, `tests.test_diagnostics` |
 | Sign in from the gear or exit fullscreen | Kiosk home or post feed | [kiosk_controls.js](../kiosk/static/js/kiosk_controls.js), `kiosk_login` and `fullscreen_validate` in [admin/routes.py](../kiosk/features/admin/routes.py) | `tests.test_request_security`, `node tests/test_kiosk_request_security.js` |

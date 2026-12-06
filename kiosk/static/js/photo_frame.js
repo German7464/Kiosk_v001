@@ -15,6 +15,9 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
     let ready;
     let state;
     let paintedSource;
+    let retryTimer;
+    let failures = 0;
+    let activeRetry = false;
     const soft = fill && new URLSearchParams(location.search).get("fill") === "soft";
     const observer = fill && typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateFill) : null;
     observer?.observe(frame);
@@ -79,6 +82,7 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
     }
 
     function clear() {
+        window.clearTimeout(retryTimer);
         ready = false;
         clearFill();
         if (image) {
@@ -97,52 +101,65 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
         }
     }
 
+    function show(photo, prefetched, { preserve = false, reportError = onError, retry = false } = {}, retrying = false) {
+        if (preserve && info?.url === photo.url && (ready || (activeRetry && (state === "loading" || failures)))) return;
+        if (info?.url !== photo.url) failures = 0;
+        activeRetry = retry;
+        if (preserve && ready && info.url === photo.thumbnail) {
+            preview = image;
+            preview.onload = preview.onerror = null;
+            ready = false;
+        } else {
+            clear();
+        }
+        info = photo;
+        state = photo.url ? "loading" : "missing";
+        placeholder.hidden = Boolean(photo.url);
+        if (!photo.url) return;
+        const picture = image = prefetched || new Image();
+        if (preview) picture.hidden = true;
+        picture.className = "photo-front";
+        picture.alt = "";
+        picture.draggable = false;
+        picture.onload = () => {
+            if (image !== picture) return;
+            picture.onload = picture.onerror = null;
+            failures = 0;
+            ready = true;
+            state = "loaded";
+            picture.hidden = false;
+            placeholder.hidden = true;
+            updateFill();
+            clearPreview();
+        };
+        picture.onerror = () => {
+            if (image !== picture) return;
+            picture.onload = picture.onerror = null;
+            ready = false;
+            state = "failed";
+            picture.hidden = true;
+            placeholder.hidden = false;
+            clearPreview();
+            clearFill();
+            if (!retrying) reportError?.();
+            if (retry && !/^(?:blob|data):/.test(photo.url)) {
+                const delay = Math.min(30000, 3000 * 2 ** Math.min(failures++, 4));
+                retryTimer = window.setTimeout(() => show(photo, null, { reportError, retry }, true), delay);
+            }
+        };
+        frame.appendChild(picture);
+        if (!prefetched) {
+            const separator = photo.url.includes("?") ? "&" : "?";
+            picture.src = retrying ? `${photo.url}${separator}photo_retry=${Date.now()}` : photo.url;
+        }
+        if (picture.complete && picture.onload) {
+            if (picture.naturalWidth) picture.onload();
+            else picture.onerror();
+        }
+    }
+
     return {
-        show(photo, prefetched, { preserve = false, reportError = onError } = {}) {
-            if (preserve && ready && info.url === photo.url) return;
-            if (preserve && ready && info.url === photo.thumbnail) {
-                preview = image;
-                preview.onload = preview.onerror = null;
-                ready = false;
-            } else {
-                clear();
-            }
-            info = photo;
-            state = photo.url ? "loading" : "missing";
-            placeholder.hidden = Boolean(photo.url);
-            if (!photo.url) return;
-            const picture = image = prefetched || new Image();
-            if (preview) picture.hidden = true;
-            picture.className = "photo-front";
-            picture.alt = "";
-            picture.draggable = false;
-            picture.onload = () => {
-                if (image !== picture) return;
-                ready = true;
-                state = "loaded";
-                picture.hidden = false;
-                placeholder.hidden = true;
-                updateFill();
-                clearPreview();
-            };
-            picture.onerror = () => {
-                if (image !== picture) return;
-                picture.onload = picture.onerror = null;
-                ready = false;
-                state = "failed";
-                picture.hidden = true;
-                placeholder.hidden = false;
-                clearPreview();
-                clearFill();
-                reportError?.();
-            };
-            frame.appendChild(picture);
-            if (!prefetched) picture.src = photo.url;
-            if (picture.complete && picture.onload) {
-                if (picture.naturalWidth) picture.onload();
-                else picture.onerror();
-            }
-        },
+        show,
         snapshot() {
             const displayed = ready ? image : preview;
             return {

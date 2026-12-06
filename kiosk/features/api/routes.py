@@ -6,6 +6,7 @@ from flask import Blueprint, current_app, request
 from kiosk.core.appearance import public_appearance
 from kiosk.core.diagnostics import DISPLAY_EVENTS, IDENTIFIER, RETENTION, VIEW_ERRORS, VIEW_SCREENS, matches, parse_timestamp, valid_view
 from kiosk.core.request_security import AuthenticationLimiter, csrf_token, valid_csrf
+from kiosk.core.security import LOCAL_CHALLENGE, LOCAL_PROOF, local_server_proof
 from kiosk.database import get_database, read_story_media
 
 
@@ -44,7 +45,6 @@ def row_to_event(row, tags, slides, audio, presentation=None):
         "full_description": row["full_description"],
         "event_date": row["event_date"],
         "place": row["place"],
-        "image_original": row["image_original"],
         "image_kiosk": row["image_kiosk"],
         "image_tv": row["image_tv"],
         "image_thumb": row["image_thumb"],
@@ -86,14 +86,21 @@ def get_version():
     database = get_database()
     with database:
         database.execute("BEGIN")
-        return {"content_version": content_version(database), "appearance": public_appearance(database)}
+        data = {"content_version": content_version(database), "appearance": public_appearance(database)}
+    headers = {}
+    if request.remote_addr in {"127.0.0.1", "::1", current_app.config["SERVER_HOST"]}:
+        proof = local_server_proof(current_app.secret_key, current_app.config["SERVER_PORT"],
+                                   request.headers.get(LOCAL_CHALLENGE))
+        if proof:
+            headers[LOCAL_PROOF] = proof
+    return data, 200, headers
 
 
 def active_events(database, screen=3):
     rows = database.execute(
         """
         SELECT id, title, short_description, full_description, event_date, place,
-               image_original, image_kiosk, image_tv, image_thumb, status,
+               image_kiosk, image_tv, image_thumb, status,
                sort_order, created_at, updated_at, mode, frames, audio_clip
         FROM events LEFT JOIN post_presentation ON event_id = id
         WHERE status = ? AND (COALESCE(screens, 3) & ?) != 0
@@ -144,7 +151,7 @@ def event_detail(database, event_id):
     row = database.execute(
         """
         SELECT id, title, short_description, full_description, event_date, place,
-               image_original, image_kiosk, image_tv, image_thumb, status,
+               image_kiosk, image_tv, image_thumb, status,
                sort_order, created_at, updated_at
         FROM events
         WHERE id = ? AND status = ?
@@ -209,6 +216,9 @@ def report_display_diagnostics():
     error = data.get("error")
     if "error" in data and (not isinstance(error, str) or error not in VIEW_ERRORS):
         return "", 400
+    throttled = throttle_display_report("legacy")
+    if throttled:
+        return throttled
     journal = current_app.extensions.get("diagnostics")
     if journal is not None:
         journal.report_view(data["view"], error)
@@ -241,16 +251,22 @@ def report_identified_display(data):
             return "", 422
     elif set(data) != {"device", "screen", "view"}:
         return "", 400
+    throttled = throttle_display_report(device)
+    if throttled:
+        return throttled
+    journal = current_app.extensions.get("diagnostics")
+    if journal is None or not journal.report_display(device, screen, view, error, event_id, when, operation):
+        return "", 503
+    return "", 204
+
+
+def throttle_display_report(device):
     limiter = current_app.extensions["display_diagnostic_limiter"]
     retry = limiter.reserve(request.remote_addr or "unknown", device)
     if not retry:
         retry = current_app.extensions["display_diagnostic_global_limiter"].reserve("display", "display")
     if retry:
         return "", 429, {"Retry-After": str(retry)}
-    journal = current_app.extensions.get("diagnostics")
-    if journal is None or not journal.report_display(device, screen, view, error, event_id, when, operation):
-        return "", 503
-    return "", 204
 
 
 @api_blueprint.record_once

@@ -8,6 +8,7 @@ from tkinter import filedialog, messagebox, StringVar, ttk
 from kiosk.app import create_app
 from kiosk.config import Config
 from kiosk.core.credentials import local_admin_status
+from kiosk.updates.backup import review_storage
 from kiosk.updates.bootstrap import recover
 from kiosk.updates.data import roomy_copy_bytes
 from kiosk.updates.migrations import validate_schema
@@ -70,6 +71,8 @@ class UpdatePanel(ttk.Frame):
         self.cancel_button.pack(side="left", padx=7)
         self.report_button = ttk.Button(actions, text="Выгрузить отчёт", command=self.export)
         self.report_button.pack(side="right")
+        self.storage_button = ttk.Button(actions, text="Копии и место…", command=self.show_storage)
+        self.storage_button.pack(side="right", padx=(0, 7))
         self.progress = ttk.Progressbar(self, mode="indeterminate")
         self.status_label = ttk.Label(self, textvariable=self.status, wraplength=565)
         self.status_label.pack(anchor="w", pady=(10, 0), fill="x")
@@ -119,6 +122,7 @@ class UpdatePanel(ttk.Frame):
         self.install_button.state(["!disabled" if idle and self.prepared else "disabled"])
         self.cancel_button.state(["!disabled" if self.busy else "disabled"])
         self.report_button.state(["!disabled" if self.process_report_exists else "disabled"])
+        self.storage_button.state(["!disabled" if idle else "disabled"])
         if self.checking or self.busy:
             self.progress.pack(before=self.status_label, fill="x", pady=(8, 0))
             self.progress.start(14)
@@ -347,3 +351,49 @@ class UpdatePanel(ttk.Frame):
                 Path(name).write_bytes(self.installation.history.read_bytes())
             except OSError:
                 self.status.set("Не удалось записать отчёт. Выберите другую папку.")
+
+    def show_storage(self, cleanup=False):
+        from tkinter import Toplevel
+
+        self.checking = True
+        self.status.set("Проверяем объём установки и сохранённые копии…")
+        self.toggle()
+
+        def loaded(rows):
+            self.checking = False
+            self.status.set("Хранилище проверено.")
+            self.toggle()
+            dialog = Toplevel(self)
+            dialog.title("Место и локальные копии")
+            dialog.transient(self.winfo_toplevel())
+            box = ttk.Frame(dialog, padding=16)
+            box.pack(fill="both", expand=True)
+            labels = {"active": "Активная установка", "slots": "Неактивная версия",
+                      "recovery": "Другая точка или неполная копия", "retained": "Последняя проверенная точка"}
+            table = ttk.Treeview(box, columns=("type", "id", "size"), show="headings", height=7)
+            for field, heading, width in (("type", "Назначение", 250), ("id", "Папка", 225), ("size", "МиБ", 80)):
+                table.heading(field, text=heading)
+                table.column(field, width=width)
+            scroll = ttk.Scrollbar(box, command=table.yview)
+            table.configure(yscrollcommand=scroll.set)
+            scroll.pack(side="right", fill="y")
+            table.pack(fill="both", expand=True)
+            for identifier, kind, size in rows:
+                table.insert("", "end", values=(labels[kind], identifier, f"{size / 1024**2:.1f}"))
+
+            def clear_old():
+                if messagebox.askyesno("Очистка", "Удалить неактивные версии и старые или неполные копии?",
+                                       parent=dialog):
+                    dialog.destroy()
+                    self.show_storage(cleanup=True)
+
+            if any(kind == "retained" for _, kind, _ in rows) and any(kind in ("slots", "recovery") for _, kind, _ in rows):
+                ttk.Button(box, text="Очистить прежние копии…", command=clear_old).pack(anchor="w", pady=(8, 0))
+
+        def failed(error):
+            self.checking = False
+            code = reason(error)
+            self.status.set(REASONS.get(code, f"Хранилище недоступно. Код {code}."))
+            self.toggle()
+
+        self.app.background(lambda: review_storage(self.installation, cleanup=cleanup), loaded, failed)

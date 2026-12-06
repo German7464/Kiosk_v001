@@ -225,8 +225,18 @@ class MvpSmokeTests(unittest.TestCase):
         self.assertIn("Automatic client/browser launch disabled with --no-client.", "\n".join(no_client_message))
         self.assertIn("Open this URL manually: http://127.0.0.1:5000/kiosk", "\n".join(no_client_message))
 
-        self.assertTrue(local_server_is_ready(5000, opener=lambda url, timeout=0.5: type("Response", (), {"status": 200})()))
-        self.assertFalse(local_server_is_ready(5000, opener=lambda url, timeout=0.5: (_ for _ in ()).throw(OSError())))
+        from kiosk.core.security import load_session_key, local_server_proof
+
+        instance = self.app.config["INSTANCE_DIR"]
+        secret = load_session_key(instance)
+        nonce = "1" * 48
+        with patch("kiosk.server.Config.INSTANCE_DIR", instance), patch("kiosk.server.secrets.token_hex", return_value=nonce), patch("kiosk.server.http.client.HTTPConnection") as connector:
+            response = connector.return_value.getresponse.return_value
+            response.status = 200
+            response.getheader.return_value = ""
+            self.assertFalse(local_server_is_ready("127.0.0.1", 5000))
+            response.getheader.return_value = local_server_proof(secret, 5000, nonce)
+            self.assertTrue(local_server_is_ready("127.0.0.1", 5000))
 
         with patch("kiosk.server.find_clientkiosk_executable", return_value=None), patch("kiosk.server.launch_browser") as launch_browser, patch("kiosk.server.create_app") as create_app_mock, patch("kiosk.server.serve") as serve_mock:
             output = io.StringIO()
@@ -237,7 +247,7 @@ class MvpSmokeTests(unittest.TestCase):
             create_app_mock.assert_not_called()
             serve_mock.assert_not_called()
             launch_browser.assert_called_once_with("http://127.0.0.1:5000/tv", kiosk_mode=True)
-            self.assertIn("Existing local server detected", output.getvalue())
+            self.assertIn("This Kiosk installation is already serving", output.getvalue())
 
     def test_clientkiosk_detection_and_launch_fallback(self):
         with tempfile.TemporaryDirectory() as client_directory_name:
@@ -439,7 +449,7 @@ class MvpSmokeTests(unittest.TestCase):
 
         with self.app.app_context():
             database = get_database()
-            database.execute("UPDATE events SET image_kiosk = ? WHERE id = ?", (earlier["image_kiosk"], shared_id))
+            database.execute("UPDATE events SET image_kiosk = ?, status='active' WHERE id = ?", (earlier["image_kiosk"], shared_id))
             database.commit()
         self.assertEqual(self.client.post(f"/admin/posts/{event_id}/edit", data=body()).status_code, 302)
         for key in IMAGE_KEYS:
@@ -453,6 +463,29 @@ class MvpSmokeTests(unittest.TestCase):
         self.assertEqual(self.client.post(f"/admin/posts/{event_id}/delete").status_code, 302)
         self.assertEqual(self.client.get(current["image_kiosk"]).status_code, 404)
         self.assertFalse(media_path(current["image_original"], self.app.config).exists())
+
+    def test_withdrawn_media_is_private_while_files_remain(self):
+        self.login()
+        event_id = self.create_event("Retained photo")
+        self.assertEqual(self.client.post(f"/admin/posts/{event_id}/toggle").status_code, 302)
+        url = self.fetch_event(event_id)["image_kiosk"]
+        private_url = url.replace("/static/uploads/", f"/admin/posts/{event_id}/published-media/")
+        anonymous = self.app.test_client()
+        with anonymous.get(url, buffered=True) as response:
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertNotIn("image_original", anonymous.get(f"/api/events/{event_id}").json["event"])
+        self.assertEqual(self.client.post(f"/admin/posts/{event_id}/toggle").status_code, 302)
+        self.assertEqual(anonymous.get(url).status_code, 404)
+        self.assertEqual(anonymous.get(private_url).status_code, 302)
+        self.assertEqual(self.client.get(private_url, buffered=True).status_code, 200)
+        self.assertIn(private_url, self.client.get(f"/admin/posts/{event_id}/preview/kiosk?published=1").text)
+        self.assertEqual(self.client.post(f"/admin/posts/{event_id}/toggle").status_code, 302)
+        self.assertEqual(anonymous.get(url, buffered=True).status_code, 200)
+        with patch("kiosk.core.media.discard_images"):
+            self.assertEqual(self.client.post(f"/admin/posts/{event_id}/delete").status_code, 302)
+        self.assertTrue(media_path(url, self.app.config).is_file())
+        self.assertEqual(anonymous.get(url).status_code, 404)
 
     def test_legacy_icon_replacement_and_read_only_orphan_inventory(self):
         self.login()

@@ -296,7 +296,7 @@ function renderEvent(prepared = null) {
         updateContext();
         cover = prepared?.cover || createPhotoFrame(media, labels.imageArea, { fill: true });
         cover.show({ url: event.image_kiosk || event.image_tv, thumbnail: event.image_thumb }, null, {
-            preserve: Boolean(prepared), reportError: () => diagnostics.failure("image_failed"),
+            preserve: Boolean(prepared), retry: true, reportError: () => diagnostics.failure("image_failed"),
         });
     }
     updatePlaybackPause();

@@ -18,8 +18,9 @@ from kiosk.core.i18n import translate
 from kiosk.core.images import IMAGE_SIZES, InvalidImage, discard_images, private_path_value
 from kiosk.core.kiosk_auth import check_kiosk_credentials, kiosk_attempt_status
 from kiosk.core.native_display import chrome_exit_token
-from kiosk.core.media import icon_media, media_change
-from kiosk.core.request_security import valid_csrf
+from kiosk.core.media import icon_media, media_change, serve_referenced_media
+from kiosk.core.request_security import reserve_password_work, security_error, valid_csrf
+from kiosk.core.security import admin_session_is_current, create_admin_session, revoke_admin_session
 from kiosk.database import get_database, increase_content_version, read_story_media
 from kiosk.features.admin import appearance, drafts, logo
 from kiosk.features.admin.editor_receipts import OPERATION, receipt
@@ -38,7 +39,8 @@ def admin_required(route_handler):
         user = current_admin()
         token = session.get("credential_token")
         if (user is None or user["id"] != session.get("admin_user_id") or not isinstance(token, str)
-                or not hmac.compare_digest(token, session_credential_token(user)) or uses_default_credentials(user)):
+                or not hmac.compare_digest(token, session_credential_token(user))
+                or not admin_session_is_current(get_database(), user["id"], touch=request.endpoint != "admin.update_status")):
             if request.endpoint == "admin.update_status" and request.accept_mimetypes.best == "application/json":
                 return {"error": "sign_in"}, 401, {"Cache-Control": "no-store"}
             session.clear()
@@ -120,6 +122,18 @@ def get_event_by_id(event_id):
         abort(404)
 
     return event
+
+
+def published_media_url(post_id, value):
+    if value and value.startswith("/static/uploads/"):
+        return url_for("admin.published_media", post_id=post_id, filename=value.removeprefix("/static/uploads/"))
+    return value
+
+
+@admin_blueprint.get("/posts/<int:post_id>/published-media/<path:filename>")
+@admin_required
+def published_media(post_id, filename):
+    return serve_referenced_media(get_database(), filename, post_id)
 
 
 def get_tag_by_id(tag_id):
@@ -464,7 +478,7 @@ def admin_events():
     slides, audio = read_story_media(database, include_hidden=True)
     return render_template("admin_events.html", events=events, slides=slides, audio=audio,
                            new_draft=drafts.draft_row(database, session["admin_user_id"], 0),
-                           screens=drafts.SCREEN_KEYS)
+                           screens=drafts.SCREEN_KEYS, published_media_url=published_media_url)
 
 
 def render_event_form(event=None, form_data=None, error=None, story_error=None):
@@ -617,9 +631,13 @@ def post_preview(post_id, screen):
         database.execute("BEGIN")
         event = get_event_by_id(post_id) if post_id else None
         if request.args.get("published") == "1" and event is not None:
-            slides, audio = read_story_media(database, post_id)
+            slides, audio = read_story_media(database, post_id, include_hidden=True)
             preview = row_to_event(event, get_event_tags(database, post_id), slides.get(post_id, []),
                                    audio.get(post_id), drafts.presentation(database, post_id))
+            for photo in [preview, *preview["story_slides"]]:
+                for field in ("image_kiosk", "image_tv", "image_thumb"):
+                    photo[field] = published_media_url(post_id, photo[field])
+            preview["story_audio"] = published_media_url(post_id, preview["story_audio"])
         else:
             row = drafts.draft_row(database, owner, post_id)
             if drafts.broken_draft(row, event):
@@ -838,6 +856,10 @@ def render_login(error=None, status=200):
 def login_post():
     username = request.form.get("username", "").strip()
     password = request.form.get("password", "")
+    admin = current_admin()
+    wait = reserve_password_work(kiosk_auth_source(), username, heavy=admin is not None and admin["username"] == username)
+    if wait:
+        return security_error("security.too_many_attempts", 429, retry_after=wait)
     user = authenticate_admin_credentials(username, password)
 
     if user is None:
@@ -849,10 +871,12 @@ def login_post():
 
 
 def start_admin_session(user):
+    identifier = create_admin_session(get_database(), user["id"])
     session.clear()
     session["admin_user_id"] = user["id"]
     session["admin_username"] = user["username"]
     session["credential_token"] = session_credential_token(user)
+    session["admin_session"] = identifier
 
 
 def kiosk_auth_source():
@@ -875,10 +899,11 @@ def validate_kiosk_credentials():
 
     source = kiosk_auth_source()
     username = username.strip()
+    admin = current_admin()
     user, attempts, blocked = check_kiosk_credentials(
         source, int(time()),
         lambda: authenticate_admin_credentials(username, password),
-        lambda: current_app.extensions["authentication_limiter"].reserve(source, username),
+        lambda: reserve_password_work(source, username, heavy=admin is not None and admin["username"] == username),
     )
     if blocked:
         return None, attempts, 429, "security.too_many_attempts"
@@ -929,6 +954,9 @@ def logout():
     destination = request.form.get("destination")
     if destination is not None and destination not in {url_for(name) for name in ("kiosk_home", "kiosk_feed", "tv")}:
         abort(400)
+    database = get_database()
+    with database:
+        revoke_admin_session(database)
     session.clear()
     if destination is not None and request.accept_mimetypes.best == "application/json":
         return "", 204
@@ -950,7 +978,7 @@ def change_password_post():
         return render_admin_account("admin.account_choose_action"), 400
     changing_password = action == "password"
     username = user["username"] if changing_password else request.form.get("username", "").strip()
-    wait = current_app.extensions["authentication_limiter"].reserve(kiosk_auth_source(), user["username"])
+    wait = reserve_password_work(kiosk_auth_source(), user["username"])
     if wait:
         return render_admin_account("security.too_many_attempts", username[:64], "current_password", action), 429, {
             "Retry-After": str(wait),

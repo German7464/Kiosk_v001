@@ -11,6 +11,7 @@ function harness(screen) {
     let activeView;
     let clipboard;
     const errors = [];
+    const unavailable = new Set();
     const timers = new Map();
     const labels = {
         slideDuration: "10000", imageArea: "No photo", storyEnableSound: "Enable",
@@ -94,7 +95,7 @@ function harness(screen) {
             if (url) requested.push(url);
             this.url = url;
             this.complete = Boolean(url);
-            this.naturalWidth = url && !url.includes("missing") ? 50 : 0;
+            this.naturalWidth = url && !url.includes("missing") && !unavailable.has(url.split("?")[0]) ? 50 : 0;
             this.naturalHeight = this.naturalWidth;
             if (this.naturalWidth && this.onload) this.onload();
             if (!this.naturalWidth && this.onerror) this.onerror();
@@ -278,6 +279,8 @@ function harness(screen) {
         disconnect() { display.onError(); },
         read(selector) { return query(selector); },
         requests() { return requested; },
+        block(url) { unavailable.add(url); },
+        unblock(url) { unavailable.delete(url); },
         resetRequests() { requested = []; },
         find(className, selector = area) { return findIn(elements.get(selector), className); },
         allowAudio() { permitAudio = true; },
@@ -836,7 +839,44 @@ function testRepeatCurrentPost() {
     console.log("Pinned photo, two story cycles with fresh audio and delay, filter retention and release passed.");
 }
 
-testStories().then(testFeedInputsAndInformation).then(testRepeatCurrentPost).then(testTvReading).then(testEditedStory).then(testSoundtrackTimeline).then(testFiftySecondSoundtrack).catch(error => {
+async function testPhotoRecovery() {
+    for (const screen of ["kiosk", "tv"]) {
+        const display = harness(screen);
+        const url = "/photo.jpg";
+        const photo = { id: 8, short_description: "Keep reading", image_kiosk: url, image_tv: url };
+        display.block(url);
+        display.apply([photo]);
+        const placeholder = display.find("story-placeholder");
+        assert.equal(placeholder.hidden, false);
+        display.advance(8999);
+        assert.equal(display.requests().filter(value => value.startsWith(url)).length, 2);
+        display.unblock(url);
+        display.advance(1);
+        assert.equal(display.find("story-placeholder"), placeholder);
+        assert.equal(placeholder.hidden, true);
+        assert.equal(display.view().post, photo.id);
+        display.apply([]);
+        const previous = display.requests().length;
+        display.advance(60000);
+        assert.equal(display.requests().length, previous);
+
+        const image = "/story.jpg";
+        display.block(image);
+        display.allowAudio();
+        display.apply([{ ...story, story_slides: [{ image_kiosk: image, image_tv: image, duration_ms: 10000 }] }]);
+        const soundtrack = display.audio[0];
+        const audioSource = soundtrack.src;
+        display.unblock(image);
+        display.advance(3000);
+        assert.equal(display.find("story-placeholder").hidden, true);
+        assert.equal(display.audio[0], soundtrack);
+        assert.equal(soundtrack.src, audioSource);
+        assert.equal(display.view().slide, 1);
+    }
+    console.log("Active feed and TV photos recover without a new snapshot, card or soundtrack.");
+}
+
+testStories().then(testFeedInputsAndInformation).then(testRepeatCurrentPost).then(testTvReading).then(testEditedStory).then(testSoundtrackTimeline).then(testFiftySecondSoundtrack).then(testPhotoRecovery).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

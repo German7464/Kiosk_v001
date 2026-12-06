@@ -8,7 +8,7 @@ from collections import deque
 
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from flask import current_app, jsonify, render_template, request, session
+from flask import current_app, g, jsonify, render_template, request, session
 
 from kiosk.core.i18n import translate
 from kiosk.core.images import InvalidImage
@@ -85,13 +85,32 @@ def protect_admin_request():
         if not hasattr(payload, "get"):
             return security_error("security.invalid_credentials", 400)
         return None
-    if request.endpoint != "admin.login_post":
-        return None
-    username = request.form.get("username", "").strip()
-    wait = current_app.extensions["authentication_limiter"].reserve(request.remote_addr or "unknown", username)
-    if wait:
-        return security_error("security.too_many_attempts", 429, retry_after=wait)
     return None
+
+
+def reserve_password_work(source, username, *, heavy=True):
+    retry = current_app.extensions["authentication_limiter"].reserve(source, username)
+    if retry or not heavy:
+        return retry
+    busy = current_app.extensions["password_workers"]
+    if not busy.acquire(blocking=False):
+        return 2
+    try:
+        retry = current_app.extensions["authentication_global_limiter"].reserve("all", "admin")
+        if retry:
+            busy.release()
+        else:
+            g.password_slot = busy
+        return retry
+    except BaseException:
+        busy.release()
+        raise
+
+
+def release_password_work(_error):
+    slot = g.pop("password_slot", None)
+    if slot:
+        slot.release()
 
 
 def valid_csrf(supplied):
@@ -107,12 +126,21 @@ def configure_request_security(app):
     app.register_error_handler(413, lambda error: security_error("security.upload_limit", 413))
     app.register_error_handler(InvalidImage, lambda error: security_error("security.invalid_upload", 400))
     app.extensions["authentication_limiter"] = AuthenticationLimiter()
+    app.extensions["authentication_global_limiter"] = AuthenticationLimiter(account_limit=30, source_limit=30)
+    app.extensions["password_workers"] = threading.BoundedSemaphore(2)
     app.jinja_env.globals["csrf_token"] = csrf_token
     app.before_request(protect_admin_request)
     app.after_request(prevent_form_caching)
+    app.teardown_request(release_password_work)
 
 
 def prevent_form_caching(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
     if response.mimetype == "text/html":
+        response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'; object-src 'none'; base-uri 'self'")
+    if request.blueprint == "api":
         response.headers["Cache-Control"] = "no-store"
     return response

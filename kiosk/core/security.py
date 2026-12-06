@@ -1,8 +1,60 @@
+import hashlib
+import hmac
 import os
 import re
 import secrets
 import tempfile
 from pathlib import Path
+from time import time
+
+from flask import session
+
+
+ADMIN_IDLE_SECONDS = 30 * 60
+ADMIN_SESSION_SECONDS = 8 * 60 * 60
+ADMIN_TOUCH_SECONDS = 60
+LOCAL_CHALLENGE = "X-Kiosk-Local-Challenge"
+LOCAL_PROOF = "X-Kiosk-Local-Proof"
+
+
+def local_server_proof(key, port, challenge):
+    if not isinstance(challenge, str) or re.fullmatch(r"[a-f0-9]{48}", challenge) is None:
+        return None
+    secret = key.encode("utf-8") if isinstance(key, str) else key
+    return hmac.new(secret, f"server-proof:{port}:{challenge}".encode("ascii"), hashlib.sha256).hexdigest()
+
+
+def create_admin_session(database, user_id):
+    now = int(time())
+    identifier = secrets.token_hex(32)
+    with database:
+        revoke_admin_session(database)
+        database.execute("DELETE FROM admin_sessions WHERE issued_at <= ? OR seen_at <= ?",
+                         (now - ADMIN_SESSION_SECONDS, now - ADMIN_IDLE_SECONDS))
+        database.execute("INSERT INTO admin_sessions VALUES (?, ?, ?, ?)", (identifier, user_id, now, now))
+    return identifier
+
+
+def revoke_admin_session(database):
+    identifier = session.get("admin_session")
+    if isinstance(identifier, str):
+        database.execute("DELETE FROM admin_sessions WHERE id=?", (identifier,))
+
+
+def admin_session_is_current(database, user_id, *, touch):
+    identifier = session.get("admin_session")
+    if not isinstance(identifier, str):
+        return False
+    row = database.execute("SELECT issued_at, seen_at FROM admin_sessions WHERE id=? AND user_id=?",
+                           (identifier, user_id)).fetchone()
+    now = int(time())
+    if row is None or not 0 <= now - row["issued_at"] < ADMIN_SESSION_SECONDS or not 0 <= now - row["seen_at"] < ADMIN_IDLE_SECONDS:
+        return False
+    if touch and now - row["seen_at"] >= ADMIN_TOUCH_SECONDS:
+        with database:
+            return bool(database.execute("UPDATE admin_sessions SET seen_at=? WHERE id=? AND seen_at <= ?",
+                                         (now, identifier, now)).rowcount)
+    return True
 
 
 def configure_session_security(app):

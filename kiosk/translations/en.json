@@ -274,6 +274,8 @@
     "diagnostics.previous": "Previous",
     "diagnostics.next": "Next",
     "diagnostics.displays": "Screens and last message",
+    "diagnostics.display_self_report": "Reports come from the screens. Verify playback on the device.",
+    "diagnostics.display_stale": "No recent reports",
     "diagnostics.download_report": "Download report",
     "editor.active_help": "Viewers see the published version until you publish your changes.",
     "editor.javascript": "Enable JavaScript to edit and preview publications.",

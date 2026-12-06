@@ -82,6 +82,15 @@ def start(root, arguments, console):
         print(f"Verified release key {arguments[1]}")
         return 0
     trust = canonical(keys).decode("ascii")
+    if arguments[:1] in (["--repair-update"], ["--repair-installation"]):
+        require(console and len(arguments) == (2 if arguments[0] == "--repair-update" else 3),
+                "invalid_repair_arguments")
+        if arguments[0] == "--repair-installation":
+            installation = Installation(Path(arguments[1]).resolve(strict=True))
+        os.environ[TRUST_ENV] = trust
+        from kiosk.updates.operations import repair_installation
+
+        return repair_installation(installation, Path(arguments[-1]).resolve(strict=True))
     installation.initialize()
     from contextlib import ExitStack
 
@@ -129,7 +138,8 @@ def runtime_access(arguments):
     command = arguments[0] if arguments else ""
     trial = os.environ.get(TRIAL_ENV)
     if trial:
-        require((trial, command) in {("probe", "--launcher-worker"), ("migration", "--update-migrate")}
+        require((trial, command) in {("probe", "--launcher-worker"), ("migration", "--update-migrate"),
+                                     ("window", "--launcher-window-probe")}
                 and slot != installation.active()["slot"], "invalid_trial_launch")
         yield
     elif command in ("--update-worker", "--import-legacy", "--restore-copy"):

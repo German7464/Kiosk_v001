@@ -1,5 +1,6 @@
 import ctypes
 import hashlib
+import ipaddress
 import re
 import msvcrt
 import os
@@ -26,6 +27,30 @@ def api(library, name, result, *arguments):
     function.restype = result
     function.argtypes = arguments
     return function
+
+
+def local_ipv4_addresses():
+    class Address(ctypes.Structure):
+        _fields_ = [("address", wt.DWORD), ("index", wt.DWORD), ("mask", wt.DWORD),
+                    ("broadcast", wt.DWORD), ("reassembly", wt.DWORD),
+                    ("unused", wt.USHORT), ("flags", wt.USHORT)]
+
+    query = api(ctypes.WinDLL("iphlpapi"), "GetIpAddrTable", wt.DWORD,
+                wt.LPVOID, ctypes.POINTER(wt.ULONG), wt.BOOL)
+    size = wt.ULONG()
+    query(None, ctypes.byref(size), False)
+    for _ in range(3):
+        buffer = ctypes.create_string_buffer(size.value)
+        status = query(buffer, ctypes.byref(size), False)
+        if status != 122:
+            break
+    if status:
+        raise ctypes.WinError(status)
+    count = wt.DWORD.from_buffer(buffer).value
+    rows = (Address * count).from_buffer(buffer, ctypes.sizeof(wt.DWORD))
+    addresses = {ipaddress.IPv4Address(row.address.to_bytes(4, "little")) for row in rows}
+    return [str(address) for address in sorted(addresses)
+            if not (address.is_loopback or address.is_unspecified or address.is_multicast or address.is_link_local)]
 
 
 get_std_handle = api(kernel, "GetStdHandle", wt.HANDLE, wt.DWORD)

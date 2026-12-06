@@ -20,7 +20,13 @@ DATABASES = ("instance/kiosk.sqlite", "instance/logs/reports.sqlite")
 
 def read_database(path):
     safe_node(path)
-    return closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1))
+    connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+    try:
+        connection.execute("PRAGMA trusted_schema = OFF")
+    except BaseException:
+        connection.close()
+        raise
+    return closing(connection)
 
 
 def database_path(data):

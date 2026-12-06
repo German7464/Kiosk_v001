@@ -331,7 +331,8 @@ function mountStory(container, playlist, labels, {
         prefetched = null;
         onSlide?.(index + 1, playlist.images.length);
         frame.show({ url, thumbnail: playlist.thumbnails?.[index] }, current, {
-            preserve, reportError: () => onError?.("image_failed"),
+            preserve: preserve || (index === 0 && playlist.images.length === 1), retry: true,
+            reportError: () => onError?.("image_failed"),
         });
         preserve = false;
         const nextUrl = playlist.images[index + 1];

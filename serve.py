@@ -53,6 +53,11 @@ def dispatch(arguments):
 
         return worker(*arguments[1:])
 
+    if arguments == ["--launcher-window-probe"]:
+        from kiosk.launcher.window import probe_window
+
+        return probe_window()
+
     if (windowed and not arguments) or arguments == ["--launcher"]:
         from kiosk.launcher.window import launch
 
@@ -72,14 +77,12 @@ def dispatch(arguments):
         return setup_admin_command()
 
     if args.open_kiosk:
-        run_waitress_with_launcher(host=args.host, port=args.port, path="/kiosk", auto_launch=not args.no_client)
-        return
+        return run_waitress_with_launcher(host=args.host, port=args.port, path="/kiosk", auto_launch=not args.no_client)
 
     if args.open_tv:
-        run_waitress_with_launcher(host=args.host, port=args.port, path="/tv", auto_launch=not args.no_client)
-        return
+        return run_waitress_with_launcher(host=args.host, port=args.port, path="/tv", auto_launch=not args.no_client)
 
-    run_waitress_with_launcher(host=args.host, port=args.port, path="/kiosk", auto_launch=not args.no_client)
+    return run_waitress_with_launcher(host=args.host, port=args.port, path="/kiosk", auto_launch=not args.no_client)
 
 
 if __name__ == "__main__":

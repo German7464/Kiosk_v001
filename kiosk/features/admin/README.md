@@ -62,6 +62,8 @@ Local editor copies contain the draft model and selected media files. Their keys
 
 ## Related Database Tables
 
+- `admin_sessions` holds revocable administrator session IDs and their issue and activity times.
+
 - `users`
 - `events`
 - `tags`
@@ -185,7 +187,7 @@ The timing sample has two 15-second frames and uses seconds 70–95 of an MP3 wi
 
 ## Uploaded media retention
 
-Event and icon uploads prepare files before saving their references and the content version together in SQLite. A failed save discards the new files, leaving the previous references in place. Successful replacements and event deletions check current event and icon references before removing retired private originals and public variants. Hidden events still retain their media. Earlier icon originals with the same generated name as the current icon are recognized when the database has no original reference.
+Event and icon uploads prepare files before saving their references and the content version together in SQLite. A failed save discards the new files. A public media request requires an active publication that still references the file, or the current system icon. Hide, replace and delete withdraw that access even if a file remains on disk. A shared active reference still serves the file. The authenticated published preview and editor have protected media routes for hidden posts. Previously downloaded copies remain with their recipients. Audio playback excerpts use the published MP3.
 
 Run `python -m tools.report_orphan_media PATH_TO_STOPPED_INSTALLATION_COPY` from the source checkout to list unreferenced generated files in JSON. The command opens SQLite in read-only mode and lists candidates without removing them. Run against a stopped or disposable copy for a stable view. Historical candidates remain available for a separate cleanup decision.
 
@@ -205,15 +207,15 @@ A new installation has no users. Run `python serve.py --setup-admin` (or `Kiosk_
 
 Startup never replaces existing password hashes. Existing `admin/admin` is rejected by login and fullscreen validation; its administrative sessions are rejected until explicit local reset. Login pages explain missing setup or blocked default credentials in the selected interface language. This does not implement the full Launcher wizard.
 
-Every protected administrative request checks the current user and an HMAC session token derived from the user ID and current password hash with the installation key. The hash itself is not stored in the cookie. Earlier sessions without this token require login again. Password reset/change and account deletion invalidate earlier sessions; valid sessions survive a restart with the same credentials and installation key. Web password changes enforce the same length policy, reject concurrent password replacements, clear the session, and redirect to login.
+Every protected administrative request checks the current user, credential token and a server-side `admin_sessions` record. Sessions expire after 30 minutes without protected activity or eight hours from sign-in. Background update-status polling does not extend idle time. Valid sessions survive a restart. Sign-out revokes the record in SQLite, including copies of that session cookie. Credential changes and local reset revoke all earlier sessions. Older cookie formats require a fresh sign-in.
 
-No database schema or public API changes are introduced. Credentials do not increase content version and do not change kiosk/TV content. Existing content, image paths, and nondefault user credentials are retained. The request-security increment below adds CSRF protection and single-process authentication limits. LAN transport protection and future roles remain separate work.
+The session table is an additive change within managed SQLite schema 1. Credentials do not increase the content version. Existing content, media and administrator accounts are retained. Sign-out and expiry preserve local editor recovery data. Reopen the original address in the same private profile and sign in to continue the draft.
 
 ## CSRF Protection and Authentication Limits
 
 All unsafe administrative requests, including login, logout, password change, and fullscreen validation, require the current session CSRF token. HTML POST forms submit a hidden `csrf_token`; the kiosk fullscreen fetch sends `X-CSRF-Token` from the page meta tag. Tokens are random per session and change after login/logout/password-change session clearing. Reload a stale form before retrying. Successful fullscreen JSON remains `{"success": true}`; existing unsuccessful credential JSON remains `{"success": false}`. CSRF errors return 403 and throttled checks return 429, with `success: false` and a translated `error` in fullscreen responses. Other administrative errors render a translated page. Public API JSON formats and routes are unchanged. HTML responses use `Cache-Control: no-store` so pages containing session tokens are not shared through caches. Cookies explicitly use HttpOnly and SameSite=Lax; this does not replace LAN transport protection.
 
-Login, fullscreen validation, and current-password verification share one thread-safe sliding-window limiter: up to 10 checks per source-address/username pair and 40 total checks per source address in 60 seconds, counting successful and unsuccessful checks. The next request returns 429 with `Retry-After`; attempts become available as the window expires. Username rotation is bounded by the source limit, cookie replacement does not reset limits, and password-change attempts use the authenticated username rather than a submitted username. Invalid CSRF requests are rejected before password verification and do not consume that budget.
+Login, fullscreen validation and current-password requests share a sliding window of 10 attempts per source-address/username pair and 40 per source address in one minute. Password work for the existing account also has two concurrent slots and 30 checks per minute across sources. Excess requests return 429 with `Retry-After`. Password hashing runs outside SQLite's write lock. Invalid CSRF requests are rejected before authentication.
 
 The limiter holds at most 2048 counter entries, prunes expired entries, and rejects new sources when full rather than evicting live counters. It uses monotonic time, reserves attempts before hashing passwords, and never stores passwords. Only the socket peer address is trusted; forwarded-address headers are ignored. Clients behind the same proxy/NAT share the source budget. Counters are local to one application process and reset on process restart; multiple server processes, distributed attackers, persistent throttling, and trusted-proxy deployment need separate design. This matches the current single-process Waitress setup and is not a claim of complete brute-force or denial-of-service protection.
 
@@ -223,7 +225,7 @@ These changes do not alter schema or content version. Existing passwords and med
 
 Stage 2 defaults: MAX_CONTENT_LENGTH = 20 MiB per request, MAX_UPLOAD_FILE_BYTES = 16 MiB per image, MAX_IMAGE_PIXELS = 25,000,000, MAX_FORM_PARTS = 100, MAX_FORM_MEMORY_SIZE = 256 KiB. Values are positive integer application configuration overrides; invalid values stop startup before database initialization. Multipart parser buffering can also reject a request at the form-memory bound. Text fields are additionally checked by UTF-8 byte length. Both Waitress entrypoints enforce the request-body bound before application processing; its rejection uses the standard server response.
 
-Event images and system icons share bounded stream copying and image verification, including a complete decode before derivatives. Declared file lengths and extensions are not trusted. Limits return 413; invalid images return 400. Application responses are translated (fullscreen errors remain JSON). Failed processing removes only the current upload and its partial derivatives; database rows, content version, and earlier images remain unchanged. Storage failures still propagate as server errors after cleanup. Existing media is not reprocessed at startup.
+Event images and system icons share bounded stream copying and decode JPEG, PNG and WebP uploads before generating derivatives. MP3 uploads use bounded copying and MPEG Layer III frame validation. Limits return 413 and invalid images return 400. Files rejected during processing are removed. Existing media is retained across startup.
 
 These are owner-selected provisional image safety limits, not tested video profiles, total storage quotas, or a guarantee against aggregate memory exhaustion. Video remains unimplemented. No database schema or public API success format changes are introduced.
 

@@ -3,15 +3,17 @@ import socket
 import subprocess
 import sys
 import time
+import tkinter as tk
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 from kiosk.updates.backup import PROOF, external_copy, recovery_point, restore_copy
 from kiosk.updates.data import (
-    copy_data, compare_data, database_path, inspect_media, read_database, roomy_copy_bytes, snapshot_program, verify_legacy,
+    copy_data, compare_data, data_size, database_path, inspect_media, read_database, roomy_copy_bytes, snapshot_program,
+    verify_legacy,
 )
-from kiosk.updates.health import probe
+from kiosk.updates.health import probe, probe_launcher
 from kiosk.updates.migrations import migrate, validate_schema
 from kiosk.updates.package import compatible, ensure_space, open_package, trust_keys
 from kiosk.updates.paths import path_error, project_paths
@@ -149,44 +151,72 @@ class Update:
         self.left = False
         self.commit_started = False
         self.visual = None
+        self.same_release_repair = False
         self.report = {"id": request, "state": "checking", "phase": "preflight", "started_at": timestamp()}
 
     def show(self, state, **values):
         self.report.update(state=state, **values)
         publish(self.installation, self.request, self.report)
         if self.visual is not None:
-            self.visual.update(self.report)
+            self.use_window(lambda: self.visual.update(self.report))
+
+    def use_window(self, action):
+        try:
+            return action()
+        except tk.TclError:
+            self.visual = None
+            self.report["progress_ui"] = "report_only"
+            self.report["progress_error"] = "TclError"
+            publish(self.installation, self.request, self.report)
+            return None
+
+    def prepare_window(self):
+        from kiosk.updates.progress import Progress
+
+        self.visual = self.use_window(lambda: Progress(self.cancel_path))
+        if self.visual is not None:
+            self.use_window(lambda: self.visual.update(self.report))
+        self.report["progress_ui"] = "window" if self.visual is not None else "report_only"
 
     def cancelled(self):
         if self.visual is not None:
-            self.visual.pump()
+            self.use_window(self.visual.pump)
         if not self.commit_started and self.cancel_path.exists():
             raise Cancelled("cancelled_by_operator")
 
-    def read_plan(self):
-        raw = self.control.readline(65537)
-        require(0 < len(raw) <= 65536, "invalid_update_request")
-        plan = decode(raw)
+    def read_plan(self, direct=None):
+        if direct is None:
+            raw = self.control.readline(65537)
+            require(0 < len(raw) <= 65536, "invalid_update_request")
+            plan = decode(raw)
+        else:
+            plan = direct
         self.active = self.installation.active()
         self.report.update(active=self.active["version"], source=self.active["version"], source_build=self.active["build"])
-        require(os.environ.get(SLOT_ENV) == self.active["slot"], "inactive_runtime")
+        require(direct is not None or os.environ.get(SLOT_ENV) == self.active["slot"], "inactive_runtime")
         administrator(self.installation.data(self.active["slot"]), plan["username"], plan.pop("password"))
         return plan
 
-    def before_stop(self, plan):
+    def before_stop(self, plan, repair=False):
         installation = self.installation
         source = self.active["slot"]
         data = installation.data(source)
         program = installation.program(source)
         verify = self.cancelled
         with open_package(Path(plan["package"]), trust_keys(installation)) as package:
-            compatible(package.manifest, self.active)
+            same_release = all(package.manifest[key] == self.active[key] for key in ("version", "build", "schema"))
+            self.same_release_repair = repair and same_release
+            if not self.same_release_repair:
+                compatible(package.manifest, self.active)
             self.target = release_info(package.manifest, uuid.uuid4().hex)
             self.report.update(target=self.target["version"], target_build=self.target["build"])
             external = Path(plan["external"]) if plan.get("external") else None
-            project_paths(installation, self.active, package.manifest["files"], external)
+            project_paths(installation, self.active, package.manifest["files"], external,
+                          use_candidate_program=self.same_release_repair)
             validate_schema(data, self.active["schema"])
-            ensure_space(installation.state, package.bytes + roomy_copy_bytes(data, program))
+            needed = (data_size(data) * 3 + package.bytes + 64 * 1024**2
+                      if self.same_release_repair else roomy_copy_bytes(data, program))
+            ensure_space(installation.state, package.bytes + needed)
             self.show("checking", phase="verify_payload")
             slot = installation.slot(self.target["slot"])
             slot.mkdir()
@@ -196,8 +226,12 @@ class Update:
                 path = slot / name
                 path.write_bytes(value)
                 sync_file(path)
-            project_paths(installation, self.active, package.manifest["files"], external)
+            project_paths(installation, self.active, package.manifest["files"], external,
+                          use_candidate_program=self.same_release_repair)
         verify()
+        if not repair:
+            self.prepare_window()
+            require(self.visual is not None or not plan.get("external"), "update_progress_unavailable")
         write(installation.intent, {"id": self.request, "previous": source, "target": self.target["slot"],
                                     "running": bool(plan["running"])})
         prepare_admin = bool(plan.get("running") and plan.get("maintenance"))
@@ -218,14 +252,12 @@ class Update:
         self.cancelled()
 
     def prepare_data(self, plan):
-        from kiosk.updates.progress import Progress
-
         installation = self.installation
-        self.visual = Progress(self.cancel_path)
         self.show("processing", phase="recovery_point")
         data = installation.data(self.active["slot"])
         close_profiles(data)
-        point = recovery_point(installation, self.active, self.request, self.cancelled)
+        point = recovery_point(installation, self.active, self.request, self.cancelled,
+                               trusted_slot=self.target["slot"] if self.same_release_repair else None)
         self.report["recovery"] = self.request
         if plan.get("external"):
             self.show("processing", phase="external_copy")
@@ -242,7 +274,9 @@ class Update:
                 except (OSError, ValueError, UpdateError) as error:
                     self.report["external_copy"] = "failed"
                     self.show("processing", phase="external_copy", external_reason=reason(error))
-                    parent = self.visual.copy_failed(parent, reason(error))
+                    require(self.visual is not None, "update_progress_unavailable")
+                    parent = self.use_window(lambda: self.visual.copy_failed(parent, reason(error)))
+                    require(self.visual is not None, "update_progress_unavailable")
             if parent is None:
                 self.report["external_copy"] = "skipped_after_error"
         else:
@@ -257,22 +291,33 @@ class Update:
         inspect_media(destination)
         self.show("processing", phase="validate")
         probe(installation, self.target, self.cancelled)
+        probe_launcher(installation, self.target, self.cancelled)
         compare_data(source, destination)
         if plan["running"]:
             configured_listener(destination)
         self.cancelled()
 
-    def run(self):
+    def run(self, direct=None):
         installation = self.installation
+        from contextlib import nullcontext
+
         try:
-            with file_lock(installation.gate):
+            with file_lock(installation.gate), (file_lock(installation.lease) if direct is not None else nullcontext()):
                 self.show("checking")
                 try:
+                    if direct is not None and installation.intent.exists():
+                        from kiosk.updates.bootstrap import recover
+
+                        recover(installation, installation.active())
+                        installation.intent.unlink()
                     require(not installation.intent.exists(), "recovery_required")
-                    plan = self.read_plan()
-                    self.before_stop(plan)
-                    self.wait_for_launcher()
-                    with file_lock(installation.lease, timeout=25):
+                    plan = self.read_plan(direct)
+                    self.before_stop(plan, repair=direct is not None)
+                    if direct is None:
+                        self.wait_for_launcher()
+                    else:
+                        self.left = True
+                    with (file_lock(installation.lease, timeout=25) if direct is None else nullcontext()):
                         self.prepare_data(plan)
                         self.commit_started = True
                         self.show("processing", phase="activate")
@@ -293,10 +338,27 @@ class Update:
                     retained=False)
         finally:
             if self.visual is not None:
-                self.visual.close()
+                try:
+                    self.visual.close()
+                except tk.TclError:
+                    pass
         if self.left:
             open_previous_mode(installation)
         return 0 if self.report.get("state") == "installed" else 1
+
+
+def repair_installation(installation, package):
+    import getpass
+
+    require(sys.stdin.isatty(), "interactive_terminal_required")
+    require(installation.active_path.is_file(), "managed_installation_required")
+    plan = {"username": input("Kiosk administrator username: ").strip(),
+            "password": getpass.getpass("Kiosk administrator password: "),
+            "package": str(package), "running": False}
+    update = Update(installation, uuid.uuid4().hex, None)
+    result = update.run(plan)
+    print(f"{update.report['state']}: {update.report.get('reason') or update.report.get('active', '')}")
+    return result
 
 
 def transfer_autostart(source, target):

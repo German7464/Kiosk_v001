@@ -47,8 +47,8 @@
                         <button class="secondary" type="button" data-stage-add>{{ t("editor.add_photo") }}</button>
                         <span data-stage-status role="status" hidden></span>
                     </div>
-                    <input type="file" accept="image/*" data-photo-picker hidden>
-                    <input type="file" accept="image/*" data-photo-replacement hidden>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" data-photo-picker hidden>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" data-photo-replacement hidden>
                     <section class="story-timeline" data-timeline hidden aria-label="{{ t('editor.timeline') }}">
                         <div class="timeline-transport">
                             <button type="button" class="secondary" data-play-start aria-label="{{ t('editor.play_start') }}" title="{{ t('editor.play_start') }}">↶</button>

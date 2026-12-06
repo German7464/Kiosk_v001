@@ -274,6 +274,8 @@
     "diagnostics.previous": "Zurück",
     "diagnostics.next": "Weiter",
     "diagnostics.displays": "Bildschirme und letzte Meldung",
+    "diagnostics.display_self_report": "Meldungen stammen von den Bildschirmen. Prüfen Sie die Wiedergabe am Gerät.",
+    "diagnostics.display_stale": "Keine aktuellen Meldungen",
     "diagnostics.download_report": "Bericht herunterladen",
     "editor.active_help": "Die veröffentlichte Version bleibt bis zur Veröffentlichung sichtbar.",
     "editor.javascript": "Aktivieren Sie JavaScript zum Bearbeiten und für die Vorschau.",

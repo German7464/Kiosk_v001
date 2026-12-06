@@ -1,5 +1,15 @@
 # Стенд для проверки Kiosk_LightVersionV1
 
+## Pilot acceptance on owner devices
+
+The owner runs these checks on the closed trusted Wi-Fi with the release identified in the [pilot operator guide](PILOT_OPERATOR.md).
+
+- Xiaomi and Fully Kiosk. Record model, OS, WebView and Fully version. Set the actual launcher LAN URL ending in `/tv` as Start URL. Run three story cycles with audible MP3, recover an unchanged photo after a temporary failure, reconnect to Wi-Fi, restart the device and verify volume and fullscreen controls.
+- Samsung. Sign in at `/admin/login` over the same Wi-Fi. Test portrait, landscape, the on-screen keyboard, JPG and MP3 upload, protected preview and draft recovery after a tab reconnect.
+- Windows and network. Check that the selected IP in the launcher matches the Wi-Fi interface and only approved devices reach the configured port. Verify public display access, the credential prompt for administration, link changes after DHCP renewal and Windows sign-in autostart if enabled.
+
+Physical device and separate-device LAN acceptance are pending owner verification. Chrome touch emulation is recorded separately.
+
 Ноутбук — рабочая машина Codex. С него запускаются проверки, SSH и `adb` из установленного Android SDK. PC4 и PC5 — постоянные тестовые ВМ. Для прогона можно запустить сервер на PC4, а Chrome открыть на PC5. Также можно запустить сервер на ноутбуке и проверить браузеры на PC5 и Samsung. На Samsung отладка по USB уже включена, для показа используется Chrome.
 
 ## Managed local Chrome

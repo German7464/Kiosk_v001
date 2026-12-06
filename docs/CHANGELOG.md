@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+
+## 1.0.0-light.11 | First pilot candidate
+
+- Retry failed active photos in the feed and TV without restarting the current presentation. Withdraw public photos and MP3 when their last published reference disappears.
+- Drain admitted writes during normal Stop, make force stop explicit, and confirm the technical CLI is serving its own Kiosk before opening a display.
+- Revoke web sessions on the server, bound password and telemetry work, scope image decoding and expose stale screen reports.
+- Validate the candidate launcher before activation, provide stable-entry repair and let operators review local recovery space.
+- Keep SQLite schema 1 and target managed 1.0.0-light.9 with schema 1. Read the pilot acceptance record before passing the artifacts to an operator.
 - Separate username and password changes in Account. Open each form on demand, validate it independently and keep post creation in Posts.
 - Place System settings above Appearance. Use the same responsive kiosk home layout in the Home sample and remove incidental vertical overflow in short landscape viewports.
 - Offer sign-out or session retention before opening a display from the admin menu. The feed sign-in dialog always verifies credentials when submitted.

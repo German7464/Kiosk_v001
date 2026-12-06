@@ -25,6 +25,7 @@ From the workspace root with the [local environment](../README.md#environment), 
 node tests/test_kiosk_request_security.js
 node tests/test_tv_updates.js
 node tests/test_story_player.js
+node tests/test_display_diagnostics.js
 ```
 
 For a focused run, give unittest qualified test names. In a Git checkout, apply `git diff --check` to the files in scope.
@@ -105,7 +106,9 @@ Run `python -m tools.browser_checks --scenario admin` and repeat with `--mobile`
 4. Add a second card for slideshow work. Check one transition, then hide a card and verify the corresponding display change.
 5. Check the targeted error or empty state and record the result with the viewport and browser used.
 
-Report what each check established. Flask route results describe HTTP and application state, script tests cover browser logic in fixtures, and a real browser run establishes visible behavior. For documentation-only changes verify links, routes, symbols and runnable commands. [Task map](README.md#task-map)
+Report what each check established. Keep source/Flask, identified packaged Windows, desktop/mobile Chrome emulation and owner physical-device results separate. Record the runtime build ID, archive and package SHA-256, source release and schema in the release acceptance matrix. For documentation-only changes verify links, routes, symbols and commands. [Task map](README.md#task-map)
+
+For unchanged-photo recovery, interrupt the active image request in an isolated browser, restore it at the same URL and verify it becomes visible on both `/kiosk/feed` and `/tv` without changing the content version, document, active card or soundtrack. Keep a photo unavailable long enough to observe backoff. Repeat for a pinned card, two publications and a story. Check the operator upload-limit message in Chrome and run the separate Windows HTTP 413 check.
 
 ### Publication editor and preview
 

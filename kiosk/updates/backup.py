@@ -1,10 +1,11 @@
+import shutil
 import uuid
 
 from kiosk.updates.data import compare_data, copy_data, copy_file, program_files, snapshot_program
 from kiosk.updates.package import ensure_space, trust_keys, validate_manifest
 from kiosk.updates.platform import private_directory
 from kiosk.updates.signature import verify
-from kiosk.updates.storage import CLI, ENTRY, decode, digest, files, load, require, write
+from kiosk.updates.storage import CLI, ENTRY, HEX, UpdateError, decode, digest, files, load, require, safe_node, valid_id, write
 
 
 PROOF = ("release-manifest.json", "release-manifest.sig")
@@ -15,15 +16,16 @@ def entries(root):
             if path != root / "receipt.json"}
 
 
-def recovery_point(installation, active, identifier, cancelled):
+def recovery_point(installation, active, identifier, cancelled, *, trusted_slot=None):
     point = installation.state / "recovery" / identifier
     point.mkdir()
     slot = active["slot"]
     copy_data(installation.data(slot), point / "data", cancelled)
     compare_data(installation.data(slot), point / "data")
-    snapshot_program(installation.program(slot), point / "program", cancelled)
+    program_slot = trusted_slot or slot
+    snapshot_program(installation.program(program_slot), point / "program", cancelled)
     for name in PROOF:
-        path = installation.slot(slot) / name
+        path = installation.slot(program_slot) / name
         if path.exists():
             copy_file(path, point / name, cancelled)
     entry = point / "entry"
@@ -104,3 +106,43 @@ def restore_copy(installation, point):
     inspect_media(target / "data")
     validate_schema(target / "data", known["schema"])
     return {**known, "slot": identifier}
+
+
+def stored_copies(installation):
+    active = installation.active()["slot"]
+    slots, recovery = (installation.state / name for name in ("slots", "recovery"))
+    points = []
+    for folder in (slots, recovery):
+        safe_node(folder)
+        for path in folder.iterdir():
+            if not valid_id(path.name, HEX) or not path.is_dir():
+                continue
+            info = safe_node(path)
+            kind = "active" if folder == slots and path.name == active else folder.name
+            size = sum(file.stat().st_size for file in files(path))
+            points.append((path, kind, size, info.st_mtime_ns))
+    return points
+
+
+def review_storage(installation, *, cleanup=False):
+    from kiosk.updates.platform import file_lock
+
+    with file_lock(installation.gate):
+        require(not installation.intent.exists(), "recovery_required")
+        copies = stored_copies(installation)
+        retained = None
+        recovery = sorted((entry for entry in copies if entry[1] == "recovery"), key=lambda entry: entry[3], reverse=True)
+        for path, _kind, _size, _time in recovery:
+            try:
+                verify_point(path, installation)
+            except (OSError, ValueError, UpdateError):
+                continue
+            retained = path
+            break
+        if cleanup:
+            require(retained is not None, "no_verified_recovery_point")
+            for path, kind, _size, _time in copies:
+                if kind != "active" and path != retained:
+                    shutil.rmtree(path)
+            copies = stored_copies(installation)
+    return [(path.name, kind if path != retained else "retained", size) for path, kind, size, _time in copies]

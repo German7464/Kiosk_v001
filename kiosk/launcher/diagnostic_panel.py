@@ -175,10 +175,12 @@ class DiagnosticPanel(ttk.Frame):
             return
         lines = [
             f'{item["screen"]} · {item["device"]}\nПоследнее сообщение UTC: {item["seen"]}\n'
+            + ("Давно нет сообщений. " if item["stale"] else "")
             + item.get("context", "Текущий пост неизвестен")
             for item in self.data["devices"]
         ]
-        self.open_text("Экраны", "\n\n".join(lines) or "Экраны ещё не отправили сведения.")
+        note = "Сведения сообщают сами экраны. Работоспособность проверяется на устройстве."
+        self.open_text("Экраны", f"{note}\n\n" + ("\n\n".join(lines) or "Экраны ещё не отправили сведения."))
 
     def open_text(self, title, content, report_id=None):
         popup = tk.Toplevel(self)

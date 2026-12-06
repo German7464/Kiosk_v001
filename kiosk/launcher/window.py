@@ -6,7 +6,7 @@ import tkinter as tk
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 from kiosk.config import Config
 from kiosk.core.appearance import load_local_palette
@@ -38,20 +38,22 @@ LOCAL = "Этот компьютер"
 
 
 class Launcher:
-    def __init__(self, root, identity):
+    def __init__(self, root, identity, *, probe=False):
         self.root = root
         self.identity = identity
         self.settings_file = SettingsFile(Config.INSTANCE_DIR / "launcher.json")
         self.notices = queue.Queue()
-        self.journal = DiagnosticJournal(
+        self.journal = None if probe else DiagnosticJournal(
             Config.INSTANCE_DIR / "logs", "launcher", lambda: self.notices.put(("journal_unavailable",))
         )
-        self.journal.record("launcher_started")
+        if self.journal is not None:
+            self.journal.record("launcher_started")
         self.server = ServerProcess(self.notices, self.journal)
         self.browser = KioskBrowser()
         self.bind = None
         self.target = None
         self.worker_active = False
+        self.stop_timed_out = False
         self.closed = False
         self.quit_pending = False
         self.exit_dialog = None
@@ -72,10 +74,11 @@ class Launcher:
         initial_error = ""
         try:
             self.settings = self.settings_file.load()
-            if not self.settings_file.path.exists():
+            if not probe and not self.settings_file.path.exists():
                 self.settings_file.save(self.settings)
         except (OSError, ValueError, TypeError) as error:
-            self.journal.record("settings_read_failed", error_reason(error), error_code(error), error=error)
+            if self.journal is not None:
+                self.journal.record("settings_read_failed", error_reason(error), error_code(error), error=error)
             self.settings = replace(self.settings_file.defaults(), host="127.0.0.1", auto_kiosk=False)
             self.settings_recovery = True
             initial_error = "Сервер остановлен. Проверьте и сохраните настройки, затем запустите сервер."
@@ -89,6 +92,9 @@ class Launcher:
         self.icon = tk.PhotoImage(file=str(icon_path))
         root.iconphoto(True, self.icon)
         self.build()
+        if probe:
+            self.tabs.unbind("<<NotebookTabChanged>>")
+            return
         try:
             self.tray = Tray(identity, lambda: self.post_action(self.show), lambda: self.post_action(self.request_exit))
         except OSError:
@@ -129,8 +135,11 @@ class Launcher:
         self.status_widget.grid(row=0, column=0, sticky="w")
         self.start_button = ttk.Button(summary, text="Запустить сервер", command=self.start_server)
         self.start_button.grid(row=0, column=1, padx=(8, 0))
-        self.stop_button = ttk.Button(summary, text="Остановить сервер", command=self.stop_server)
-        self.stop_button.grid(row=0, column=2, padx=(8, 0))
+        stop_actions = ttk.Frame(summary)
+        stop_actions.grid(row=0, column=2, padx=(8, 0))
+        self.stop_button = ttk.Button(stop_actions, text="Остановить сервер", command=self.stop_server)
+        self.stop_button.pack(side="left")
+        self.force_button = ttk.Button(stop_actions, text="Принудительно…", command=self.force_server_stop)
         ttk.Label(summary, textvariable=self.connection, style="Muted.TLabel").grid(row=1, column=0, columnspan=3, sticky="w")
 
         kiosk = ttk.Frame(self.dashboard)
@@ -215,6 +224,10 @@ class Launcher:
         self.update_status()
         self.start_button.state(["disabled" if self.worker_active or self.settings_recovery else "!disabled"])
         self.stop_button.state(["!disabled" if self.worker_active and state != "stopping" else "disabled"])
+        if self.worker_active and (state == "stopping" or self.stop_timed_out) and not self.update_in_progress():
+            self.force_button.pack(side="left", padx=(6, 0))
+        else:
+            self.force_button.pack_forget()
         address = self.bind or self.target or (self.settings.host, self.settings.port)
         caption = "Привязка" if self.bind else "Настроено"
         self.connection.set(f"{caption}  {address[0]}:{address[1]}")
@@ -259,6 +272,7 @@ class Launcher:
         if self.worker_active or self.quit_pending or self.settings_recovery or self.update_in_progress():
             return
         self.clear_problem()
+        self.stop_timed_out = False
         self.bind = None
         self.lan_hosts = []
         self.target = (self.settings.host, self.settings.port)
@@ -268,8 +282,19 @@ class Launcher:
 
     def stop_server(self, drain=False):
         if self.worker_active:
+            self.stop_timed_out = False
             self.cancel_countdown()
             self.server.stop(drain=drain)
+            self.update_state("stopping")
+            if not drain:
+                self.show_problem("Завершаем принятые сохранения. Новые записи временно приостановлены.")
+
+    def force_server_stop(self):
+        if self.worker_active and not self.update_in_progress() and messagebox.askyesno(
+            "Принудительная остановка", "Незавершённое сохранение может быть прервано. Остановить сервер?",
+            parent=self.root,
+        ):
+            self.server.force_stop()
             self.update_state("stopping")
 
     def server_notice(self, event, *values):
@@ -289,6 +314,14 @@ class Launcher:
             if self.state == "running" and self.bind == ("0.0.0.0", values[0]):
                 self.lan_hosts = values[1]
                 self.update_groups()
+        elif event == "stop_timeout":
+            self.quit_pending = False
+            self.stop_timed_out = True
+            self.update_state("running" if self.bind else "starting")
+            self.show_problem(values[0])
+            if self.update_in_progress():
+                self.updates.stopped_once = False
+                self.updates.refuse_stop("accepted_write_timeout")
         elif event == "stop_error":
             self.quit_pending = False
             self.update_state("error")
@@ -297,6 +330,7 @@ class Launcher:
             self.show()
         elif event in ("stopped", "server_error"):
             self.worker_active = False
+            self.stop_timed_out = False
             self.bind = None
             self.cancel_countdown()
             if self.quit_pending:
@@ -304,6 +338,7 @@ class Launcher:
                 return
             if event == "stopped":
                 self.target = None
+                self.clear_problem()
             self.update_state("stopped" if event == "stopped" else "error")
             if event == "server_error":
                 if os.environ.get(RESUME_ENV):
@@ -556,3 +591,16 @@ def launch():
         return 0
     finally:
         close_handle(mutex)
+
+
+def probe_window():
+    root = tk.Tk()
+    try:
+        root.withdraw()
+        instance = Launcher(root, installation_id(Path(Config.INSTALL_DIR)), probe=True)
+        instance.update_state("stopped")
+        root.update_idletasks()
+        root.update()
+        return 0
+    finally:
+        root.destroy()

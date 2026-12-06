@@ -1,13 +1,12 @@
+import hmac
+import http.client
 import os
+import queue
 import secrets
 import shutil
 import socket
 import subprocess
-import threading
-import time
 import sys
-import urllib.error
-import urllib.request
 import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,6 +17,7 @@ from kiosk.app import create_app
 from kiosk.config import Config
 from kiosk.core.credentials import admin_password_command
 from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
+from kiosk.core.security import LOCAL_CHALLENGE, LOCAL_PROOF, load_session_key, local_server_proof
 
 
 def kiosk_url(host, port):
@@ -49,10 +49,6 @@ def active_urls(host, port):
     ]
 
 
-def local_api_version_url(port):
-    return f"http://127.0.0.1:{port}/api/version"
-
-
 def display_url(port, path, host="127.0.0.1"):
     display_host = "127.0.0.1" if host in {"0.0.0.0", ""} else host
     return f"http://{display_host}:{port}{path}"
@@ -63,25 +59,26 @@ def launch_host(host):
 
 
 def clientkiosk_search_directories(base_dir=None):
-    directories = []
-    for directory in (base_dir or runtime_base_directory(), Path.cwd()):
-        resolved = Path(directory).resolve()
-        if resolved not in directories:
-            directories.append(resolved)
-
-    return directories
+    return [Path(base_dir or runtime_base_directory()).resolve()]
 
 
 def find_clientkiosk_executable(base_dir=None):
     for directory in clientkiosk_search_directories(base_dir):
         candidate = directory / "ClientKiosk.exe"
-        if candidate.is_file():
+        if candidate.is_file() and candidate.resolve() == candidate:
             return candidate
 
     return None
 
 
 def detected_lan_addresses():
+    if os.name == "nt":
+        from kiosk.launcher.windows import local_ipv4_addresses
+
+        try:
+            return local_ipv4_addresses()
+        except OSError:
+            return []
     addresses = []
 
     try:
@@ -140,57 +137,41 @@ def lan_urls(host, port):
     return connection_urls(host, port)
 
 
-def local_server_is_ready(port, opener=None, timeout=0.5):
-    probe = opener or urllib.request.urlopen
-
-    try:
-        response = probe(local_api_version_url(port), timeout=timeout)
-    except (urllib.error.URLError, OSError, TimeoutError, ValueError):
+def local_server_is_ready(host, port):
+    if not (Config.INSTANCE_DIR / "session.key").is_file():
         return False
-
-    status = getattr(response, "status", None)
-    if status is None and hasattr(response, "getcode"):
-        status = response.getcode()
-
-    return status == 200
-
-
-def wait_for_local_server(port, timeout=10.0, interval=0.25, opener=None):
-    deadline = time.monotonic() + timeout
-
-    while time.monotonic() < deadline:
-        if local_server_is_ready(port, opener=opener):
-            return True
-
-        time.sleep(interval)
-
-    return False
+    challenge = secrets.token_hex(24)
+    key = load_session_key(Config.INSTANCE_DIR)
+    expected = local_server_proof(key, port, challenge)
+    connection = http.client.HTTPConnection(launch_host(host), port, timeout=0.7)
+    try:
+        connection.request("GET", "/api/version", headers={LOCAL_CHALLENGE: challenge})
+        response = connection.getresponse()
+        proof = response.getheader(LOCAL_PROOF, "")
+        return response.status == 200 and proof.isascii() and hmac.compare_digest(proof, expected)
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+    finally:
+        connection.close()
 
 
 def browser_candidates():
-    candidates = [
-        shutil.which("msedge"),
-        shutil.which("chrome"),
-        shutil.which("google-chrome"),
-        shutil.which("msedge.exe"),
-        shutil.which("chrome.exe"),
-    ]
-
+    if os.name != "nt":
+        return [path for browser in ("msedge", "chrome", "google-chrome") if (path := shutil.which(browser))]
     program_files = os.environ.get("PROGRAMFILES", "")
     program_files_x86 = os.environ.get("PROGRAMFILES(X86)", "")
     local_appdata = os.environ.get("LOCALAPPDATA", "")
 
-    candidates.extend(
-        [
+    candidates = [
             Path(program_files) / "Microsoft/Edge/Application/msedge.exe" if program_files else None,
             Path(program_files_x86) / "Microsoft/Edge/Application/msedge.exe" if program_files_x86 else None,
             Path(program_files) / "Google/Chrome/Application/chrome.exe" if program_files else None,
             Path(program_files_x86) / "Google/Chrome/Application/chrome.exe" if program_files_x86 else None,
             Path(local_appdata) / "Google/Chrome/Application/chrome.exe" if local_appdata else None,
-        ]
-    )
+    ]
 
-    return [str(candidate) for candidate in candidates if candidate]
+    return [str(candidate) for candidate in candidates
+            if candidate and candidate.is_absolute() and candidate.is_file() and candidate.resolve() == candidate]
 
 
 def launch_browser(url, kiosk_mode=False):
@@ -231,8 +212,8 @@ def launch_browser(url, kiosk_mode=False):
 def server_information_lines(host, port):
     lines = [
         f"Bound server: http://{host}:{port}",
-        "Local URLs (127.0.0.1):",
-        *active_urls("127.0.0.1", port),
+        f"Local URLs ({launch_host(host)}):",
+        *active_urls(launch_host(host), port),
         "Manual stop: Ctrl+C",
     ]
 
@@ -379,38 +360,48 @@ def run_waitress(host=None, port=None):
 
 
 def run_waitress_with_launcher(host=None, port=None, path="/kiosk", auto_launch=True):
-    if local_server_is_ready(port):
-        print(f"Existing local server detected at {local_api_version_url(port)}", flush=True)
-        for line in server_information_lines(host, port):
+    from kiosk.launcher.service import ServerProcess
+    from kiosk.launcher.settings import Settings
+
+    def announce(bound_host, bound_port):
+        for line in (*server_information_lines(bound_host, bound_port),
+                     *startup_launch_lines(bound_host, bound_port, path=path, auto_launch=auto_launch)):
             print(line, flush=True)
-        for line in startup_launch_lines(host, port, path=path, auto_launch=auto_launch):
-            print(line, flush=True)
-        return
 
-    overrides = {}
+    try:
+        settings = Settings(host=host or Config.SERVER_HOST, port=port if port is not None else Config.SERVER_PORT)
+        if local_server_is_ready(settings.host, settings.port):
+            print("This Kiosk installation is already serving.", flush=True)
+            announce(settings.host, settings.port)
+            return 0
+    except (ValueError, RuntimeError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
 
-    if host is not None:
-        overrides["SERVER_HOST"] = host
-
-    if port is not None:
-        overrides["SERVER_PORT"] = port
-
-    with serving_application(overrides) as (app, journal, operation):
-        host = app.config["SERVER_HOST"]
-        port = app.config["SERVER_PORT"]
-
-        print(startup_message(app), flush=True)
-
-        server_thread = threading.Thread(
-            target=serve_with_diagnostics, args=(app, journal, operation), daemon=True,
-        )
-        server_thread.start()
-
-        if wait_for_local_server(port) and server_thread.is_alive():
-            journal.record("server_ready", operation=operation)
-        else:
-            print(f"Server startup is taking longer than expected. Opening {display_url(port, path, launch_host(host))}.", flush=True)
-
-        for line in startup_launch_lines(host, port, path=path, auto_launch=auto_launch, base_dir=app.config["BASE_DIR"]):
-            print(line, flush=True)
-        server_thread.join()
+    notices = queue.Queue()
+    server = ServerProcess(notices)
+    server.start(settings)
+    try:
+        while True:
+            event, *values = notices.get()
+            if event == "running":
+                announce(*values)
+            elif event == "server_error":
+                print(values[0], file=sys.stderr)
+                return 1
+            elif event == "stopped":
+                return 0
+    except KeyboardInterrupt:
+        server.stop()
+        try:
+            while server.thread.is_alive():
+                try:
+                    event, *values = notices.get(timeout=0.25)
+                except queue.Empty:
+                    continue
+                if event == "stop_timeout":
+                    print(f"{values[0]} Press Ctrl+C again to force Stop.", file=sys.stderr, flush=True)
+        except KeyboardInterrupt:
+            server.force_stop()
+            server.thread.join(8)
+        return 0

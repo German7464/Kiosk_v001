@@ -197,12 +197,17 @@ class UploadLimitTests(unittest.TestCase):
             for invalid in (0, -1, None, True):
                 with self.assertRaisesRegex(ValueError, name):
                     create_app({**self.config, name: invalid})
-        with patch('kiosk.server.create_app', return_value=self.app), patch('kiosk.server.serve') as serve, patch('kiosk.server.local_server_is_ready', return_value=False), patch('kiosk.server.wait_for_local_server', return_value=True):
+        with patch('kiosk.server.Config.INSTANCE_DIR', self.config['INSTANCE_DIR']), patch('kiosk.server.create_app', return_value=self.app), patch('kiosk.server.serve') as serve:
             run_waitress(host='127.0.0.1', port=5000)
             self.assertEqual(serve.call_args.kwargs['max_request_body_size'], 20*1024*1024)
-            run_waitress_with_launcher(host='127.0.0.1', port=5000, auto_launch=False)
-            self.assertEqual(serve.call_count, 2)
-            self.assertEqual(serve.call_args.kwargs['max_request_body_size'], 20*1024*1024)
+        with patch('kiosk.server.local_server_is_ready', return_value=False), patch('kiosk.launcher.service.ServerProcess') as worker:
+            def refuse(notices):
+                worker.return_value.start.side_effect = lambda _: notices.put(("server_error", "Port unavailable"))
+                return worker.return_value
+            worker.side_effect = refuse
+            with patch('kiosk.server.startup_launch_lines') as launch:
+                self.assertEqual(run_waitress_with_launcher(host='127.0.0.1', port=5000), 1)
+                launch.assert_not_called()
 
     def test_waitress_http_body_rejection(self):
         server = create_server(self.app, host='127.0.0.1', port=0, max_request_body_size=256, asyncore_loop_timeout=0.1)

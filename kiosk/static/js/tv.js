@@ -167,7 +167,7 @@ function startTvMedia(event, playlist, playback) {
     tvCover = createPhotoFrame(tvImage, labels.imageArea, {
         fill: true, onError: () => tvDiagnostics.failure("image_failed"),
     });
-    tvCover.show({ url: event.image_tv || event.image_kiosk, thumbnail: event.image_thumb });
+    tvCover.show({ url: event.image_tv || event.image_kiosk, thumbnail: event.image_thumb }, null, { retry: true });
     slideTimer = window.setTimeout(finishMedia, baseSlideDuration || 10000);
 }
 

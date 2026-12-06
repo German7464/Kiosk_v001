@@ -57,7 +57,7 @@ def check_target(root, relative, legacy, database=False):
                 and all(windows_length(parent) < 248 for parent in path.parents), "windows_path_limit")
 
 
-def project_paths(installation, active, payload, external=None):
+def project_paths(installation, active, payload, external=None, *, use_candidate_program=False):
     from kiosk.updates.data import DATABASES, program_files
 
     legacy = legacy_paths()
@@ -85,13 +85,15 @@ def project_paths(installation, active, payload, external=None):
                 if any(name.startswith(database + "-") for database in DATABASES):
                     continue
                 data_paths.append((name, path))
-        program_paths = [(path.relative_to(program).as_posix(), path) for path in program_files(program)]
+        program_paths = list(payload) if use_candidate_program else [
+            path.relative_to(program).as_posix() for path in program_files(program)
+        ]
         for name, path in data_paths:
             check_target(candidate / "data", name, legacy, name in DATABASES)
             check_target(recovery / "data", name, legacy, name in DATABASES)
             if not name.startswith("instance/browser/"):
                 check_read_access(path)
-        for name, _ in program_paths:
+        for name in program_paths:
             check_target(recovery / "program", name, legacy)
         with TemporaryFile(dir=installation.state):
             pass
@@ -108,7 +110,7 @@ def project_paths(installation, active, payload, external=None):
                     "external_copy_inside_installation")
             for name, _ in data_paths:
                 check_target(destination / "data", name, legacy, name in DATABASES)
-            for name, _ in program_paths:
+            for name in program_paths:
                 check_target(destination / "program", name, legacy)
             check_target(destination / "entry", "update-trust.json", legacy)
             with TemporaryFile(dir=parent):

@@ -50,6 +50,13 @@ def initialize_database(app):
                 blocked_until INTEGER NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS admin_sessions (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                issued_at INTEGER NOT NULL,
+                seen_at INTEGER NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,

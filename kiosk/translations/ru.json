@@ -274,6 +274,8 @@
     "diagnostics.previous": "Предыдущая",
     "diagnostics.next": "Следующая",
     "diagnostics.displays": "Экраны и последнее сообщение",
+    "diagnostics.display_self_report": "Сведения сообщают сами экраны. Проверьте показ на устройстве.",
+    "diagnostics.display_stale": "Давно нет сообщений",
     "diagnostics.download_report": "Скачать отчёт",
     "editor.active_help": "Зрители видят текущую версию, пока вы не опубликуете изменения.",
     "editor.javascript": "Включите JavaScript для редактирования и предпросмотра.",

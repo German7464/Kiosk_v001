@@ -14,6 +14,7 @@ IMAGE_SIZES = {
     "tv": (1920, 1080),
     "thumb": (420, 260),
 }
+UPLOAD_IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
 
 
 class InvalidImage(BadRequest):
@@ -44,11 +45,11 @@ def copy_upload(uploaded_file, path):
 def save_uploaded_original(uploaded_file, path):
     copy_upload(uploaded_file, path)
     try:
-        with Image.open(path) as image:
+        with Image.open(path, formats=UPLOAD_IMAGE_FORMATS) as image:
             if image.width * image.height > current_app.config["MAX_IMAGE_PIXELS"]:
                 raise RequestEntityTooLarge()
             image.verify()
-        with Image.open(path) as image:
+        with Image.open(path, formats=UPLOAD_IMAGE_FORMATS) as image:
             image.load()
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
         raise RequestEntityTooLarge() from error

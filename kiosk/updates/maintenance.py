@@ -108,11 +108,15 @@ class Maintenance:
             except OSError:
                 continue
 
-    def stop_after_writes(self):
+    def stop_after_writes(self, timeout=None):
         with self.lock:
-            if self.phase is None:
+            owns_gate = self.phase is None
+            if owns_gate:
                 self.phase = "draining"
-            self.lock.wait_for(lambda: not self.active)
+            drained = self.lock.wait_for(lambda: not self.active, timeout=timeout)
+            if not drained and owns_gate:
+                self.phase = None
+            return drained
 
     def wrap(self, application):
         def guarded(environ, start_response):
@@ -131,9 +135,11 @@ class Maintenance:
                     body = json.dumps({"error": "maintenance", "operation": operation}).encode("ascii")
                     headers.append(("Content-Type", "application/json"))
                 else:
-                    body = ("<!doctype html><meta charset=utf-8>"
-                            "<p>Идёт обновление. Дождитесь его окончания и повторите сохранение."
-                            "<p>Update in progress. Wait for it to finish before saving again.").encode("utf-8")
+                    message = ("<p>Идёт обновление. Дождитесь его окончания и повторите сохранение."
+                               "<p>Update in progress. Wait for it to finish before saving again." if operation else
+                               "<p>Сервер завершает работу. Повторите сохранение, когда он будет доступен."
+                               "<p>The server is finishing its work. Try saving again when it is available.")
+                    body = ("<!doctype html><meta charset=utf-8>" + message).encode("utf-8")
                     headers.append(("Content-Type", "text/html; charset=utf-8"))
                 start_response("503 Service Unavailable", [*headers, ("Content-Length", str(len(body)))])
                 return [body]

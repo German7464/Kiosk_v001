@@ -3,7 +3,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
-from flask import current_app
+from flask import abort, current_app, send_file
 
 from kiosk.core.diagnostics import error_code, error_reason
 from kiosk.core.images import IMAGE_SIZES, discard_images
@@ -54,6 +54,42 @@ def media_path(value, config):
 
 def media_paths(values, config):
     return {path for value in values if (path := media_path(value, config)) is not None}
+
+
+def serve_referenced_media(database, filename, post_id=None):
+    value = f"/static/uploads/{filename}"
+    config = current_app.config
+    path = media_path(value, config)
+    if path is None or path.parent not in managed_folders(config)[2:]:
+        abort(404)
+
+    if post_id is None and path.parent.name == "icons":
+        reference = database.execute("SELECT 1 FROM settings WHERE key='site_icon' AND value=?", (value,)).fetchone()
+    else:
+        visibility = "e.status='active' AND (COALESCE(p.screens, 3) & 3) != 0" if post_id is None else "e.id=?"
+        reference = database.execute(
+            f"""
+            SELECT 1 FROM events AS e LEFT JOIN post_presentation AS p ON p.event_id=e.id
+            WHERE {visibility} AND (
+                ? IN (e.image_kiosk, e.image_tv, e.image_thumb)
+                OR EXISTS (SELECT 1 FROM event_story_slides AS s
+                           WHERE s.event_id=e.id AND ? IN (s.image_kiosk, s.image_tv, s.image_thumb))
+                OR EXISTS (SELECT 1 FROM event_story_audio AS a WHERE a.event_id=e.id AND a.audio_path=?)
+            ) LIMIT 1
+            """,
+            (value, value, value) if post_id is None else (post_id, value, value, value),
+        ).fetchone()
+    if reference is None or not path.is_file():
+        abort(404)
+    mimetype = {".mp3": "audio/mpeg", ".jpg": "image/jpeg", ".png": "image/png"}.get(path.suffix.lower())
+    if mimetype is None:
+        abort(404)
+    try:
+        response = send_file(path, mimetype=mimetype)
+    except FileNotFoundError:
+        abort(404)
+    response.headers["Cache-Control"] = "no-store" if post_id is None else "private, no-store"
+    return response
 
 
 def icon_media(database, config):

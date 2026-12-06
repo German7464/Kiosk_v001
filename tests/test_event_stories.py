@@ -152,6 +152,19 @@ class EventStoryTests(unittest.TestCase):
         self.assertEqual(self.event(), event)
         self.assertEqual(self.version(), version)
 
+    def test_hidden_story_withdraws_audio_and_frames_after_restart(self):
+        event = self.create_story()
+        media = [event["story_audio"], event["story_slides"][1]["image_tv"]]
+        self.assertEqual(self.client.post("/admin/posts/1/toggle").status_code, 302)
+        anonymous = create_app(self.config).test_client()
+        for url in media:
+            protected = url.replace("/static/uploads/", "/admin/posts/1/published-media/")
+            self.assertEqual(anonymous.get(url, headers={"Range": "bytes=0-8"}).status_code, 404)
+            self.assertEqual(anonymous.get(protected).status_code, 302)
+            self.assertEqual(self.client.get(protected, buffered=True).status_code, 200)
+        self.assertEqual(self.client.post("/admin/posts/1/toggle").status_code, 302)
+        self.assertEqual(anonymous.get(media[0], headers={"Range": "bytes=0-8"}, buffered=True).status_code, 206)
+
     def test_legacy_cover_and_stale_editor(self):
         self.assertEqual(self.client.post("/admin/posts/create", data={
             "title": "Legacy", "status": "active", "event_image": photo(),

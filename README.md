@@ -2,6 +2,8 @@
 
 Kiosk_v001 is a diploma project for a local client-server kiosk system that displays event cards on kiosks, Smart TV screens, preview screens, and an admin panel.
 
+For the first pilot, start with the [operator guide](docs/PILOT_OPERATOR.md). Obtain the approved `Kiosk-Light-1.0.0-light.11-Windows-x64.zip` and its SHA-256 from the owner. The signed `Kiosk-Light-1.0.0-light.11.kiosk-update` is for existing compatible managed installations.
+
 The [Windows launcher guide](docs/LAUNCHER.md) maps launcher scenarios to source and checks and covers packaging, settings, and local recovery.
 The [Kiosk Light v1 scenario map](docs/README.md) links event stories and display updates to their implementation and checks.
 
@@ -45,14 +47,13 @@ Do not analyze the whole repository for every task. Make the smallest useful cha
 
 ## Environment
 
-The pinned dependency baseline is Windows x64, CPython 3.14.5, and pip 26.1.1. `requirements.txt` pins all 16 runtime and build packages, including transitive dependencies; pip is a separate bootstrap tool. Other Python versions, operating systems, and architectures are not verified by this checkpoint.
+The managed release build baseline is Windows x64 and CPython 3.15.2. The earlier baseline used CPython 3.14.5. `requirements.txt` pins runtime and build dependencies. The Windows starter includes the interpreter.
 
-Create a new environment with an installed CPython 3.14.5 interpreter. Use a different environment directory if `.venv` already contains your working installation:
+Create a new environment with CPython 3.15.2. Use a different environment directory if `.venv` already contains your working installation.
 
 ```powershell
-py -3.14 -c "import sys; assert sys.version_info[:3] == (3, 14, 5), sys.version"
-py -3.14 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install pip==26.1.1
+py -3.15 -c "import sys; assert sys.version_info[:3] == (3, 15, 2), sys.version"
+py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m unittest discover -s tests
@@ -88,7 +89,7 @@ Waitress mode for local production-style testing:
 python serve.py
 ```
 
-By default, `python serve.py` and `Kiosk_v001_cli.exe` bind to `0.0.0.0`, start the server, and then try to launch `ClientKiosk.exe` from the same folder. If `ClientKiosk.exe` is missing or fails, the CLI falls back to opening a browser and keeps the server running.
+The GUI is the operating entry point. The technical CLI binds to `0.0.0.0` by default. Use `--host 127.0.0.1` for a loopback check. After this installation proves readiness, the CLI tries the co-located `ClientKiosk.exe` if present, then a browser in its Windows installation directory or the registered default. An occupied port without Kiosk proof returns a nonzero exit code.
 
 Disable automatic client and browser launching when you only want the server:
 

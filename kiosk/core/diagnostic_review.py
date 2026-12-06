@@ -210,10 +210,12 @@ def read_reports(directory, now):
             "recovered": recovered if parse_timestamp(recovered) and recovered >= record["time"] else None,
         })
     for device, screen, seen, raw_view in display_rows:
-        if not matches(IDENTIFIER, device) or screen not in VIEW_SCREENS or not parse_timestamp(seen):
+        received = parse_timestamp(seen)
+        if not matches(IDENTIFIER, device) or screen not in VIEW_SCREENS or received is None:
             issues.append("displays: invalid records omitted")
             continue
-        display = {"device": device, "screen": screen, "seen": seen}
+        age = (now - received).total_seconds()
+        display = {"device": device, "screen": screen, "seen": seen, "stale": not 0 <= age < 120}
         try:
             view = json.loads(raw_view) if raw_view and len(raw_view) <= 512 else None
             if valid_view(view) and screen == view["screen"]:

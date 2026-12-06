@@ -92,11 +92,13 @@
     {% endif %}
     <details class="diagnostic-displays">
         <summary>{{ t("diagnostics.displays") }} · {{ data.devices|length }}</summary>
+        <p>{{ t("diagnostics.display_self_report") }}</p>
         <ul>
             {% for display in data.devices %}
             <li>
                 <a href="{{ url_for('admin.diagnostics_home', section=section, device=display.device) }}">{{ display.screen }} · <code>{{ display.device }}</code></a>
                 <time>{{ display.seen }}</time>
+                {% if display.stale %}<span>{{ t("diagnostics.display_stale") }}</span>{% endif %}
                 {% if display.context %}<span>{{ display.context }}</span>{% endif %}
             </li>
             {% else %}<li>{{ t("diagnostics.empty") }}</li>{% endfor %}

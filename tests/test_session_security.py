@@ -98,6 +98,26 @@ class SessionSecurityTests(unittest.TestCase):
         with closing(sqlite3.connect(destination['DATABASE_PATH'])) as database:
             self.assertEqual(before, list(database.iterdump()))
 
+    def test_logout_revokes_copied_cookie_and_status_does_not_extend_idle_timeout(self):
+        app = create_app(self.config())
+        save_admin_password(app, "session-test-password", setup=True)
+        operator = browser_client(app)
+        other = browser_client(app)
+        login = {"username": "admin", "password": "session-test-password"}
+        with patch("kiosk.core.security.time", return_value=100000):
+            self.assertEqual(operator.post("/admin/login", data=login).status_code, 302)
+            other.set_cookie("session", operator.get_cookie("session").value)
+            self.assertEqual(operator.post("/admin/logout", data={"destination": "/tv"},
+                                           headers={"Accept": "application/json"}).status_code, 204)
+            self.assertEqual(other.get("/admin").status_code, 302)
+            self.assertEqual(operator.post("/admin/login", data=login).status_code, 302)
+        with patch("kiosk.core.security.time", return_value=101799):
+            self.assertEqual(operator.get("/admin/update/status").status_code, 200)
+        with patch("kiosk.core.security.time", return_value=101800):
+            expired = operator.get("/admin/update/status", headers={"Accept": "application/json"})
+            self.assertEqual(expired.status_code, 401)
+            self.assertEqual(operator.get("/admin").status_code, 302)
+
 
 if __name__ == '__main__':
     unittest.main()

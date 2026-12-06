@@ -7,6 +7,7 @@ import sys
 import warnings
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from functools import lru_cache
 
 from flask import current_app
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -68,11 +69,16 @@ def validate_password(password):
 
 
 def uses_default_credentials(user):
-    return user is not None and user["username"] == "admin" and check_password_hash(user["password_hash"], "admin")
+    return user is not None and user["username"] == "admin" and is_default_password_hash(user["password_hash"])
+
+
+@lru_cache(maxsize=32)
+def is_default_password_hash(password_hash):
+    return check_password_hash(password_hash, "admin")
 
 
 def admin_password_matches(user, password):
-    return bool(user is not None and 0 < len(password) <= 128 and not uses_default_credentials(user)
+    return bool(user is not None and 0 < len(password) <= 128 and (user["username"], password) != ("admin", "admin")
                 and check_password_hash(user["password_hash"], password))
 
 
@@ -125,6 +131,7 @@ def change_admin_credentials(database, user, username, current_password, new_pas
             (username, password_hash, updated_at, user["id"]),
         )
         remember_admin(database, user["id"], updated_at)
+        database.execute("DELETE FROM admin_sessions WHERE user_id = ?", (user["id"],))
 
 
 def change_local_admin(app, username, current_password, new_password, confirmation):
@@ -160,6 +167,7 @@ def save_admin_password(app, password, setup=False):
                 database.execute("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
                                  (password_hash, updated_at, user_id))
             remember_admin(database, user_id, updated_at)
+            database.execute("DELETE FROM admin_sessions WHERE user_id = ?", (user_id,))
     return username
 
 

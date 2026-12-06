@@ -45,6 +45,9 @@ REASONS = {
     "missing_referenced_media": "В исходных данных отсутствует связанное медиа. Проверьте копию по отчёту.",
     "candidate_http_failed": "Новая версия не прошла проверку экрана или медиа.",
     "candidate_start_failed": "Новая версия не запустилась в изолированном режиме.",
+    "candidate_launcher_failed": "Окно новой версии не прошло проверку. Старая установка сохранена.",
+    "candidate_launcher_timeout": "Окно новой версии не подтвердило готовность. Старая установка сохранена.",
+    "update_progress_unavailable": "Окно обновления недоступно. Повторите с локальной копией или выгрузите отчёт.",
     "interrupted": "Предыдущая операция прервалась. Лаунчер выбрал последнюю подтверждённую установку.",
     "cancelled_by_operator": "Операция отменена.",
     "PermissionError": "Проверьте доступ к папке установки и закройте программы, занявшие файлы.",
@@ -71,6 +74,8 @@ def describe(report):
         text += f" Внешняя копия проверена. Папка {report.get('external_folder', '')}."
     if report.get("external_copy") == "skipped_after_error":
         text += " Продолжено с проверенной локальной копией."
+    if report.get("progress_ui") == "report_only":
+        text += " Ход операции доступен в локальном отчёте обновления."
     return text
 
 
@@ -78,6 +83,13 @@ class Progress:
     def __init__(self, cancel_path):
         self.cancel_path = cancel_path
         self.root = tk.Tk()
+        try:
+            self.build()
+        except tk.TclError:
+            self.root.destroy()
+            raise
+
+    def build(self):
         self.root.title("Kiosk · Установка обновления")
         self.root.minsize(510, 210)
         self.root.protocol("WM_DELETE_WINDOW", self.cancel)

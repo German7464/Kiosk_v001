@@ -20,7 +20,7 @@
         {% for event in events %}
         <article class="admin-event-card">
             {% set image = event.image_thumb or event.image_kiosk or event.image_tv %}
-            {% if image %}<img class="workspace-post-thumb" src="{{ image }}" alt="" loading="lazy">{% endif %}
+            {% if image %}<img class="workspace-post-thumb" src="{{ published_media_url(event.id, image) }}" alt="" loading="lazy">{% endif %}
             <div class="admin-event-card-body">
                 <div class="admin-event-card-copy">
                     <p>{{ event.short_description or t("common.no_short_description") }}</p>

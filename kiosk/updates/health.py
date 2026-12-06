@@ -8,7 +8,7 @@ import time
 
 from kiosk.updates.data import database_path, read_database
 from kiosk.updates.platform import launcher_process
-from kiosk.updates.storage import CLI, TRIAL_ENV, require
+from kiosk.updates.storage import CLI, TRIAL_ENV, require, version_order
 
 
 def response(port, path, token, *, json_body=False, status=200):
@@ -102,3 +102,23 @@ def probe(installation, target, cancelled):
             process.wait(timeout=8)
         finally:
             process.stdout.close()
+
+
+def probe_launcher(installation, target, cancelled):
+    if version_order(target["version"]) < (1, 0, 0, 11):
+        return
+    slot = target["slot"]
+    env = installation.environment(slot, **{TRIAL_ENV: "window"})
+    process = launcher_process([str(installation.program(slot) / CLI), "--launcher-window-probe"], env=env,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 15
+        while process.poll() is None:
+            cancelled()
+            require(time.monotonic() < deadline, "candidate_launcher_timeout")
+            time.sleep(0.1)
+        require(process.returncode == 0, "candidate_launcher_failed")
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=8)
