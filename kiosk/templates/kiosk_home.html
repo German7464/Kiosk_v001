@@ -31,7 +31,9 @@
         <a class="primary-action" href="{{ url_for('kiosk_feed') }}"{% if appearance_sample %} inert{% endif %}>{{ t("kiosk.open_events") }}</a>
     </div>
     {{ fullscreen_button(sample=appearance_sample|default(false)) }}
+    {% if not appearance_sample %}
     {{ credential_dialog() }}
+    {% endif %}
 </section>
 {% endblock %}
 

@@ -27,6 +27,7 @@
             class="tv-fullscreen-button"
             type="button"
             data-tv-fullscreen
+            {% if appearance_sample %}inert{% endif %}
             data-fullscreen-enter="{{ t('tv.fullscreen_enter') }}"
             data-fullscreen-exit="{{ t('tv.fullscreen_exit') }}"
             aria-label="{{ t('tv.fullscreen_enter') }}"

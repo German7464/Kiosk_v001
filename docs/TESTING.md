@@ -82,11 +82,11 @@ python -m tools.browser_checks --scenario appearance
 python -m tools.browser_checks --scenario appearance --mobile
 ```
 
-The managed scenario opens the home, feed, TV and authenticated settings in separate tabs on one isolated server. It edits and saves a named palette, checks the four preview views, applies themes while real MP3 playback is underway, and checks cancellation, saved edits, restoration and deletion. It leaves screenshots, measured audio positions and the cleanup receipt in the run directory. The mobile case uses a 390 × 844 Chrome viewport with touch input for theme actions. Verify the native color picker and physical phone or TV separately when available.
+The managed scenario opens Home, Feed, TV, Admin and authenticated settings in separate tabs on one isolated server. It checks unsaved colors across all four previews, read-only admin navigation and account controls, and screen assignments with an empty database, single-screen posts, a shared post, a draft, a blocked photo and a hidden last post. It applies themes during MP3 playback and checks cancellation, saved edits, restoration and deletion. It leaves screenshots, measured audio positions and the cleanup receipt in the run directory. The mobile case uses a 390 × 844 Chrome viewport with touch input for theme actions. Verify the native color picker and physical phone or TV separately when available.
 
 For a Classic regression image, compare `/kiosk` in the same Chromium version, viewport, display scale and branding, after the entry animation. For the EXE test, open a copy of the packaged launcher with an isolated database and loopback port. Apply themes, stop the worker and confirm the launcher retains and reloads the applied palette from SQLite.
 
-`python -m tools.browser_checks --scenario appearance --script tools/browser_checks/home-preview.cjs` compares the Home iframe content against the live kiosk viewport. It captures the layout at 360×640, 720×340, 570×430 and 1050×725, and checks that long custom text remains scrollable.
+`python -m tools.browser_checks --scenario appearance --script tools/browser_checks/home-preview.cjs` compares the unmodified settings page's Home iframe with the live kiosk at matching viewport sizes. It captures desktop 1440 × 900, mobile 390 × 844 and short landscape 720 × 340 and 570 × 430 views. It also checks vertical scrolling to the action with long custom text at 360 × 640.
 
 ## Isolated data
 

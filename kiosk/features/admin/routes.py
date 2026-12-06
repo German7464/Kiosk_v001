@@ -40,7 +40,9 @@ def admin_required(route_handler):
         token = session.get("credential_token")
         if (user is None or user["id"] != session.get("admin_user_id") or not isinstance(token, str)
                 or not hmac.compare_digest(token, session_credential_token(user))
-                or not admin_session_is_current(get_database(), user["id"], touch=request.endpoint != "admin.update_status")):
+                or not admin_session_is_current(
+                    get_database(), user["id"], touch=request.endpoint not in {"admin.update_status", "admin.appearance_sample"},
+                )):
             if request.endpoint == "admin.update_status" and request.accept_mimetypes.best == "application/json":
                 return {"error": "sign_in"}, 401, {"Cache-Control": "no-store"}
             session.clear()
@@ -226,11 +228,11 @@ def admin_home():
     return render_admin_account()
 
 
-def render_admin_account(error=None, username=None, error_field=None, action=None):
+def render_admin_account(error=None, username=None, error_field=None, action=None, appearance_sample=False):
     current_name = g.admin_user["username"]
     return render_template("admin_home.html", username=current_name,
                            edited_username=current_name if username is None else username, error=error,
-                           error_field=error_field, account_action=action)
+                           error_field=error_field, account_action=action, appearance_sample=appearance_sample)
 
 
 def diagnostic_overview():
@@ -316,7 +318,11 @@ def change_appearance():
 @admin_blueprint.get("/settings/appearance/preview/<screen>")
 @admin_required
 def appearance_sample(screen):
-    return appearance.render_sample(screen, get_admin_settings(), BUILD_VERSION)
+    if screen == "admin":
+        return render_admin_account(appearance_sample=True), 200, {
+            "Content-Security-Policy": "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; sandbox allow-same-origin",
+        }
+    return appearance.render_sample(screen, BUILD_VERSION)
 
 
 @admin_blueprint.post("/settings")

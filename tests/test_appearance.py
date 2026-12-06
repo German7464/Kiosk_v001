@@ -1,8 +1,12 @@
+import json
+import re
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from html import unescape
 from pathlib import Path
+from time import time
 
 from flask.testing import FlaskClient
 
@@ -38,6 +42,81 @@ class AppearanceTests(unittest.TestCase):
 
     def version(self):
         return self.client.get("/api/version").get_json()
+
+    def preview(self, screen):
+        return self.client.get(self.endpoint + "/preview/" + screen)
+
+    def test_display_previews_match_published_screen_snapshots(self):
+        self.login()
+
+        def verify(kiosk_ids, tv_ids):
+            for screen, ids in (("kiosk", kiosk_ids), ("tv", tv_ids)):
+                response = self.preview(screen)
+                self.assertEqual(response.status_code, 200)
+                snapshot = json.loads(unescape(re.search(r"data-preview-snapshot='([^']+)'", response.text)[1]))
+                public = self.client.get(f"/api/display?screen={screen}").json
+                public.pop("appearance")
+                for event in public["events"]:
+                    event.pop("story_audio", None)
+                    event.pop("story_audio_clip", None)
+                self.assertEqual(snapshot, public)
+                self.assertEqual([event["id"] for event in snapshot["events"]], ids)
+                self.assertNotIn("/static/img/site_icon.png", response.text)
+                self.assertNotIn("Private draft", response.text)
+                if screen == "kiosk" and not ids:
+                    self.assertIn("No published posts for this screen yet.", response.text)
+                    self.assertNotIn("Select a different tag", response.text)
+
+        verify([], [])
+        with closing(sqlite3.connect(self.database)) as database, database:
+            for event_id, screen, order, status in (
+                (1, 2, 20, "active"), (2, 1, 30, "active"), (3, 3, 10, "active"), (4, 3, 0, "hidden"),
+            ):
+                database.execute(
+                    """INSERT INTO events (id, title, image_kiosk, status, sort_order, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, '', '')""",
+                    (event_id, f"Post {event_id}", f"/static/uploads/{event_id}.jpg", status, order),
+                )
+                database.execute("INSERT INTO post_presentation VALUES (?, ?, 'post', '[]', NULL)", (event_id, screen))
+            database.execute(
+                """INSERT INTO post_drafts (owner_id, post_id, revision, payload)
+                   SELECT id, 0, 'draft', '{"text":"Private draft"}' FROM users"""
+            )
+        verify([3, 2], [3, 1])
+        for event_id, kiosk_ids, tv_ids in [(3, [2], [1]), (2, [], [1]), (1, [], [])]:
+            self.assertEqual(self.client.post(f"/admin/posts/{event_id}/toggle").status_code, 302)
+            verify(kiosk_ids, tv_ids)
+
+    def test_previews_leave_admin_session_and_flashes_alone(self):
+        for screen in ("home", "kiosk", "tv", "admin"):
+            self.assertEqual(self.preview(screen).status_code, 302)
+        self.login()
+        with self.client.session_transaction() as session:
+            session["_flashes"] = [("message", "flash.event_saved")]
+        seen = int(time()) - 120
+        with closing(sqlite3.connect(self.database)) as database, database:
+            database.execute("UPDATE admin_sessions SET seen_at=?", (seen,))
+        version = self.version()
+        for screen in ("home", "kiosk", "tv", "admin"):
+            response = self.preview(screen)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(response.headers["X-Frame-Options"], "SAMEORIGIN")
+            self.assertNotIn("Set-Cookie", response.headers)
+            self.assertNotIn(b'name="csrf-token"', response.data)
+            self.assertNotIn(b"data-flash-message", response.data)
+        admin = self.preview("admin")
+        self.assertIn("sandbox allow-same-origin", admin.headers["Content-Security-Policy"])
+        self.assertIn(b'class="admin-workspace" inert', admin.data)
+        self.assertIn(b'href="/admin" aria-current="page"', admin.data)
+        self.assertIn(b'id="account"', admin.data)
+        self.assertNotIn(b'data-display-dialog', admin.data)
+        self.assertEqual(self.preview("unknown").status_code, 404)
+        with closing(sqlite3.connect(self.database)) as database:
+            self.assertEqual(database.execute("SELECT seen_at FROM admin_sessions").fetchone()[0], seen)
+        with self.client.session_transaction() as session:
+            self.assertEqual(session["_flashes"], [("message", "flash.event_saved")])
+        self.assertEqual(self.version(), version)
 
     def test_existing_database_first_paint_and_offline_fallback(self):
         with closing(sqlite3.connect(self.database)) as database, database:

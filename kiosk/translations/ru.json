@@ -423,6 +423,6 @@
   "appearance.contrast_warning": "Проверьте на предпросмотре, хорошо ли различимы эти цвета:",
   "appearance.active_option": "активна",
   "appearance.javascript": "Для редактора тем нужен JavaScript.",
-  "appearance.sample_caption": "Объявления и события на экранах киоска.",
+  "appearance.no_published_posts": "Пока нет опубликованных постов для этого экрана.",
   "appearance.sample_error": "Проверьте значение поля."
 }

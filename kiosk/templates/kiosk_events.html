@@ -30,17 +30,23 @@
         <div class="post-feed-slot" data-feed-previous aria-hidden="true"></div>
         <article class="post-feed-slot" data-event-card>
             <div class="post-feed-empty" data-empty-state>
+                {% if appearance_sample and not has_active_events %}
+                <h1>{{ t("appearance.no_published_posts") }}</h1>
+                {% else %}
                 <h1>{{ t("kiosk.empty_title") }}</h1>
                 <p>{{ t("kiosk.empty_description") }}</p>
+                {% endif %}
             </div>
         </article>
         <div class="post-feed-slot" data-feed-next aria-hidden="true"></div>
     </div>
 
-    <aside class="post-feed-tools" data-feed-chrome inert aria-label="{{ t('kiosk.feed_controls') }}">
+    <aside class="post-feed-tools" data-feed-chrome inert aria-label="{{ t('kiosk.feed_controls') }}"
+        {% if appearance_sample and not has_active_events %}hidden{% endif %}>
         <button type="button" class="feed-icon" data-open-tags aria-haspopup="dialog"
             aria-label="{{ t('kiosk.tag_search') }}" title="{{ t('kiosk.tag_search') }}">{{ feed_icon("search") }}</button>
         <button type="button" class="feed-icon" data-open-volume aria-expanded="false" aria-controls="feed-volume-panel"
+            {% if appearance_sample %}inert{% endif %}
             aria-label="{{ t('kiosk.volume') }}" title="{{ t('kiosk.volume') }}">
             <img data-volume-icon src="{{ url_for('static', filename='img/fluent/speaker.svg') }}"
                 data-on="{{ url_for('static', filename='img/fluent/speaker.svg') }}"
@@ -52,6 +58,7 @@
                 aria-label="{{ t('kiosk.volume') }}">
         </div>
         <button type="button" class="feed-icon" data-open-settings aria-expanded="false" aria-controls="feed-settings"
+            {% if appearance_sample %}inert{% endif %}
             aria-label="{{ t('kiosk.feed_settings') }}" title="{{ t('kiosk.feed_settings') }}">{{ feed_icon("settings") }}</button>
         {% if preview_snapshot is not defined %}
         <button type="button" class="feed-icon feed-repeat" data-repeat-post aria-pressed="false" disabled
@@ -130,7 +137,9 @@
         </div>
         <div class="tags-modal-body" data-all-tags></div>
     </dialog>
+    {% if not appearance_sample %}
     {{ credential_dialog() }}
+    {% endif %}
 </section>
 {% endblock %}
 
@@ -140,7 +149,9 @@
 <script src="{{ url_for('static', filename='js/photo_frame.js') }}"></script>
 <script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/post_timing.js') }}"></script>
+{% if not appearance_sample %}
 <script src="{{ url_for('static', filename='js/kiosk_controls.js') }}"></script>
+{% endif %}
 <script src="{{ url_for('static', filename='js/feed_information.js') }}"></script>
 <script src="{{ url_for('static', filename='js/kiosk_events.js') }}"></script>
 {% endblock %}

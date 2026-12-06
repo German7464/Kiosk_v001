@@ -11,7 +11,9 @@
             <p>{{ t("admin.signed_in_as") }} <strong dir="auto">{{ username }}</strong></p>
         </div>
         <form method="post" action="{{ url_for('admin.logout') }}">
+            {% if not appearance_sample %}
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% endif %}
             <button type="submit" class="workspace-button workspace-quiet">{{ t("admin.logout") }}</button>
         </form>
     </header>
@@ -22,7 +24,9 @@
         <details class="workspace-account-disclosure" name="account-action" data-account-action="{{ action }}"{% if account_action == action %} open{% endif %}>
             <summary>{{ t(title) }}</summary>
             <form class="workspace-form" method="post" action="{{ url_for('admin.change_password_post') }}">
+                {% if not appearance_sample %}
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% endif %}
                 <input type="hidden" name="action" value="{{ action }}">
                 {% if action_error and not error_field %}<p class="form-error" tabindex="-1" autofocus role="alert">{{ t(action_error) }}</p>{% endif %}
                 {% if action == "username" %}
@@ -54,5 +58,7 @@
 {% endblock %}
 
 {% block scripts %}
+{% if not appearance_sample %}
 <script src="{{ url_for('static', filename='js/admin_password.js') }}"></script>
+{% endif %}
 {% endblock %}

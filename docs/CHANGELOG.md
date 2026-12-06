@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show the current kiosk and admin layouts in Live preview, and use real published Feed and TV content with screen-specific empty states.
 
 ## 1.0.0-light.11 | First pilot candidate
 

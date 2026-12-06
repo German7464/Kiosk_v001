@@ -423,6 +423,6 @@
   "appearance.contrast_warning": "Check these colors for readability in the preview:",
   "appearance.active_option": "active",
   "appearance.javascript": "The theme editor needs JavaScript.",
-  "appearance.sample_caption": "Announcements and events on kiosk displays.",
+  "appearance.no_published_posts": "No published posts for this screen yet.",
   "appearance.sample_error": "Check the field value."
 }

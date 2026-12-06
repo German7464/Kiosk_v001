@@ -1,4 +1,4 @@
-{% set endpoint = request.endpoint %}
+{% set endpoint = 'admin.admin_home' if appearance_sample else request.endpoint %}
 {% set sections = (
     ('admin.admin_home', 'admin.home', ('admin.admin_home', 'admin.change_password_post')),
     ('admin.admin_events', 'admin.events', ('admin.admin_events',)),

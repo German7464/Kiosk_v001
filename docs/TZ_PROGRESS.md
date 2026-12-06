@@ -1,5 +1,12 @@
 # Technical Specification Progress
 
+## Live appearance preview
+
+- TZ 17. Home uses the live kiosk viewport and layout, scaled uniformly inside the editor. Chrome comparisons used the ordinary settings page at 1440 × 900, 390 × 844, 720 × 340 and 570 × 430. Long mobile text remained scrollable at 360 × 640.
+- TZ 8, 17 and 18. Feed and TV preview the published screen assignments in display order. Isolated Chrome checks covered empty content, each single-screen assignment, shared content, a draft, a blocked photo and hiding the last post. The admin preview uses the existing account screen and blocks its controls. Server checks verified authorization, unchanged session records and preserved pending notifications.
+- Preview tabs reflected unsaved palette edits and left the applied theme and browser audio settings in place. The existing apply regression kept Feed and TV MP3 playback active. Evidence covers source and Chrome emulation. Packaging, installation and physical device checks are outside this increment.
+- The final targeted Python run passed all 46 tests, and all four Node suites passed. Full discovery passed 120 of 121 tests. The standalone Waitress upload-limit test encountered a Windows connection reset. The managed server's HTTP 413 check passed.
+
 ## First pilot release preparation
 
 - TZ 8, 15–18. The pilot candidate is 1.0.0-light.11, with SQLite schema 1 and a single compatible update source, managed 1.0.0-light.9 with schema 1. It incorporates the account, menu, System, Home sample and persisted feed repeat changes listed below.

@@ -8,10 +8,11 @@
 {% endblock %}
 
 {% block content %}
-<div class="admin-workspace">
+<div class="admin-workspace"{% if appearance_sample %} inert{% endif %}>
     {% include "admin_navigation.html" %}
     {% block workspace %}{% endblock %}
 </div>
+{% if not appearance_sample %}
 <dialog class="workspace-panel workspace-display-dialog" data-display-dialog aria-labelledby="display-destination"
     data-error="{{ t('admin.display_logout_error') }}" data-waiting="{{ t('admin.display_logout_waiting') }}">
     <h2 id="display-destination"></h2>
@@ -29,4 +30,5 @@
 </dialog>
 <script src="{{ url_for('static', filename='js/admin_display_navigation.js') }}"></script>
 {% block workspace_overlays %}{% endblock %}
+{% endif %}
 {% endblock %}

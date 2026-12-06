@@ -423,6 +423,6 @@
   "appearance.contrast_warning": "Prüfen Sie diese Farben in der Vorschau auf Lesbarkeit:",
   "appearance.active_option": "aktiv",
   "appearance.javascript": "Der Designeditor benötigt JavaScript.",
-  "appearance.sample_caption": "Mitteilungen und Veranstaltungen auf den Kiosk-Bildschirmen.",
+  "appearance.no_published_posts": "Für diesen Bildschirm sind noch keine Beiträge veröffentlicht.",
   "appearance.sample_error": "Überprüfen Sie den Feldwert."
 }

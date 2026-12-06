@@ -8,6 +8,8 @@
     const form = find("form");
     const picker = find("select");
     const frame = find("preview");
+    const viewport = find("viewport");
+    const previewNotice = find("preview-notice");
     const fieldset = find("fields");
     const fields = Object.keys(classic);
     const colors = fields.filter(key => form.elements[key].type === "color");
@@ -51,8 +53,8 @@
     }
 
     function preview() {
-        const root = frame.contentDocument?.documentElement;
-        if (root) applyAppearance(appearance(palette()), root);
+        const document = frame.contentDocument;
+        if (document?.URL === frame.src) applyAppearance(appearance(palette()), document.documentElement);
     }
 
     function sync() {
@@ -191,14 +193,44 @@
     find("delete").addEventListener("click", () => {
         if (window.confirm(labels.delete_question)) change("delete", selected.id);
     });
+    function sizePagePreview() {
+        if (viewport.dataset.screen !== "home" && viewport.dataset.screen !== "admin") return;
+        const width = viewport.dataset.screen === "admin" ? Math.min(window.innerWidth, 960) : window.innerWidth;
+        const height = Math.round(window.innerHeight * width / window.innerWidth);
+        const scale = viewport.clientWidth / width;
+        viewport.style.setProperty("--preview-width", width + "px");
+        viewport.style.setProperty("--preview-page-height", height + "px");
+        viewport.style.setProperty("--preview-scale", scale);
+        viewport.style.setProperty("--preview-height", height * scale + "px");
+    }
+
     function openPreview() {
-        frame.src = form.querySelector('input[name="screen"]:checked').dataset.src;
+        const screen = form.querySelector('input[name="screen"]:checked');
+        viewport.dataset.screen = screen.value;
+        sizePagePreview();
+        frame.dataset.loading = "";
+        previewNotice.hidden = true;
+        if (screen.value === "admin") frame.setAttribute("sandbox", "allow-same-origin");
+        else frame.removeAttribute("sandbox");
+        frame.src = screen.dataset.src;
     }
     for (const screen of form.elements.screen) screen.addEventListener("change", openPreview);
-    frame.addEventListener("load", preview);
+    new ResizeObserver(sizePagePreview).observe(viewport);
+    window.addEventListener("resize", sizePagePreview);
+    frame.addEventListener("load", () => {
+        const document = frame.contentDocument;
+        if (document?.URL === "about:blank") return;
+        if (document?.URL !== frame.src) {
+            previewNotice.textContent = document?.location.pathname === "/admin/login" ? labels.sign_in : labels.network_error;
+            previewNotice.hidden = false;
+            return;
+        }
+        preview();
+        delete frame.dataset.loading;
+    });
     select(themes.some(theme => theme.id === active.id) ? active.id : "classic");
-    openPreview();
     form.hidden = false;
+    openPreview();
     window.addEventListener("beforeunload", event => {
         if (dirty()) event.preventDefault();
     });

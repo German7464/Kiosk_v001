@@ -5,7 +5,6 @@ const { openTab, wait } = require("./cdp.cjs");
 
 const origin = process.env.KIOSK_EDITOR_ORIGIN;
 const directory = process.env.KIOSK_BROWSER_RUN_DIR;
-const baseline = process.argv.includes("baseline");
 const settled = async win => {
     await win.document.fonts.ready;
     await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
@@ -20,8 +19,11 @@ const measure = win => {
     };
     return {
         viewport: [win.innerWidth, win.innerHeight],
+        scrollWidth: doc.documentElement.scrollWidth,
         scrollHeight: doc.documentElement.scrollHeight,
         brand: box(".kiosk-brand"),
+        logo: box(".system-icon-image"),
+        name: box(".system-name"),
         title: box("#kiosk-title"),
         description: box(".kiosk-description"),
         action: box(".primary-action"),
@@ -34,7 +36,6 @@ async function main() {
     const home = await openTab({ newTab: true });
     const iframe = "document.querySelector('[data-appearance-preview]')";
     try {
-        await settings.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
         await settings.open(origin + "/admin/login", "!!document.querySelector('#password')");
         await settings.run(`(() => {
             const form = document.querySelector('.admin-auth form');
@@ -43,34 +44,44 @@ async function main() {
             form.requestSubmit();
         })()`, true);
         await wait(() => settings.run("location.pathname === '/admin'"));
-        await settings.open(origin + "/admin/settings", `!!${iframe}?.contentDocument?.querySelector('#kiosk-title')`);
         const results = [];
-        for (const [width, height] of [[360, 640], [720, 340], [570, 430], [1050, 725]]) {
-            const name = `${baseline ? "before" : "after"}-${width}x${height}`;
-            await settings.run(`(() => {
-                const frame = ${iframe};
-                Object.assign(frame.style, {boxSizing: 'content-box', width: '${width}px', height: '${height}px'});
-                frame.closest('.appearance-workspace').style.gridTemplateColumns = ${JSON.stringify(width > 590 ? 'minmax(0, 1fr)' : '')};
-                frame.scrollIntoView({block: 'center', inline: 'nearest'});
-            })()`);
+        const settingsUrl = origin + "/admin/settings#system-settings";
+        const ready = `!!${iframe}?.contentDocument?.querySelector('#kiosk-title')`;
+        for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true], [720, 340, false], [570, 430, false]]) {
+            const name = `home-${width}x${height}`;
+            const metrics = { width, height, deviceScaleFactor: 1, mobile };
+            await settings.send("Emulation.setDeviceMetricsOverride", metrics);
+            await settings.send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
+            await settings.open(settingsUrl, ready);
             await settings.send("Page.bringToFront");
-            const sample = await settings.run(`(${settled})(${iframe}.contentWindow).then(() => (${measure})(${iframe}.contentWindow))`);
+            const { sample, frameBox } = await settings.run(`(${settled})(${iframe}.contentWindow).then(() => {
+                const frame = ${iframe};
+                const rect = frame.getBoundingClientRect();
+                const viewport = frame.parentElement;
+                frame.closest('.appearance-preview').scrollIntoView({block: '${height <= 430 ? "end" : "start"}'});
+                return {
+                    sample: (${measure})(frame.contentWindow),
+                    frameBox: { width: rect.width, height: rect.height, capacity: viewport.clientWidth,
+                        settingsWidth: document.documentElement.scrollWidth, hostWidth: innerWidth },
+                };
+            })`);
             await settings.saveImage(name + "-preview");
-            await home.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+            await home.send("Emulation.setDeviceMetricsOverride", metrics);
             await home.open(origin + "/kiosk", "document.readyState === 'complete'");
             await home.send("Page.bringToFront");
             const live = await home.run(`(${settled})(window).then(() => (${measure})(window))`);
             await home.saveImage(name + "-live");
             assert.deepEqual(sample.viewport, live.viewport);
             assert.deepEqual(live.viewport, [width, height]);
-            if (!baseline) {
-                assert.deepEqual(sample, live, name);
-                assert.ok(live.action[1] + live.action[3] <= height, name);
-                assert.equal(live.scrollHeight, height, name);
-            }
-            results.push({ name, sample, live });
+            assert.deepEqual(sample, live, name);
+            assert.ok(Math.abs(frameBox.width - frameBox.capacity) < 1, name);
+            assert.ok(Math.abs(frameBox.height - frameBox.width * height / width) < 1, name);
+            assert.ok(frameBox.settingsWidth <= frameBox.hostWidth, name);
+            assert.ok(live.scrollWidth <= width, name);
+            assert.ok(live.logo[1] >= 0 && live.action[1] + live.action[3] <= height, name);
+            results.push({ name, frameBox, sample, live });
         }
-        if (!baseline) {
+        {
             const saved = await settings.run(`fetch('/admin/settings', {
                 method: 'POST', body: new URLSearchParams({
                     csrf_token: document.querySelector('meta[name=csrf-token]').content,
@@ -80,9 +91,10 @@ async function main() {
                 }),
             }).then(response => response.ok)`);
             assert.ok(saved);
-            await settings.open(origin + "/admin/settings", `!!${iframe}?.contentDocument?.querySelector('#kiosk-title')`);
-            await settings.run(`Object.assign(${iframe}.style, {boxSizing:'content-box', width:'360px', height:'640px'})`);
-            await home.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 640, deviceScaleFactor: 1, mobile: false });
+            await settings.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 640, deviceScaleFactor: 1, mobile: true });
+            await settings.send("Page.reload");
+            await wait(() => settings.run(`${iframe}?.contentDocument?.querySelector('#kiosk-title')?.textContent.includes('ДлинноеНазвание')`));
+            await home.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 640, deviceScaleFactor: 1, mobile: true });
             await home.open(origin + "/kiosk", "document.readyState === 'complete'");
             const readLong = async (tab, windowName) => {
                 await tab.send("Page.bringToFront");

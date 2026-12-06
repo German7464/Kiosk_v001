@@ -4,7 +4,9 @@
     {% if appearance.standard_decor %}data-theme-standard-decor{% endif %} style="{{ appearance_css }}">
 <head>
     <meta charset="utf-8">
+    {% if not appearance_sample %}
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    {% endif %}
     <meta name="viewport" content="width=device-width, initial-scale=1{% block viewport_options %}{% endblock %}">
     <title>{% block title %}Kiosk_v001{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
@@ -16,6 +18,7 @@
 </head>
 <body{% block body_attributes %}{% endblock %}>
     <main class="page">
+        {% if not appearance_sample %}
         {% with messages = get_flashed_messages(with_categories=true) | rejectattr('0', 'equalto', 'system-settings') | list %}
         {% if messages %}
         <div class="flash-stack" role="status" aria-live="polite">
@@ -26,9 +29,12 @@
         <script src="{{ url_for('static', filename='js/admin_flash.js') }}"></script>
         {% endif %}
         {% endwith %}
+        {% endif %}
         {% block content %}{% endblock %}
     </main>
+    {% if not (appearance_sample and request.view_args.screen == 'admin') %}
     <script src="{{ url_for('static', filename='js/appearance.js') }}"></script>
+    {% endif %}
     {% if g.admin_user and request.endpoint not in ('admin.post_preview', 'admin.appearance_sample') %}
     {% include "admin_maintenance.html" %}
     {% endif %}

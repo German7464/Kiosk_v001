@@ -7,6 +7,9 @@ const origin = process.env.KIOSK_EDITOR_ORIGIN;
 const mobile = process.argv.includes("mobile");
 const width = mobile ? 390 : 1280;
 const height = mobile ? 844 : 900;
+const previewFrame = "[data-appearance-preview]";
+const previewDocument = 'document.querySelector("[data-appearance-preview]").contentDocument';
+const settingsUrl = "/admin/settings#system-settings";
 const trackAudio = `
     window.testAudio = [];
     window.testPauses = 0;
@@ -70,12 +73,186 @@ async function observeAudio(tab) {
     })`);
 }
 
+async function openPreview(tab, screen, background) {
+    await click(tab, `label:has([name="screen"][value="${screen}"])`, mobile);
+    return wait(() => tab.run(`(() => {
+        const frame = ${node(previewFrame)};
+        const doc = frame.contentDocument;
+        return !frame.hasAttribute("data-loading") && doc?.location.pathname.endsWith("/${screen}") &&
+            doc.documentElement.style.getPropertyValue("--theme-background") === ${JSON.stringify(background)} && doc.title;
+    })()`));
+}
+
+async function verifyAdminPreview(settings, admin) {
+    const readAccount = win => {
+        const doc = win.document;
+        const text = selector => [...doc.querySelectorAll(selector)].map(node => node.textContent.trim());
+        const nav = doc.querySelector(".workspace-nav");
+        const account = doc.querySelector(".workspace-account");
+        return {
+            links: [...nav.querySelectorAll("a")].map(link => [link.textContent.trim(), link.getAttribute("href"), link.ariaCurrent]),
+            account: text(".workspace-account-header h1, .workspace-account-header p, .workspace-account-header button, .workspace-account summary"),
+            layout: [nav, account].map(node => {
+                const box = node.getBoundingClientRect();
+                return [Math.round(box.x), Math.round(box.y), Math.round(box.width)];
+            }),
+        };
+    };
+    const dimensions = await settings.run(`[${previewDocument}.defaultView.innerWidth, ${previewDocument}.defaultView.innerHeight]`);
+    await setViewport(admin, ...dimensions, mobile);
+    await admin.open(origin + "/admin", "!!document.querySelector('.workspace-account') && typeof applyAppearance === 'function'");
+    const palette = await settings.run(`Object.fromEntries(
+        Object.keys(JSON.parse(document.querySelector('[data-appearance-config]').textContent).themes[0].palette)
+            .map(key => [key, document.querySelector('[data-appearance-form]').elements[key].value])
+    )`);
+    await admin.run(`applyAppearance({ palette: ${JSON.stringify(palette)}, standard_decor: false, dark: true })`);
+    await admin.run("document.fonts.ready.then(() => true)");
+    assert.deepEqual(await settings.run(`(${readAccount})(${previewDocument}.defaultView)`),
+        await admin.run(`(${readAccount})(window)`));
+
+    await settings.send("Page.bringToFront");
+    const controls = [".workspace-account-header button", '[data-account-action="username"] summary',
+        '[data-account-action="password"] summary', '.workspace-nav a[href="/admin/posts"]'];
+    for (const selector of controls) {
+        const point = await settings.run(`(() => {
+            const frame = ${node(previewFrame)};
+            const doc = frame.contentDocument;
+            const target = doc.querySelector(${JSON.stringify(selector)});
+            frame.scrollIntoView({block: "center"});
+            target.scrollIntoView({block: "center"});
+            target.focus();
+            if (doc.activeElement === target) throw new Error("An admin preview control accepted focus");
+            const outer = frame.getBoundingClientRect();
+            const box = target.getBoundingClientRect();
+            const scale = outer.width / frame.clientWidth;
+            return { x: outer.x + (box.x + box.width / 2) * scale, y: outer.y + (box.y + box.height / 2) * scale };
+        })()`);
+        await settings.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...point });
+        await settings.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...point });
+    }
+    await settings.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await settings.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    assert.equal(await settings.run(`location.pathname + location.hash === "${settingsUrl}" &&
+        ${previewDocument}.location.pathname.endsWith("/admin") &&
+        !${previewDocument}.querySelector("details[open], .form-error") &&
+        !${previewDocument}.activeElement.closest(".admin-workspace")`), true);
+    assert.equal(await settings.run("fetch('/admin', { redirect: 'manual' }).then(response => response.status)"), 200);
+    await settings.run(`${node(previewFrame)}.scrollIntoView({block: "center"})`);
+    await snapshot(settings, "custom-admin-preview");
+}
+
+async function verifyDisplayPreviews(settings) {
+    const request = async (path, fields, photo) => {
+        const headers = { "X-CSRF-Token": document.querySelector("meta[name=csrf-token]").content };
+        const body = new FormData();
+        for (const [key, value] of Object.entries(fields)) body.set(key, value);
+        if (photo) {
+            const canvas = document.createElement("canvas");
+            canvas.width = 480;
+            canvas.height = 270;
+            const context = canvas.getContext("2d");
+            context.fillStyle = "#316d9a";
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.fillStyle = "white";
+            context.font = "32px sans-serif";
+            context.fillText(photo, 55, 140);
+            body.set("media", await new Promise(resolve => canvas.toBlob(resolve)), "preview-photo.png");
+        }
+        const response = await fetch(path, { method: "POST", headers, body });
+        if (!response.ok) throw new Error(path + ": " + response.status + " " + await response.text());
+        return response.headers.get("Content-Type").startsWith("application/json") ? response.json() : null;
+    };
+    const submit = (path, fields = {}, photo = null) =>
+        settings.run(`(${request})(${JSON.stringify(path)}, ${JSON.stringify(fields)}, ${JSON.stringify(photo)})`);
+    const deletePaths = await settings.run(`fetch("/admin/posts").then(response => response.text()).then(html =>
+        [...new DOMParser().parseFromString(html, "text/html").querySelectorAll('form[action$="/delete"]')]
+            .map(form => form.getAttribute("action")))`);
+    assert.ok(deletePaths.length);
+    for (const path of deletePaths) await submit(path);
+
+    async function add(text, screens, publish = true) {
+        const state = {
+            mode: "post", screens, text, sort: 0, tags: [], audio: null,
+            frames: [{ source: "upload", rotation: 0, crop: [0, 0, 1000, 1000], duration: 5000, caption: "" }],
+        };
+        const draft = await submit("/admin/posts/0/draft", { state: JSON.stringify(state), target: "photo" }, text);
+        if (publish) {
+            const result = await submit("/admin/posts/0/publish", { revision: draft.revision });
+            return result.url.split("/").slice(0, -1).join("/");
+        }
+    }
+
+    const evidence = {};
+    async function expect(name, kiosk, tv, broken = false) {
+        evidence[name] = {};
+        for (const [screen, expected] of [["kiosk", kiosk], ["tv", tv]]) {
+            await openPreview(settings, screen, "#fbfcff");
+            const visible = await wait(() => settings.run(`(() => {
+                const doc = ${previewDocument};
+                const card = doc.querySelector("${screen === "tv" ? "[data-tv-card]" : "[data-event-card]"}");
+                const empty = doc.querySelector("${screen === "tv" ? "[data-tv-empty-state]:not([hidden])" : "[data-empty-state]"}");
+                const posts = JSON.parse(doc.querySelector("[data-preview-snapshot]").dataset.previewSnapshot).events;
+                const photo = card.querySelector(".photo-front:not([hidden])");
+                const placeholder = card.querySelector(".story-placeholder:not([hidden])");
+                const caption = doc.querySelector("${screen === "tv" ? "[data-tv-description]" : "[data-feed-copy]:not([hidden]) [data-feed-text]"}");
+                const status = doc.querySelector("[data-tv-post-status]:not([hidden])")?.textContent || "";
+                const details = { ids: posts.map(post => post.id), caption: caption?.textContent || "", status };
+                if (!posts.length && empty && !status && !photo) {
+                    if (doc.querySelector(".post-feed-tools:not([hidden])")) throw new Error("Empty preview has display tools");
+                    return { ...details, empty: empty.innerText };
+                }
+                if (${broken} ? placeholder && placeholder.getClientRects().length : photo?.complete && photo.naturalWidth) {
+                    return { ...details, photo: photo?.getAttribute("src"), placeholder: Boolean(${broken} && placeholder) };
+                }
+            })()`));
+            evidence[name][screen] = visible;
+            assert.ok(visible.ids.every(id => id > 0) && !visible.status.includes("ID 0"), JSON.stringify(visible));
+            if (expected) {
+                assert.equal(visible.caption, expected);
+                assert.equal(visible.placeholder, broken);
+                assert.ok(broken || visible.photo.startsWith("/static/uploads/"), JSON.stringify(visible));
+            } else {
+                assert.deepEqual(visible.ids, []);
+                assert.match(visible.empty, /нет опубликованных постов/);
+                assert.doesNotMatch(visible.empty, /сбросьте фильтр/);
+            }
+            if (name === "empty" || name === "both") {
+                await settings.run(`${node(previewFrame)}.scrollIntoView({block: "center"})`);
+                await snapshot(settings, `classic-${screen}-${name}`);
+            }
+        }
+    }
+
+    await expect("empty", null, null);
+    const onlyTv = await add("TV only", "tv");
+    await expect("tv-only", null, "TV only");
+    await submit(onlyTv + "/toggle");
+    const onlyFeed = await add("Feed only", "kiosk");
+    await expect("feed-only", "Feed only", null);
+    await submit(onlyFeed + "/toggle");
+    const both = await add("Both screens", "both");
+    await add("Private draft", "both", false);
+    await expect("both", "Both screens", "Both screens");
+    assert.equal(evidence.both.kiosk.ids.length, 1);
+    assert.deepEqual(evidence.both.kiosk.ids, evidence.both.tv.ids);
+    await settings.send("Network.enable");
+    await settings.send("Network.setCacheDisabled", { cacheDisabled: true });
+    await settings.send("Network.setBlockedURLs", { urls: [origin + "/static/uploads/*"] });
+    await expect("missing-photo", "Both screens", "Both screens", true);
+    await settings.send("Network.setBlockedURLs", { urls: [] });
+    await settings.send("Network.setCacheDisabled", { cacheDisabled: false });
+    await submit(both + "/toggle");
+    await expect("last-post-hidden", null, null);
+    return evidence;
+}
+
 async function main() {
     const settings = await openTab();
     const home = await openTab({ newTab: true });
     const feed = await openTab({ newTab: true });
     const tv = await openTab({ newTab: true });
-    const urls = { home: "/kiosk", kiosk: "/kiosk/feed", tv: "/tv", admin: "/admin/settings" };
+    const admin = await openTab({ newTab: true });
+    const urls = { home: "/kiosk", kiosk: "/kiosk/feed", tv: "/tv", admin: "/admin" };
     const settingsReady = "document.querySelector('[data-appearance-form]')?.hidden === false";
     const attr = "--theme-background";
     const rootColor = (tab, css = attr) => tab.run(`document.documentElement.style.getPropertyValue(${JSON.stringify(css)})`);
@@ -96,7 +273,7 @@ async function main() {
             password.form.submit();
         })()`, true);
         await wait(() => settings.run("location.pathname === '/admin'"));
-        await settings.open(origin + urls.admin, settingsReady);
+        await settings.open(origin + settingsUrl, settingsReady);
         for (const [tab, route] of [[feed, urls.kiosk], [tv, urls.tv]]) {
             await tab.send("Page.enable");
             await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: trackAudio });
@@ -152,33 +329,33 @@ async function main() {
         assert.equal(await rootColor(settings), "#0b111c");
 
         const samples = {};
+        const previewAudio = { volume: 37, muted: false };
+        await settings.run(`localStorage.setItem("kiosk.postSound", JSON.stringify(${JSON.stringify(previewAudio)}))`);
+        await field(settings, '[name="background"]', "#172135");
         for (const screen of Object.keys(urls)) {
-            await click(settings, `label:has([name="screen"][value="${screen}"])`, mobile);
-            samples[screen] = await wait(() => settings.run(`(() => {
-                const frame = document.querySelector("[data-appearance-preview]");
-                const doc = frame.contentDocument;
-                return doc?.location.pathname.endsWith("/${screen}") &&
-                    doc.documentElement.style.getPropertyValue("--theme-background") === "#13111f" && doc.title;
-            })()`));
+            samples[screen] = await openPreview(settings, screen, "#172135");
+            if (screen === "kiosk" || screen === "tv") {
+                assert.equal(await settings.run(`JSON.parse(${previewDocument}.querySelector("[data-preview-snapshot]").dataset.previewSnapshot)
+                    .events.every(event => event.story_audio === undefined)`), true);
+            }
         }
+        await verifyAdminPreview(settings, admin);
+        assert.deepEqual(await settings.run('JSON.parse(localStorage.getItem("kiosk.postSound"))'), previewAudio);
+        assert.deepEqual(await server(), beforeSave);
         const sampleContrast = await settings.run(`(() => {
-            const doc = document.querySelector("[data-appearance-preview]").contentDocument;
+            const doc = ${previewDocument};
             const style = selector => doc.defaultView.getComputedStyle(doc.querySelector(selector));
-            const focus = doc.querySelector(".admin-form input");
-            focus.focus();
             return {
-                text: style(".admin-panel").color, panel: style(".admin-panel").backgroundColor,
-                button: style(".admin-actions button").color, buttonBackground: style(".admin-actions button").backgroundImage,
-                error: style(".form-error").color, errorBackground: style(".form-error").backgroundColor,
-                border: style(".admin-form input").borderColor, focus: style(".admin-form input").outlineColor
+                text: style(".workspace-account").color, panel: style(".workspace-account").backgroundColor,
+                activeMark: style(".workspace-nav a[aria-current]").boxShadow,
+                font: style(".workspace-account-header button").fontFamily,
             };
         })()`);
         assert.equal(sampleContrast.text, "rgb(239, 243, 252)");
         assert.equal(sampleContrast.panel, "rgb(28, 41, 64)");
-        assert.equal(sampleContrast.button, "rgb(16, 23, 40)");
-        assert.match(sampleContrast.buttonBackground, /rgb\(146, 232, 220\)/);
-        assert.equal(sampleContrast.error, "rgb(153, 27, 27)");
-        assert.equal(sampleContrast.focus, "rgb(240, 202, 130)");
+        assert.match(sampleContrast.activeMark, /rgb\(146, 232, 220\)/);
+        assert.match(sampleContrast.font, /Verdana/i);
+        await field(settings, '[name="background"]', "#13111f");
         for (const selector of ["[data-appearance-save]", "[data-appearance-apply]"]) {
             assert.ok(await settings.run(`${node(selector)}.getBoundingClientRect().height >= 44`));
         }
@@ -212,7 +389,8 @@ async function main() {
         await click(settings, "[data-appearance-save]", mobile);
         await done("Тема сохранена");
         assert.deepEqual(await server(), applied);
-        await settings.open(origin + urls.admin, settingsReady);
+        await settings.send("Page.reload");
+        await wait(() => settings.run(`${settingsReady} && !document.querySelector('[data-appearance-status]').textContent`));
         assert.equal(await currentId(), custom);
         assert.equal(await settings.run(`${node('[name="background"]')}.value`), "#111a27");
         assert.equal(await rootColor(settings), "#13111f");
@@ -229,10 +407,11 @@ async function main() {
         assert.equal((await server()).appearance.standard_decor, true);
         assert.equal(await currentId(), "classic");
         await Promise.all([home, feed, tv].map(tab => waitTheme(tab, "#fbfcff")));
+        const displays = await verifyDisplayPreviews(settings);
         writeFileSync(join(process.env.KIOSK_BROWSER_RUN_DIR, "appearance.json"),
-            JSON.stringify({ mobile, samples, sampleContrast, audioBefore: before, audioAfter: after, restored: true }, null, 2));
+            JSON.stringify({ mobile, samples, sampleContrast, displays, audioBefore: before, audioAfter: after, restored: true }, null, 2));
     } finally {
-        for (const tab of [settings, home, feed, tv]) tab.disconnect();
+        for (const tab of [settings, home, feed, tv, admin]) tab.disconnect();
     }
 }
 

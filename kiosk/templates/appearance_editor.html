@@ -52,7 +52,10 @@
                     </label>
                     {% endfor %}
                 </fieldset>
-                <iframe title="{{ t('appearance.preview') }}" data-appearance-preview></iframe>
+                <div class="appearance-viewport" data-appearance-viewport>
+                    <iframe title="{{ t('appearance.preview') }}" data-appearance-preview></iframe>
+                    <p class="appearance-preview-notice" data-appearance-preview-notice role="status" hidden></p>
+                </div>
             </section>
             <section class="appearance-fields" aria-labelledby="appearance-fields-heading">
                 <h2 id="appearance-fields-heading">{{ t("appearance.fields") }}</h2>

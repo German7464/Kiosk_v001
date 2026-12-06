@@ -3,15 +3,14 @@ import sqlite3
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from flask import abort, render_template, request, url_for
+from flask import abort, render_template, request
 
 from kiosk.core.appearance import (
     ACTIVE_KEY, BACKGROUNDS, BUILTINS, CLASSIC, DECORATION, FONTS, contrast_issues,
     normalize_name, normalize_palette, read_active,
 )
-from kiosk.core.i18n import translate
 from kiosk.database import get_database, increase_content_version
-from kiosk.features.api.routes import content_version
+from kiosk.features.api.routes import DISPLAY_SCREENS, active_events, all_tags, content_version
 
 
 def catalog(database):
@@ -93,25 +92,22 @@ def update_theme(database, action, theme_id, data):
     return {**catalog(database), "selected": theme_id, "contrast_fields": fields}
 
 
-def render_sample(screen, settings, build_version):
-    headers = {"Cache-Control": "no-store", "X-Frame-Options": "SAMEORIGIN"}
+def render_sample(screen, build_version):
     if screen == "home":
-        return render_template("kiosk_home.html", settings=settings, appearance_sample=True), 200, headers
-    if screen == "admin":
-        return render_template("appearance_admin_sample.html"), 200, headers
-    if screen not in {"kiosk", "tv"}:
+        return render_template("kiosk_home.html", appearance_sample=True)
+    if screen not in DISPLAY_SCREENS:
         abort(404)
     database = get_database()
-    photo = database.execute(
-        """SELECT image_kiosk, image_tv, image_thumb FROM events
-           WHERE status='active' AND image_kiosk IS NOT NULL AND image_kiosk != ''
-           ORDER BY sort_order, id LIMIT 1"""
-    ).fetchone()
-    fallback = url_for("static", filename="img/site_icon.png")
-    image = {key: (photo[key] if photo else None) or fallback for key in ("image_kiosk", "image_tv", "image_thumb")}
-    example = {"id": 0, "short_description": translate("appearance.sample_caption", settings["interface_language"]),
-               "tags": [], **image}
-    snapshot = {"events": [example], "tags": [], "content_version": content_version(database)}
+    with database:
+        database.execute("BEGIN")
+        snapshot = {
+            "content_version": content_version(database),
+            "events": active_events(database, DISPLAY_SCREENS[screen]),
+            "tags": all_tags(database),
+        }
+    for event in snapshot["events"]:
+        event.pop("story_audio", None)
+        event.pop("story_audio_clip", None)
     return render_template("tv.html" if screen == "tv" else "kiosk_events.html",
-                           has_active_events=True, preview_snapshot=snapshot,
-                           appearance_sample=True, build_version=build_version), 200, headers
+                           has_active_events=bool(snapshot["events"]), preview_snapshot=snapshot,
+                           appearance_sample=True, build_version=build_version)

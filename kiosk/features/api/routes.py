@@ -96,6 +96,9 @@ def get_version():
     return data, 200, headers
 
 
+DISPLAY_SCREENS = {"kiosk": 1, "tv": 2}
+
+
 def active_events(database, screen=3):
     rows = database.execute(
         """
@@ -189,15 +192,14 @@ def get_tags():
 def get_display():
     database = get_database()
     screen = request.args.get("screen")
-    screens = {"kiosk": 1, "tv": 2}
-    if screen is not None and screen not in screens:
+    if screen is not None and screen not in DISPLAY_SCREENS:
         return {"error": "Invalid screen"}, 400
     with database:
         database.execute("BEGIN")
         return {
             "content_version": content_version(database),
             "appearance": public_appearance(database),
-            "events": active_events(database, screens[screen]) if screen else active_events(database),
+            "events": active_events(database, DISPLAY_SCREENS[screen]) if screen else active_events(database),
             "tags": all_tags(database),
         }
 
