@@ -174,6 +174,25 @@ class LauncherTests(unittest.TestCase):
         for entry in access.entries:
             entry.configure.assert_called_with(show="•")
 
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_existing_display_profile_uses_top_level_browser_windows(self):
+        from kiosk.launcher import browser, windows
+
+        get_owner = Mock(side_effect=lambda handle, _flag: 12 if handle == 11 else 0)
+        with patch.object(windows, "chromium_windows", return_value=[(11, 42), (12, 42), (22, 43)]), \
+                patch.object(windows, "api", return_value=get_owner):
+            self.assertEqual(windows.browser_window(42, fullscreen=False), 12)
+            self.assertEqual(windows.browser_display_windows(42), [12])
+        profile, exe = Path("profile"), Path("chrome.exe")
+        with patch.object(browser, "browser_profile_pid", return_value=42), \
+                patch.object(browser, "browser_uses_profile", return_value=True), \
+                patch.object(browser, "browser_display_windows", return_value=[12, 14]), \
+                patch.object(browser, "close_browser_window") as close, \
+                patch.object(browser, "wait_for_browser_exit", return_value=True) as wait_for_exit:
+            browser.KioskBrowser().release_display(profile, exe, "Chrome")
+            self.assertEqual([call.args for call in close.call_args_list], [(12,), (14,)])
+            wait_for_exit.assert_called_once_with(42, 5000)
+
 
 if __name__ == "__main__":
     unittest.main()

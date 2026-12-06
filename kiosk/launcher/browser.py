@@ -11,7 +11,7 @@ from kiosk.core.native_display import chrome_profile
 from kiosk.core.diagnostics import error_code
 from kiosk.launcher.settings import BROWSERS, available_browsers
 from kiosk.launcher.windows import (
-    browser_profile_pid, browser_uses_profile, browser_window, close_browser_window, foreground,
+    browser_display_windows, browser_profile_pid, browser_uses_profile, browser_window, close_browser_window, foreground,
     start_browser_process, wait_for_browser_exit,
 )
 
@@ -91,14 +91,17 @@ class KioskBrowser:
                 self.cleanup_after_exit(profile, pid)
             else:
                 rmtree(profile, ignore_errors=True)
-        raise BrowserLaunchError(f"{name} не открыл окно на весь экран. Выберите другой браузер в настройках.", "fullscreen_timeout")
+        if fullscreen:
+            raise BrowserLaunchError(f"{name} не открыл окно на весь экран. Выберите другой браузер в настройках.", "fullscreen_timeout")
+        raise BrowserLaunchError(f"{name} не открыл окно ТВ. Выберите другой браузер в настройках.", "browser_window_timeout")
 
     def release_display(self, profile, path, name):
         pid = browser_profile_pid(profile, path)
         if not pid:
             return
-        hwnd = browser_window(pid, fullscreen=False)
-        if hwnd:
+        if not browser_uses_profile(pid, profile, path):
+            raise BrowserLaunchError(f"Не удалось подтвердить профиль Kiosk в {name}.", "browser_profile_busy")
+        for hwnd in browser_display_windows(pid):
             close_browser_window(hwnd)
         if not wait_for_browser_exit(pid, 5000):
             raise BrowserLaunchError(f"Закройте предыдущее окно Kiosk в {name} и повторите открытие.", "browser_profile_busy")

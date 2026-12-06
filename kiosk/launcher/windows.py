@@ -326,7 +326,14 @@ def close_browser_window(hwnd):
 
 
 def browser_window(pid, fullscreen=True):
-    return next((hwnd for hwnd, owner in chromium_windows() if owner == pid and (not fullscreen or fills_monitor(hwnd))), None)
+    if fullscreen:
+        return next((hwnd for hwnd, owner in chromium_windows() if owner == pid and fills_monitor(hwnd)), None)
+    return next(iter(browser_display_windows(pid)), None)
+
+
+def browser_display_windows(pid):
+    owner_window = api(user, "GetWindow", wt.HWND, wt.HWND, wt.UINT)
+    return [hwnd for hwnd, process_id in chromium_windows() if process_id == pid and not owner_window(hwnd, 4)]
 
 
 def fills_monitor(hwnd):
