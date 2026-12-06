@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-light.7
+
+- Collapse optional account password fields and require explicit password-change intent. Show validation beside the affected input.
+- Show system settings save results by the save action and logo errors by the logo controls.
+
 ## 1.0.0-light.5 | Account management and feed repeat
 
 - Added atomic administrator username and password changes on `/admin` and in the Windows launcher. Local password recovery and offline updates follow the same account ID. Successful changes revoke existing web sessions and preserve draft ownership.

@@ -11,3 +11,20 @@ for (const toggle of document.querySelectorAll("[data-password-toggle]")) {
         syncVisibility();
     });
 }
+
+const passwordDisclosure = document.querySelector("[data-password-disclosure]");
+if (passwordDisclosure) {
+    const fields = passwordDisclosure.querySelector("fieldset");
+    function syncPasswordDisclosure() {
+        fields.disabled = !passwordDisclosure.open;
+        if (fields.disabled) {
+            for (const toggle of fields.querySelectorAll("[data-password-toggle]:checked")) {
+                toggle.checked = false;
+                toggle.dispatchEvent(new Event("change"));
+            }
+        }
+    }
+    passwordDisclosure.addEventListener("toggle", syncPasswordDisclosure);
+    passwordDisclosure.closest("form").addEventListener("submit", syncPasswordDisclosure);
+    window.addEventListener("pageshow", syncPasswordDisclosure);
+}

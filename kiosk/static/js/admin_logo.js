@@ -6,6 +6,11 @@ const logoPreview = logoSettings.querySelector("[data-logo-preview]");
 const logoEdit = logoSettings.querySelector("[data-logo-edit]");
 const logoError = logoSettings.querySelector("[data-logo-error]");
 const saveSettings = document.querySelector("[data-logo-form] button[type=submit]");
+const settingsResult = document.querySelector("[data-settings-result]");
+if (settingsResult) {
+    settingsResult.focus({ preventScroll: true });
+    settingsResult.scrollIntoView({ block: "center" });
+}
 const fullLogo = [0, 0, 1000, 1000];
 const savedSelection = JSON.parse(logoSettings.dataset.selection || "null");
 let selected = {
@@ -53,6 +58,7 @@ async function orientedLogo(file) {
 
 function showCrop(candidate) {
     logoError.hidden = true;
+    logoInput.removeAttribute("aria-invalid");
     logoDialog.returnValue = "";
     openLogoCrop({ source: candidate, url: candidate.url, crop: candidate.crop, rotation: 0 });
 }
@@ -74,6 +80,7 @@ logoInput.addEventListener("change", async () => {
     restoreFile();
     if (!file) return;
     logoError.hidden = true;
+    logoInput.removeAttribute("aria-invalid");
     logoEdit.disabled = saveSettings.disabled = true;
     try {
         const url = await orientedLogo(file);
@@ -91,6 +98,7 @@ logoInput.addEventListener("change", async () => {
         restoreFile();
         logoError.textContent = logoSettings.dataset.invalid;
         logoError.hidden = false;
+        logoInput.setAttribute("aria-invalid", "true");
     } finally {
         if (sequence === loadSequence) logoEdit.disabled = saveSettings.disabled = false;
     }

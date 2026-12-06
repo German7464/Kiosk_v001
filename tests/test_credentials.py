@@ -138,10 +138,17 @@ class CredentialTests(unittest.TestCase):
         self.login()
         second = browser_client(self.app)
         self.login(second)
-        for new, confirmation in (("short", "short"), ("x" * 129, "x" * 129), (self.password, "different")):
-            response = self.client.post("/admin/password/change", data={"current_password": self.password, "new_password": new, "confirm_password": confirmation})
+        for new, confirmation, field in (("short", "short", "new_password"),
+                                         ("x" * 129, "x" * 129, "new_password"),
+                                         (self.password, "different", "confirm_password")):
+            response = self.client.post("/admin/password/change", data={"change_password": "1",
+                "current_password": self.password, "new_password": new, "confirm_password": confirmation})
             self.assertEqual(response.status_code, 400)
-        response = self.client.post("/admin/password/change", data={"current_password": self.password, "new_password": "new-valid-password", "confirm_password": "new-valid-password"})
+            self.assertIn(b"data-password-disclosure open", response.data)
+            self.assertIn(f'aria-describedby="{field}-error"'.encode(), response.data)
+            self.assertNotIn(f'value="{new}"'.encode(), response.data)
+        response = self.client.post("/admin/password/change", data={"change_password": "1",
+            "current_password": self.password, "new_password": "new-valid-password", "confirm_password": "new-valid-password"})
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.location.endswith("/admin/login"))
         self.assertEqual(self.client.get("/admin").status_code, 302)
@@ -165,7 +172,7 @@ class CredentialTests(unittest.TestCase):
         self.assertEqual(self.login(username="desk-admin").status_code, 302)
         self.assertTrue(self.client.get("/admin/password/change").location.endswith("/admin#account"))
         response = self.client.post("/admin/password/change", data={
-            "username": "new-desk", "current_password": self.password,
+            "username": "new-desk", "current_password": self.password, "change_password": "1",
             "new_password": "updated-test-password", "confirm_password": "updated-test-password",
         })
         self.assertEqual(response.status_code, 302)
@@ -186,6 +193,23 @@ class CredentialTests(unittest.TestCase):
         self.assertNotIn(replacement, output.getvalue())
         self.assertEqual(fresh.get("/admin").status_code, 302)
         self.assertEqual(self.login(fresh, username="new-desk", password=replacement).status_code, 302)
+
+    def test_closed_password_section_ignores_autofilled_passwords_on_rename(self):
+        self.setup_admin()
+        self.login()
+        second = browser_client(self.app)
+        self.login(second)
+        page = self.client.get("/admin")
+        self.assertIn(b"data-password-disclosure>", page.data)
+        self.assertIn(b'<fieldset class="workspace-fieldset" disabled>', page.data)
+        response = self.client.post("/admin/password/change", data={
+            "username": "renamed", "current_password": self.password,
+            "new_password": "autofilled-password", "confirm_password": "autofilled-password",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(second.get("/admin").status_code, 302)
+        self.assertEqual(self.login(username="renamed", password="autofilled-password").status_code, 401)
+        self.assertEqual(self.login(username="renamed").status_code, 302)
 
     def test_invalid_or_occupied_username_and_ambiguous_installation(self):
         self.setup_admin()

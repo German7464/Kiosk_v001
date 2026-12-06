@@ -117,6 +117,11 @@ class UploadLimitTests(unittest.TestCase):
         uploaded = self.client.post(path, data={"site_icon": (io.BytesIO(original_bytes), "wide.png"),
                                                 "site_icon_crop": "[500,0,500,1000]"})
         self.assertEqual(uploaded.status_code, 302)
+        self.assertTrue(uploaded.location.endswith("#system-settings-result"))
+        confirmed = self.client.get(uploaded.location).data
+        self.assertEqual(confirmed.count(b'id="system-settings-result"'), 1)
+        self.assertNotIn(b'data-flash-message', confirmed)
+        self.assertNotIn(b'id="system-settings-result"', self.client.get(path).data)
         with closing(sqlite3.connect(self.config["DATABASE_PATH"])) as database:
             settings = dict(database.execute("SELECT key, value FROM settings"))
         with Image.open(self.root / "static" / settings["site_icon"].removeprefix("/static/")) as cropped:
@@ -130,8 +135,13 @@ class UploadLimitTests(unittest.TestCase):
         before = self.snapshot()
         for value, base, expected in (("[0,0,2000,1000]", settings["site_icon"], 400),
                                       ("[0,0,500,1000]", "", 409)):
-            self.assertEqual(self.client.post(path, data={"site_icon_crop": value,
-                                                          "site_icon_base": base}).status_code, expected)
+            rejected = self.client.post(path, data={"site_icon_crop": value, "site_icon_base": base,
+                                                    "site_title": "Unsaved title"})
+            self.assertEqual(rejected.status_code, expected)
+            self.assertIn(b'id="settings-logo-error" data-logo-error role="alert"', rejected.data)
+            self.assertIn(b'data-settings-result tabindex="-1"', rejected.data)
+            self.assertIn(b'Unsaved title', rejected.data)
+            self.assertIn(settings["site_icon"].encode(), rejected.data)
             self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.client.post(path, data={"site_icon_crop": "[0,0,500,1000]",
                                                       "site_icon_base": settings["site_icon"]}).status_code, 302)

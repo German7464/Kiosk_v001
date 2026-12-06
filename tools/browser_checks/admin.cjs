@@ -84,6 +84,22 @@ async function checkPasswordForms(tab) {
     await wait(() => tab.run("location.pathname === '/admin/posts/3/edit'"));
     await tab.send("Page.navigate", { url: origin + "/admin/password/change" });
     await wait(() => tab.run("location.pathname === '/admin' && location.hash === '#account' && document.readyState === 'complete' && !!document.querySelector('#current_password')"));
+    const disclosure = "[data-password-disclosure]";
+    const summary = disclosure + " summary";
+    assert.ok(await tab.run(`!${element(disclosure)}.open && ${element("#new_password")}.matches(":disabled")`));
+    await viewport(tab, mobile ? [390, 365] : layout);
+    await tab.run("document.querySelector('#current_password').focus()");
+    assert.ok(await tab.run("document.documentElement.scrollWidth <= innerWidth"));
+    await screenshot(tab, "account-collapsed");
+    await viewport(tab, layout);
+    if (mobile) {
+        await click(tab, summary);
+    } else {
+        await tab.run(`${element(summary)}.focus()`);
+        for (const type of ["keyDown", "keyUp"])
+            await tab.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    }
+    await wait(() => tab.run(`${element(disclosure)}.open && !${element("#new_password")}.matches(":disabled")`));
     const names = ["current_password", "new_password", "confirm_password"];
     const types = () => tab.run("Array.from(document.querySelectorAll('.workspace-password-field > input'), field => field.type)");
     assert.deepEqual(await types(), ["password", "password", "password"]);
@@ -103,8 +119,21 @@ async function checkPasswordForms(tab) {
         await click(tab, toggle);
         await wait(async () => (await types())[index] === "password");
     }
-    await form(tab, ".workspace-form", { username: "release-operator", current_password: password, new_password: updatedPassword, confirm_password: "mismatch" });
-    await wait(() => tab.run("!!document.querySelector('.workspace-panel [role=alert]')"));
+    await click(tab, summary);
+    await wait(() => tab.run(`!${element(disclosure)}.open && ${element("#new_password")}.matches(":disabled") &&
+        !new FormData(document.querySelector(".workspace-form")).has("change_password")`));
+    await form(tab, ".workspace-form", { username: "rename-only", current_password: password, new_password: updatedPassword, confirm_password: updatedPassword });
+    await wait(() => tab.run("location.pathname === '/admin/login' && !!document.querySelector('.admin-auth')"));
+    await form(tab, ".admin-auth form", { username: "rename-only", password });
+    await wait(() => tab.run("location.pathname === '/admin' && !!document.querySelector('[data-password-disclosure]')"));
+    await click(tab, summary);
+    await wait(() => tab.run(`!${element("#new_password")}.matches(":disabled")`));
+    for (const [newValue, confirmation, field] of [["short", "short", "new_password"], [updatedPassword, "mismatch", "confirm_password"]]) {
+        await form(tab, ".workspace-form", { username: "release-operator", current_password: password, new_password: newValue, confirm_password: confirmation });
+        await wait(() => tab.run(`${element(disclosure)}.open && ${element("#" + field + "-error")}?.matches("[role=alert]")`));
+        assert.ok(await tab.run(`${element("#" + field)}.matches("[aria-invalid=true]")`));
+    }
+    await screenshot(tab, "account-password-error");
     assert.deepEqual(await types(), ["password", "password", "password"]);
     await form(tab, ".workspace-form", { username: "release-operator", current_password: password, new_password: updatedPassword, confirm_password: updatedPassword });
     await wait(() => tab.run("location.pathname === '/admin/login' && !!document.querySelector('.admin-auth')"));
@@ -122,8 +151,10 @@ async function checkWorkspace(tab) {
     for (const [language, labels] of Object.entries(destinations)) {
         await open(tab, "/admin/settings", "#system-settings");
         await form(tab, "[data-logo-form]", { interface_language: language });
-        await wait(() => tab.run(`document.documentElement.lang === '${language}' && location.hash === '#system-settings' &&
+        await wait(() => tab.run(`document.documentElement.lang === '${language}' && location.hash === '#system-settings-result' &&
             !!document.querySelector('.admin-workspace > .workspace-nav + .settings-layout')`));
+        assert.equal(await tab.run("document.querySelectorAll('#system-settings-result').length"), 1);
+        assert.ok(await tab.run("!document.querySelector('.flash-stack')"));
         assert.equal(await tab.run("document.querySelectorAll('.workspace-nav').length"), 1);
         const links = await tab.run("[...document.querySelectorAll('.workspace-display-links a')].map(a => [a.getAttribute('href'), a.textContent.trim()])");
         assert.deepEqual(links, ["/kiosk", "/kiosk/feed", "/tv"].map((url, index) => [url, labels[index]]));
@@ -225,6 +256,18 @@ async function checkLogo(tab) {
     await wait(() => tab.run("document.querySelector('[data-logo-preview]')?.getAttribute('src').startsWith('/static/uploads/icons/')"));
     const saved = await kioskLogo();
     assert.notEqual(saved, previous);
+    const statusInView = selector => tab.run(`(() => {
+        const node = ${element(selector)};
+        const rect = node?.getBoundingClientRect();
+        return document.activeElement === node && !!rect && rect.top >= 0 && rect.bottom <= innerHeight;
+    })()`);
+    await wait(() => statusInView("#system-settings-result"));
+    await screenshot(tab, "settings-inline-success");
+    await form(tab, "[data-logo-form]", { site_icon_crop: "[0,0,2000,1000]", site_title: "Rejected edit" });
+    await wait(() => statusInView("#settings-logo-error"));
+    assert.ok(await tab.run("!document.querySelector('.flash-stack') && document.querySelector('[name=site_icon]').matches('[aria-invalid=true]')"));
+    assert.equal(await kioskLogo(), saved);
+    await screenshot(tab, "settings-inline-logo-error");
     await click(tab, "[data-logo-edit]");
     await cropReady();
     await click(tab, "[data-reset-crop]");

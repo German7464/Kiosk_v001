@@ -297,6 +297,7 @@ class MvpSmokeTests(unittest.TestCase):
             "/admin/password/change",
             data={
                 "current_password": "smoke-test-password",
+                "change_password": "1",
                 "new_password": "changed-admin-password",
                 "confirm_password": "changed-admin-password",
             },

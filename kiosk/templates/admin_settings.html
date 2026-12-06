@@ -17,7 +17,6 @@
     {% include "appearance_editor.html" %}
     <section class="workspace-panel" id="system-settings">
         <h1>{{ t("admin.system_settings") }}</h1>
-        {% if error %}<p class="form-error" tabindex="-1" autofocus role="alert">{{ t(error) }}</p>{% endif %}
         <form class="workspace-form workspace-system-form" method="post" action="{{ url_for('admin.save_admin_settings') }}" enctype="multipart/form-data" data-logo-form>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <fieldset class="workspace-fieldset">
@@ -62,16 +61,21 @@
                 <div class="workspace-logo-controls">
                     <label>
                         <span>{{ t("admin.logo_file") }}</span>
-                        <input type="file" name="site_icon" accept="image/*">
+                        <input type="file" name="site_icon" accept="image/*" aria-describedby="settings-logo-error"
+                            {% if error %}aria-invalid="true"{% endif %}>
                     </label>
                     <div class="workspace-actions">
                         <button type="button" class="workspace-button" data-logo-edit hidden>{{ t("admin.logo_crop") }}</button>
                     </div>
-                    <p class="form-error" data-logo-error role="alert" hidden></p>
+                    <p class="form-error" id="settings-logo-error" data-logo-error role="alert"
+                        {% if error %}data-settings-result tabindex="-1"{% else %}hidden{% endif %}>{{ t(error) if error else "" }}</p>
                 </div>
             </fieldset>
             <div class="workspace-actions">
                 <button type="submit" class="workspace-button workspace-primary">{{ t("admin.save_settings") }}</button>
+                {% if get_flashed_messages(category_filter=["system-settings"]) %}
+                <p class="workspace-settings-result" id="system-settings-result" data-settings-result tabindex="-1" role="status">{{ t("flash.settings_saved") }}</p>
+                {% endif %}
                 <a class="workspace-button workspace-quiet" href="#appearance-heading">{{ t("appearance.title") }}</a>
             </div>
         </form>

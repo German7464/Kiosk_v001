@@ -264,10 +264,10 @@ class RequestSecurityTests(unittest.TestCase):
             self.login()
             token = self.token()
             for index in range(9):
-                response = self.client.post("/admin/password/change", data={"username": f"spoof-{index}", "current_password": "wrong", "new_password": "replacement-password", "confirm_password": "replacement-password", "csrf_token": token})
+                response = self.client.post("/admin/password/change", data={"change_password": "1", "username": f"spoof-{index}", "current_password": "wrong", "new_password": "replacement-password", "confirm_password": "replacement-password", "csrf_token": token})
                 self.assertEqual(response.status_code, 401)
             before = self.dump()
-            response = self.client.post("/admin/password/change", data={"current_password": "security-test-password", "new_password": "replacement-password", "confirm_password": "replacement-password", "csrf_token": token})
+            response = self.client.post("/admin/password/change", data={"change_password": "1", "current_password": "security-test-password", "new_password": "replacement-password", "confirm_password": "replacement-password", "csrf_token": token})
             self.assertEqual(response.status_code, 429)
             self.assertEqual(self.dump(), before)
 

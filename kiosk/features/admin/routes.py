@@ -6,6 +6,7 @@ from functools import wraps
 from time import time
 
 from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from kiosk.core.credentials import AccountError, admin_password_matches, change_admin_credentials, local_admin, session_credential_token, uses_default_credentials
 from kiosk.core.diagnostic_review import (
@@ -170,10 +171,11 @@ def admin_home():
     return render_admin_account()
 
 
-def render_admin_account(error=None, username=None):
+def render_admin_account(error=None, username=None, error_field=None, changing_password=False):
     current_name = g.admin_user["username"]
     return render_template("admin_home.html", username=current_name,
-                           edited_username=current_name if username is None else username, error=error)
+                           edited_username=current_name if username is None else username, error=error,
+                           error_field=error_field, changing_password=changing_password)
 
 
 def diagnostic_overview():
@@ -279,7 +281,7 @@ def save_admin_settings():
     updated_at = datetime.now(timezone.utc).isoformat()
     try:
         if recropping and settings["site_icon"] != expected_icon:
-            return render_admin_settings("admin.logo_stale", edits), 409
+            raise StaleLogo
         crop = logo.icon_crop(request.form.get("site_icon_crop"))
         icon_paths = logo.prepare_icon(upload, crop, source, has_original)
         with media_change(database, icon_paths) as retired:
@@ -297,9 +299,11 @@ def save_admin_settings():
         return render_admin_settings("admin.logo_stale", edits), 409
     except (InvalidImage, ValueError):
         return render_admin_settings("admin.logo_invalid", edits), 400
-    flash("flash.settings_saved")
+    except RequestEntityTooLarge:
+        return render_admin_settings("security.upload_limit", edits), 413
+    flash("flash.settings_saved", "system-settings")
 
-    return redirect(url_for("admin.admin_settings", _anchor="system-settings"))
+    return redirect(url_for("admin.admin_settings", _anchor="system-settings-result"))
 
 
 class StaleLogo(ValueError):
@@ -863,10 +867,12 @@ def change_password():
 def change_password_post():
     user = g.admin_user
     username = request.form.get("username", user["username"]).strip()
+    changing_password = request.form.get("change_password") == "1"
     try:
         change_admin_credentials(
             get_database(), user, username, request.form.get("current_password", ""),
-            request.form.get("new_password", ""), request.form.get("confirm_password", ""),
+            request.form.get("new_password", "") if changing_password else "",
+            request.form.get("confirm_password", "") if changing_password else "",
         )
     except AccountError as error:
         if error.code == "stale":
@@ -874,9 +880,13 @@ def change_password_post():
             return redirect(url_for("admin.login"))
         status = {"current_password": 401, "username_taken": 409, "ambiguous": 409}.get(error.code, 400)
         message = "admin.password_length" if error.code == "password_length" else f"admin.account_{error.code}"
-        return render_admin_account(message, username[:64]), status
+        field = {
+            "current_password": "current_password", "username_taken": "username", "invalid_username": "username",
+            "password_length": "new_password", "password_mismatch": "confirm_password",
+        }.get(error.code)
+        return render_admin_account(message, username[:64], field, changing_password), status
     except RuntimeError:
-        return render_admin_account("admin.account_storage", username[:64]), 503
+        return render_admin_account("admin.account_storage", username[:64], changing_password=changing_password), 503
     session.clear()
     flash("flash.account_changed")
 
