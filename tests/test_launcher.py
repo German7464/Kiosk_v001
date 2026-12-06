@@ -149,6 +149,16 @@ class LauncherTests(unittest.TestCase):
         launcher.open_kiosk()
         launcher.browser.open.assert_called_with("edge", "http://127.0.0.1:51491/kiosk", None,
                                                  fullscreen=True, replace_display=False)
+        launcher.browser.open.reset_mock()
+        launcher.countdown = 1
+        launcher.cancel_countdown()
+        launcher.closed = False
+        launcher.exit_dialog = None
+        launcher.notices = queue.Queue()
+        launcher.root = Mock()
+        launcher.poll()
+        self.assertIsNone(launcher.countdown)
+        launcher.browser.open.assert_not_called()
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher")
     def test_show_password_masks_both_entries_when_leaving(self):
@@ -173,6 +183,12 @@ class LauncherTests(unittest.TestCase):
         access.password_visible.set.assert_called_once_with(False)
         for entry in access.entries:
             entry.configure.assert_called_with(show="•")
+        access.password_visible.reset_mock()
+        launcher.tray = Mock(available=True)
+        launcher.root = Mock()
+        launcher.hide()
+        access.password_visible.set.assert_called_once_with(False)
+        launcher.root.withdraw.assert_called_once()
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher")
     def test_existing_display_profile_uses_top_level_browser_windows(self):

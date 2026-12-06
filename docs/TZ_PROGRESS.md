@@ -3,7 +3,9 @@
 ## Admin workspace and launcher startup page - 2026-12-06
 
 - TZ 4.2, 4.3, 5.2, 5.3 and 17. Added a shared administration layout, independent password visibility toggles, settings logo cropping with original retention, short-viewport kiosk home sizing and a configurable launcher startup destination.
-- The affected Python suite passed 74 checks. Managed Chrome covered direct sign-in and return to an existing editor, password form visibility and mismatch, logo crop cancellation and save, and viewport fit from 320 × 640 to 1920 × 1080. The mobile browser run used emulation and a reduced viewport for keyboard layout. Physical Samsung verification remains pending.
+- Managed Chrome covered direct sign-in and return to an existing editor, independent password visibility, mismatch, crop gestures, cancellation, save and reopening the logo original. The mobile case used emulated touch and a shorter viewport for the keyboard layout. On Classic kiosk home at 1280 × 720, the feed button's bottom moved from about 981 to 559 CSS pixels. The stock button also fit 320 × 640, 740 × 360, 1366 × 768 and 1920 × 1080. Long branding remained scrollable. Captures used the same fixture in Classic for the protected screens and included Classic and Dark for the revised admin pages.
+- Opened, edited and republished existing photo post 2 and three-frame story 1 on an isolated SQLite backup with their media. The editor reopened both IDs. The story retained frame timing and its audio settings. The running installation was left in service.
+- The packaged launcher opened all three configured addresses in a real Windows Chrome session. Kiosk home and feed used native kiosk mode. TV opened in a regular Chrome window. The Chrome profile switching probe observed a single main window at each step and released its process tree. The countdown buttons, settings round trip and password masking have source-level coverage. Windows refused activation of the interactive test window, so pressing those controls in the packaged window remains pending. Physical Samsung verification also remains pending.
 
 ## Installation appearance - 2026-12-06
 

@@ -17,7 +17,7 @@
         <section class="workspace-panel">
             <h1>{{ t("admin.system_settings") }}</h1>
             {% if error %}<p class="form-error" role="alert">{{ t(error) }}</p>{% endif %}
-            <form class="workspace-form workspace-form-narrow" method="post" action="{{ url_for('admin.save_admin_settings', _anchor='system-settings') }}" enctype="multipart/form-data" data-logo-form>
+            <form class="workspace-form workspace-form-narrow" method="post" action="{{ url_for('admin.save_admin_settings') }}" enctype="multipart/form-data" data-logo-form>
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>
                     <span>{{ t("admin.system_title") }}</span>
