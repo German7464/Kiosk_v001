@@ -238,14 +238,14 @@ class MvpSmokeTests(unittest.TestCase):
             response.getheader.return_value = local_server_proof(secret, 5000, nonce)
             self.assertTrue(local_server_is_ready("127.0.0.1", 5000))
 
-        with patch("kiosk.server.find_clientkiosk_executable", return_value=None), patch("kiosk.server.launch_browser") as launch_browser, patch("kiosk.server.create_app") as create_app_mock, patch("kiosk.server.serve") as serve_mock:
+        with patch("kiosk.server.find_clientkiosk_executable", return_value=None), patch("kiosk.server.launch_browser") as launch_browser, patch("kiosk.server.create_app") as create_app_mock, patch("kiosk.server.create_kiosk_server") as create_server:
             output = io.StringIO()
             with redirect_stdout(output):
                 with patch("kiosk.server.local_server_is_ready", return_value=True):
                     run_waitress_with_launcher(host="0.0.0.0", port=5000, path="/tv")
 
             create_app_mock.assert_not_called()
-            serve_mock.assert_not_called()
+            create_server.assert_not_called()
             launch_browser.assert_called_once_with("http://127.0.0.1:5000/tv", kiosk_mode=True)
             self.assertIn("This Kiosk installation is already serving", output.getvalue())
 

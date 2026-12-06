@@ -5,14 +5,12 @@ import sqlite3
 import tempfile
 import threading
 import unittest
-import urllib.request
-import urllib.error
-from contextlib import closing
+from concurrent.futures import Future
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image
-from waitress import create_server
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import RequestEntityTooLarge
 from flask.testing import FlaskClient
@@ -20,7 +18,7 @@ from flask.testing import FlaskClient
 from kiosk.app import create_app
 from kiosk.core.credentials import save_admin_password
 from kiosk.core.images import process_event_image
-from kiosk.server import create_managed_server, run_waitress, run_waitress_with_launcher
+from kiosk.server import create_kiosk_server, create_managed_server, run_waitress, run_waitress_with_launcher
 from tests.browser_client import browser_client
 
 
@@ -199,9 +197,10 @@ class UploadLimitTests(unittest.TestCase):
             for invalid in (0, -1, None, True):
                 with self.assertRaisesRegex(ValueError, name):
                     create_app({**self.config, name: invalid})
-        with patch('kiosk.server.Config.INSTANCE_DIR', self.config['INSTANCE_DIR']), patch('kiosk.server.create_app', return_value=self.app), patch('kiosk.server.serve') as serve:
+        with patch('kiosk.server.Config.INSTANCE_DIR', self.config['INSTANCE_DIR']), patch('kiosk.server.create_app', return_value=self.app), patch('kiosk.server.create_kiosk_server') as create_server:
             run_waitress(host='127.0.0.1', port=5000)
-            self.assertEqual(serve.call_args.kwargs['max_request_body_size'], 20*1024*1024)
+            self.assertEqual(create_server.call_args.args[0].config["MAX_CONTENT_LENGTH"], 20*1024*1024)
+            create_server.return_value.run.assert_called_once_with()
         with patch('kiosk.server.local_server_is_ready', return_value=False), patch('kiosk.launcher.service.ServerProcess') as worker:
             def refuse(notices):
                 worker.return_value.start.side_effect = lambda _: notices.put(("server_error", "Port unavailable"))
@@ -211,27 +210,53 @@ class UploadLimitTests(unittest.TestCase):
                 self.assertEqual(run_waitress_with_launcher(host='127.0.0.1', port=5000), 1)
                 launch.assert_not_called()
 
-    def test_waitress_http_body_rejection(self):
-        server = create_server(self.app, host='127.0.0.1', port=0, max_request_body_size=256, asyncore_loop_timeout=0.1)
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-        try:
-            base = f'http://127.0.0.1:{server.effective_port}'
-            with urllib.request.urlopen(base+'/api/version', timeout=5) as response:
-                self.assertEqual(response.status, 200)
-            before = self.snapshot()
-            with self.assertRaises(urllib.error.HTTPError) as error:
-                urllib.request.urlopen(urllib.request.Request(base+'/admin/posts/create', data=b'x'*257), timeout=5)
-            self.assertEqual(error.exception.code, 413)
-            error.exception.close()
-            self.assertEqual(self.snapshot(), before)
-        finally:
+    @contextmanager
+    def running_server(self, server, socket_map):
+        exited = Future()
+
+        def run():
+            try:
+                server.run()
+            except BaseException as error:
+                exited.set_exception(error)
+            else:
+                exited.set_result(None)
+
+        def close():
             server.task_dispatcher.shutdown()
-            self.assertFalse(server.task_dispatcher.threads)
-            server.close()
-            server.asyncore.close_all(map=server._map)
-            thread.join(timeout=3)
-            self.assertFalse(thread.is_alive())
+            server.asyncore.close_all(map=socket_map)
+
+        with self.assertNoLogs("waitress", level="ERROR"):
+            thread = threading.Thread(target=run, daemon=True)
+            thread.start()
+            try:
+                yield server.effective_port
+            finally:
+                if not exited.done():
+                    server.trigger.pull_trigger(close)
+                thread.join(timeout=6)
+                self.assertFalse(thread.is_alive())
+                exited.result()
+                self.assertFalse(socket_map)
+                self.assertFalse(server.task_dispatcher.threads)
+
+    def test_waitress_http_body_rejection(self):
+        limit = 1024 * 1024
+        self.app.config["MAX_CONTENT_LENGTH"] = limit
+        socket_map = {}
+        server = create_kiosk_server(self.app, socket_map, host="127.0.0.1", port=0)
+        before = self.snapshot()
+        with self.running_server(server, socket_map) as port:
+            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as connection:
+                connection.request("POST", "/admin/posts/create", body=b"x" * (limit + 1))
+                with connection.getresponse() as response:
+                    self.assertEqual(response.status, 413)
+                    self.assertIn(b"exceeds max_body", response.read())
+                connection.request("GET", "/api/version")
+                with connection.getresponse() as response:
+                    self.assertEqual(response.status, 200)
+                    response.read()
+        self.assertEqual(self.snapshot(), before)
 
     def test_managed_waitress_rejects_oversize_before_continue(self):
         self.app.config["MAX_CONTENT_LENGTH"] = 256
@@ -240,19 +265,13 @@ class UploadLimitTests(unittest.TestCase):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             server = create_managed_server(self.app, listener, socket_map)
-            thread = threading.Thread(target=server.run, daemon=True)
-            thread.start()
-            connection = http.client.HTTPConnection("127.0.0.1", server.effective_port, timeout=5)
-            try:
-                connection.request("POST", "/admin/posts/create", headers={
-                    "Content-Length": "257", "Expect": "100-continue",
-                })
-                with connection.getresponse() as response:
-                    self.assertEqual(response.status, 413)
-                self.assertEqual(self.snapshot(), before)
-            finally:
-                connection.close()
-                server.task_dispatcher.shutdown()
-                server.trigger.pull_trigger(lambda: server.asyncore.close_all(map=socket_map))
-                thread.join(timeout=3)
-                self.assertFalse(thread.is_alive())
+            with self.running_server(server, socket_map) as port:
+                with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+                    connection.sendall(
+                        b"POST /admin/posts/create HTTP/1.1\r\nHost: localhost\r\n"
+                        b"Content-Length: 257\r\nExpect: 100-continue\r\n\r\n"
+                    )
+                    with connection.makefile("rb") as response:
+                        self.assertTrue(response.readline().startswith(b"HTTP/1.1 413 "))
+                        self.assertIn(b"exceeds max_body", response.read())
+        self.assertEqual(self.snapshot(), before)

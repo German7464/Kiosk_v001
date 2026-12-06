@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Return HTTP 413 on Windows while an oversized upload is already in transit, with a bounded discard period after the response. Run HTTP test shutdown on the Waitress loop and fail the test on loop errors.
+
 - Show the current kiosk and admin layouts in Live preview, and use real published Feed and TV content with screen-specific empty states.
 - Show progress while a protected post preview loads and distinguish preparing a photo from adding media to a draft. Fade in menus, dialogs and editor photos when reduced motion is off.
 

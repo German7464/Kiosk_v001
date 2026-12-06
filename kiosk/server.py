@@ -1,5 +1,6 @@
 import hmac
 import http.client
+import logging
 import os
 import queue
 import secrets
@@ -10,9 +11,14 @@ import sys
 import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
+from time import monotonic
 
-from waitress import create_server, serve
+from waitress import create_server
 from waitress.channel import HTTPChannel
+from waitress.parser import HTTPRequestParser
+from waitress.server import BaseWSGIServer
+from waitress.task import ErrorTask
+from waitress.utilities import RequestEntityTooLarge
 
 from kiosk.app import create_app
 from kiosk.config import Config
@@ -305,23 +311,83 @@ def setup_admin_command(app=None):
     return admin_password_command(lambda: app if app is not None else create_app(), setup=True)
 
 
-class ManagedHTTPChannel(HTTPChannel):
+class UploadRequestParser(HTTPRequestParser):
+    def received(self, data):
+        consumed = super().received(data)
+        if isinstance(self.error, RequestEntityTooLarge):
+            return len(data)
+        return consumed
+
+
+class UploadErrorTask(ErrorTask):
+    def execute(self):
+        super().execute()
+        self.channel.rejected_upload = isinstance(self.request.error, RequestEntityTooLarge)
+
+
+class KioskHTTPChannel(HTTPChannel):
+    parser_class = UploadRequestParser
+    error_task_class = UploadErrorTask
+    rejected_upload = False
+    drain_deadline = None
+
     def send_continue(self):
         if self.request.error is None:
             super().send_continue()
 
+    def readable(self):
+        if self.drain_deadline is not None:
+            return monotonic() < self.drain_deadline
+        return super().readable()
 
-def create_managed_server(app, listener, socket_map):
+    def writable(self):
+        if self.drain_deadline is not None:
+            return monotonic() >= self.drain_deadline
+        return super().writable()
+
+    def handle_read(self):
+        if self.drain_deadline is None:
+            return super().handle_read()
+        try:
+            data = self.socket.recv(min(self.adj.recv_bytes, self.drain_remaining))
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        self.drain_remaining -= len(data)
+        if not data or not self.drain_remaining:
+            super().handle_close()
+
+    def handle_close(self):
+        if self.rejected_upload and self.drain_deadline is None and not self.total_outbufs_len:
+            try:
+                self.socket.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+            else:
+                self.drain_deadline = monotonic() + 1
+                self.drain_remaining = self.adj.max_request_body_size + self.adj.recv_bytes
+                return
+        super().handle_close()
+
+
+def create_kiosk_server(app, socket_map, **options):
     server = create_server(
         app,
         map=socket_map,
-        sockets=[listener],
         max_request_body_size=app.config["MAX_CONTENT_LENGTH"],
         expose_tracebacks=False,
         asyncore_loop_timeout=0.25,
+        **options,
     )
-    server.channel_class = ManagedHTTPChannel
+    for listener in socket_map.values():
+        if isinstance(listener, BaseWSGIServer):
+            listener.channel_class = KioskHTTPChannel
     return server
+
+
+def create_managed_server(app, listener, socket_map):
+    return create_kiosk_server(app, socket_map, sockets=[listener])
 
 
 @contextmanager
@@ -342,10 +408,12 @@ def serving_application(overrides):
 
 def serve_with_diagnostics(app, journal, operation):
     try:
-        serve(
-            app, host=app.config["SERVER_HOST"], port=app.config["SERVER_PORT"],
-            max_request_body_size=app.config["MAX_CONTENT_LENGTH"],
+        logging.basicConfig()
+        server = create_kiosk_server(
+            app, {}, host=app.config["SERVER_HOST"], port=app.config["SERVER_PORT"],
         )
+        server.print_listen("Serving on http://{}:{}")
+        server.run()
     except Exception as error:
         code = error_code(error)
         reason = "port_unavailable" if code in {98, 10013, 10048} else "waitress"

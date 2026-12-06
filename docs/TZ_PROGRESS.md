@@ -1,5 +1,12 @@
 # Technical Specification Progress
 
+## Kiosk Light MVP acceptance follow-up
+
+- TZ 18 and 21, F12. Managed Windows .11 and .12 returned HTTP 413 on headers with `Expect: 100-continue`. They reset the connection once the client started sending a 20 MiB + 1 byte body. The common Waitress channel now returns the rejection and half-closes the response before discarding a bounded amount of outstanding input. The request size and processing limits are unchanged.
+- TZ 21, A18. The HTTP tests run shutdown on the Waitress loop, check that its sockets and worker threads exit and surface loop exceptions. Each body and headers-only case passed three times on Windows, followed by 121 Python tests and all four Node suites.
+- TZ 8, 12 and 21, A17. Isolated Chrome reauthentication after a controlled 8-second rollback of the session signer restored unsaved text and the selected photo from IndexedDB. The existing server draft was available before recovery and the restored changes saved after login. The operating system clock and application session checks were unchanged.
+- TZ 15–16 and 21. Managed .11 is the update source for the next candidate. Exact launcher-button updates, guest power-loss recovery and increased Windows scaling require separate acceptance. The pilot remains on the closed trusted Wi-Fi with its dedicated Windows operator account.
+
 ## Kiosk Light MVP cosmetic candidate
 
 - TZ 9.3 and 17. Post preview announces loading and clears the status when the iframe loads or the dialog closes. The editor uses the shared photo preparation text for saved frames and cropping. The existing upload status covers adding media through the save response. The draft, publication and playback paths retain their existing behavior.
