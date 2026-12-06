@@ -145,11 +145,11 @@ To verify a copy on a separate, empty managed installation, use:
 
 Use a managed starter with the same trusted signing keys and the matching seed if the restored version was the seed. The restore verifies both the recovery manifest and trusted program before probing it. A restoration is refused when the target already has a database. After a successful activation, use a newer signed repair release with the active data. Starting the permanent launcher never rewinds the database to an older recovery point.
 
-### Build and sign a release
-
 The current launcher checks actual nested paths and the planned snapshot and candidate locations before stopping the server. An unusable external destination can be replaced or omitted. Windows settings are not changed. The already installed .5 and .7 launchers cannot accept a normal update package if their own preflight fails on a deep profile path. Use the corrected starter for first delivery.
 
 On a running installation the Updates tab warns web admins, waits for local editor confirmations and drains writes before closing its managed Chrome profile. A timeout or storage failure leaves the existing server running. The update report records the stage and reason.
+
+### Build and sign a release
 
 Use the normal PyInstaller environment. Create or export a release public trust file on the dedicated signing workstation. Private RSA keys stay in the Windows certificate store or signing hardware. With PowerShell 7, the signing helper can export the public components and sign the canonical manifest without exporting the private key.
 

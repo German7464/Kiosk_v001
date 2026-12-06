@@ -2,9 +2,12 @@
 
 ## Administration during offline updates
 
-- Scope: §9.3 draft preservation and §15.3–15.4 preflight, quiescence and update outcome. Both the stable release and the preceding .7 use SQLite schema 1.
+- Scope: §9.3 draft preservation and §15.3–15.4 preflight, quiescence and update outcome. The signed .7-to-.9 transition preserves SQLite schema 1.
 - The fixed runtime adds path preflight, an operation-bound admin status, a bounded write gate, local browser checkpoints and transactional editor receipts. The .5/.7 long-path preflight remains a source-side limit.
-- Windows results, browser scenarios and remaining physical-device coverage are recorded in the release verification matrix.
+- The final signed package installed through the real .7 launcher on Windows. The six-post fixture had 47 matching files and 5.873 seconds of measured server outage. Existing IDs and credentials survived, and post-update edits persisted across restart.
+- The final .9 launcher installed a separate test .10 while mobile-size Chrome was editing. A previously admitted MP3 write was preserved, later requests received HTTP 503, and browser text and the selected file were restored. The cancellation regression was retested with the launcher pipe still open.
+- Separate native .9 runs confirmed the deep-path refusal before stopping, the managed profile's graceful Chrome shutdown and local draft recovery, and preservation of the stopped server mode.
+- The release matrix distinguishes native launcher input, packaged worker checks, Chrome emulation and pending physical-device coverage.
 
 ## Account form and system settings feedback
 

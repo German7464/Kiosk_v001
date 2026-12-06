@@ -5,6 +5,7 @@
 - Check Windows profile, staging and recovery paths before maintenance. Distinguish a path limit, a missing file and a file sharing error.
 - Notify open admin pages, confirm browser editor backups and drain admitted requests before closing managed Chrome and stopping the server.
 - Keep recoverable local editor changes and selected media by tab. Check transactional receipts for saved or published requests whose responses were lost.
+- Return promptly from cancelled preparations while the launcher control pipe stays open. Verified the signed .7-to-.9 delivery and the .9-to-test-.10 handoff on Windows with schema 1.
 
 ## 1.0.0-light.7
 
