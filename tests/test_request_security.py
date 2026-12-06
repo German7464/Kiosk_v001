@@ -89,6 +89,23 @@ class RequestSecurityTests(unittest.TestCase):
         self.assertEqual(self.client.post("/admin/logout", headers={"X-CSRF-Token": after_login}).status_code, 302)
         self.assertNotEqual(after_login, self.token())
 
+    def test_display_logout_requires_csrf_and_an_exact_public_destination(self):
+        requests = {"Accept": "application/json"}
+        self.assertEqual(self.login().status_code, 302)
+        token = self.token(page="/admin")
+        for path in ("/preview", "//example.invalid", "/kiosk?next=/admin", "https://example.invalid", ""):
+            response = self.client.post("/admin/logout", data={"destination": path, "csrf_token": token}, headers=requests)
+            self.assertEqual(response.status_code, 400, path)
+            self.assertEqual(self.client.get("/admin").status_code, 200)
+        self.assertEqual(self.client.post("/admin/logout", data={"destination": "/tv"}, headers=requests).status_code, 403)
+        for path in ("/kiosk", "/kiosk/feed", "/tv"):
+            self.assertEqual(self.client.post("/admin/logout", data={
+                "destination": path, "csrf_token": self.token(page="/admin"),
+            }, headers=requests).status_code, 204)
+            self.assertEqual(self.client.get(path).status_code, 200)
+            self.assertEqual(self.client.get("/admin").status_code, 302)
+            self.assertEqual(self.login().status_code, 302)
+
     def test_rendered_forms_include_working_tokens(self):
         parser = FormParser()
         parser.feed(self.client.get("/admin/login").get_data(as_text=True))
@@ -267,11 +284,13 @@ class RequestSecurityTests(unittest.TestCase):
             self.login()
             token = self.token()
             for index in range(9):
-                response = self.client.post("/admin/password/change", data={"change_password": "1", "username": f"spoof-{index}", "current_password": "wrong", "new_password": "replacement-password", "confirm_password": "replacement-password", "csrf_token": token})
+                response = self.client.post("/admin/password/change", data={"action": "password" if index % 2 else "username", "username": f"spoof-{index}", "current_password": "wrong", "new_password": "replacement-password", "confirm_password": "replacement-password", "csrf_token": token})
                 self.assertEqual(response.status_code, 401)
             before = self.dump()
-            response = self.client.post("/admin/password/change", data={"change_password": "1", "current_password": "security-test-password", "new_password": "replacement-password", "confirm_password": "replacement-password", "csrf_token": token})
+            response = self.client.post("/admin/password/change", data={"action": "password", "current_password": "security-test-password", "new_password": "replacement-password", "confirm_password": "replacement-password", "csrf_token": token})
             self.assertEqual(response.status_code, 429)
+            self.assertIn(b'aria-describedby="password-current-password-error"', response.data)
+            self.assertIn("Retry-After", response.headers)
             self.assertEqual(self.dump(), before)
 
     def test_limiter_concurrency_expiry_and_capacity(self):

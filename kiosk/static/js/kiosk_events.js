@@ -44,6 +44,7 @@ const holdDelayMs = 300;
 const swipeThreshold = 48;
 const pointerSlop = 10;
 const wheelQuietMs = 200;
+const repeatStorageKey = "kiosk.repeatPost";
 
 let allEvents = [];
 let events = [];
@@ -416,7 +417,7 @@ function applySelectedFilter(resetIndex) {
     const indices = new Map(events.map((event, index) => [event.id, index]));
     const keepRepeat = repeatingPostId !== null && indices.has(repeatingPostId);
     if (!keepRepeat && repeatingPostId !== null) {
-        repeatingPostId = null;
+        setRepeatingPost(null);
         resetInactivityTimer();
     }
     const previousIndex = keepRepeat ? indices.get(repeatingPostId)
@@ -432,6 +433,23 @@ function applySelectedFilter(resetIndex) {
     else if (autoplay && previousIndex < 0) scheduleAutoplay();
 }
 
+function storedRepeatPost() {
+    try {
+        const id = JSON.parse(localStorage.getItem(repeatStorageKey));
+        if (Number.isSafeInteger(id) && id > 0) return id;
+        if (id !== null) localStorage.removeItem(repeatStorageKey);
+    } catch {}
+    return null;
+}
+
+function setRepeatingPost(id) {
+    repeatingPostId = id;
+    try {
+        if (id === null) localStorage.removeItem(repeatStorageKey);
+        else localStorage.setItem(repeatStorageKey, String(id));
+    } catch {}
+}
+
 function updateRepeatButton() {
     if (!repeatButton) return;
     repeatButton.disabled = !events[currentEventIndex];
@@ -441,7 +459,7 @@ function updateRepeatButton() {
 repeatButton?.addEventListener("click", () => {
     const event = events[currentEventIndex];
     if (!event) return;
-    repeatingPostId = repeatingPostId === null ? event.id : null;
+    setRepeatingPost(repeatingPostId === null ? event.id : null);
     resetInactivityTimer();
     centerFeed();
     updateRepeatButton();
@@ -462,6 +480,7 @@ function applyEventsData(data) {
         return;
     }
     const couldAdvance = events.length > 1;
+    if (contentVersion === undefined && repeatButton) repeatingPostId = storedRepeatPost();
     allEvents = data.events;
     tags = data.tags;
     contentVersion = data.content_version;

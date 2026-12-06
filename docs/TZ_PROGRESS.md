@@ -1,5 +1,13 @@
 # Technical Specification Progress
 
+## Separate account forms, display navigation and feed repeat
+
+- TZ 8 and 18. Account uses separate, CSRF-protected username and password changes. Both actions use the current administrator's credential budget and revoke previous web sessions after a successful change. The display exit dialog uses the protected logout and an exact list of three display routes. A maintenance status poll with stale credentials returns 401 without clearing a newer session.
+- TZ 4.2 and 17. System settings precede Appearance and retain both anchors. Matched the Home sample and live kiosk geometry in Chrome at 360×640, 720×340, 570×430 and 1050×725. All four standard layouts fit without vertical scroll. Long custom text remains scrollable.
+- TZ 15.4. The display dialog yields to maintenance. The write gate rejects late logout and account submissions with HTTP 503. Existing editor recovery and receipt checks remain in the verification set.
+- TZ 17. Windows Chrome desktop and touch-emulated runs retained photo 1 and story 3 through clean browser restarts in the same disposable profile. A failed initial display fetch preserved the saved selection until a valid list arrived. Missing IDs and turning repeat off cleared the stored choice.
+- These are unreleased source changes. The signed .9 release, SQLite schema, production data and standalone Windows updater remain outside this verification run. Physical device verification is pending.
+
 ## Administration during offline updates
 
 - Scope: §9.3 draft preservation and §15.3–15.4 preflight, quiescence and update outcome. The signed .7-to-.9 transition preserves SQLite schema 1.

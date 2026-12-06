@@ -12,19 +12,30 @@ for (const toggle of document.querySelectorAll("[data-password-toggle]")) {
     });
 }
 
-const passwordDisclosure = document.querySelector("[data-password-disclosure]");
-if (passwordDisclosure) {
-    const fields = passwordDisclosure.querySelector("fieldset");
-    function syncPasswordDisclosure() {
-        fields.disabled = !passwordDisclosure.open;
-        if (fields.disabled) {
-            for (const toggle of fields.querySelectorAll("[data-password-toggle]:checked")) {
-                toggle.checked = false;
-                toggle.dispatchEvent(new Event("change"));
-            }
+for (const disclosure of document.querySelectorAll("[data-account-action]")) {
+    const form = disclosure.querySelector("form");
+    const summary = disclosure.querySelector("summary");
+    disclosure.addEventListener("toggle", () => {
+        if (disclosure.open) return;
+        form.reset();
+        const username = form.querySelector("[data-current-username]");
+        if (username) username.value = username.dataset.currentUsername;
+        for (const toggle of form.querySelectorAll("[data-password-toggle]")) {
+            toggle.dispatchEvent(new Event("change"));
         }
-    }
-    passwordDisclosure.addEventListener("toggle", syncPasswordDisclosure);
-    passwordDisclosure.closest("form").addEventListener("submit", syncPasswordDisclosure);
-    window.addEventListener("pageshow", syncPasswordDisclosure);
+        for (const error of form.querySelectorAll(".form-error")) {
+            error.remove();
+        }
+        for (const invalid of form.querySelectorAll("[aria-invalid]")) {
+            invalid.removeAttribute("aria-invalid");
+            invalid.removeAttribute("autofocus");
+            const help = invalid.getAttribute("aria-describedby")?.split(" ").filter(id => document.getElementById(id));
+            if (help?.length) invalid.setAttribute("aria-describedby", help.join(" "));
+            else invalid.removeAttribute("aria-describedby");
+        }
+    });
+    form.querySelector("[data-account-cancel]").addEventListener("click", () => {
+        disclosure.open = false;
+        summary.focus();
+    });
 }

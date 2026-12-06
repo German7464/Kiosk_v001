@@ -1,5 +1,6 @@
-{% macro fullscreen_button(extra_class="", menu=false) %}
+{% macro fullscreen_button(extra_class="", menu=false, sample=false) %}
 <button class="kiosk-fullscreen-button {{ extra_class }}" type="button" data-kiosk-fullscreen
+        {% if sample %}inert{% endif %}
         data-fullscreen-enter="{{ t('kiosk.fullscreen_enter') }}"
         data-fullscreen-exit="{{ t('kiosk.fullscreen_exit') }}"
         aria-label="{{ t('kiosk.fullscreen_enter') }}" title="{{ t('kiosk.fullscreen_enter') }}">

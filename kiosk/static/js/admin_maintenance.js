@@ -121,8 +121,10 @@ function setupAdminMaintenance(dialog) {
             const url = new URL(dialog.dataset.status, location.href);
             if (editor) url.searchParams.set("editor", tab);
             if (operation || seenOperation) url.searchParams.set("operation", operation || seenOperation);
-            const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(1800) });
-            if (response.redirected) {
+            const response = await fetch(url, {
+                cache: "no-store", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(1800),
+            });
+            if (response.status === 401 || response.redirected) {
                 if (knownServer) show(labels.signIn, localSaved ? "" : labels.retentionError, false, async () => {
                     if ((await editor?.freeze()) !== false) location.reload();
                     else show(labels.signIn, labels.retentionError, false, null);

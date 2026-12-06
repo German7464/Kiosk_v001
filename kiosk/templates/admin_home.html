@@ -15,35 +15,41 @@
             <button type="submit" class="workspace-button workspace-quiet">{{ t("admin.logout") }}</button>
         </form>
     </header>
-    <form class="workspace-form workspace-form-narrow" method="post" action="{{ url_for('admin.change_password_post') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if error and not error_field %}<p class="form-error" tabindex="-1" autofocus role="alert">{{ t(error) }}</p>{% endif %}
-        <label>
-            <span>{{ t("admin.username") }}</span>
-            <input type="text" name="username" value="{{ edited_username }}" autocomplete="username"
-                autocapitalize="none" spellcheck="false" maxlength="64" required
-                aria-describedby="account-username-help{% if error_field == 'username' %} account-username-error{% endif %}"
-                {% if error_field == 'username' %}aria-invalid="true" autofocus{% endif %}>
-        </label>
-        <p class="workspace-field-help" id="account-username-help">{{ t("admin.account_username_help") }}</p>
-        {% if error_field == "username" %}<p class="form-error" id="account-username-error" role="alert">{{ t(error) }}</p>{% endif %}
-        {{ password_field("current_password", "admin.current_password", "current-password", error=error if error_field == "current_password" else none) }}
-        <details class="workspace-password-disclosure" data-password-disclosure{% if changing_password %} open{% endif %}>
-            <summary>{{ t("admin.change_password") }}</summary>
-            <fieldset class="workspace-fieldset"{% if not changing_password %} disabled{% endif %}>
-                <input type="hidden" name="change_password" value="1">
-                <p class="workspace-field-help">{{ t("admin.account_password_help") }}</p>
-                {{ password_field("new_password", "admin.new_password", "new-password", required=false,
-                    error=error if error_field == "new_password" else none) }}
-                {{ password_field("confirm_password", "admin.confirm_new_password", "new-password", required=false,
-                    error=error if error_field == "confirm_password" else none) }}
-            </fieldset>
+    <div class="workspace-account-actions workspace-form-narrow">
+        {% if error and not account_action %}<p class="form-error" role="alert">{{ t(error) }}</p>{% endif %}
+        {% for action, title, save in (('username', 'admin.change_username', 'admin.save_username'), ('password', 'admin.change_password', 'admin.save_password')) %}
+        {% set action_error = error if account_action == action else none %}
+        <details class="workspace-account-disclosure" name="account-action" data-account-action="{{ action }}"{% if account_action == action %} open{% endif %}>
+            <summary>{{ t(title) }}</summary>
+            <form class="workspace-form" method="post" action="{{ url_for('admin.change_password_post') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="{{ action }}">
+                {% if action_error and not error_field %}<p class="form-error" tabindex="-1" autofocus role="alert">{{ t(action_error) }}</p>{% endif %}
+                {% if action == "username" %}
+                <label for="account-username">{{ t("admin.new_username") }}</label>
+                <input id="account-username" type="text" name="username" value="{{ edited_username }}" data-current-username="{{ username }}"
+                    autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required
+                    aria-describedby="account-username-help{% if error_field == 'username' %} account-username-error{% endif %}"
+                    {% if error_field == 'username' %}aria-invalid="true" autofocus{% endif %}>
+                <p class="workspace-field-help" id="account-username-help">{{ t("admin.account_username_help") }}</p>
+                {% if error_field == "username" %}<p class="form-error" id="account-username-error" role="alert">{{ t(error) }}</p>{% endif %}
+                {% else %}
+                <input type="text" name="username" value="{{ username }}" autocomplete="username" hidden>
+                {% endif %}
+                {{ password_field("current_password", "admin.current_password", "current-password",
+                    field_id=action ~ "-current-password", error=action_error if error_field == "current_password" else none) }}
+                {% if action == "password" %}
+                {{ password_field("new_password", "admin.new_password", "new-password", error=action_error if error_field == "new_password" else none) }}
+                {{ password_field("confirm_password", "admin.confirm_new_password", "new-password", error=action_error if error_field == "confirm_password" else none) }}
+                {% endif %}
+                <p class="workspace-field-help">{{ t("admin.account_sign_in_again") }}</p>
+                <div class="workspace-actions">
+                    <button type="submit" class="workspace-button workspace-primary">{{ t(save) }}</button>
+                    <button type="button" class="workspace-button workspace-quiet" data-account-cancel>{{ t("common.cancel") }}</button>
+                </div>
+            </form>
         </details>
-        <div class="workspace-actions">
-            <button type="submit" class="workspace-button workspace-primary">{{ t("admin.account_save") }}</button>
-            <a class="workspace-button workspace-quiet" href="{{ url_for('admin.create_event') }}">{{ t("admin.create_event") }}</a>
-        </div>
-    </form>
+        {% endfor %}
 </section>
 {% endblock %}
 

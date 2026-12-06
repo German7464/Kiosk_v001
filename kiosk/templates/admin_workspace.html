@@ -12,5 +12,21 @@
     {% include "admin_navigation.html" %}
     {% block workspace %}{% endblock %}
 </div>
+<dialog class="workspace-panel workspace-display-dialog" data-display-dialog aria-labelledby="display-destination"
+    data-error="{{ t('admin.display_logout_error') }}" data-waiting="{{ t('admin.display_logout_waiting') }}">
+    <h2 id="display-destination"></h2>
+    <form method="post" action="{{ url_for('admin.logout') }}" data-display-logout>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="destination">
+        <p class="form-error" data-display-error role="alert" hidden></p>
+        <p class="workspace-field-help" data-display-status role="status" hidden></p>
+        <div class="workspace-display-actions">
+            <button type="submit" class="workspace-button workspace-primary">{{ t("admin.display_with_logout") }}</button>
+            <button type="button" class="workspace-button" data-display-continue>{{ t("admin.display_keep_session") }}</button>
+            <button type="button" class="workspace-button workspace-quiet" data-display-cancel autofocus>{{ t("common.cancel") }}</button>
+        </div>
+    </form>
+</dialog>
+<script src="{{ url_for('static', filename='js/admin_display_navigation.js') }}"></script>
 {% block workspace_overlays %}{% endblock %}
 {% endblock %}

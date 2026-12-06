@@ -11,10 +11,9 @@
 {% block workspace %}
 <div class="settings-layout">
     <nav class="workspace-panel workspace-section-nav" aria-label="{{ t('admin.system_settings') }}">
-        <a class="workspace-button workspace-quiet" href="#appearance-heading">{{ t("appearance.title") }}</a>
         <a class="workspace-button workspace-quiet" href="#system-settings">{{ t("admin.system_settings") }}</a>
+        <a class="workspace-button workspace-quiet" href="#appearance-heading">{{ t("appearance.title") }}</a>
     </nav>
-    {% include "appearance_editor.html" %}
     <section class="workspace-panel" id="system-settings">
         <h1>{{ t("admin.system_settings") }}</h1>
         <form class="workspace-form workspace-system-form" method="post" action="{{ url_for('admin.save_admin_settings') }}" enctype="multipart/form-data" data-logo-form>
@@ -80,6 +79,7 @@
             </div>
         </form>
     </section>
+    {% include "appearance_editor.html" %}
 </div>
 {% endblock %}
 

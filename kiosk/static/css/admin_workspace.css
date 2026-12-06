@@ -45,6 +45,33 @@
     color: var(--theme-link);
 }
 
+dialog.workspace-display-dialog.workspace-panel {
+    width: min(29rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: clamp(1rem, 4vw, 1.65rem);
+    overflow: auto;
+}
+
+.workspace-display-dialog::backdrop {
+    background: rgb(0 0 0 / 60%);
+}
+
+.workspace-display-dialog h2 {
+    margin: 0 0 1rem;
+    font-size: 1.3rem;
+    line-height: 1.25;
+}
+
+.workspace-display-actions {
+    display: grid;
+    gap: .55rem;
+}
+
+.workspace-display-dialog button:disabled {
+    opacity: .65;
+    cursor: wait;
+}
+
 .workspace-nav a {
     display: flex;
     align-items: center;
@@ -347,13 +374,18 @@
     accent-color: var(--theme-accent);
 }
 
-.workspace-password-disclosure {
+.workspace-account-actions {
+    display: grid;
+    gap: .65rem;
+}
+
+.workspace-account-disclosure {
     min-width: 0;
     border: 1px solid var(--workspace-line);
     border-radius: .75rem;
 }
 
-.workspace-password-disclosure > summary {
+.workspace-account-disclosure > summary {
     min-height: 44px;
     padding: .65rem .85rem;
     color: var(--theme-link);
@@ -361,8 +393,9 @@
     cursor: pointer;
 }
 
-.workspace-password-disclosure > fieldset {
-    border: 0;
+.workspace-account-disclosure > form {
+    padding: .8rem clamp(.85rem, 3vw, 1.25rem) 1rem;
+    border-block-start: 1px solid var(--workspace-line);
 }
 
 .workspace-form .form-error,

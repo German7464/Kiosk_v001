@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Separate username and password changes in Account. Open each form on demand, validate it independently and keep post creation in Posts.
+- Place System settings above Appearance. Use the same responsive kiosk home layout in the Home sample and remove incidental vertical overflow in short landscape viewports.
+- Offer sign-out or session retention before opening a display from the admin menu. The feed sign-in dialog always verifies credentials when submitted.
+- Restore the live feed's pinned post from the browser profile after reload or restart. Clear it when a valid list excludes the post or the operator turns repeat off.
+
 ## 1.0.0-light.9
 
 - Check Windows profile, staging and recovery paths before maintenance. Distinguish a path limit, a missing file and a file sharing error.

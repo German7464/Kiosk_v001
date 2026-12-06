@@ -60,7 +60,7 @@
         <div class="post-feed-settings" id="feed-settings" data-settings-panel hidden>
             <a class="feed-action" href="{{ url_for('kiosk_home') }}">{{ feed_icon("home") }}<span>{{ t('common.back_to_home') }}</span></a>
             {{ fullscreen_button("feed-action", menu=true) }}
-            <button type="button" class="feed-action" data-open-admin>{{ feed_icon("sign-in") }}<span>{{ t('kiosk.admin_sign_in') }}</span></button>
+            <button type="button" class="feed-action" data-open-admin aria-haspopup="dialog">{{ feed_icon("sign-in") }}<span>{{ t('kiosk.admin_sign_in') }}</span></button>
             <button type="button" class="feed-action" data-open-information aria-haspopup="dialog">
                 <span class="feed-information-icon" aria-hidden="true">i</span><span>{{ t('kiosk.information') }}</span>
             </button>

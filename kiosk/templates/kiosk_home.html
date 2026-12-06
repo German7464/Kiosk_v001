@@ -4,9 +4,7 @@
 {% block viewport_options %}, interactive-widget=resizes-content{% endblock %}
 {% block title %}{{ settings.kiosk_heading or t("kiosk.home_heading") }}{% endblock %}
 {% block styles %}
-{% if not appearance_sample %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/kiosk_home_responsive.css') }}">
-{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -30,9 +28,9 @@
         <p class="kiosk-description">
             {{ settings.kiosk_description or t("kiosk.home_description") }}
         </p>
-        <a class="primary-action" href="{{ '#' if appearance_sample else url_for('kiosk_feed') }}">{{ t("kiosk.open_events") }}</a>
+        <a class="primary-action" href="{{ url_for('kiosk_feed') }}"{% if appearance_sample %} inert{% endif %}>{{ t("kiosk.open_events") }}</a>
     </div>
-    {{ fullscreen_button() }}
+    {{ fullscreen_button(sample=appearance_sample|default(false)) }}
     {{ credential_dialog() }}
 </section>
 {% endblock %}

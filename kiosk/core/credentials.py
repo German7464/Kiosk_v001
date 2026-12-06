@@ -95,14 +95,14 @@ def local_admin_status(app):
     return "setup", None
 
 
-def change_admin_credentials(database, user, username, current_password, new_password, confirmation):
+def change_admin_credentials(database, user, username, current_password, new_password, confirmation, *, require_new_password=False):
     if not admin_password_matches(user, current_password):
         raise AccountError("current_password", "Current password is incorrect.")
     if username != user["username"] and not USERNAME_PATTERN.fullmatch(username):
         raise AccountError("invalid_username", "Use 1 to 64 letters, digits, dots, underscores or hyphens, starting with a letter or digit.")
     if new_password != confirmation:
         raise AccountError("password_mismatch", "New passwords do not match.")
-    if new_password:
+    if new_password or require_new_password:
         try:
             validate_password(new_password)
         except ValueError as error:

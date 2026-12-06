@@ -39,6 +39,8 @@ def admin_required(route_handler):
         token = session.get("credential_token")
         if (user is None or user["id"] != session.get("admin_user_id") or not isinstance(token, str)
                 or not hmac.compare_digest(token, session_credential_token(user)) or uses_default_credentials(user)):
+            if request.endpoint == "admin.update_status" and request.accept_mimetypes.best == "application/json":
+                return {"error": "sign_in"}, 401, {"Cache-Control": "no-store"}
             session.clear()
             if request.method == "GET" and request.endpoint in {
                 "admin.admin_events", "admin.create_event", "admin.edit_event", "admin.edit_event_tags", "admin.post_preview",
@@ -210,11 +212,11 @@ def admin_home():
     return render_admin_account()
 
 
-def render_admin_account(error=None, username=None, error_field=None, changing_password=False):
+def render_admin_account(error=None, username=None, error_field=None, action=None):
     current_name = g.admin_user["username"]
     return render_template("admin_home.html", username=current_name,
                            edited_username=current_name if username is None else username, error=error,
-                           error_field=error_field, changing_password=changing_password)
+                           error_field=error_field, account_action=action)
 
 
 def diagnostic_overview():
@@ -922,9 +924,15 @@ def fullscreen_validate():
 
 
 @admin_blueprint.post("/logout")
+@admin_required
 def logout():
+    destination = request.form.get("destination")
+    if destination is not None and destination not in {url_for(name) for name in ("kiosk_home", "kiosk_feed", "tv")}:
+        abort(400)
     session.clear()
-    return redirect(url_for("admin.login"))
+    if destination is not None and request.accept_mimetypes.best == "application/json":
+        return "", 204
+    return redirect(destination or url_for("admin.login"))
 
 
 @admin_blueprint.get("/password/change")
@@ -937,27 +945,39 @@ def change_password():
 @admin_required
 def change_password_post():
     user = g.admin_user
-    username = request.form.get("username", user["username"]).strip()
-    changing_password = request.form.get("change_password") == "1"
+    action = request.form.get("action")
+    if action not in {"username", "password"}:
+        return render_admin_account("admin.account_choose_action"), 400
+    changing_password = action == "password"
+    username = user["username"] if changing_password else request.form.get("username", "").strip()
+    wait = current_app.extensions["authentication_limiter"].reserve(kiosk_auth_source(), user["username"])
+    if wait:
+        return render_admin_account("security.too_many_attempts", username[:64], "current_password", action), 429, {
+            "Retry-After": str(wait),
+        }
     try:
         change_admin_credentials(
             get_database(), user, username, request.form.get("current_password", ""),
             request.form.get("new_password", "") if changing_password else "",
             request.form.get("confirm_password", "") if changing_password else "",
+            require_new_password=changing_password,
         )
     except AccountError as error:
         if error.code == "stale":
             session.clear()
             return redirect(url_for("admin.login"))
         status = {"current_password": 401, "username_taken": 409, "ambiguous": 409}.get(error.code, 400)
-        message = "admin.password_length" if error.code == "password_length" else f"admin.account_{error.code}"
+        message = {"password_length": "admin.password_length", "unchanged": "admin.account_username_unchanged"}.get(
+            error.code, f"admin.account_{error.code}",
+        )
         field = {
             "current_password": "current_password", "username_taken": "username", "invalid_username": "username",
             "password_length": "new_password", "password_mismatch": "confirm_password",
+            "unchanged": "username",
         }.get(error.code)
-        return render_admin_account(message, username[:64], field, changing_password), status
+        return render_admin_account(message, username[:64], field, action), status
     except RuntimeError:
-        return render_admin_account("admin.account_storage", username[:64], changing_password=changing_password), 503
+        return render_admin_account("admin.account_storage", username[:64], action=action), 503
     session.clear()
     flash("flash.account_changed")
 

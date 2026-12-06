@@ -55,6 +55,10 @@
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
+    .kiosk-home {
+        min-height: calc(100dvh - clamp(28px, 5.6vw, 64px));
+    }
+
     :is(.kiosk-home, .workspace-logo) .system-icon-image {
         width: clamp(55px, 20dvh, 93px);
         height: auto;

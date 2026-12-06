@@ -20,9 +20,10 @@ async function viewport(tab, [width, height], touch = mobile) {
 }
 
 async function point(tab, selector, relativeX = .5, relativeY = .5) {
-    return tab.run(`(() => {
+    return tab.run(`(async () => {
         const node = ${element(selector)};
         node.scrollIntoView({block:'center', behavior:'instant'});
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const rect = node.getBoundingClientRect();
         return { x: rect.x + rect.width * ${relativeX}, y: rect.y + rect.height * ${relativeY} };
     })()`);
@@ -41,8 +42,10 @@ async function gesture(tab, start, end = start) {
 }
 
 async function click(tab, selector) {
+    await tab.send("Page.bringToFront");
+    await tab.run("Promise.all(document.getAnimations().filter(animation => animation.animationName === 'screen-enter').map(animation => animation.finished.catch(() => {})))");
     const target = await point(tab, selector);
-    await sleep(100);
+    assert.ok(await tab.run(`${element(selector)}.contains(document.elementFromPoint(${target.x}, ${target.y}))`), selector);
     await gesture(tab, target);
 }
 
@@ -54,6 +57,7 @@ async function form(tab, selector, fields) {
     await tab.run(`(() => {
         const form = ${element(selector)};
         for (const [name, value] of Object.entries(${JSON.stringify(fields)})) form.elements[name].value = value;
+        if (!form.checkValidity()) throw new Error('Invalid form ' + ${JSON.stringify(selector)});
         form.requestSubmit();
     })()`);
 }
@@ -83,15 +87,34 @@ async function checkPasswordForms(tab) {
     await form(tab, ".admin-auth form", { username: "admin", password });
     await wait(() => tab.run("location.pathname === '/admin/posts/3/edit'"));
     await tab.send("Page.navigate", { url: origin + "/admin/password/change" });
-    await wait(() => tab.run("location.pathname === '/admin' && location.hash === '#account' && document.readyState === 'complete' && !!document.querySelector('#current_password')"));
-    const disclosure = "[data-password-disclosure]";
+    await wait(() => tab.run("location.pathname === '/admin' && location.hash === '#account' && document.readyState === 'complete' && !!document.querySelector('[data-account-action]')"));
+    const rename = '[data-account-action="username"]';
+    const disclosure = '[data-account-action="password"]';
     const summary = disclosure + " summary";
-    assert.ok(await tab.run(`!${element(disclosure)}.open && ${element("#new_password")}.matches(":disabled")`));
-    await viewport(tab, mobile ? [390, 365] : layout);
-    await tab.run("document.querySelector('#current_password').focus()");
-    assert.ok(await tab.run("document.documentElement.scrollWidth <= innerWidth"));
+    assert.ok(await tab.run("!document.querySelector('[data-account-action][open], #account a[href=\"/admin/posts/create\"]')"));
+    await tab.run("document.querySelector('#account').scrollIntoView()");
     await screenshot(tab, "account-collapsed");
+    await click(tab, rename + " summary");
+    await form(tab, rename + " form", { username: "bad name", current_password: password });
+    await wait(() => tab.run(`${element(rename)}.open && !!document.getElementById('account-username-error')`));
+    await viewport(tab, mobile ? [390, 365] : layout);
+    await tab.run("document.getElementById('username-current-password').focus()");
+    assert.ok(await tab.run("document.documentElement.scrollWidth <= innerWidth"));
+    await screenshot(tab, "account-username");
     await viewport(tab, layout);
+    await tab.run("document.getElementById('username-current-password').value = 'retained-name'");
+    await click(tab, '[data-password-toggle="username-current-password"]');
+    assert.deepEqual(await tab.run("['type','value'].map(attr => document.getElementById('username-current-password')[attr])"),
+        ["text", "retained-name"]);
+    await click(tab, rename + " [data-account-cancel]");
+    await wait(() => tab.run(`!${element(rename)}.open && document.activeElement === ${element(rename + " summary")} &&
+        !document.getElementById('username-current-password').value`));
+    await click(tab, rename + " summary");
+    assert.equal(await tab.run(`new FormData(${element(rename + " form")}).has("new_password")`), false);
+    await form(tab, rename + " form", { username: "rename-only", current_password: password });
+    await wait(() => tab.run("location.pathname === '/admin/login' && !!document.querySelector('.admin-auth')"));
+    await form(tab, ".admin-auth form", { username: "rename-only", password });
+    await wait(() => tab.run(`location.pathname === '/admin' && document.readyState === 'complete' && !!${element(disclosure)}`));
     if (mobile) {
         await click(tab, summary);
     } else {
@@ -99,9 +122,9 @@ async function checkPasswordForms(tab) {
         for (const type of ["keyDown", "keyUp"])
             await tab.send("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32 });
     }
-    await wait(() => tab.run(`${element(disclosure)}.open && !${element("#new_password")}.matches(":disabled")`));
-    const names = ["current_password", "new_password", "confirm_password"];
-    const types = () => tab.run("Array.from(document.querySelectorAll('.workspace-password-field > input'), field => field.type)");
+    await wait(() => tab.run(`${element(disclosure)}.open`));
+    const names = ["password-current-password", "new_password", "confirm_password"];
+    const types = () => tab.run(`Array.from(${element(disclosure)}.querySelectorAll('.workspace-password-field > input'), field => field.type)`);
     assert.deepEqual(await types(), ["password", "password", "password"]);
     for (const [index, name] of names.entries()) {
         const toggle = `[data-password-toggle="${name}"]`;
@@ -119,26 +142,25 @@ async function checkPasswordForms(tab) {
         await click(tab, toggle);
         await wait(async () => (await types())[index] === "password");
     }
+    await click(tab, disclosure + " [data-account-cancel]");
+    await wait(() => tab.run(`!${element(disclosure)}.open && !document.getElementById('new_password').value`));
     await click(tab, summary);
-    await wait(() => tab.run(`!${element(disclosure)}.open && ${element("#new_password")}.matches(":disabled") &&
-        !new FormData(document.querySelector(".workspace-form")).has("change_password")`));
-    await form(tab, ".workspace-form", { username: "rename-only", current_password: password, new_password: updatedPassword, confirm_password: updatedPassword });
-    await wait(() => tab.run("location.pathname === '/admin/login' && !!document.querySelector('.admin-auth')"));
-    await form(tab, ".admin-auth form", { username: "rename-only", password });
-    await wait(() => tab.run("location.pathname === '/admin' && !!document.querySelector('[data-password-disclosure]')"));
-    await click(tab, summary);
-    await wait(() => tab.run(`!${element("#new_password")}.matches(":disabled")`));
     for (const [newValue, confirmation, field] of [["short", "short", "new_password"], [updatedPassword, "mismatch", "confirm_password"]]) {
-        await form(tab, ".workspace-form", { username: "release-operator", current_password: password, new_password: newValue, confirm_password: confirmation });
+        await form(tab, disclosure + " form", { username: "ignored", current_password: password, new_password: newValue, confirm_password: confirmation });
         await wait(() => tab.run(`${element(disclosure)}.open && ${element("#" + field + "-error")}?.matches("[role=alert]")`));
         assert.ok(await tab.run(`${element("#" + field)}.matches("[aria-invalid=true]")`));
     }
     await screenshot(tab, "account-password-error");
     assert.deepEqual(await types(), ["password", "password", "password"]);
-    await form(tab, ".workspace-form", { username: "release-operator", current_password: password, new_password: updatedPassword, confirm_password: updatedPassword });
-    await wait(() => tab.run("location.pathname === '/admin/login' && !!document.querySelector('.admin-auth')"));
-    await form(tab, ".admin-auth form", { username: "release-operator", password: updatedPassword });
-    await wait(() => tab.run("location.pathname === '/admin'"));
+    await form(tab, disclosure + " form", { username: "ignored", current_password: password, new_password: updatedPassword, confirm_password: updatedPassword });
+    await wait(() => tab.run("location.pathname === '/admin/login' && document.readyState === 'complete' && !!document.querySelector('.admin-auth')"));
+    await form(tab, ".admin-auth form", { username: "rename-only", password: updatedPassword });
+    try {
+        await wait(() => tab.run("location.pathname === '/admin' && document.readyState === 'complete'"));
+    } catch (error) {
+        await screenshot(tab, "account-relogin-failure");
+        throw error;
+    }
 }
 
 async function checkWorkspace(tab) {
@@ -156,6 +178,9 @@ async function checkWorkspace(tab) {
         assert.equal(await tab.run("document.querySelectorAll('#system-settings-result').length"), 1);
         assert.ok(await tab.run("!document.querySelector('.flash-stack')"));
         assert.equal(await tab.run("document.querySelectorAll('.workspace-nav').length"), 1);
+        assert.deepEqual(await tab.run("[...document.querySelectorAll('.workspace-section-nav a')].map(a => a.hash)"),
+            ["#system-settings", "#appearance-heading"]);
+        assert.ok(await tab.run("document.getElementById('system-settings').nextElementSibling.matches('[data-appearance-editor]')"));
         const links = await tab.run("[...document.querySelectorAll('.workspace-display-links a')].map(a => [a.getAttribute('href'), a.textContent.trim()])");
         assert.deepEqual(links, ["/kiosk", "/kiosk/feed", "/tv"].map((url, index) => [url, labels[index]]));
         assert.ok(await tab.run("document.documentElement.scrollWidth <= innerWidth"));
@@ -181,6 +206,100 @@ async function checkWorkspace(tab) {
     await open(tab, "/admin/diagnostics?section=reports", ".admin-workspace");
     assert.ok(await tab.run("document.documentElement.scrollWidth <= innerWidth"));
     await screenshot(tab, "reports");
+}
+
+async function checkDisplayNavigation(tab) {
+    const destinations = ["/kiosk", "/kiosk/feed", "/tv"];
+    const selector = "[data-display-dialog]";
+    const linkFor = path => `[data-display-link][href="${path}"]`;
+    const opened = () => tab.run(`${element(selector)}?.open`);
+    const account = () => open(tab, "/admin", "#account");
+    const escape = async () => {
+        for (const type of ["keyDown", "keyUp"])
+            await tab.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    };
+    const openDialog = async path => {
+        const link = linkFor(path);
+        await click(tab, link);
+        await wait(opened);
+        assert.equal(await tab.run(`${element(selector + " h2")}.textContent`), await tab.run(`${element(link)}.textContent`));
+    };
+    const protectedStatus = () => tab.run("fetch('/admin', {redirect:'manual'}).then(response => response.status)");
+    await open(tab, "/admin/settings", "#system-settings");
+    await form(tab, "[data-logo-form]", { interface_language: "ru" });
+    await wait(() => tab.run("document.documentElement.lang === 'ru' && location.hash === '#system-settings-result'"));
+    await account();
+    await openDialog("/kiosk");
+    assert.ok(await tab.run(`${element(selector)}.getBoundingClientRect().width <= Math.min(464, innerWidth - 30)`));
+    await screenshot(tab, "display-navigation");
+    await escape();
+    await wait(() => tab.run(`!${element(selector)}.open && document.activeElement === ${element(linkFor("/kiosk"))}`));
+    await openDialog("/tv");
+    await click(tab, "[data-display-cancel]");
+    await wait(() => tab.run(`!${element(selector)}.open && document.activeElement === ${element(linkFor("/tv"))}`));
+    await openDialog("/kiosk");
+    await tab.run("document.querySelector('[data-display-logout]').elements.csrf_token.value = 'expired'");
+    await click(tab, selector + ' [type="submit"]');
+    await wait(() => tab.run(`${element(selector)}.open && !${element("[data-display-error]")}.hidden`));
+    assert.equal(await protectedStatus(), 200);
+    await click(tab, "[data-display-cancel]");
+
+    for (const path of destinations) {
+        await account();
+        await openDialog(path);
+        await click(tab, "[data-display-continue]");
+        await wait(() => tab.run(`location.pathname === ${JSON.stringify(path)} && document.readyState === 'complete'`));
+        assert.equal(await protectedStatus(), 200);
+        if (path === "/kiosk/feed") {
+            await tab.run("showChrome()");
+            await click(tab, "[data-open-settings]");
+            await wait(() => tab.run("!settingsPanel.hidden"));
+            await click(tab, "[data-open-admin]");
+            await wait(() => tab.run("credentialDialog.open && !credentialSubmit.disabled"));
+            assert.equal(await tab.run("credentialPassword.type"), "password");
+            await form(tab, "[data-credential-form]", { username: "rename-only", password: "wrong-kiosk-password" });
+            await wait(() => tab.run("!credentialError.hidden && !credentialSubmit.disabled && attemptState.used === 1"));
+            assert.equal(await tab.run("location.pathname"), "/kiosk/feed");
+            await form(tab, "[data-credential-form]", { username: "rename-only", password: updatedPassword });
+            await wait(() => tab.run("location.pathname === '/admin' && !!document.querySelector('#account')"));
+        }
+        await account();
+        await openDialog(path);
+        await click(tab, selector + ' [type="submit"]');
+        await wait(() => tab.run(`location.pathname === ${JSON.stringify(path)} && document.readyState === 'complete'`));
+        await tab.send("Page.navigate", { url: origin + "/admin" });
+        await wait(() => tab.run("location.pathname === '/admin/login' && !!document.querySelector('.admin-auth')"));
+        await form(tab, ".admin-auth form", { username: "rename-only", password: updatedPassword });
+        await wait(() => tab.run("location.pathname === '/admin' && document.readyState === 'complete' && !!document.querySelector('#account')"));
+    }
+
+    await openDialog("/tv");
+    const store = join(process.env.KIOSK_BROWSER_RUN_DIR, "store");
+    const operation = "b".repeat(32);
+    const journal = state => writeFileSync(join(store, "update-report.json"),
+        JSON.stringify({ id: operation, state, prepared_admin: true }));
+    writeFileSync(join(store, "update-intent.json"), JSON.stringify({ id: operation, previous: "a".repeat(32) }));
+    journal("stop_requested");
+    await wait(() => tab.run("document.querySelector('[data-admin-maintenance]').open"));
+    assert.ok(await tab.run(`!${element(selector)}.open && document.querySelector("main").inert`));
+    await tab.run(`${element(linkFor("/tv"))}.click(); ${element("[data-display-continue]")}.click()`);
+    await escape();
+    assert.ok(await tab.run("document.querySelector('[data-admin-maintenance]').open && location.pathname === '/admin'"));
+    await wait(() => tab.run("fetch('/admin/update/status').then(response => response.json()).then(data => data.state === 'draining')"));
+    const rejection = await tab.run(`Promise.all(["/admin/logout", "/admin/password/change"].map(url =>
+        fetch(url, {method: "POST", headers: {Accept: "application/json"}, body: new URLSearchParams({
+            csrf_token: document.querySelector('meta[name=csrf-token]').content, destination: "/tv",
+        })}).then(response => [response.status, response.headers.get("X-Kiosk-Update")])
+    ))`);
+    assert.deepEqual(rejection, [[503, operation], [503, operation]]);
+    await screenshot(tab, "display-navigation-maintenance");
+    journal("cancelled");
+    await wait(() => tab.run("!document.querySelector('[data-update-continue]').hidden"));
+    await click(tab, "[data-update-continue]");
+    await wait(() => tab.run("!document.querySelector('main').inert"));
+    assert.equal(await protectedStatus(), 200);
+    console.log(JSON.stringify({ mobile, accountActions: 2, displayDestinations: destinations, reauthenticatedInFeed: true,
+        signOutErrorVisible: true, blockedDuringMaintenance: [503, 503] }));
 }
 
 async function checkHome(tab) {
@@ -286,6 +405,7 @@ async function main() {
         await viewport(tab, layout);
         await checkPasswordForms(tab);
         await checkWorkspace(tab);
+        await checkDisplayNavigation(tab);
         await checkLogo(tab);
         await checkHome(tab);
     } finally {

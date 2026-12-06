@@ -14,6 +14,7 @@ Local editor copies contain the draft model and selected media files. Their keys
 - `kiosk/features/admin/routes.py`
 - `kiosk/features/admin/logo.py`, `kiosk/static/js/admin_logo.js`, `kiosk/static/css/admin_logo.css`
 - `kiosk/templates/admin_workspace.html`, `kiosk/templates/admin_navigation.html`, `kiosk/static/css/admin_workspace.css`
+- `kiosk/static/js/admin_display_navigation.js`, `kiosk/static/js/admin_password.js`
 - `kiosk/features/admin/story.py`
 - `kiosk/features/admin/drafts.py`
 - `kiosk/core/story_audio.py`
@@ -76,9 +77,9 @@ Local editor copies contain the draft model and selected media files. Their keys
 - `GET /admin`
 - `GET /admin/login`
 - `POST /admin/login`
-- `POST /admin/logout`
+- `POST /admin/logout` signs out the current session. An optional destination must match the kiosk home, live feed or TV route. The display dialog requests a 204 confirmation before navigating.
 - `GET /admin/password/change` redirects to `/admin#account`.
-- `POST /admin/password/change` checks the current password and saves a changed username, password or both.
+- `POST /admin/password/change` checks the current password and requires `action=username` or `action=password`. It changes only the requested credential.
 - `POST /admin/fullscreen/validate`
 - `GET /admin/posts`
 - `GET /admin/posts/create`
@@ -126,9 +127,9 @@ TV mode receives published posts assigned to TV and optimized TV images through 
 
 ## How the Feature Is Managed in Admin Panel
 
-The admin panel uses Flask session authentication. Its navigation links to Posts, Tags, System settings, Diagnostics and Change password. The home page offers Create post, Preview and Sign out. Open a post's action menu for tags, visibility, order and deletion. Edit and Preview remain visible on the row. The publication editor and its player continue to use their existing layouts.
+The admin panel uses Flask session authentication. Its navigation links to Account, Posts, Tags, System settings and Diagnostics. The display links offer to keep the session or sign out before opening the selected screen. Open a post's action menu for tags, visibility, order and deletion. Edit and Preview remain visible on the row, and Create post is available in Posts. The publication editor and its player continue to use their existing layouts.
 
-The direct login page at `/admin/login` uses its own handler and resumes supported destinations after sign-in. In **Account**, enter the current password to rename the login. Open **Change password** to set a new password. A closed section excludes both password fields from submission and the server requires the explicit password-change field. Password errors reopen the section and identify the affected input. Visibility checkboxes start unchecked and the optional fields are masked when the section closes. Credential validation, attempt limits and session invalidation continue to use the existing server handlers.
+The direct login page at `/admin/login` uses its own handler and resumes supported destinations after sign-in. In **Account**, **Change username** and **Change password** open separate forms. Both request the current password and warn that a successful change requires signing in again. The server ignores password fields submitted with a rename and ignores a submitted username during a password change. Validation reopens the relevant form with feedback by the affected field. Visibility checkboxes start unchecked. Closing a form clears the entries and restores masking.
 
 ### System logo
 
@@ -140,7 +141,7 @@ The `settings` table continues to reference the uploaded original and public PNG
 
 The theme library lives in `appearance_themes`. The built-in palettes come from `kiosk/core/appearance.py`. The applied ID and a palette snapshot are stored together under `settings.active_appearance`. With no snapshot, existing installations use Classic. Both kiosk and TV use the palette on the first paint and update it from the display poll without remounting their player. Protected publication previews use the applied theme.
 
-The Appearance section of `/admin/settings` edits a copy of a built-in theme or a saved custom theme. Its four sample views are rendered independently from the installation theme. The appearance save action is separate from the system branding form. See the [editor and display behavior](../../../docs/WEB.md#installation-appearance).
+The Appearance section below System settings edits a copy of a built-in theme or a saved custom theme. Its four sample views are rendered independently from the installation theme. The appearance save action is separate from the system branding form. See the [editor and display behavior](../../../docs/WEB.md#installation-appearance).
 
 ## Publication editor
 

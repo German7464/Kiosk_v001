@@ -9,13 +9,13 @@ python -m tools.browser_checks --scenario admin
 python -m tools.browser_checks --scenario admin --mobile
 ```
 
-The case uses disposable credentials, posts and branding. It covers the account form, the three translated display shortcuts, the settings anchors, logo cropping and diagnostics export. The mobile case emulates a touch viewport and a shorter viewport for the form layout with a keyboard. A physical phone check is separate.
+The case uses disposable credentials, posts and branding. It covers both account forms, the three translated display shortcuts with both session choices, fresh credentials from the feed, the maintenance write gate, the settings anchors, logo cropping and diagnostics export. The mobile case emulates a touch viewport and a shorter viewport representing the space above a keyboard. A physical phone check is separate.
 
-Run the live feed repeat check with Chrome audio enabled. It observes two full story cycles and the start of the third using an actual MP3, then checks that the regular post retains its media while pinned.
+Run the live feed repeat check with Chrome audio enabled. It observes two full story cycles and the start of the third using an actual MP3. The runner closes Chrome cleanly and starts it again in the same isolated profile for a pinned photo and then for a pinned story. The case checks restoration after a failed first poll, stored off state, an unavailable ID and storage errors.
 
 ```powershell
-python -m tools.browser_checks --scenario feed-repeat --autoplay
-python -m tools.browser_checks --scenario feed-repeat --autoplay --mobile
+python -m tools.browser_checks --scenario feed-repeat --autoplay --close-timeout 15
+python -m tools.browser_checks --scenario feed-repeat --autoplay --mobile --close-timeout 15
 ```
 
 From the workspace root with the [local environment](../README.md#environment), run the Python suite and the standalone Node scripts.
@@ -85,6 +85,8 @@ The managed scenario opens the home, feed, TV and authenticated settings in sepa
 
 For a Classic regression image, compare `/kiosk` in the same Chromium version, viewport, display scale and branding, after the entry animation. For the EXE test, open a copy of the packaged launcher with an isolated database and loopback port. Apply themes, stop the worker and confirm the launcher retains and reloads the applied palette from SQLite.
 
+`python -m tools.browser_checks --scenario appearance --script tools/browser_checks/home-preview.cjs` compares the Home iframe content against the live kiosk viewport. It captures the layout at 360×640, 720×340, 570×430 and 1050×725, and checks that long custom text remains scrollable.
+
 ## Isolated data
 
 Reuse the temporary app configuration in [test_mvp_smoke.py](../tests/test_mvp_smoke.py). Put the database, private and public uploads, and instance directory under a disposable root. `BASE_DIR` and `STATIC_FOLDER` must match the test files' layout. [BrowserClient](../tests/browser_client.py) reads a rendered session token for normal Flask test submissions. Use a raw test client to check that a missing token is rejected.
@@ -95,7 +97,7 @@ For visual checks use a synthetic JPG or PNG from [the local fixtures](../upload
 
 For a run on PC4, PC5 or the Samsung phone, use the [browser test lab guide](LAB.md) to identify the target and confirm network or USB access.
 
-Run `python -m tools.browser_checks --scenario admin` and repeat with `--mobile` for the Account and System settings forms. Check that closing the new-password section removes both fields from the submitted form, that a username-only change keeps the password, and that short or mismatched passwords reopen the section at the affected field. For System settings, save twice, crop and cancel a logo, then submit an invalid selection. Verify focus reaches the inline result, the saved logo remains published after an error, and the settings confirmation appears once beside Save.
+Run `python -m tools.browser_checks --scenario admin` and repeat with `--mobile` for the Account and System settings forms. Check that Cancel clears entries and returns focus, that changing either credential keeps the other one, and that validation reopens the appropriate form at the affected field. For System settings, save twice, crop and cancel a logo, then submit an invalid selection. Verify focus reaches the inline result, the saved logo remains published after an error, and the settings confirmation appears once beside Save.
 
 1. Start a disposable server and open the kiosk cards and TV pages before editing.
 2. In Posts, save a draft with an image and a tag. Confirm preview shows the image and the public API omits the draft.

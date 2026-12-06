@@ -85,9 +85,9 @@ def protect_admin_request():
         if not hasattr(payload, "get"):
             return security_error("security.invalid_credentials", 400)
         return None
-    if request.endpoint not in {"admin.login_post", "admin.change_password_post"}:
+    if request.endpoint != "admin.login_post":
         return None
-    username = str(session.get("admin_username", "")) if request.endpoint == "admin.change_password_post" else request.form.get("username", "").strip()
+    username = request.form.get("username", "").strip()
     wait = current_app.extensions["authentication_limiter"].reserve(request.remote_addr or "unknown", username)
     if wait:
         return security_error("security.too_many_attempts", 429, retry_after=wait)

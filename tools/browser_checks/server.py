@@ -9,6 +9,8 @@ from kiosk.app import create_app
 from kiosk.core.credentials import save_admin_password
 from kiosk.database import get_database
 from kiosk.features.admin.story import stored_story, write_event_story
+from kiosk.updates.maintenance import Maintenance
+from kiosk.updates.storage import Installation
 from tools.seed_story_timeline import seed
 
 
@@ -51,7 +53,7 @@ def main():
         "STATIC_FOLDER": static, "PRIVATE_UPLOAD_DIR": instance / "uploads", "PUBLIC_UPLOAD_DIR": static / "uploads",
     })
     kind = os.environ["KIOSK_BROWSER_FIXTURE"]
-    if kind in {"demo", "playback", "tv-cycles", "appearance", "feed-repeat"}:
+    if kind in {"demo", "playback", "tv-cycles", "appearance", "admin", "feed-repeat"}:
         save_admin_password(app, os.environ["KIOSK_EDITOR_TEST_PASSWORD"], setup=True)
         with app.app_context():
             database = get_database()
@@ -81,7 +83,7 @@ def main():
                         return app.view_functions["static"]("js/story_player.js")
                     return send_file(player, mimetype="text/javascript", max_age=0)
 
-        if kind == "appearance":
+        if kind in {"appearance", "admin"}:
             with app.app_context():
                 prepare_tv_cycles("appearance")
                 database = get_database()
@@ -90,6 +92,14 @@ def main():
                     clip = {"start": 8500, "end": 128500, "loop": False}
                     database.execute("UPDATE post_presentation SET frames=?, audio_clip=? WHERE event_id=3",
                                      (json.dumps(frames), json.dumps(clip)))
+
+    maintenance = None
+    if kind == "admin":
+        installation = Installation(directory)
+        (installation.state / "requests").mkdir(parents=True)
+        maintenance = Maintenance(installation, "a" * 32)
+        app.extensions["maintenance"] = maintenance
+        app.wsgi_app = maintenance.wrap(app.wsgi_app)
 
     identity = {"run_id": os.environ["KIOSK_BROWSER_RUN_ID"], "pid": os.getpid()}
 
@@ -108,6 +118,8 @@ def main():
     try:
         while not stop.exists():
             wasyncore.loop(timeout=0.1, count=1, map=channels)
+            if maintenance:
+                maintenance.poll()
     finally:
         server.task_dispatcher.shutdown(timeout=1)
         wasyncore.close_all(channels, ignore_all=True)

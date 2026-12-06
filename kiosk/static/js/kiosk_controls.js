@@ -72,6 +72,8 @@ async function refreshCredentialState() {
 async function openKioskCredentials(mode) {
     if (credentialDialog.open) return;
     credentialMode = mode;
+    credentialForm.reset();
+    credentialPassword.type = "password";
     const isLogin = mode === "login";
     credentialDialog.querySelector("[data-credential-title]").textContent = isLogin ? credentialLabels.loginTitle : credentialLabels.unlockTitle;
     credentialDialog.querySelector("[data-credential-copy]").textContent = isLogin ? credentialLabels.loginCopy : nativeExitToken ? credentialLabels.nativeCopy : credentialLabels.unlockCopy;

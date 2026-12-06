@@ -115,13 +115,21 @@ class AppearanceTests(unittest.TestCase):
 
     def test_authorization_csrf_and_palette_validation(self):
         self.assertEqual(self.client.get("/admin/settings").status_code, 302)
+        self.assertEqual(self.client.get(self.endpoint + "/preview/home").status_code, 302)
         self.assertEqual(self.client.get(self.endpoint + "/preview/tv").status_code, 302)
         self.assertEqual(self.change("apply", "dark").status_code, 302)
         self.login()
         self.assertEqual(FlaskClient.post(self.client, self.endpoint, json={"action": "apply", "id": "dark"}).status_code, 403)
         for path in ("/admin/settings", "/admin/diagnostics", "/admin/posts/create",
                      *(self.endpoint + "/preview/" + screen for screen in ("home", "kiosk", "tv", "admin"))):
-            self.assertEqual(self.client.get(path).status_code, 200, path)
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200, path)
+            if "/preview/" in path:
+                self.assertNotIn(b"js/admin_maintenance.js", response.data)
+        preview = self.client.get(self.endpoint + "/preview/home")
+        self.assertIn(b"css/kiosk_home_responsive.css", preview.data)
+        self.assertIn(b'class="primary-action" href="/kiosk/feed" inert', preview.data)
+        self.assertNotIn(b"js/kiosk_home.js", preview.data)
         for fields in ({"font": "url(//example.com)"}, {"background": "#abc"},
                        {"text": "#000000; color:red"}, {"extra": "value"}, {"background_mode": []}):
             self.assertEqual(self.change("save", name="Invalid", palette={**CLASSIC, **fields}).status_code, 400)

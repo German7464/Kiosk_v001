@@ -16,7 +16,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 CASES = Path(__file__).resolve().parent
 SCENARIOS = {"smoke": "smoke", "story": "demo", "photo": "demo", "tv": "demo",
-             "playback": "playback", "tv-cycles": "tv-cycles", "appearance": "appearance", "admin": "appearance",
+             "playback": "playback", "tv-cycles": "tv-cycles", "appearance": "appearance", "admin": "admin",
              "feed-repeat": "feed-repeat"}
 LOCAL_OPENER = build_opener(ProxyHandler({}))
 
@@ -69,6 +69,8 @@ class Run:
         }
         self.browser_port = self.server_port = self.server_owner = self.endpoint = None
         self.chromium = self.server = None
+        self.browser_ports = set()
+        self.server_pids = set()
         self.report = {"run_id": self.run_id, "runner_pid": os.getpid(), "profile": str(self.profile)}
         self.record("starting")
 
@@ -126,7 +128,7 @@ class Run:
         port, endpoint_path = int(lines[0]), lines[1]
         if not 0 < port <= 65535 or not re.fullmatch(r"/devtools/browser/[0-9a-f-]+", endpoint_path):
             raise RuntimeError("Chrome wrote an invalid DevToolsActivePort file.")
-        if not self.verify_owner(port, self.job.pids() - {self.server.pid, self.server_owner}):
+        if not self.verify_owner(port, self.job.pids() - self.server_pids):
             return None
         endpoint = f"ws://127.0.0.1:{port}{endpoint_path}"
         if local_json(port, "/json/version").get("webSocketDebuggerUrl") != endpoint:
@@ -136,9 +138,17 @@ class Run:
     def exercise(self):
         self.server = self.launch("server", [Path(sys.executable), "-m", "tools.browser_checks.server"])
         self.server_port = self.wait("Test server", self.server_ready, self.args.startup_timeout)
+        self.server_pids = self.job.pids()
         origin = f"http://127.0.0.1:{self.server_port}"
         self.env["KIOSK_EDITOR_ORIGIN"] = origin
         self.record("starting_chrome", server_pid=self.server_owner, server_port=self.server_port)
+        phases = ("initial", "restore-photo", "restore-story") if self.args.scenario == "feed-repeat" and not self.args.script else ("initial",)
+        for index, phase in enumerate(phases):
+            if index:
+                self.close_for_restart()
+            self.exercise_browser(origin, phase)
+
+    def exercise_browser(self, origin, phase):
         arguments = [
             self.chrome, "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
             f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check",
@@ -149,14 +159,17 @@ class Run:
             arguments.append("--autoplay-policy=no-user-gesture-required")
         if not self.args.visible:
             arguments.append("--headless=new")
-        self.chromium = self.launch("chrome", [*arguments, "about:blank"], self.args.visible)
+        suffix = "" if phase == "initial" else "-" + phase
+        self.chromium = self.launch("chrome" + suffix, [*arguments, "about:blank"], self.args.visible)
         self.browser_port, self.endpoint = self.wait("Owned Chrome", self.chrome_ready, self.args.startup_timeout)
+        self.browser_ports.add(self.browser_port)
         self.env["KIOSK_BROWSER_WS"] = self.endpoint
         self.env["KIOSK_EDITOR_CDP"] = str(self.browser_port)
+        self.env["KIOSK_BROWSER_PHASE"] = phase
         script = self.args.script or CASES / f"{self.args.scenario}.cjs"
-        test = self.launch("test", [self.node, script, *self.args.case_arg, *(["mobile"] if self.args.mobile else [])])
+        test = self.launch("test" + suffix, [self.node, script, *self.args.case_arg, *(["mobile"] if self.args.mobile else [])])
         self.record("testing", browser_pid=self.chromium.pid, browser_port=self.browser_port, server_origin=origin,
-                    test_pid=test.pid, pids=sorted(self.job.pids()))
+                    test_pid=test.pid, pids=sorted(self.job.pids()), browser_phase=phase)
 
         def watch_test():
             pids = sorted(self.job.pids())
@@ -166,22 +179,36 @@ class Run:
 
         status = self.wait("Browser test", watch_test, self.args.timeout)
         if status:
-            raise RuntimeError(f"Browser test exited with code {status}. See test.log.")
+            raise RuntimeError(f"Browser test exited with code {status}. See test{suffix}.log.")
+
+    def close_for_restart(self):
+        if not self.verify_owner(self.browser_port, self.job.pids() - self.server_pids):
+            raise RuntimeError("The test browser disappeared before the restart check.")
+        closer = self.launch("browser-close-" + str(self.browser_port), [self.node, CASES / "cdp.cjs", self.endpoint])
+        remaining = self.await_empty(self.args.close_timeout, self.server_pids)
+        closer_status = closer.poll()
+        still_listening = self.browser_port in self.listening_ports()
+        if closer_status != 0 or remaining or still_listening:
+            raise RuntimeError(f"Chrome restart cleanup failed: close status {closer_status}, PIDs {sorted(remaining)}, "
+                               f"port {self.browser_port} listening: {still_listening}.")
+        (self.profile / "DevToolsActivePort").unlink(missing_ok=True)
+        self.browser_port = self.endpoint = None
 
     def cleanup(self):
         pids = self.job.pids()
         ports = {port for port, owners in self.listening_ports().items() if pids & owners}
         ports.update(port for port in (self.browser_port, self.server_port) if port is not None)
+        ports.update(self.browser_ports)
         requested = False
         if self.endpoint:
             try:
-                if self.verify_owner(self.browser_port, pids):
+                if self.verify_owner(self.browser_port, pids - self.server_pids):
                     self.launch("browser-close", [self.node, CASES / "cdp.cjs", self.endpoint])
                     requested = True
             except (OSError, RuntimeError) as error:
                 print(f"Graceful browser close unavailable: {error}", file=sys.stderr)
         if requested:
-            self.await_empty(self.args.close_timeout, {self.server.pid, self.server_owner})
+            self.await_empty(self.args.close_timeout, self.server_pids)
         if self.server is not None:
             (self.directory / "stop-server").touch()
         remaining = self.await_empty(self.args.close_timeout)

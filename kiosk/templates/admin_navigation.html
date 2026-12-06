@@ -13,8 +13,8 @@
         {% endfor %}
     </ul>
     <ul class="workspace-display-links">
-        <li><a href="{{ url_for('kiosk_home') }}">{{ t("preview.kiosk") }}</a></li>
-        <li><a href="{{ url_for('kiosk_feed') }}">{{ t("preview.kiosk_events") }}</a></li>
-        <li><a href="{{ url_for('tv') }}">{{ t("preview.tv") }}</a></li>
+        {% for route, label in (('kiosk_home', 'preview.kiosk'), ('kiosk_feed', 'preview.kiosk_events'), ('tv', 'preview.tv')) %}
+        <li><a href="{{ url_for(route) }}" data-display-link aria-haspopup="dialog">{{ t(label) }}</a></li>
+        {% endfor %}
     </ul>
 </nav>

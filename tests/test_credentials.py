@@ -138,19 +138,24 @@ class CredentialTests(unittest.TestCase):
         self.login()
         second = browser_client(self.app)
         self.login(second)
-        for new, confirmation, field in (("short", "short", "new_password"),
+        for new, confirmation, field in (("", "", "new_password"), ("short", "short", "new_password"),
                                          ("x" * 129, "x" * 129, "new_password"),
                                          (self.password, "different", "confirm_password")):
-            response = self.client.post("/admin/password/change", data={"change_password": "1",
+            response = self.client.post("/admin/password/change", data={"action": "password",
                 "current_password": self.password, "new_password": new, "confirm_password": confirmation})
             self.assertEqual(response.status_code, 400)
-            self.assertIn(b"data-password-disclosure open", response.data)
+            self.assertIn(b'data-account-action="password" open', response.data)
             self.assertIn(f'aria-describedby="{field}-error"'.encode(), response.data)
-            self.assertNotIn(f'value="{new}"'.encode(), response.data)
-        response = self.client.post("/admin/password/change", data={"change_password": "1",
+            if new:
+                self.assertNotIn(f'value="{new}"'.encode(), response.data)
+        response = self.client.post("/admin/password/change", data={"action": "password", "username": "ignored",
             "current_password": self.password, "new_password": "new-valid-password", "confirm_password": "new-valid-password"})
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.location.endswith("/admin/login"))
+        expired_poll = second.get("/admin/update/status", headers={"Accept": "application/json"})
+        self.assertEqual(expired_poll.status_code, 401)
+        self.assertNotIn("Set-Cookie", expired_poll.headers)
+        self.assertEqual(expired_poll.headers["Cache-Control"], "no-store")
         self.assertEqual(self.client.get("/admin").status_code, 302)
         self.assertEqual(second.get("/admin").status_code, 302)
         self.assertEqual(self.login(password="new-valid-password").status_code, 302)
@@ -172,7 +177,12 @@ class CredentialTests(unittest.TestCase):
         self.assertEqual(self.login(username="desk-admin").status_code, 302)
         self.assertTrue(self.client.get("/admin/password/change").location.endswith("/admin#account"))
         response = self.client.post("/admin/password/change", data={
-            "username": "new-desk", "current_password": self.password, "change_password": "1",
+            "action": "username", "username": "new-desk", "current_password": self.password,
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.login(username="new-desk").status_code, 302)
+        response = self.client.post("/admin/password/change", data={
+            "action": "password", "username": "ignored", "current_password": self.password,
             "new_password": "updated-test-password", "confirm_password": "updated-test-password",
         })
         self.assertEqual(response.status_code, 302)
@@ -194,16 +204,23 @@ class CredentialTests(unittest.TestCase):
         self.assertEqual(fresh.get("/admin").status_code, 302)
         self.assertEqual(self.login(fresh, username="new-desk", password=replacement).status_code, 302)
 
-    def test_closed_password_section_ignores_autofilled_passwords_on_rename(self):
+    def test_account_actions_ignore_other_credentials_and_require_a_choice(self):
         self.setup_admin()
         self.login()
         second = browser_client(self.app)
         self.login(second)
         page = self.client.get("/admin")
-        self.assertIn(b"data-password-disclosure>", page.data)
-        self.assertIn(b'<fieldset class="workspace-fieldset" disabled>', page.data)
+        for action in (b"username", b"password"):
+            self.assertIn(b'data-account-action="' + action + b'">', page.data)
+        self.assertNotIn(b'href="/admin/posts/create"', page.data)
+        for action in ("", "both"):
+            response = self.client.post("/admin/password/change", data={
+                "action": action, "username": "ignored", "current_password": self.password,
+                "new_password": "autofilled-password", "confirm_password": "autofilled-password",
+            })
+            self.assertEqual(response.status_code, 400)
         response = self.client.post("/admin/password/change", data={
-            "username": "renamed", "current_password": self.password,
+            "action": "username", "username": "renamed", "current_password": self.password,
             "new_password": "autofilled-password", "confirm_password": "autofilled-password",
         })
         self.assertEqual(response.status_code, 302)
@@ -221,7 +238,7 @@ class CredentialTests(unittest.TestCase):
             db.commit()
         for username, current, expected in (("", self.password, 400), ("bad name", self.password, 400),
                                             ("Taken", self.password, 409), ("valid", "wrong password", 401)):
-            response = self.client.post("/admin/password/change", data={"username": username, "current_password": current})
+            response = self.client.post("/admin/password/change", data={"action": "username", "username": username, "current_password": current})
             self.assertEqual(response.status_code, expected)
             self.assertIn(b'id="account"', response.data)
             self.assertNotIn(self.password.encode(), response.data)
