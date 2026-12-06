@@ -10,6 +10,8 @@
 | `/kiosk/feed` | `kiosk_feed` in [app.py](../kiosk/app.py), [kiosk_events.html](../kiosk/templates/kiosk_events.html), [kiosk_events.js](../kiosk/static/js/kiosk_events.js) | Full-frame feed with touch, mouse, wheel and keyboard input, hold-to-pause, tag search and a playback information dialog. The former `/kiosk/events` URL returns 404. |
 | `/tv` | [tv.html](../kiosk/templates/tv.html), [tv.css](../kiosk/static/css/tv.css), [tv.js](../kiosk/static/js/tv.js) | Adaptive photo and caption areas, timed reading and TV fullscreen. The playlist uses the TV assignment and the shared publication order. |
 | `/preview` | [preview.html](../kiosk/templates/preview.html), [preview.js](../kiosk/static/js/preview.js) | Display links and version. |
+| `/admin#account` | [admin_home.html](../kiosk/templates/admin_home.html) | Current username, credential changes, sign-out and a shortcut to create a post. The shared menu opens kiosk, feed and TV individually. |
+| `/admin/settings#system-settings` | [admin_settings.html](../kiosk/templates/admin_settings.html) | System identity, language, kiosk home text and logo. The page has a separate section for appearance. |
 | `/admin/posts` and editor | [admin_events.html](../kiosk/templates/admin_events.html), [admin_event_form.html](../kiosk/templates/admin_event_form.html), [admin_event_preview.js](../kiosk/static/js/admin_event_preview.js) | [Post and story editor](../kiosk/features/admin/README.md#publication-editor), draft previews and screen targeting. The former `/admin/events` prefix returns 404. |
 
 ## Moving through posts
@@ -26,7 +28,9 @@ After 120 seconds of inactivity a 30-second warning appears. When it finishes, t
 
 ## Controls over the photo
 
-Tap or click the frame to show the caption and the three controls stacked vertically halfway down the right edge. The volume and settings panels open to the left of the buttons. Repeat the tap or wait about 4.5 seconds to hide the controls. Tab reveals controls for keyboard navigation. **More** opens a scrollable reading dialog. The search matches part of a tag name without regard to case. The selected tag is marked in the results. Closing search preserves the selection, and **Reset tags** restores all published posts. The settings menu opens Information, home, fullscreen controls or administrative sign-in. The top version badge and the thin story progress bar stay visible.
+Tap or click the frame to show the caption and the controls stacked vertically halfway down the right edge. The volume and settings panels open to the left of the buttons. Repeat the tap or wait about 4.5 seconds to hide the controls. Tab reveals controls for keyboard navigation. **More** opens a scrollable reading dialog. The search matches part of a tag name without regard to case. The selected tag is marked in the results. Closing search preserves the selection, and **Reset tags** restores all published posts. The settings menu opens Information, home, fullscreen controls or administrative sign-in. The top version badge and the thin story progress bar stay visible.
+
+**Repeat current post**, below the gear on the live feed, holds the current post across vertical navigation and autoplay. A photo keeps its current media. A story restarts from its first slide with a fresh soundtrack clock on each cycle. Horizontal frame gestures, audio volume and playback pause remain available. Turn repeat off to return to the ordinary idle countdown and navigation. Reloading or losing the selected post from the current filter turns repeat off.
 
 ### Playback pause and information
 

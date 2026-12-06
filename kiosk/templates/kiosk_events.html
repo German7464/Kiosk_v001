@@ -53,6 +53,10 @@
         </div>
         <button type="button" class="feed-icon" data-open-settings aria-expanded="false" aria-controls="feed-settings"
             aria-label="{{ t('kiosk.feed_settings') }}" title="{{ t('kiosk.feed_settings') }}">{{ feed_icon("settings") }}</button>
+        {% if preview_snapshot is not defined %}
+        <button type="button" class="feed-icon feed-repeat" data-repeat-post aria-pressed="false" disabled
+            aria-label="{{ t('kiosk.repeat_post') }}" title="{{ t('kiosk.repeat_post') }}"><span aria-hidden="true">↻</span></button>
+        {% endif %}
         <div class="post-feed-settings" id="feed-settings" data-settings-panel hidden>
             <a class="feed-action" href="{{ url_for('kiosk_home') }}">{{ feed_icon("home") }}<span>{{ t('common.back_to_home') }}</span></a>
             {{ fullscreen_button("feed-action", menu=true) }}

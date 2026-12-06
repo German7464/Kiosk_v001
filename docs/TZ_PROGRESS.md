@@ -1,5 +1,10 @@
 # Technical Specification Progress
 
+## Administrator identity, settings and live feed repeat
+
+- TZ 8 and 18. The account form lives at `/admin#account`. Launcher, HTTP login and offline update authorization use the installation administrator's record. A credential change retains its ID and revokes authenticated web sessions. SQLite schema 1 remains compatible.
+- TZ 4.2 and 17. Settings use the shared navigation and separate the theme editor from the system form. Live feed repeat follows the selected post ID and uses the existing story restart operation for both frames and soundtrack. The TV and post preview do not expose this control.
+
 ## Offline Windows updates
 
 - TZ 15–16. Implemented the offline package, migration registry, separate Windows installer process and durable activation pointer. Added recovery snapshots, one-time import and a local diagnostic report. Source checks cover concurrent access, the known legacy format, an additive two-step migration, bad packages and recovery selection. Actual EXE and VM verification is recorded separately as each case is exercised.

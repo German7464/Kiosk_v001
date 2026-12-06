@@ -4,7 +4,9 @@ import uuid
 from pathlib import Path
 from tkinter import filedialog, messagebox, StringVar, ttk
 
+from kiosk.app import create_app
 from kiosk.config import Config
+from kiosk.core.credentials import local_admin_status
 from kiosk.updates.bootstrap import recover
 from kiosk.updates.data import roomy_copy_bytes
 from kiosk.updates.migrations import validate_schema
@@ -32,7 +34,7 @@ class UpdatePanel(ttk.Frame):
         self.stopped_once = False
         self.selected = StringVar()
         self.external = StringVar()
-        self.username = StringVar(value="admin")
+        self.username = StringVar()
         self.password = StringVar()
         self.version = StringVar(value="Обновления доступны в установленной Windows-сборке.")
         self.status = StringVar()
@@ -86,6 +88,18 @@ class UpdatePanel(ttk.Frame):
             if self.process_report_exists and not self.status.get():
                 self.status.set(describe(load(self.installation.history)))
         self.toggle()
+
+    def refresh_login(self):
+        if self.installation is None or self.busy or self.checking:
+            return
+        entered = self.username.get()
+
+        def loaded(result):
+            _, login = result
+            if not self.busy and self.username.get() == entered:
+                self.username.set(login or "")
+
+        self.app.background(lambda: local_admin_status(create_app()), loaded, lambda _: None)
 
     @property
     def busy(self):

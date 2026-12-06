@@ -73,7 +73,10 @@ class MvpSmokeTests(unittest.TestCase):
         self.assertEqual(login.status_code, 302)
         admin_response = self.client.get("/admin")
         self.assertEqual(admin_response.status_code, 200)
-        self.assertIn('href="/preview"', admin_response.get_data(as_text=True))
+        for route in ("/kiosk", "/kiosk/feed", "/tv"):
+            self.assertIn(f'href="{route}"', admin_response.text)
+        self.assertNotIn('href="/preview"', admin_response.text)
+        self.assertIn("data-repeat-post", self.client.get("/kiosk/feed").text)
 
         logout = self.client.post("/admin/logout")
         self.assertEqual(logout.status_code, 302)

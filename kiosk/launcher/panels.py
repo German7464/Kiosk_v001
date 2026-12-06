@@ -2,8 +2,9 @@ import tkinter as tk
 from tkinter import ttk
 
 from kiosk.app import create_app
-from kiosk.core.credentials import local_admin_status, save_admin_password, validate_password
+from kiosk.core.credentials import AccountError, change_local_admin, local_admin_status, save_admin_password
 from kiosk.core.diagnostics import error_code, error_reason
+from kiosk.core.i18n import translate
 from kiosk.launcher.settings import BROWSERS, STARTUP_PAGES, Settings, available_browsers
 from kiosk.launcher.windows import set_startup, startup_enabled
 
@@ -116,38 +117,51 @@ class SettingsPanel(ttk.Frame):
 
 class AccessPanel(ttk.Frame):
     def __init__(self, parent, app):
-        super().__init__(parent, padding=(26, 22))
+        super().__init__(parent, padding=(22, 16))
         self.app = app
         self.mode = ""
-        self.busy = False
+        self.saved_login = None
+        self.recovering = self.busy = False
+        self.username = tk.StringVar()
+        self.current_password = tk.StringVar()
         self.password = tk.StringVar()
         self.confirmation = tk.StringVar()
         self.password_visible = tk.BooleanVar(value=False)
         self.status = tk.StringVar()
         self.help = tk.StringVar()
         self.account = tk.StringVar()
-        self.login = tk.StringVar()
 
         ttk.Label(self, textvariable=self.account, style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(self, textvariable=self.login).pack(anchor="w", pady=(5, 0))
-        ttk.Label(self, textvariable=self.help, wraplength=550, style="Muted.TLabel").pack(anchor="w", pady=(5, 16))
+        ttk.Label(self, textvariable=self.help, wraplength=550, style="Muted.TLabel").pack(anchor="w", pady=(5, 12))
         form = ttk.Frame(self)
-        form.pack(anchor="w")
-        self.entries = []
-        for label, variable in (("Новый пароль", self.password), ("Повторите пароль", self.confirmation)):
-            ttk.Label(form, text=label).pack(anchor="w")
-            entry = ttk.Entry(form, textvariable=variable, show="•", width=33)
-            entry.pack(anchor="w", pady=(4, 12))
+        form.pack(fill="x")
+        form.columnconfigure(1, weight=1)
+        fields = (
+            ("Логин", self.username, ""),
+            ("Текущий пароль", self.current_password, "•"),
+            ("Новый пароль", self.password, "•"),
+            ("Повторите пароль", self.confirmation, "•"),
+        )
+        self.rows = []
+        for row, (label, variable, mask) in enumerate(fields):
+            caption = ttk.Label(form, text=label)
+            caption.grid(row=row, column=0, sticky="w", pady=4, padx=(0, 12))
+            entry = ttk.Entry(form, textvariable=variable, show=mask, width=30)
+            entry.grid(row=row, column=1, sticky="ew", pady=4)
             entry.bind("<Return>", lambda _: self.submit())
-            self.entries.append(entry)
+            self.rows.append((caption, entry))
+        self.entries = [entry for _, entry in self.rows[1:]]
         self.show_password = ttk.Checkbutton(form, text="Показать пароль", variable=self.password_visible,
                                               command=self.update_password_visibility)
-        self.show_password.pack(anchor="w", pady=(0, 8))
-        ttk.Label(form, text="От 12 до 128 символов", style="Muted.TLabel").pack(anchor="w", pady=(0, 14))
-        self.action = ttk.Button(form, text="Сохранить пароль", command=self.submit, style="Primary.TButton")
-        self.action.pack(anchor="w")
-        self.retry = ttk.Button(self, text="Обновить состояние", command=self.refresh)
-        self.retry.pack(anchor="w", pady=(12, 0))
+        self.show_password.grid(row=4, column=1, sticky="w", pady=(3, 10))
+        actions = ttk.Frame(self)
+        actions.pack(fill="x")
+        self.action = ttk.Button(actions, command=self.submit, style="Primary.TButton")
+        self.action.pack(side="left")
+        self.recovery = ttk.Button(actions, command=self.toggle_recovery)
+        self.recovery.pack(side="left", padx=7)
+        self.retry = ttk.Button(actions, text="Обновить состояние", command=self.refresh)
+        self.retry.pack(side="left")
         ttk.Label(self, textvariable=self.status, wraplength=550).pack(anchor="w", pady=(10, 0))
         self.update_mode("")
 
@@ -160,43 +174,72 @@ class AccessPanel(ttk.Frame):
         self.password_visible.set(False)
         self.update_password_visibility()
 
+    def clear_passwords(self):
+        for variable in (self.current_password, self.password, self.confirmation):
+            variable.set("")
+        self.mask_password()
+
     def update_mode(self, mode, login=None):
         self.mode = mode
+        self.saved_login = login
+        changing = mode == "reset" and not self.recovering
         self.account.set({
             "": "Проверка учётной записи…",
             "setup": "Администратор не создан",
-            "reset": "Администратор настроен",
+            "reset": "Учётная запись администратора",
             "reset_required": "Требуется смена пароля администратора",
-            "unavailable": "Учётная запись admin не найдена",
+            "unavailable": "Не удалось определить администратора",
             "error": "Не удалось прочитать локальную базу",
         }[mode])
-        self.login.set(f"Логин · {login}" if login else "")
         self.help.set({
             "": "Проверка учётной записи в локальной базе…",
-            "setup": "Создайте администратора, чтобы войти в панель управления.",
-            "reset": "Войдите с установленным паролем. Сброс завершит действующие сеансы администратора.",
-            "reset_required": "Установите новый пароль, чтобы войти в панель управления.",
-            "unavailable": "В базе есть учётные записи, но admin отсутствует. Проверьте, что открыта нужная установка.",
+            "setup": "Установите пароль для первого входа. Нужно от 12 до 128 символов.",
+            "reset": ("Введите текущий пароль. Чтобы сменить только логин, оставьте поля нового пароля пустыми."
+                      if changing else "Сброс заменит пароль и завершит действующие веб-сеансы. Нужно от 12 до 128 символов."),
+            "reset_required": "Установите новый пароль, чтобы войти. Нужно от 12 до 128 символов.",
+            "unavailable": "В этой базе не удалось однозначно определить администратора. Проверьте установку.",
             "error": "Проверьте доступ к папке instance и повторите проверку базы.",
         }[mode])
-        self.action["text"] = "Создать администратора" if mode == "setup" else "Сбросить пароль"
+        self.action["text"] = ("Сохранить учётные данные" if changing else
+                               "Создать администратора" if mode == "setup" else "Установить новый пароль")
+        self.recovery["text"] = "Забыли пароль?" if changing else "Отмена"
+        self.recovery.state(["!disabled" if mode == "reset" and not self.busy else "disabled"])
         enabled = not self.busy and mode in ("setup", "reset", "reset_required")
-        for entry in (*self.entries, self.show_password, self.action):
-            entry.state(["!disabled" if enabled else "disabled"])
+        for control in (self.action, self.show_password, *(entry for _, entry in self.rows)):
+            control.state(["!disabled" if enabled else "disabled"])
+        self.rows[0][1].state(["!readonly" if changing else "readonly"])
+        for control in self.rows[1]:
+            if changing:
+                control.grid()
+            else:
+                control.grid_remove()
         self.retry.state(["disabled" if self.busy else "!disabled"])
         self.app.show_access_hint(mode == "setup")
+
+    def toggle_recovery(self):
+        self.recovering = not self.recovering
+        self.username.set(self.saved_login)
+        self.clear_passwords()
+        self.status.set("")
+        self.update_mode(self.mode, self.saved_login)
+        self.entries[1 if self.recovering else 0].focus_set()
 
     def refresh(self):
         if self.busy:
             return
         self.busy = True
         self.status.set("")
+        self.recovering = False
+        self.username.set("")
+        self.clear_passwords()
         self.update_mode("")
         self.app.background(lambda: local_admin_status(create_app()), self.refreshed, self.database_error)
 
     def refreshed(self, result):
         self.busy = False
-        self.update_mode(*result)
+        mode, login = result
+        self.username.set(login or ("admin" if mode == "setup" else ""))
+        self.update_mode(mode, login)
 
     def database_error(self, error):
         self.app.journal.record("database_failed", error_reason(error), error_code(error), error=error)
@@ -207,46 +250,48 @@ class AccessPanel(ttk.Frame):
     def submit(self):
         if self.busy or self.mode not in ("setup", "reset", "reset_required"):
             return
-        password = self.password.get()
-        try:
-            validate_password(password)
-        except ValueError:
+        mode, login = self.mode, self.saved_login
+        changing = mode == "reset" and not self.recovering
+        username = self.username.get().strip()
+        current = self.current_password.get()
+        password, confirmation = self.password.get(), self.confirmation.get()
+        if not changing and not 12 <= len(password) <= 128:
             self.status.set("Пароль должен содержать от 12 до 128 символов.")
             return
-        if password != self.confirmation.get():
+        if password != confirmation:
             self.status.set("Пароли не совпадают. Проверьте оба поля.")
-            self.entries[1].focus_set()
+            self.entries[2].focus_set()
             return
-        self.password.set("")
-        self.confirmation.set("")
-        self.mask_password()
-        mode = self.mode
-        login = self.login.get().removeprefix("Логин · ") or None
+
+        self.clear_passwords()
         self.busy = True
         self.update_mode(mode, login)
-        self.status.set("Сохраняется пароль admin…")
+        self.status.set("Сохраняем учётные данные…")
 
         def save():
+            app = create_app()
             try:
-                save_admin_password(create_app(), password, setup=mode == "setup")
+                if changing:
+                    change_local_admin(app, username, current, password, confirmation)
+                    return username, None
+                return save_admin_password(app, password, setup=mode == "setup"), None
+            except AccountError as error:
+                with app.app_context():
+                    key = "admin.password_length" if error.code == "password_length" else f"admin.account_{error.code}"
+                    return None, translate(key, "ru")
             except ValueError:
-                return False
-            return "reset", "admin"
+                return None, "Состояние учётной записи изменилось. Обновите состояние и повторите."
 
-        def saved(success):
-            if not success:
+        def saved(result):
+            name, error = result
+            if error:
                 self.busy = False
-                self.status.set("Состояние учётной записи изменилось. Проверьте статус и повторите действие.")
-                self.refresh()
+                self.update_mode(mode, login)
+                self.status.set(error)
                 return
-            self.refreshed(success)
+            self.recovering = False
+            self.refreshed(("reset", name))
             self.status.set("Администратор создан. Войдите в панель управления." if mode == "setup"
-                            else "Пароль изменён. Прежние сеансы admin завершены.")
+                            else "Учётные данные сохранены. Войдите в веб-панель заново.")
 
-        def failed(error):
-            self.app.journal.record("database_failed", error_reason(error), error_code(error), error=error)
-            self.busy = False
-            self.update_mode(mode, login)
-            self.status.set("Пароль не сохранён. Проверьте доступ к базе и свободное место, затем повторите.")
-
-        self.app.background(save, saved, failed)
+        self.app.background(save, saved, self.database_error)

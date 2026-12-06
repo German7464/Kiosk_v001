@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-light.5 | Account management and feed repeat
+
+- Added atomic administrator username and password changes on `/admin` and in the Windows launcher. Local password recovery and offline updates follow the same account ID. Successful changes revoke existing web sessions and preserve draft ownership.
+- Put the three display shortcuts in the shared admin menu and added section links and grouped system settings alongside the theme editor.
+- Added a session-local repeat control to the live feed. It holds a photo in place or restarts a story's configured soundtrack and photos each cycle.
+
 ## Offline Windows updates
 
 - Added a permanent Windows entry point, signed local update files, an authenticated Updates tab, verified recovery points and isolated schema migrations.

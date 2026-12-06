@@ -1,20 +1,44 @@
 {% extends "admin_workspace.html" %}
+{% from "admin_password_field.html" import password_field with context %}
 
 {% block title %}{{ t("admin.home") }}{% endblock %}
 
 {% block workspace %}
-<section class="workspace-panel workspace-dashboard">
-    <header class="workspace-welcome">
-        <h1>{{ t("admin.home") }}</h1>
-        <p>{{ t("admin.signed_in_as") }} <strong>{{ username }}</strong></p>
-        <a class="workspace-button workspace-primary" href="{{ url_for('admin.create_event') }}">{{ t("admin.create_event") }}</a>
-    </header>
-    <div class="workspace-actions">
-        <a class="workspace-button" href="{{ url_for('preview') }}">{{ t("admin.preview") }}</a>
+<section class="workspace-panel workspace-account" id="account">
+    <header class="workspace-account-header">
+        <div>
+            <h1>{{ t("admin.account_title") }}</h1>
+            <p>{{ t("admin.signed_in_as") }} <strong dir="auto">{{ username }}</strong></p>
+        </div>
         <form method="post" action="{{ url_for('admin.logout') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="workspace-button workspace-quiet">{{ t("admin.logout") }}</button>
         </form>
-    </div>
+    </header>
+    <form class="workspace-form workspace-form-narrow" method="post" action="{{ url_for('admin.change_password_post') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if error %}<p class="form-error" tabindex="-1" autofocus role="alert">{{ t(error) }}</p>{% endif %}
+        <label>
+            <span>{{ t("admin.username") }}</span>
+            <input type="text" name="username" value="{{ edited_username }}" autocomplete="username"
+                autocapitalize="none" spellcheck="false" maxlength="64" required aria-describedby="account-username-help">
+        </label>
+        <p class="workspace-field-help" id="account-username-help">{{ t("admin.account_username_help") }}</p>
+        {{ password_field("current_password", "admin.current_password", "current-password") }}
+        <fieldset class="workspace-fieldset workspace-new-password">
+            <legend>{{ t("admin.account_new_password") }}</legend>
+            <p class="workspace-field-help">{{ t("admin.account_password_help") }}</p>
+            {{ password_field("new_password", "admin.new_password", "new-password", required=false) }}
+            {{ password_field("confirm_password", "admin.confirm_new_password", "new-password", required=false) }}
+        </fieldset>
+        <div class="workspace-actions">
+            <button type="submit" class="workspace-button workspace-primary">{{ t("admin.account_save") }}</button>
+            <a class="workspace-button workspace-quiet" href="{{ url_for('admin.create_event') }}">{{ t("admin.create_event") }}</a>
+        </div>
+    </form>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/admin_password.js') }}"></script>
 {% endblock %}

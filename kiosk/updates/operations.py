@@ -33,7 +33,7 @@ def reason(error):
 
 
 def administrator(data, username, password):
-    from kiosk.core.credentials import admin_password_matches
+    from kiosk.core.credentials import AccountError, admin_password_matches, local_admin
 
     require(isinstance(username, str) and isinstance(password, str) and len(username) <= 128 and len(password) <= 128,
             "invalid_credentials")
@@ -41,8 +41,12 @@ def administrator(data, username, password):
         import sqlite3
 
         db.row_factory = sqlite3.Row
-        user = db.execute("SELECT id,username,password_hash FROM users WHERE username=?", (username.strip(),)).fetchone()
-        require(admin_password_matches(user, password), "invalid_credentials")
+        try:
+            user = local_admin(db)
+        except AccountError as error:
+            raise UpdateError("ambiguous_administrator") from error
+        require(user is not None and user["username"] == username.strip()
+                and admin_password_matches(user, password), "invalid_credentials")
 
 
 def access_control():

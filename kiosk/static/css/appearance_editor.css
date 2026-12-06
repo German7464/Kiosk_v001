@@ -1,8 +1,9 @@
 .settings-layout {
     display: grid;
     gap: 1.15rem;
-    width: min(100%, 76rem);
+    width: 100%;
     min-width: 0;
+    container-type: inline-size;
 }
 
 .appearance-editor {
@@ -107,7 +108,7 @@
 .appearance-toolbar p { margin: 0 0 .45rem; }
 .appearance-toolbar p:empty { display: none; }
 .appearance-actions { justify-content: flex-end; }
-@media (min-width: 860px) {
+@container (min-width: 790px) {
     .appearance-workspace { grid-template-columns: minmax(0, 1.35fr) minmax(18rem, 1fr); }
     .appearance-preview { position: sticky; top: .75rem; }
 }

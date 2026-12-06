@@ -27,7 +27,7 @@ The kiosk, feed and TV continue to use their existing URLs. They lose the server
 
 ## Administration
 
-Use the Windows launcher's **Updates** tab with a Kiosk administrator login. Authentication reads the local database directly, including when Waitress is stopped. Reports are available from the tab with the server stopped. The report uses stage and reason codes. Sensitive data belongs to the access-controlled recovery directory, separate from the report.
+Use the Windows launcher's **Updates** tab with the current Kiosk administrator login. Authentication resolves the same administrator ID as the web and local account forms, including when Waitress is stopped. Existing schema-1 databases with only the original administrator work before the identity is recorded. An ambiguous database stops the operation. Reports are available from the tab with the server stopped. The report uses stage and reason codes. Sensitive data belongs to the access-controlled recovery directory, separate from the report.
 
 ## Transaction and migration contract
 

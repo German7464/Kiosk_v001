@@ -35,6 +35,16 @@
     padding: 0;
 }
 
+.workspace-nav .workspace-display-links {
+    margin-block-start: .45rem;
+    padding-block-start: .45rem;
+    border-block-start: 1px solid var(--workspace-line);
+}
+
+.workspace-display-links a {
+    color: var(--theme-link);
+}
+
 .workspace-nav a {
     display: flex;
     align-items: center;
@@ -77,24 +87,53 @@
     margin: 0;
 }
 
-.workspace-welcome {
-    padding: clamp(1rem, 4vw, 3.25rem);
-    border: 1px solid var(--workspace-line);
-    border-radius: .85rem;
-    background: linear-gradient(125deg, var(--workspace-tint), var(--panel));
+.workspace-account-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: start;
+    gap: .75rem 1rem;
+    margin-block-end: 1.25rem;
+    padding-block-end: 1rem;
+    border-block-end: 1px solid var(--workspace-line);
 }
 
-.workspace-welcome h1 {
+.workspace-account-header h1 {
     margin: 0;
 }
 
-.workspace-welcome p {
-    margin: .75rem 0 1.45rem;
+.workspace-account-header p {
+    margin: .45rem 0 0;
     color: var(--muted);
 }
 
-.workspace-dashboard > .workspace-actions {
-    margin-top: 1rem;
+.workspace-account {
+    scroll-margin-top: 1rem;
+}
+
+.workspace-field-help {
+    margin: 0;
+    color: var(--muted);
+}
+
+.workspace-form > label + .workspace-field-help {
+    margin-top: -.6rem;
+}
+
+.workspace-fieldset {
+    display: grid;
+    align-content: start;
+    gap: .85rem;
+    min-inline-size: 0;
+    margin: 0;
+    padding: .8rem clamp(.75rem, 2vw, 1.2rem) 1rem;
+    border: 1px solid var(--workspace-line);
+    border-radius: .75rem;
+}
+
+.workspace-fieldset legend {
+    padding-inline: .35rem;
+    font-weight: 700;
 }
 
 .workspace-actions {
@@ -333,20 +372,24 @@
     min-height: 48px;
 }
 
-.settings-system-nav {
-    display: grid;
-    gap: .75rem;
-    width: min(100%, 1350px);
+.workspace-panel.workspace-section-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+    padding: .4rem;
+}
+
+.settings-layout :is(#system-settings, #appearance-heading) {
     scroll-margin-top: 1rem;
 }
 
-.settings-system-nav .workspace-nav ul {
-    display: flex;
-    flex-wrap: wrap;
+.workspace-system-form {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    align-items: stretch;
 }
 
-.settings-system-nav .workspace-panel {
-    margin: 0;
+.workspace-system-form > :is(.workspace-logo, .workspace-actions) {
+    grid-column: 1 / -1;
 }
 
 .workspace-panel .diagnostic-filters label,
@@ -367,9 +410,6 @@
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
     }
 
-    .settings-system-nav .workspace-nav ul {
-        display: grid;
-    }
 }
 
 @media (max-width: 540px) {

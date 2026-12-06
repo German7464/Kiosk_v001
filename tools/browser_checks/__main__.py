@@ -16,7 +16,8 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 CASES = Path(__file__).resolve().parent
 SCENARIOS = {"smoke": "smoke", "story": "demo", "photo": "demo", "tv": "demo",
-             "playback": "playback", "tv-cycles": "tv-cycles", "appearance": "appearance", "admin": "appearance"}
+             "playback": "playback", "tv-cycles": "tv-cycles", "appearance": "appearance", "admin": "appearance",
+             "feed-repeat": "feed-repeat"}
 LOCAL_OPENER = build_opener(ProxyHandler({}))
 
 

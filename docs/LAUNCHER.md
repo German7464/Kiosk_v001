@@ -38,7 +38,7 @@ The launcher opens Chrome with `--kiosk`. A regular browser window uses the DOM 
 
 The TV startup page opens in a regular window of the configured browser so the TV page can enter and leave its own fullscreen mode. The kiosk home and feed start in browser kiosk mode. Autostart brings an existing matching Chrome display forward. Before opening a different page, it closes the previous display in the dedicated installation profile. Readiness and replacement use the main browser window, including when Chrome opens a translation prompt. Other Chrome profiles are independent. [Win32 window ownership](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#owned-windows)
 
-Administrator operations run locally against the existing database. **Show password** reveals both password entries. Leaving the Administrator tab, hiding the launcher or submitting valid entries masks them again. The password stays out of command arguments, diagnostics and the HTTP interface. Reset changes the existing credential token used to validate old admin sessions.
+Administrator operations run locally against the existing database, including when the server is stopped. Enter the current password to change the username, password or both. Leave both new password fields blank to keep the current password. **Show password** reveals the entered passwords. Leaving the tab, hiding the launcher or submitting masks them again. **Forgot password?** opens the separate local reset action. The CLI `--reset-admin-password` also resets the existing record. A successful change or reset revokes the existing web sessions. Local password input stays in the launcher or interactive CLI.
 
 ## Appearance
 
@@ -129,7 +129,7 @@ Open the existing posts and account in the new installation before retiring the 
 
 ### Install and recover
 
-Choose the `.kiosk-update` file, check the installed and target versions, enter the existing Kiosk administrator credentials, and select **Install**. The preflight runs while the server is available. The installer confirms the contents again before the restart. Choose a directory on a separate local volume for the optional external copy. Its filesystem must support Windows ACLs. If that copy fails, retry, choose another destination, or continue with the verified mandatory local recovery point. Cancellation is available through preparation until activation begins.
+Choose the `.kiosk-update` file, check the installed and target versions, enter the current Kiosk administrator credentials, and select **Install**. The username follows the administrator record after it is renamed. The preflight runs while the server is available. The installer confirms the contents again before the restart. Choose a directory on a separate local volume for the optional external copy. Its filesystem must support Windows ACLs. If that copy fails, retry, choose another destination, or continue with the verified mandatory local recovery point. Cancellation is available through preparation until activation begins.
 
 The update report is available while the server is stopped. Export it from **Updates**, or copy `store/update-report.json` if the launcher cannot open. Previous request records are under `store/requests`. Each entry records the versions, stage, migration ID when applicable, and sanitized reason. The local recovery point lives under `store/recovery/<request-id>`. Keep recovery directories private. They contain credentials as stored hashes, the session key and the full working data.
 

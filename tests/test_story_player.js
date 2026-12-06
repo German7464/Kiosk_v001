@@ -774,7 +774,69 @@ function testFiftySecondSoundtrack() {
     console.log("Ten-frame soundtrack, exact repeat boundary, partial repeat, direct seek and trailing silence passed.");
 }
 
-testStories().then(testFeedInputsAndInformation).then(testTvReading).then(testEditedStory).then(testSoundtrackTimeline).then(testFiftySecondSoundtrack).catch(error => {
+function testRepeatCurrentPost() {
+    const kiosk = harness("kiosk");
+    const repeat = kiosk.read("[data-repeat-post]");
+    kiosk.apply([]);
+    assert.equal(repeat.disabled, true);
+    kiosk.apply([regular, story]);
+    repeat.click();
+    const cover = kiosk.find("photo-fill");
+    kiosk.advance(180000);
+    kiosk.gesture(0, 100, "touch");
+    kiosk.wheel(0, 120);
+    kiosk.key("ArrowDown");
+    assert.equal(kiosk.find("photo-fill"), cover);
+    assert.equal(kiosk.view().post, regular.id);
+    assert.equal(repeat.getAttribute("aria-pressed"), "true");
+    repeat.click();
+    assert.equal(kiosk.view().post, regular.id);
+    kiosk.key("ArrowDown");
+    assert.equal(kiosk.view().post, story.id);
+
+    for (const loop of [false, true]) {
+        const display = harness("kiosk");
+        const toggle = display.read("[data-repeat-post]");
+        const topic = { id: 8, name: "Story" };
+        const other = { id: 9, name: "Photo" };
+        const edited = {
+            ...story, tags: [topic],
+            story_slides: [story.story_slides[0], story.story_slides[2]],
+            story_audio_clip: { start: 8500, end: 11500, offset: 1000, loop },
+        };
+        display.allowAudio();
+        display.apply([edited, { ...regular, tags: [other] }], [topic, other]);
+        const sound = display.audio[0];
+        sound.duration = 180;
+        toggle.click();
+        display.apply([{ ...regular, tags: [other] }, edited], [topic, other]);
+        for (let cycle = 0; cycle < 2; cycle++) {
+            assert.equal(display.view().slide, 1);
+            assert.equal(sound.paused, true);
+            display.advance(1000);
+            assert.equal(sound.currentTime, 8.5);
+            assert.equal(sound.paused, false);
+            display.advance(4000);
+            assert.equal(display.view().slide, 2);
+            assert.equal(sound.paused, !loop);
+            display.advance(5000);
+        }
+        assert.equal(display.audio.length, 1);
+        display.read("[data-open-tags]").click();
+        display.read("[data-all-tags]").children[0].click();
+        assert.equal(toggle.getAttribute("aria-pressed"), "true");
+        display.read("[data-open-tags]").click();
+        display.read("[data-all-tags]").children[1].click();
+        assert.equal(display.view().post, regular.id);
+        assert.equal(toggle.getAttribute("aria-pressed"), "false");
+        assert.equal(sound.src, "");
+        display.apply([]);
+        assert.equal(toggle.disabled, true);
+    }
+    console.log("Pinned photo, two story cycles with fresh audio and delay, filter retention and release passed.");
+}
+
+testStories().then(testFeedInputsAndInformation).then(testRepeatCurrentPost).then(testTvReading).then(testEditedStory).then(testSoundtrackTimeline).then(testFiftySecondSoundtrack).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

@@ -18,7 +18,7 @@ Provides admin authentication, posts, stories, tags, system branding, language s
 - `kiosk/features/admin/__init__.py`
 - `kiosk/templates/admin_home.html`
 - `kiosk/templates/admin_login.html`
-- `kiosk/templates/admin_password_change.html`
+- `kiosk/templates/admin_password_field.html`
 - `kiosk/templates/admin_events.html`
 - `kiosk/templates/admin_event_form.html`
 - `kiosk/templates/admin_event_preview_modal.html`
@@ -72,8 +72,8 @@ Provides admin authentication, posts, stories, tags, system branding, language s
 - `GET /admin/login`
 - `POST /admin/login`
 - `POST /admin/logout`
-- `GET /admin/password/change`
-- `POST /admin/password/change`
+- `GET /admin/password/change` redirects to `/admin#account`.
+- `POST /admin/password/change` checks the current password and saves a changed username, password or both.
 - `POST /admin/fullscreen/validate`
 - `GET /admin/posts`
 - `GET /admin/posts/create`

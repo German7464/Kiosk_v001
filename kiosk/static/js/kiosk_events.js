@@ -26,6 +26,7 @@ const volumeButton = feed.querySelector("[data-open-volume]");
 const volumeIcon = feed.querySelector("[data-volume-icon]");
 const settingsPanel = feed.querySelector("[data-settings-panel]");
 const settingsButton = feed.querySelector("[data-open-settings]");
+const repeatButton = feed.querySelector("[data-repeat-post]");
 const informationButton = feed.querySelector("[data-open-information]");
 const informationModal = feed.querySelector("[data-information-modal]");
 const information = createFeedInformation(informationModal);
@@ -62,6 +63,7 @@ let autoDeadline;
 let autoRemaining;
 let chromeTimer;
 let autoplay = false;
+let repeatingPostId = null;
 let pointer;
 let holdTimer;
 let wheelTimer;
@@ -152,7 +154,7 @@ function resetInactivityTimer() {
         autoMoving = false;
         centerFeed();
     }
-    if (document.hidden || controlsOpen() || playbackPaused() || pointer || events.length < 2) return;
+    if (repeatingPostId !== null || document.hidden || controlsOpen() || playbackPaused() || pointer || events.length < 2) return;
     inactivityTimer = window.setTimeout(showInactivityWarning, inactivityWarningDelaySeconds * 1000);
 }
 
@@ -177,7 +179,7 @@ function showInactivityWarning() {
 function scheduleAutoplay(delay) {
     window.clearTimeout(autoTimer);
     autoDeadline = undefined;
-    if (!autoplay || events.length < 2 || playbackPaused() || pointer || controlsOpen() || document.hidden) return;
+    if (repeatingPostId !== null || !autoplay || events.length < 2 || playbackPaused() || pointer || controlsOpen() || document.hidden) return;
     const wait = delay ?? postDisplayDuration(events[currentEventIndex], Number(labels.slideDuration));
     autoRemaining = undefined;
     autoDeadline = performance.now() + wait;
@@ -273,6 +275,7 @@ function renderEvent(prepared = null) {
             showPosition: false,
             fill: true,
             preparedFrame: prepared?.cover,
+            onEnd: () => repeatingPostId === event.id,
             onSlide(index, count) {
                 slide = index;
                 slideCount = count;
@@ -353,6 +356,10 @@ function settleFeed() {
     window.clearTimeout(settlingTimer);
     if (events.length < 2 || pointer) return;
     const delta = feedScroll.scrollTop - position;
+    if (repeatingPostId !== null) {
+        if (delta) centerFeed();
+        return;
+    }
     if (!moveDirection || controlsOpen() || eventCard.offsetTop !== position) {
         if (delta) centerFeed();
         if (autoMoving) {
@@ -372,7 +379,7 @@ function settleFeed() {
 }
 
 function moveEvent(direction, automatic = false) {
-    if (events.length < 2 || controlsOpen()) return;
+    if (repeatingPostId !== null || events.length < 2 || controlsOpen()) return;
     if (!automatic) resetInactivityTimer();
     autoMoving = automatic;
     moveDirection = direction;
@@ -406,17 +413,40 @@ function applySelectedFilter(resetIndex) {
         ? events.slice(currentEventIndex + 1).concat(events.slice(0, currentEventIndex)) : [];
     events = selectedTagId === "all" ? allEvents : allEvents.filter((event) =>
         (event.tags || []).some((tag) => String(tag.id) === selectedTagId));
-    const previousIndex = current && !resetIndex ? events.findIndex((event) => event.id === current.id) : -1;
     const indices = new Map(events.map((event, index) => [event.id, index]));
+    const keepRepeat = repeatingPostId !== null && indices.has(repeatingPostId);
+    if (!keepRepeat && repeatingPostId !== null) {
+        repeatingPostId = null;
+        resetInactivityTimer();
+    }
+    const previousIndex = keepRepeat ? indices.get(repeatingPostId)
+        : current && !resetIndex ? (indices.get(current.id) ?? -1) : -1;
     const next = previousIndex < 0 && previousOrder.find((event) => indices.has(event.id));
     currentEventIndex = Math.max(0, next ? indices.get(next.id) : previousIndex);
     const layoutChanged = events.length < 2 || !current;
     renderEvent();
     renderNeighbors();
+    updateRepeatButton();
     if (resetIndex || (!pointer && layoutChanged) || eventCard.offsetTop !== position) centerFeed();
     if (events.length < 2) resetInactivityTimer();
     else if (autoplay && previousIndex < 0) scheduleAutoplay();
 }
+
+function updateRepeatButton() {
+    if (!repeatButton) return;
+    repeatButton.disabled = !events[currentEventIndex];
+    repeatButton.setAttribute("aria-pressed", String(repeatingPostId !== null));
+}
+
+repeatButton?.addEventListener("click", () => {
+    const event = events[currentEventIndex];
+    if (!event) return;
+    repeatingPostId = repeatingPostId === null ? event.id : null;
+    resetInactivityTimer();
+    centerFeed();
+    updateRepeatButton();
+    if (repeatingPostId !== null && kioskStory?.snapshot().remaining <= 0) kioskStory.restartSlides();
+});
 
 function selectTag(tagId) {
     selectedTagId = tagId;
@@ -565,7 +595,7 @@ function trackPointer(event) {
     window.clearTimeout(holdTimer);
     pointer.axis ??= dominantAxis(x, y);
     pointer.distance = pointer.axis === "y" ? y : x;
-    if (pointer.axis === "y" && events.length > 1) {
+    if (pointer.axis === "y" && repeatingPostId === null && events.length > 1) {
         feedScroll.classList.add("is-dragging");
         feedScroll.scrollTo({ top: position + y, behavior: "instant" });
     }
@@ -579,7 +609,7 @@ function finishPointer(canceled = false) {
     window.clearTimeout(settlingTimer);
     if (feedScroll.hasPointerCapture(id)) feedScroll.releasePointerCapture(id);
     if (canceled || held || axis) rejectClickUntil = Date.now() + 400;
-    if (!canceled && Math.abs(distance) >= swipeThreshold && axis === "y" && events.length > 1 && !controlsOpen()) {
+    if (!canceled && Math.abs(distance) >= swipeThreshold && axis === "y" && repeatingPostId === null && events.length > 1 && !controlsOpen()) {
         moveEvent(Math.sign(distance));
     } else {
         centerFeed();

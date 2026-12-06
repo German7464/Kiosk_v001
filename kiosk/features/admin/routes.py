@@ -5,10 +5,9 @@ from datetime import datetime, timezone
 from functools import wraps
 from time import time
 
-from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, session, url_for
-from werkzeug.security import check_password_hash, generate_password_hash
+from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
 
-from kiosk.core.credentials import admin_password_matches, session_credential_token, uses_default_credentials, validate_password
+from kiosk.core.credentials import AccountError, admin_password_matches, change_admin_credentials, local_admin, session_credential_token, uses_default_credentials
 from kiosk.core.diagnostic_review import (
     MESSAGES, PAGE_SIZE, clean_filters, event_text, export_zip, filter_rows, overview, report_text,
 )
@@ -30,9 +29,10 @@ admin_blueprint = Blueprint("admin", __name__, url_prefix="/admin")
 def admin_required(route_handler):
     @wraps(route_handler)
     def wrapped_route(*args, **kwargs):
-        user = find_user_by_id(session.get("admin_user_id"))
+        user = current_admin()
         token = session.get("credential_token")
-        if user is None or not isinstance(token, str) or uses_default_credentials(user) or not hmac.compare_digest(token, session_credential_token(user)):
+        if (user is None or user["id"] != session.get("admin_user_id") or not isinstance(token, str)
+                or not hmac.compare_digest(token, session_credential_token(user)) or uses_default_credentials(user)):
             session.clear()
             if request.method == "GET" and request.endpoint in {
                 "admin.admin_events", "admin.create_event", "admin.edit_event", "admin.edit_event_tags", "admin.post_preview",
@@ -41,36 +41,25 @@ def admin_required(route_handler):
                 session["admin_return"] = url_for(request.endpoint, **request.view_args, **options)
             return redirect(url_for("admin.login"))
 
+        g.admin_user = user
         return route_handler(*args, **kwargs)
 
     return wrapped_route
 
 
-def find_user_by_username(username):
-    return get_database().execute(
-        """
-        SELECT id, username, password_hash
-        FROM users
-        WHERE username = ?
-        """,
-        (username,),
-    ).fetchone()
-
-
-def find_user_by_id(user_id):
-    return get_database().execute(
-        """
-        SELECT id, username, password_hash
-        FROM users
-        WHERE id = ?
-        """,
-        (user_id,),
-    ).fetchone()
+def current_admin():
+    if "local_admin" not in g:
+        try:
+            g.local_admin = local_admin(get_database())
+        except AccountError:
+            g.local_admin = None
+            g.admin_identity_unavailable = True
+    return g.local_admin
 
 
 def authenticate_admin_credentials(username, password):
-    user = find_user_by_username(username)
-    return user if admin_password_matches(user, password) else None
+    user = current_admin()
+    return user if user is not None and user["username"] == username and admin_password_matches(user, password) else None
 
 
 def get_event_by_id(event_id):
@@ -178,7 +167,13 @@ def save_setting(database, key, value, updated_at):
 @admin_blueprint.get("")
 @admin_required
 def admin_home():
-    return render_template("admin_home.html", username=session.get("admin_username"))
+    return render_admin_account()
+
+
+def render_admin_account(error=None, username=None):
+    current_name = g.admin_user["username"]
+    return render_template("admin_home.html", username=current_name,
+                           edited_username=current_name if username is None else username, error=error)
 
 
 def diagnostic_overview():
@@ -751,10 +746,14 @@ def active_admin_language():
 
 
 def render_login(error=None, status=200):
-    database = get_database()
-    has_accounts = database.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
-    admin = find_user_by_username("admin")
-    setup_message = "admin.setup_required" if not has_accounts else "admin.default_blocked" if uses_default_credentials(admin) else None
+    admin = current_admin()
+    setup_message = None
+    if g.get("admin_identity_unavailable"):
+        setup_message = "admin.account_ambiguous"
+    elif admin is None:
+        setup_message = "admin.setup_required"
+    elif uses_default_credentials(admin):
+        setup_message = "admin.default_blocked"
     return render_template("admin_login.html", error=error, setup_message=setup_message), status
 
 
@@ -856,48 +855,29 @@ def logout():
 @admin_blueprint.get("/password/change")
 @admin_required
 def change_password():
-    return render_template("admin_password_change.html")
+    return redirect(url_for("admin.admin_home", _anchor="account"))
 
 
 @admin_blueprint.post("/password/change")
 @admin_required
 def change_password_post():
-    current_password = request.form.get("current_password", "")
-    new_password = request.form.get("new_password", "")
-    confirm_password = request.form.get("confirm_password", "")
-    user = find_user_by_id(session["admin_user_id"])
-
-    if user is None:
-        session.clear()
-        return redirect(url_for("admin.login"))
-
-    if not check_password_hash(user["password_hash"], current_password):
-        return render_template("admin_password_change.html", error="Current password is incorrect."), 401
-
-    if not new_password or new_password != confirm_password:
-        return render_template("admin_password_change.html", error="New passwords do not match."), 400
-
+    user = g.admin_user
+    username = request.form.get("username", user["username"]).strip()
     try:
-        validate_password(new_password)
-    except ValueError:
-        return render_template("admin_password_change.html", error=translate("admin.password_length", active_admin_language())), 400
-
-    updated_at = datetime.now(timezone.utc).isoformat()
-    database = get_database()
-    cursor = database.execute(
-        """
-        UPDATE users
-        SET password_hash = ?, updated_at = ?
-        WHERE id = ? AND password_hash = ?
-        """,
-        (generate_password_hash(new_password), updated_at, user["id"], user["password_hash"]),
-    )
-    if cursor.rowcount != 1:
-        database.rollback()
-        session.clear()
-        return redirect(url_for("admin.login"))
-    database.commit()
+        change_admin_credentials(
+            get_database(), user, username, request.form.get("current_password", ""),
+            request.form.get("new_password", ""), request.form.get("confirm_password", ""),
+        )
+    except AccountError as error:
+        if error.code == "stale":
+            session.clear()
+            return redirect(url_for("admin.login"))
+        status = {"current_password": 401, "username_taken": 409, "ambiguous": 409}.get(error.code, 400)
+        message = "admin.password_length" if error.code == "password_length" else f"admin.account_{error.code}"
+        return render_admin_account(message, username[:64]), status
+    except RuntimeError:
+        return render_admin_account("admin.account_storage", username[:64]), 503
     session.clear()
-    flash("flash.password_changed")
+    flash("flash.account_changed")
 
     return redirect(url_for("admin.login"))

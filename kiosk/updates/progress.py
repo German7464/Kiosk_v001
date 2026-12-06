@@ -18,6 +18,7 @@ PHASES = {
 }
 REASONS = {
     "invalid_credentials": "Проверьте логин и пароль администратора Kiosk.",
+    "ambiguous_administrator": "В этой базе не удалось однозначно определить администратора Kiosk.",
     "damaged_package": "Файл пакета повреждён. Получите его заново.",
     "invalid_signature": "Подпись пакета не подтверждена.",
     "untrusted_signing_key": "Установка не доверяет ключу этого выпуска.",

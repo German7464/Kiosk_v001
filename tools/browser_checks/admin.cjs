@@ -22,7 +22,7 @@ async function viewport(tab, [width, height], touch = mobile) {
 async function point(tab, selector, relativeX = .5, relativeY = .5) {
     return tab.run(`(() => {
         const node = ${element(selector)};
-        node.scrollIntoView({block:'nearest'});
+        node.scrollIntoView({block:'center', behavior:'instant'});
         const rect = node.getBoundingClientRect();
         return { x: rect.x + rect.width * ${relativeX}, y: rect.y + rect.height * ${relativeY} };
     })()`);
@@ -41,7 +41,9 @@ async function gesture(tab, start, end = start) {
 }
 
 async function click(tab, selector) {
-    await gesture(tab, await point(tab, selector));
+    const target = await point(tab, selector);
+    await sleep(100);
+    await gesture(tab, target);
 }
 
 async function open(tab, route, selector) {
@@ -80,7 +82,8 @@ async function checkPasswordForms(tab) {
         ["text", "retained"]);
     await form(tab, ".admin-auth form", { username: "admin", password });
     await wait(() => tab.run("location.pathname === '/admin/posts/3/edit'"));
-    await open(tab, "/admin/password/change", "#current_password");
+    await tab.send("Page.navigate", { url: origin + "/admin/password/change" });
+    await wait(() => tab.run("location.pathname === '/admin' && location.hash === '#account' && !!document.querySelector('#current_password')"));
     const names = ["current_password", "new_password", "confirm_password"];
     const types = () => tab.run("Array.from(document.querySelectorAll('.workspace-password-field > input'), field => field.type)");
     assert.deepEqual(await types(), ["password", "password", "password"]);
@@ -98,13 +101,53 @@ async function checkPasswordForms(tab) {
         assert.equal(await tab.run(`${element("#" + name)}.value`), "retained-value");
         await click(tab, toggle);
     }
-    await form(tab, ".workspace-form", { current_password: password, new_password: updatedPassword, confirm_password: "mismatch" });
+    await form(tab, ".workspace-form", { username: "release-operator", current_password: password, new_password: updatedPassword, confirm_password: "mismatch" });
     await wait(() => tab.run("!!document.querySelector('.workspace-panel [role=alert]')"));
     assert.deepEqual(await types(), ["password", "password", "password"]);
-    await form(tab, ".workspace-form", { current_password: password, new_password: updatedPassword, confirm_password: updatedPassword });
+    await form(tab, ".workspace-form", { username: "release-operator", current_password: password, new_password: updatedPassword, confirm_password: updatedPassword });
     await wait(() => tab.run("location.pathname === '/admin/login' && !!document.querySelector('.admin-auth')"));
-    await form(tab, ".admin-auth form", { username: "admin", password: updatedPassword });
+    await form(tab, ".admin-auth form", { username: "release-operator", password: updatedPassword });
     await wait(() => tab.run("location.pathname === '/admin'"));
+}
+
+async function checkWorkspace(tab) {
+    const destinations = {
+        ru: ["Открыть киоск", "Открыть ленту постов", "Открыть TV-экран"],
+        en: ["Open kiosk", "Open post feed", "Open TV display"],
+        de: ["Kiosk öffnen", "Beitragsfeed öffnen", "TV-Anzeige öffnen"],
+    };
+    const base = ["#account", "/admin/posts", "/admin/posts/3/edit", "/admin/tags", "/admin/diagnostics"];
+    for (const [language, labels] of Object.entries(destinations)) {
+        await open(tab, "/admin/settings", "#system-settings");
+        await form(tab, "[data-logo-form]", { interface_language: language });
+        await wait(() => tab.run(`document.documentElement.lang === '${language}' && location.hash === '#system-settings' &&
+            !!document.querySelector('.admin-workspace > .workspace-nav + .settings-layout')`));
+        assert.equal(await tab.run("document.querySelectorAll('.workspace-nav').length"), 1);
+        const links = await tab.run("[...document.querySelectorAll('.workspace-display-links a')].map(a => [a.getAttribute('href'), a.textContent.trim()])");
+        assert.deepEqual(links, ["/kiosk", "/kiosk/feed", "/tv"].map((url, index) => [url, labels[index]]));
+        assert.ok(await tab.run("document.documentElement.scrollWidth <= innerWidth"));
+        if (language === "ru") {
+            await screenshot(tab, "system-settings");
+            await tab.run("document.querySelector(\".workspace-section-nav a[href='#appearance-heading']\").focus()");
+            for (const type of ["keyDown", "keyUp"])
+                await tab.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+            await wait(() => tab.run("location.hash === '#appearance-heading'"));
+            await screenshot(tab, "appearance");
+        }
+    }
+    for (const item of base) {
+        const route = item === "#account" ? "/admin" : item;
+        const selector = item.endsWith("/edit") ? "[data-story-editor]" : ".admin-workspace";
+        await open(tab, route, selector);
+        assert.ok(await tab.run("document.documentElement.scrollWidth <= innerWidth"), route);
+        if (item === "#account") await tab.run("document.querySelector('#account').scrollIntoView()");
+        await screenshot(tab, route.slice(1).replaceAll("/", "-"));
+    }
+    const exportStatus = await tab.run("fetch(document.querySelector('a[href*=\"/diagnostics/download/\"]').href).then(response => response.status)");
+    assert.equal(exportStatus, 200);
+    await open(tab, "/admin/diagnostics?section=reports", ".admin-workspace");
+    assert.ok(await tab.run("document.documentElement.scrollWidth <= innerWidth"));
+    await screenshot(tab, "reports");
 }
 
 async function checkHome(tab) {
@@ -197,6 +240,7 @@ async function main() {
     try {
         await viewport(tab, layout);
         await checkPasswordForms(tab);
+        await checkWorkspace(tab);
         await checkLogo(tab);
         await checkHome(tab);
     } finally {

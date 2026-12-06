@@ -201,6 +201,8 @@ class Launcher:
             self.diagnostics.refresh()
         elif selected == str(self.access):
             self.access.refresh()
+        elif selected == str(getattr(self, "updates", None)):
+            self.updates.refresh_login()
 
     def show_access_hint(self, visible):
         if visible:

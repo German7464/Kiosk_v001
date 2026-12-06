@@ -11,7 +11,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from kiosk.app import create_app
-from kiosk.core.credentials import save_admin_password
+from kiosk.core.credentials import change_local_admin, save_admin_password
 from kiosk.updates.bootstrap import recover
 from kiosk.updates.data import compare_data, copy_data, database_path, inspect_media, read_database, schema_version
 from kiosk.updates.migrations import MIGRATIONS, migrate
@@ -80,6 +80,20 @@ class UpdateTests(unittest.TestCase):
             inspect_media(target)
         with self.assertRaisesRegex(UpdateError, "migration_lost_files"):
             compare_data(snapshot, target)
+
+    def test_update_authorization_follows_the_administrator_id(self):
+        data = self.fixture()
+        db_path = database_path(data)
+        app = create_app({"INSTANCE_DIR": db_path.parent, "DATABASE_PATH": db_path, "BASE_DIR": data})
+        password = "update-qa-fixture-password"
+        change_local_admin(app, "update-operator", password, "", "")
+        administrator(data, "update-operator", password)
+        with self.assertRaisesRegex(UpdateError, "invalid_credentials"):
+            administrator(data, "admin", password)
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute("UPDATE settings SET value='99999' WHERE key='local_admin_id'")
+        with self.assertRaisesRegex(UpdateError, "ambiguous_administrator"):
+            administrator(data, "update-operator", password)
 
     def test_unknown_legacy_schema_and_failed_step_leave_original_data(self):
         source = self.fixture()

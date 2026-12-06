@@ -13,7 +13,7 @@ from unittest.mock import patch
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from kiosk.app import create_app
-from kiosk.core.credentials import admin_password_command, save_admin_password, validate_password
+from kiosk.core.credentials import change_local_admin, local_admin_status, save_admin_password, validate_password
 from kiosk.database import get_database
 from kiosk.server import reset_admin_password_command, setup_admin_command
 from serve import main, parse_args
@@ -50,8 +50,8 @@ class CredentialTests(unittest.TestCase):
     def setup_admin(self):
         save_admin_password(self.app, self.password, setup=True)
 
-    def login(self, client=None, password=None):
-        return (client or self.client).post("/admin/login", data={"username": "admin", "password": password or self.password})
+    def login(self, client=None, password=None, username="admin"):
+        return (client or self.client).post("/admin/login", data={"username": username, "password": password or self.password})
 
     def test_empty_installation_and_local_setup(self):
         self.assertIn(b"--setup-admin", self.client.get("/admin/login").data)
@@ -149,6 +149,66 @@ class CredentialTests(unittest.TestCase):
         self.assertEqual(self.login(password="new-valid-password").status_code, 302)
         for value in ("x" * 12, "x" * 128, "длинный пароль с пробелами"):
             validate_password(value)
+
+    def test_rename_revokes_sessions_and_keeps_draft_owner_and_password(self):
+        self.setup_admin()
+        self.login()
+        with self.app.app_context():
+            db = get_database()
+            admin_id = db.execute("SELECT id FROM users WHERE username='admin'").fetchone()[0]
+            db.execute("INSERT INTO post_drafts VALUES (?, 5, 'draft', NULL, '{}')", (admin_id,))
+            db.commit()
+        change_local_admin(self.app, "desk-admin", self.password, "", "")
+        self.assertEqual(local_admin_status(self.app), ("reset", "desk-admin"))
+        self.assertEqual(self.client.get("/admin").status_code, 302)
+        self.assertEqual(self.login().status_code, 401)
+        self.assertEqual(self.login(username="desk-admin").status_code, 302)
+        self.assertTrue(self.client.get("/admin/password/change").location.endswith("/admin#account"))
+        response = self.client.post("/admin/password/change", data={
+            "username": "new-desk", "current_password": self.password,
+            "new_password": "updated-test-password", "confirm_password": "updated-test-password",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.get("/admin").status_code, 302)
+        fresh = browser_client(self.app)
+        self.assertEqual(self.login(fresh, username="new-desk").status_code, 401)
+        self.assertEqual(fresh.post("/admin/kiosk/login", json={
+            "username": "new-desk", "password": "updated-test-password",
+        }).status_code, 200)
+        with self.app.app_context():
+            db = get_database()
+            self.assertEqual(db.execute("SELECT id FROM users WHERE username='new-desk'").fetchone()[0], admin_id)
+            self.assertEqual(db.execute("SELECT owner_id, revision FROM post_drafts").fetchone()[:], (admin_id, "draft"))
+        self.assertEqual(save_admin_password(self.app, "local-test-reset-password"), "new-desk")
+        self.assertEqual(fresh.get("/admin").status_code, 302)
+        self.assertEqual(self.login(fresh, username="new-desk", password="local-test-reset-password").status_code, 302)
+
+    def test_invalid_or_occupied_username_and_ambiguous_installation(self):
+        self.setup_admin()
+        self.login()
+        with self.app.app_context():
+            db = get_database()
+            db.execute("INSERT INTO users (username, password_hash, created_at, updated_at) VALUES ('taken', ?, 'old', 'old')",
+                       (generate_password_hash(self.password),))
+            db.commit()
+        for username, current, expected in (("", self.password, 400), ("bad name", self.password, 400),
+                                            ("Taken", self.password, 409), ("valid", "wrong password", 401)):
+            response = self.client.post("/admin/password/change", data={"username": username, "current_password": current})
+            self.assertEqual(response.status_code, expected)
+            self.assertIn(b'id="account"', response.data)
+            self.assertNotIn(self.password.encode(), response.data)
+        self.assertEqual(self.login(username="taken").status_code, 401)
+        with self.app.app_context():
+            db = get_database()
+            db.execute("DELETE FROM settings WHERE key='local_admin_id'")
+            db.commit()
+        before = self.dump()
+        self.assertEqual(local_admin_status(self.app), ("unavailable", None))
+        with self.assertRaisesRegex(ValueError, "Cannot identify"):
+            save_admin_password(self.app, "new-password-attempt")
+        self.assertEqual(before, self.dump())
+        self.assertIn(b"Cannot identify the administrator", self.client.get("/admin/login").data)
+        self.assertEqual(self.login().status_code, 401)
 
     def test_command_failures_leave_credentials_unchanged(self):
         before = self.dump()

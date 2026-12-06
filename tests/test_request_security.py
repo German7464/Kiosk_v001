@@ -101,7 +101,7 @@ class RequestSecurityTests(unittest.TestCase):
             database.execute("INSERT INTO tags (name, created_at, updated_at) VALUES ('Test', 'old', 'old')")
             database.commit()
         forms = {}
-        for page in ("/admin", "/admin/posts", "/admin/posts/create", "/admin/posts/1/edit", "/admin/posts/1/tags", "/admin/tags", "/admin/tags/1/edit", "/admin/settings", "/admin/password/change"):
+        for page in ("/admin", "/admin/posts", "/admin/posts/create", "/admin/posts/1/edit", "/admin/posts/1/tags", "/admin/tags", "/admin/tags/1/edit", "/admin/settings"):
             response = self.client.get(page)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.headers["Cache-Control"], "no-store")

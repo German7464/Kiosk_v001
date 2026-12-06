@@ -51,7 +51,7 @@ def main():
         "STATIC_FOLDER": static, "PRIVATE_UPLOAD_DIR": instance / "uploads", "PUBLIC_UPLOAD_DIR": static / "uploads",
     })
     kind = os.environ["KIOSK_BROWSER_FIXTURE"]
-    if kind in {"demo", "playback", "tv-cycles", "appearance"}:
+    if kind in {"demo", "playback", "tv-cycles", "appearance", "feed-repeat"}:
         save_admin_password(app, os.environ["KIOSK_EDITOR_TEST_PASSWORD"], setup=True)
         with app.app_context():
             database = get_database()
@@ -61,6 +61,13 @@ def main():
         if kind == "playback":
             with app.app_context():
                 prepare_playback()
+        if kind == "feed-repeat":
+            with app.app_context():
+                prepare_tv_cycles("transition")
+                database = get_database()
+                with database:
+                    clip = {"start": 8500, "end": 11500, "offset": 1000, "loop": False}
+                    database.execute("UPDATE post_presentation SET audio_clip=? WHERE event_id=3", (json.dumps(clip),))
         if kind == "tv-cycles":
             mode = os.environ["KIOSK_BROWSER_PLAYBACK"]
             with app.app_context():
