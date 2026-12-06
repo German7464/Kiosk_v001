@@ -40,6 +40,8 @@ if os.name == "nt":
     close_handle = bind(kernel, "CloseHandle", wt.BOOL, wt.HANDLE)
     local_free = bind(kernel, "LocalFree", wt.HLOCAL, wt.HLOCAL)
     create_directory = bind(kernel, "CreateDirectoryW", wt.BOOL, wt.LPCWSTR, ctypes.POINTER(SecurityAttributes))
+    create_file = bind(kernel, "CreateFileW", wt.HANDLE, wt.LPCWSTR, wt.DWORD, wt.DWORD,
+                       wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE)
     convert_descriptor = bind(advapi, "ConvertStringSecurityDescriptorToSecurityDescriptorW", wt.BOOL, wt.LPCWSTR,
                               wt.DWORD, ctypes.POINTER(wt.LPVOID), wt.LPVOID)
     volume_info = bind(kernel, "GetVolumeInformationW", wt.BOOL, wt.LPCWSTR, wt.LPWSTR, wt.DWORD, wt.LPVOID,
@@ -169,8 +171,6 @@ def running_programs(paths):
 def deny_running_executables(paths):
     if os.name != "nt":
         raise OSError("windows_required")
-    create_file = bind(kernel, "CreateFileW", wt.HANDLE, wt.LPCWSTR, wt.DWORD, wt.DWORD,
-                       wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE)
     handles = []
     try:
         for path in paths:
@@ -182,3 +182,15 @@ def deny_running_executables(paths):
     finally:
         for handle in handles:
             close_handle(handle)
+
+
+def check_read_access(path):
+    if os.name != "nt":
+        with path.open("rb"):
+            return
+    handle = create_file(str(path), 0x80000000, 7, None, 3, 0x80, None)
+    if handle == ctypes.c_void_p(-1).value:
+        error = ctypes.WinError(ctypes.get_last_error())
+        error.filename = str(path)
+        raise error
+    close_handle(handle)

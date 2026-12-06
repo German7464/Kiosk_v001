@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryFile
 
+from kiosk.updates.platform import check_read_access
 from kiosk.updates.storage import ENTRY, RUNTIME_FOLDERS, UpdateError, files, require, safe_node
 
 
@@ -89,8 +90,7 @@ def project_paths(installation, active, payload, external=None):
             check_target(candidate / "data", name, legacy, name in DATABASES)
             check_target(recovery / "data", name, legacy, name in DATABASES)
             if not name.startswith("instance/browser/"):
-                with path.open("rb"):
-                    pass
+                check_read_access(path)
         for name, _ in program_paths:
             check_target(recovery / "program", name, legacy)
         with TemporaryFile(dir=installation.state):

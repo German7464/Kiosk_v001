@@ -1,3 +1,4 @@
+import os
 import tempfile
 import threading
 import unittest
@@ -6,6 +7,7 @@ from wsgiref.util import setup_testing_defaults
 
 from kiosk.updates.maintenance import ACK_PATH, Maintenance
 from kiosk.updates.paths import check_target, path_error
+from kiosk.updates.platform import check_read_access, deny_running_executables
 from kiosk.updates.storage import Installation, UpdateError, load, write
 
 
@@ -114,3 +116,13 @@ class MaintenanceTests(unittest.TestCase):
         busy = PermissionError()
         busy.winerror = 32
         self.assertEqual(path_error(busy), "update_file_busy")
+
+    @unittest.skipUnless(os.name == "nt", "Windows sharing semantics")
+    def test_preflight_read_detects_a_real_windows_sharing_violation(self):
+        path = self.installation.state / "shared-file"
+        path.touch()
+        with deny_running_executables([path]):
+            with self.assertRaises(PermissionError) as problem:
+                check_read_access(path)
+        self.assertEqual(path_error(problem.exception), "update_file_busy")
+        check_read_access(path)
