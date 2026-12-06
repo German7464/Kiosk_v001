@@ -101,6 +101,7 @@ class PostEditorTests(unittest.TestCase):
         response = self.client.get(f"/admin/update/status?editor={editor}")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["state"], "idle")
+        self.assertIn('data-admin-maintenance closedby="none"', self.client.get("/admin/posts/create").text)
         payload = {"id": operation, "editor": editor, "saved": True}
         self.assertEqual(self.client.open("/admin/update/ack", method="POST", json=payload).status_code, 403)
         with self.client.session_transaction() as session:

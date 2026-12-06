@@ -7,6 +7,7 @@
 - The final signed package installed through the real .7 launcher on Windows. The six-post fixture had 47 matching files and 5.873 seconds of measured server outage. Existing IDs and credentials survived, and post-update edits persisted across restart.
 - The final .9 launcher installed a separate test .10 while mobile-size Chrome was editing. A previously admitted MP3 write was preserved, later requests received HTTP 503, and browser text and the selected file were restored. The cancellation regression was retested with the launcher pipe still open.
 - Separate native .9 runs confirmed the deep-path refusal before stopping, the managed profile's graceful Chrome shutdown and local draft recovery, and preservation of the stopped server mode.
+- A Chrome regression run confirmed that maintenance closes an unapplied crop and the preview, takes focus, and remains visible when Escape is pressed.
 - The release matrix distinguishes native launcher input, packaged worker checks, Chrome emulation and pending physical-device coverage.
 
 ## Account form and system settings feedback

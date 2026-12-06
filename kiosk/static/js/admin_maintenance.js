@@ -145,6 +145,15 @@ function setupAdminMaintenance(dialog) {
     }
 
     dialog.addEventListener("cancel", (event) => event.preventDefault());
+    dialog.addEventListener("close", () => {
+        if (page.inert && !dialog.open) {
+            dialog.showModal();
+            title.focus();
+        }
+    });
+    dialog.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") event.preventDefault();
+    }, true);
     document.addEventListener("submit", (event) => {
         if (dialog.open) {
             event.preventDefault();
