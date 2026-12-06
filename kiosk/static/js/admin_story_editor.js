@@ -210,7 +210,7 @@ function setupStoryEditor(form) {
         if (url && stagePhoto.getAttribute("src") !== url) {
             stagePhoto.hidden = true;
             stageStatus.hidden = false;
-            stageStatus.textContent = labels.loading;
+            stageStatus.textContent = labels.preparingPhoto;
             stagePhoto.src = url;
         } else if (!url) {
             stagePhoto.hidden = stageStatus.hidden = true;
@@ -311,7 +311,9 @@ function setupStoryEditor(form) {
         },
     });
 
-    const crop = setupFrameCrop(document.querySelector("[data-crop-dialog]"), labels, (source, transform, rendered) => {
+    const crop = setupFrameCrop(document.querySelector("[data-crop-dialog]"), {
+        loading: labels.preparingPhoto, missing_media: labels.missing_media,
+    }, (source, transform, rendered) => {
         const frame = state.frames.find((entry) => entry.source === source);
         if (!frame) return;
         Object.assign(frame, transform);

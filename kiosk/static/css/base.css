@@ -374,6 +374,20 @@ h1 {
     }
 }
 
+@keyframes overlay-enter {
+    from { opacity: .65; }
+    to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    dialog[open] { animation: overlay-enter 130ms ease-out; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .placeholder, .admin-panel, .kiosk-home, .events-screen { animation: none; }
+    .flash-message { transition: none; }
+}
+
 .events-screen {
     position: relative;
     width: min(100%, 1280px);

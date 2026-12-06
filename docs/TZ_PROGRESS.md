@@ -1,5 +1,11 @@
 # Technical Specification Progress
 
+## Kiosk Light MVP cosmetic candidate
+
+- TZ 9.3 and 17. Post preview announces loading and clears the status when the iframe loads or the dialog closes. The editor uses the shared photo preparation text for saved frames and cropping. The existing upload status covers adding media through the save response. The draft, publication and playback paths retain their existing behavior.
+- TZ 17. Menus, dialogs and editor photos use short opacity transitions. Reduced motion also disables the existing shared screen entry and flash transitions. Isolated Chrome layout measurements used Russian text in Classic and German text in Dark, starting at 320 CSS pixels. A short credential dialog kept the main action accessible when scrolled into view.
+- TZ 15–17 and 21. The candidate uses the `f92b673` live preview fix as the interface baseline. Managed .11 is the candidate update source. The raw Waitress test reproduced a Windows connection reset before these edits, while the managed HTTP 413 check passed. Run exact artifact acceptance separately and publish only after the release gate passes.
+
 ## Live appearance preview
 
 - TZ 17. Home uses the live kiosk viewport and layout, scaled uniformly inside the editor. Chrome comparisons used the ordinary settings page at 1440 × 900, 390 × 844, 720 × 340 and 570 × 430. Long mobile text remained scrollable at 360 × 640.

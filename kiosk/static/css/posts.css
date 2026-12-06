@@ -173,6 +173,12 @@
     max-height: calc(50dvh + 3.5rem);
     overflow-y: auto;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+    :is(.post-feed-settings, .post-feed-volume):not([hidden]) {
+        animation: overlay-enter 130ms ease-out;
+    }
+}
 .post-feed .feed-action {
     position: static;
     justify-content: flex-start;

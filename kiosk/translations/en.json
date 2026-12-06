@@ -340,7 +340,7 @@
     "editor.pending": "Unsaved changes",
     "editor.saved": "Draft saved",
     "editor.saving": "Saving draft…",
-    "editor.loading": "Uploading media…",
+    "editor.loading": "Adding media…",
     "editor.publishing": "Publishing…",
     "editor.failed": "Could not save. Check the connection and try again.",
     "editor.conflict": "This post changed in another window. Reopen this page. You can discard a draft based on an older post.",

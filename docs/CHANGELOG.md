@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Show the current kiosk and admin layouts in Live preview, and use real published Feed and TV content with screen-specific empty states.
+- Show progress while a protected post preview loads and distinguish preparing a photo from adding media to a draft. Fade in menus, dialogs and editor photos when reduced motion is off.
 
 ## 1.0.0-light.11 | First pilot candidate
 

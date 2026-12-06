@@ -90,6 +90,9 @@
 }
 .publication-stage-empty { background: var(--soft); color: var(--ink); }
 .publication-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+@media (prefers-reduced-motion: no-preference) {
+    .publication-stage img:not([hidden]) { animation: overlay-enter 130ms ease-out; }
+}
 .publication-stage [data-stage-status] { padding: .65rem; text-align: center; }
 .publication-photo-caption {
     position: absolute;
@@ -325,7 +328,19 @@
 }
 .publication-dialog-toolbar h2 { font-size: 1rem; margin: 0; }
 .publication-dialog button[aria-pressed="true"] { border-color: var(--theme-accent); background: var(--panel); }
-.publication-preview-stage { display: grid; place-items: center; padding: .5rem; }
+.publication-preview-stage { position: relative; display: grid; place-items: center; padding: .5rem; }
+.publication-preview-stage [data-preview-status]:not(:empty) {
+    position: absolute;
+    inset-block-start: 1rem;
+    max-width: calc(100% - 2rem);
+    padding: .35rem .65rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--panel);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
 .publication-preview iframe {
     display: block;
     aspect-ratio: 9 / 16;

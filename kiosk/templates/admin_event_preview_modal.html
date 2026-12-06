@@ -11,5 +11,7 @@
     </div>
     <div class="publication-preview-stage">
         <iframe title="{{ t('editor.preview') }}" allow="fullscreen; autoplay"></iframe>
+        <output data-preview-status data-loading="{{ t('kiosk.info_loading') }}"
+            data-failed="{{ t('kiosk.info_failed') }}" role="status"></output>
     </div>
 </dialog>
