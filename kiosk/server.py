@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from waitress import create_server, serve
+from waitress.channel import HTTPChannel
 
 from kiosk.app import create_app
 from kiosk.config import Config
@@ -304,8 +305,14 @@ def setup_admin_command(app=None):
     return admin_password_command(lambda: app if app is not None else create_app(), setup=True)
 
 
+class ManagedHTTPChannel(HTTPChannel):
+    def send_continue(self):
+        if self.request.error is None:
+            super().send_continue()
+
+
 def create_managed_server(app, listener, socket_map):
-    return create_server(
+    server = create_server(
         app,
         map=socket_map,
         sockets=[listener],
@@ -313,6 +320,8 @@ def create_managed_server(app, listener, socket_map):
         expose_tracebacks=False,
         asyncore_loop_timeout=0.25,
     )
+    server.channel_class = ManagedHTTPChannel
+    return server
 
 
 @contextmanager

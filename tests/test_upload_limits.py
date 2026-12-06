@@ -1,4 +1,6 @@
+import http.client
 import io
+import socket
 import sqlite3
 import tempfile
 import threading
@@ -18,7 +20,7 @@ from flask.testing import FlaskClient
 from kiosk.app import create_app
 from kiosk.core.credentials import save_admin_password
 from kiosk.core.images import process_event_image
-from kiosk.server import run_waitress, run_waitress_with_launcher
+from kiosk.server import create_managed_server, run_waitress, run_waitress_with_launcher
 from tests.browser_client import browser_client
 
 
@@ -230,3 +232,27 @@ class UploadLimitTests(unittest.TestCase):
             server.asyncore.close_all(map=server._map)
             thread.join(timeout=3)
             self.assertFalse(thread.is_alive())
+
+    def test_managed_waitress_rejects_oversize_before_continue(self):
+        self.app.config["MAX_CONTENT_LENGTH"] = 256
+        before = self.snapshot()
+        socket_map = {}
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            server = create_managed_server(self.app, listener, socket_map)
+            thread = threading.Thread(target=server.run, daemon=True)
+            thread.start()
+            connection = http.client.HTTPConnection("127.0.0.1", server.effective_port, timeout=5)
+            try:
+                connection.request("POST", "/admin/posts/create", headers={
+                    "Content-Length": "257", "Expect": "100-continue",
+                })
+                with connection.getresponse() as response:
+                    self.assertEqual(response.status, 413)
+                self.assertEqual(self.snapshot(), before)
+            finally:
+                connection.close()
+                server.task_dispatcher.shutdown()
+                server.trigger.pull_trigger(lambda: server.asyncore.close_all(map=socket_map))
+                thread.join(timeout=3)
+                self.assertFalse(thread.is_alive())

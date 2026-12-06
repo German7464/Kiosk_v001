@@ -14,7 +14,7 @@ from kiosk.app import create_app
 from kiosk.core.credentials import change_local_admin, save_admin_password
 from kiosk.updates.bootstrap import recover
 from kiosk.updates.data import compare_data, copy_data, database_path, inspect_media, read_database, schema_version
-from kiosk.updates.migrations import MIGRATIONS, migrate
+from kiosk.updates.migrations import MIGRATIONS, migrate, validate_schema
 from kiosk.updates.operations import administrator
 from kiosk.updates.package import FORMAT, PLATFORM, PRODUCT, compatible, open_package, trust_keys
 from kiosk.updates.platform import Busy, file_lock
@@ -95,6 +95,19 @@ class UpdateTests(unittest.TestCase):
             db.execute("UPDATE settings SET value='99999' WHERE key='local_admin_id'")
         with self.assertRaisesRegex(UpdateError, "ambiguous_administrator"):
             administrator(data, "update-operator", password)
+
+    def test_schema_one_accepts_reviewed_legacy_and_revocable_session_layouts(self):
+        data = self.fixture()
+        db_path = database_path(data)
+        migrate(data, 0, 1, self.root / "migration-state.json")
+        validate_schema(data, 1)
+        create_app({"INSTANCE_DIR": db_path.parent, "DATABASE_PATH": db_path,
+                    "BASE_DIR": data, "DATA_SCHEMA": 1})
+        validate_schema(data, 1)
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute("ALTER TABLE admin_sessions ADD COLUMN unexpected TEXT")
+        with self.assertRaisesRegex(UpdateError, "unknown_schema"):
+            validate_schema(data, 1)
 
     def test_unknown_legacy_schema_and_failed_step_leave_original_data(self):
         source = self.fixture()

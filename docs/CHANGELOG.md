@@ -9,6 +9,7 @@
 - Drain admitted writes during normal Stop, make force stop explicit, and confirm the technical CLI is serving its own Kiosk before opening a display.
 - Revoke web sessions on the server, bound password and telemetry work, scope image decoding and expose stale screen reports.
 - Validate the candidate launcher before activation, provide stable-entry repair and let operators review local recovery space.
+- Verify both reviewed schema-1 layouts during update and restore, and return 413 for a rejected oversized request before sending an HTTP continue response.
 - Keep SQLite schema 1 and target managed 1.0.0-light.9 with schema 1. Read the pilot acceptance record before passing the artifacts to an operator.
 - Separate username and password changes in Account. Open each form on demand, validate it independently and keep post creation in Posts.
 - Place System settings above Appearance. Use the same responsive kiosk home layout in the Home sample and remove incidental vertical overflow in short landscape viewports.

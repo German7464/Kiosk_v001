@@ -17,6 +17,8 @@ Install a complete, signed Kiosk Light Windows release from a local file. The la
 
 The snapshot preserves all tables and sequences in `instance/kiosk.sqlite`, including `users`, `events`, `event_tags`, `tags`, `event_story_slides`, `event_story_audio`, `post_presentation`, `post_drafts`, `settings`, `appearance_themes` and `content_versions`. Diagnostic SQLite reports are backed up separately with the journal files. The SQLite schema version is `PRAGMA user_version`. The unversioned build is recognized by the exact SQLite schema fingerprint and verified program tree. The first operational schema is 1.
 
+Schema 1 accepts two exact fingerprints. The legacy layout remains valid for older releases and owner copies. The current layout adds `admin_sessions` for revocable web sign-in. Candidate validation rechecks the fingerprint after the runtime has initialized its tables.
+
 ## Routes, APIs and content version
 
 Authenticated admin pages poll `GET /admin/update/status`. The update ID binds the preparation state and the terminal result to the same operation. The editor acknowledges local backup through CSRF-protected `POST /admin/update/ack`. There is no public update-control endpoint. The updater uses a temporary authenticated loopback listener bound to a dynamic port, with the launcher worker's normal readiness challenge. It verifies `/api/version`, `/api/display`, public screens, protected-route behavior, the playback resource and referenced media. An update does not increment the installation content version. It resumes the saved server mode after choosing a program and data pair.

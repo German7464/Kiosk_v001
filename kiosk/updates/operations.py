@@ -292,6 +292,7 @@ class Update:
         self.show("processing", phase="validate")
         probe(installation, self.target, self.cancelled)
         probe_launcher(installation, self.target, self.cancelled)
+        validate_schema(destination, self.target["schema"])
         compare_data(source, destination)
         if plan["running"]:
             configured_listener(destination)

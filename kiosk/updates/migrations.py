@@ -6,6 +6,10 @@ from kiosk.updates.storage import require, sync_file, write
 
 
 BASE_SCHEMA = 1
+BASE_SCHEMA_FINGERPRINTS = {
+    LEGACY["schema"],
+    "1a0440d4fa5c607acba4c83fb7d363e32d0f790d0ce74c4672c63995472cbb41",
+}
 
 
 MIGRATIONS = {
@@ -26,7 +30,7 @@ def validate_schema(data, expected):
         check_integrity(database)
         require(schema_version(database) == expected, "source_schema_mismatch")
         if expected == BASE_SCHEMA:
-            require(schema_fingerprint(database) == LEGACY["schema"], "unknown_schema")
+            require(schema_fingerprint(database) in BASE_SCHEMA_FINGERPRINTS, "unknown_schema")
         elif expected in (2, 3):
             catalog = database.execute("SELECT format FROM storage_catalog WHERE name='posts'").fetchone()
             require(catalog == (expected - 1,), "unknown_schema")
