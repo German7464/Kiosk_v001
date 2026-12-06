@@ -155,8 +155,16 @@ python -m tools.build_update manifest build/release-3/Kiosk_v001 $key build/rele
 python -m tools.build_update pack build/release-3/Kiosk_v001 build/release-3.json build/release-3.sig $trust dist/Kiosk-Light-1.0.0-light.3.kiosk-update
 ```
 
-Repeat `--from version:schema` for every independently verified source release. Use `--test-schema` only with isolated data and separate test signing keys. The signed canonical manifest binds the product, Windows x64 platform, release, Git build ID, source pairs, target schema and every payload file's size and SHA-256. Windows CNG verifies RSA PKCS#1 with SHA-256 against the keys shipped with the installation. [Microsoft CNG signature verification](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptverifysignature)
+Repeat `--from version:schema` for every independently verified source release. Use `--test-schema` only with isolated data and separate test signing keys. The signed canonical manifest binds the product, Windows x64 platform, release, Git build ID, source pairs, target schema and every payload file's size and SHA-256. Windows CNG verifies RSA PKCS#1 with SHA-256. Both permanent entry executables embed the chosen public trust file and pass it to their managed runtime. The adjacent JSON is a public copy for release tools. Changing it cannot change the runtime trust decision. [Microsoft CNG signature verification](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptverifysignature)
 
-Rotate the public trust store through a separately verified installation maintenance action. Start with a dual-key trust file obtained on the signing workstation. Verify both public key fingerprints over the release channel, and install the new trust file while the launcher and updater are closed. Pilot a package signed by the new key before retiring the previous key. Use the same verified maintenance procedure to remove a revoked key. Update payloads carry no authority to alter the permanent trust file.
+Rotate the public trust store through a separately verified installation maintenance action. Build new permanent entries with a dual-key trust file obtained on the signing workstation. Verify both public fingerprints through the release channel, and replace the two permanent entries and the companion public JSON while the launcher and updater are closed. Pilot a package signed by the new key before retiring the previous key. Use the same verified procedure to remove a revoked key. Runtime update payloads cannot alter permanent entry points.
+
+The production public trust file is `tools/release-trust.json`. To back up an exportable release key, use the Windows certificate export wizard, choose PFX with AES-256/SHA-256 and enter a dedicated password in Windows. Keep the PFX in the approved private location outside source control, packages and installations. A local recovery test can open the PFX with `EphemeralKeySet`, sign a fresh challenge and verify with the permanent launcher's embedded key:
+
+```powershell
+.\Kiosk_v001_cli.exe --verify-release-proof $key $challengeFile $signatureFile
+```
+
+The challenge is the ASCII prefix `KioskLight-PFX-Proof` followed by 32 cryptographically random bytes. The signature is raw RSA PKCS#1 with SHA-256. For a cross-machine test, open the PFX on the trusted destination computer and return only the challenge signature. [Microsoft certificate backup and import](https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/inspect-certificates-manage-certificate-stores)
 
 See the [migration contract](../kiosk/updates/README.md#transaction-and-migration-contract) and [offline update checks](TESTING.md#offline-update-checks).

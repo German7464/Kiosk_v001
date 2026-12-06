@@ -7,7 +7,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from kiosk.updates.data import program_files
-from kiosk.updates.package import FORMAT, PLATFORM, PRODUCT, open_package, validate_manifest
+from kiosk.updates.package import FORMAT, PLATFORM, PRODUCT, open_package, validate_keys, validate_manifest
 from kiosk.updates.storage import CLI, ENTRY, canonical, digest, load
 from kiosk.updates.signature import verify
 
@@ -53,6 +53,10 @@ def build(version, identity, schema, runtime_out, work, home=None, trust=None):
     if home is not None:
         if schema != 1 or trust is None or not load(trust):
             raise ValueError("Initial installations require schema 1 and a nonempty public trust store.")
+        anchor = work / "trust" / "update-trust.json"
+        anchor.parent.mkdir(parents=True, exist_ok=True)
+        anchor.write_bytes(canonical(validate_keys(load(trust))))
+        env["KIOSK_EMBEDDED_TRUST_FILE"] = str(anchor.resolve())
         home.mkdir(parents=True)
         subprocess.run([*command, "--distpath", str(home), "--workpath", str(work / "entry"), "tools/KioskUpdateEntry.spec"],
                        check=True, env=env)
@@ -60,7 +64,7 @@ def build(version, identity, schema, runtime_out, work, home=None, trust=None):
             if not (home / executable).is_file():
                 raise RuntimeError("The permanent entry was not built.")
         shutil.copytree(runtime_out / "Kiosk_v001", home / "seed")
-        shutil.copyfile(trust, home / "update-trust.json")
+        shutil.copyfile(anchor, home / "update-trust.json")
 
 
 def parse_source(value):

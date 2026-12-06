@@ -1,8 +1,10 @@
 from pathlib import Path
+import os
 
 
 root = Path(SPECPATH).parent
-analysis = Analysis([str(root / "update_entry.py")], pathex=[str(root)], binaries=[], datas=[], hiddenimports=[])
+trust = os.environ["KIOSK_EMBEDDED_TRUST_FILE"]
+analysis = Analysis([str(root / "update_entry.py")], pathex=[str(root)], binaries=[], datas=[(trust, ".")], hiddenimports=[])
 archive = PYZ(analysis.pure)
 icon = str(root / "kiosk" / "static" / "img" / "site_icon.png")
 window = EXE(archive, analysis.scripts, analysis.binaries, analysis.datas,

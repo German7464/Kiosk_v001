@@ -1,14 +1,16 @@
+import base64
 import hashlib
 import os
 import re
 import shutil
 import stat
+import sys
 from contextlib import contextmanager
 from pathlib import PurePosixPath
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
 from kiosk.updates.signature import verify
-from kiosk.updates.storage import BUILD, CLI, ENTRY, SHA, UpdateError, decode, load, require, valid_id, version_order
+from kiosk.updates.storage import BUILD, CLI, ENTRY, SHA, TRUST_ENV, UpdateError, decode, load, require, valid_id, version_order
 
 
 PRODUCT = "kiosk-light"
@@ -67,8 +69,20 @@ def validate_manifest(manifest):
 
 
 def trust_keys(installation):
-    keys = load(installation.root / "update-trust.json")
+    if getattr(sys, "frozen", False):
+        require(TRUST_ENV in os.environ, "embedded_trust_unavailable")
+        return validate_keys(decode(os.environ[TRUST_ENV]))
+    return validate_keys(load(installation.root / "update-trust.json"))
+
+
+def validate_keys(keys):
     require(isinstance(keys, dict) and 1 <= len(keys) <= 8, "invalid_trust_store")
+    for identifier, key in keys.items():
+        require(isinstance(key, dict) and set(key) == {"modulus", "exponent"}, "invalid_trust_key")
+        require(isinstance(key["modulus"], str) and len(key["modulus"]) in (512, 684)
+                and key["exponent"] == "AQAB", "invalid_trust_key")
+        modulus = base64.b64decode(key["modulus"], validate=True)
+        require(len(modulus) in (384, 512) and hashlib.sha256(modulus).hexdigest() == identifier, "invalid_trust_key")
     return keys
 
 

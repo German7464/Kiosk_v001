@@ -5,10 +5,16 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from kiosk.updates.data import database_path, snapshot_program
+from kiosk.updates.package import validate_keys
 from kiosk.updates.platform import Busy, file_lock, launcher_process
+from kiosk.updates.signature import verify
 from kiosk.updates.storage import (
-    CLI, ENTRY, ROOT_ENV, SLOT_ENV, TRIAL_ENV, RESUME_ENV, Installation, UpdateError, load, require, safe_node, write,
+    CLI, ENTRY, ROOT_ENV, SLOT_ENV, TRIAL_ENV, RESUME_ENV, TRUST_ENV, Installation, UpdateError,
+    canonical, load, require, safe_node, write,
 )
+
+
+PROOF_PREFIX = b"KioskLight-PFX-Proof"
 
 
 def seed(installation):
@@ -62,6 +68,20 @@ def message(reason):
 
 def start(root, arguments, console):
     installation = Installation(root)
+    resource = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else installation.root
+    keys = validate_keys(load(resource / "update-trust.json"))
+    if arguments[:1] == ["--verify-release-proof"]:
+        require(console and len(arguments) == 4, "invalid_release_proof_arguments")
+        key = keys.get(arguments[1])
+        require(key is not None, "untrusted_signing_key")
+        with Path(arguments[2]).open("rb") as challenge, Path(arguments[3]).open("rb") as signature:
+            length = len(PROOF_PREFIX) + 32
+            data = challenge.read(length + 1)
+            require(len(data) == length and data.startswith(PROOF_PREFIX), "invalid_release_proof")
+            verify(key, data, signature.read(513))
+        print(f"Verified release key {arguments[1]}")
+        return 0
+    trust = canonical(keys).decode("ascii")
     installation.initialize()
     from contextlib import ExitStack
 
@@ -74,7 +94,7 @@ def start(root, arguments, console):
             extra = recover(installation, selected) if not importing else {}
             if not importing:
                 lease.enter_context(file_lock(installation.lease, shared=True))
-            env = installation.environment(selected["slot"], **extra)
+            env = installation.environment(selected["slot"], **{TRUST_ENV: trust, **extra})
             executable = installation.program(selected["slot"]) / (CLI if console else ENTRY)
             safe_node(executable)
             process = launcher_process([str(executable), *arguments], env=env, console=console)

@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -15,9 +16,9 @@ from kiosk.updates.bootstrap import recover
 from kiosk.updates.data import compare_data, copy_data, database_path, inspect_media, read_database, schema_version
 from kiosk.updates.migrations import MIGRATIONS, migrate
 from kiosk.updates.operations import administrator
-from kiosk.updates.package import FORMAT, PLATFORM, PRODUCT, compatible, open_package
+from kiosk.updates.package import FORMAT, PLATFORM, PRODUCT, compatible, open_package, trust_keys
 from kiosk.updates.platform import Busy, file_lock
-from kiosk.updates.storage import CLI, ENTRY, RESUME_ENV, Installation, UpdateError, canonical, load, write
+from kiosk.updates.storage import CLI, ENTRY, RESUME_ENV, TRUST_ENV, Installation, UpdateError, canonical, load, write
 
 
 class UpdateTests(unittest.TestCase):
@@ -172,6 +173,17 @@ class UpdateTests(unittest.TestCase):
             usage.return_value.free = 2
             with self.assertRaisesRegex(UpdateError, "insufficient_disk_space"):
                 ensure_space(self.root, 3)
+
+    def test_packaged_updater_uses_embedded_trust_from_entry(self):
+        release_modulus = b"\xe7" * 384
+        key_id = hashlib.sha256(release_modulus).hexdigest()
+        embedded = {key_id: {"modulus": base64.b64encode(release_modulus).decode("ascii"), "exponent": "AQAB"}}
+        write(self.root / "update-trust.json", {"foreign": "edited file"})
+        with patch("sys.frozen", True, create=True), patch.dict(os.environ, {TRUST_ENV: canonical(embedded).decode("ascii")}):
+            self.assertEqual(trust_keys(self.installation), embedded)
+        with patch("sys.frozen", True, create=True), patch.dict(os.environ, clear=True):
+            with self.assertRaisesRegex(UpdateError, "embedded_trust_unavailable"):
+                trust_keys(self.installation)
 
 
 if __name__ == "__main__":
