@@ -2,6 +2,7 @@
 
 ## 2026-12-06 | Installation appearance
 
+- Added Bright Orange, a separate preset with saturated orange surfaces and white text.
 - Added Orange, Ocean, Forest, Plum, Graphite and Sand presets with local typefaces and checked contrast. The theme picker groups built-in and personal themes.
 - Added built-in Classic and Dark themes and a named custom theme library in Settings. The live preview uses the kiosk home, feed and TV templates and the regular admin controls.
 - Separated saving a theme from applying it. SQLite keeps the applied palette snapshot, and displays pick it up through the content version without restarting story playback. The Windows launcher reads the applied palette locally, including while its server is stopped.

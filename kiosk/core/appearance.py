@@ -27,6 +27,12 @@ BUILTINS = {
         "text": "#302019", "muted": "#674e3d", "panel": "#fffbf5", "border": "#92654d",
         "link": "#8a3209", "focus": "#9e3a06", "font": "verdana",
     },
+    "orange-bright": {
+        "background": "#c14c00", "background_end": "#702300", "background_mode": "gradient",
+        "accent": "#fff7e9", "button": "#391003", "button_end": "#2f0e03", "on_button": "#ffffff",
+        "text": "#ffffff", "muted": "#fff7f0", "panel": "#b74200", "border": "#ffd9b0",
+        "link": "#fffaf1", "focus": "#fff0c1", "font": "verdana",
+    },
     "ocean": {
         "background": "#f0faff", "background_end": "#d3ebf3", "background_mode": "gradient",
         "accent": "#155470", "button": "#135d77", "button_end": "#17675f", "on_button": "#ffffff",

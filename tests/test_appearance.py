@@ -94,7 +94,7 @@ class AppearanceTests(unittest.TestCase):
         settings = self.client.get("/admin/settings")
         self.assertEqual(settings.status_code, 200)
         presets = {
-            "orange": "Orange", "ocean": "Ocean", "forest": "Forest",
+            "orange": "Orange", "orange-bright": "Bright Orange", "ocean": "Ocean", "forest": "Forest",
             "plum": "Plum", "graphite": "Graphite", "sand": "Sand",
         }
         for theme_id, name in presets.items():
