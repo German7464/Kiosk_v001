@@ -247,7 +247,7 @@ class MvpSmokeTests(unittest.TestCase):
             create_app_mock.assert_not_called()
             create_server.assert_not_called()
             launch_browser.assert_called_once_with("http://127.0.0.1:5000/tv", kiosk_mode=True)
-            self.assertIn("This Kiosk installation is already serving", output.getvalue())
+            self.assertIn("This SCREEN AXIS installation is already serving", output.getvalue())
 
     def test_clientkiosk_detection_and_launch_fallback(self):
         with tempfile.TemporaryDirectory() as client_directory_name:

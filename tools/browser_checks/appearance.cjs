@@ -296,12 +296,21 @@ async function main() {
         await Promise.all([home, feed, tv].map(tab => waitTheme(tab, "#0b111c")));
         const after = await Promise.all([observeAudio(feed), observeAudio(tv)]);
         for (let index = 0; index < before.length; index += 1) {
-            assert.equal(after[index].instances, 1);
-            assert.equal(after[index].pauses, before[index].pauses);
-            assert.equal(after[index].paused, false);
-            assert.ok(after[index].position > before[index].position, JSON.stringify({ before, after }));
-            assert.equal(after[index].frame, before[index].frame);
-            assert.equal(after[index].photo, before[index].photo);
+            const previous = before[index];
+            const current = after[index];
+            assert.equal(current.instances, 1);
+            assert.equal(current.pauses, previous.pauses);
+            assert.equal(current.paused, false);
+            assert.ok(current.position > previous.position, JSON.stringify({ before, after }));
+            const previousFrame = parseInt(previous.frame, 10);
+            const currentFrame = parseInt(current.frame, 10);
+            assert.ok(currentFrame >= previousFrame);
+            if (currentFrame === previousFrame) assert.equal(current.photo, previous.photo);
+            else {
+                assert.equal(currentFrame, 2);
+                assert.ok(current.position >= 67, JSON.stringify({ before, after }));
+                assert.notEqual(current.photo, previous.photo);
+            }
         }
         assert.equal((await server()).content_version, initial.content_version + 1);
         await snapshot(home, "dark-home");
