@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Install a complete, signed SCREEN AXIS Windows release from a local file. The launcher checks compatibility and creates a verified recovery point before preparing data for the next release. For the optional manual refresh of the permanent file icons and Windows version metadata, see the [operator guide](../../docs/PILOT_OPERATOR.md#refresh-the-starter-exes-on-an-existing-installation).
+Install a complete, signed SCREEN AXIS Windows release from a local file. The launcher checks compatibility and creates a verified recovery point before preparing data for the next release. For the optional manual refresh of the permanent file icons and Windows version metadata, see the [operator guide](../../docs/PILOT_OPERATOR.md#5-refresh-the-starter-exes-on-an-existing-installation).
 
 ## Related files
 
@@ -43,15 +43,15 @@ The durable intent records the previous slot, candidate slot and whether the ser
 
 ## Build and sign a release
 
-Use the normal PyInstaller environment. Create or export a release public trust file on the dedicated signing workstation. Private RSA keys stay in the Windows certificate store or signing hardware. With PowerShell 7, the signing helper can export the public components and sign the canonical manifest without exporting the private key.
+Use the [environment recorded for the requested artifact](../../README.md#environment). These commands show the .14 release layout and its .13 source pair. Start from the exact published source commit when reproducing a release. Retain the verified published files independently. Create or export a release public trust file on the dedicated signing workstation. Private RSA keys stay in the Windows certificate store or signing hardware. With PowerShell 7, the signing helper can export the public components and sign the canonical manifest without exporting the private key.
 
 ```powershell
 $key = .\tools\sign_update.ps1 -Thumbprint $releaseCertificateThumbprint -Trust $trust
 $build = (git rev-parse HEAD).Trim()
-python -m tools.build_update build --version 1.0.0-light.11 --build-id $build --runtime-out build/release-11 --work build/release-work-11 --installation dist/pilot-11/Kiosk_v001 --trust $trust
-python -m tools.build_update manifest build/release-11/Kiosk_v001 $key build/release-11.json --from 1.0.0-light.9:1
-.\tools\sign_update.ps1 -Thumbprint $releaseCertificateThumbprint -Trust $trust -Manifest build/release-11.json -Signature build/release-11.sig
-python -m tools.build_update pack build/release-11/Kiosk_v001 build/release-11.json build/release-11.sig $trust dist/pilot-11/Kiosk-Light-1.0.0-light.11.kiosk-update
+python -m tools.build_update build --version 1.0.0-light.14 --build-id $build --runtime-out build/release-reproduction/runtime --work build/release-reproduction/work --installation dist/release-reproduction/Kiosk_v001 --trust $trust
+python -m tools.build_update manifest build/release-reproduction/runtime/Kiosk_v001 $key build/release-reproduction/manifest.json --from 1.0.0-light.13:1
+.\tools\sign_update.ps1 -Thumbprint $releaseCertificateThumbprint -Trust $trust -Manifest build/release-reproduction/manifest.json -Signature build/release-reproduction/manifest.sig
+python -m tools.build_update pack build/release-reproduction/runtime/Kiosk_v001 build/release-reproduction/manifest.json build/release-reproduction/manifest.sig $trust dist/release-reproduction/SCREEN-AXIS-1.0.0-light.14.kiosk-update
 ```
 
 Repeat `--from version:schema` for every independently verified source release. Use `--test-schema` only with isolated data and separate test signing keys. The signed canonical manifest binds the product, Windows x64 platform, release, Git build ID, source pairs, target schema and every payload file's size and SHA-256. Windows CNG verifies RSA PKCS#1 with SHA-256. Both permanent entry executables embed the chosen public trust file and pass it to their managed runtime. The adjacent JSON is a public copy for release tools. Changing it cannot change the runtime trust decision. [Microsoft CNG signature verification](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptverifysignature)

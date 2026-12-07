@@ -60,7 +60,7 @@ The TV uses the device volume controls. When autoplay is allowed, the story play
 
 The active frame retries its failed photo at the same underlying URL after 3 seconds, then backs off up to 30 seconds. A successful retry changes the photo alone. Version polling continues independently. If the placeholder persists, verify the media on the server and check Diagnostics before reopening the display.
 
-Event, tag and settings mutations advance the same content version in their SQLite transaction. [watchDisplay](../kiosk/static/js/display_poll.js) retains the last valid snapshot and uses a randomized delay for refreshes. The feed keeps the current post ID across reorder and filter changes when that ID is still available. Text-only and unrelated changes preserve a mounted story's position and audio. Media changes replace its player. The watchdog retries an initial failure and subsequent outages.
+Event, tag and settings mutations advance the same content version in their SQLite transaction. [watchDisplay](../kiosk/static/js/display_poll.js) retains the last valid snapshot and uses a randomized delay for refreshes. The feed keeps the current post ID across reorder and filter changes when that ID is still available. Text-only and unrelated changes preserve a mounted story's position and audio. Media changes replace its player. The watchdog retries failed snapshot requests separately from image loading.
 
 ## Kiosk credentials
 

@@ -1,15 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Align installation, update and recovery instructions with the verified .14 delivery. Index release evidence, current implementation paths and device acceptance separately.
+
 ## 1.0.0-light.14 | SCREEN AXIS
 
 - Apply the SCREEN AXIS name, SA icon and Windows file metadata while preserving each venue's configured branding.
 - Add the SCREEN AXIS default palette while retaining saved palette selections, all existing presets and Restore Classic.
 - Document the separate starter EXE refresh for existing managed installations.
 
-## Unreleased
+## 1.0.0-light.13 | Windows pilot
 
 - Return HTTP 413 on Windows while an oversized upload is already in transit, with a bounded discard period after the response. Run HTTP test shutdown on the Waitress loop and fail the test on loop errors.
-
 - Show the current kiosk and admin layouts in Live preview, and use real published Feed and TV content with screen-specific empty states.
 - Show progress while a protected post preview loads and distinguish preparing a photo from adding media to a draft. Fade in menus, dialogs and editor photos when reduced motion is off.
 

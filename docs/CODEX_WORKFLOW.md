@@ -2,30 +2,17 @@
 
 ## Before Editing
 
-1. Read [AGENTS.md](../AGENTS.md) and verify the [assigned working copy](#working-copy).
-2. Read `docs/TZ.md`, `docs/TZ_PROGRESS.md`, `docs/V2_PLAN.md`, and the MVP compatibility baseline in `docs/MVP_SCOPE.md`.
-3. Read only the `README.md` of the related major feature module when that module exists.
-4. Do not analyze the whole repository unless the user explicitly asks for it.
+Read [AGENTS.md](../AGENTS.md) and enter the [scenario map](README.md#task-map) for the assigned feature. Follow its implementation and tests. Consult the [specification](TZ.md) and [stage history](TZ_PROGRESS.md) for a relevant requirement or previous result. The [original MVP scope](MVP_SCOPE.md) records the historical baseline. The [operator guide](PILOT_OPERATOR.md) and [release evidence](TESTING.md#release-evidence) describe the current published build.
 
 ## During Work
 
-1. State the files that will be changed.
-2. Make the smallest useful change.
-3. Stay inside the selected version 2 stage and preserve MVP compatibility.
-4. Do not implement other specification stages or optional features without approval.
-5. Do not create application code before the task asks for it.
-6. Do not add comments inside code files.
-7. Do not refactor unrelated files.
-8. Do not add dependencies unless necessary.
-9. Update the related feature `README.md` only for major feature module changes.
-10. After every stage update `docs/TZ_PROGRESS.md` and `docs/CHANGELOG.md` with requirement references, checks, limitations, remaining decisions, and next work.
-11. Run compilation, isolated tests, Flask route checks, and Git checks. Prioritize automated verification. Use Windows-MCP with Chrome only for remaining browser behavior that needs practical checking, on isolated data; do not use IAB.
+Follow the [task workflow](../AGENTS.md#task-workflow). Put implementation detail in the existing guide or feature README, use [isolated checks](TESTING.md#isolated-data), and record only the evidence collected for the task. Use the [lab](LAB.md) for a device or VM check.
 
 ## Git Rules
 
 ### Working copy
 
-Keep the only Light v1 Git checkout at the workspace root, with its own .git directory and upstream origin/kiosk-light-v1. Use dist/Kiosk_v001 for the final Windows package. Keep upload-test-data and local verification evidence out of the index.
+The assigned checkout has its own Git metadata and tracks `origin/kiosk-light-v1`. Keep `build` and `dist` outputs, fixture data and local evidence out of the index. The development onedir output and the managed [release artifacts](PILOT_OPERATOR.md#1-first-installation) serve different workflows.
 
 Use the path and branch in [Assigned working copy](../AGENTS.md#assigned-working-copy). Check the resolved Git root, current branch and worktree status before editing. An existing copy, an active contributor or uncommitted changes do not authorize another checkout. The owner must directly authorize `git clone`, `git worktree add` or manual source copying into a sibling or nested directory for the specific task. Use a different assigned copy only on a separate owner instruction.
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Kiosk_v001 is a local event display system for a diploma project. It lets administrators manage event cards and display them on local kiosk, TV, and preview screens.
+SCREEN AXIS is a local Windows-hosted server for publishing photo posts and stories to kiosk, TV and preview browsers. See the [current scenario map](README.md) for implementation and verification.
 
 ## Target Devices
 
@@ -13,12 +13,7 @@ Kiosk_v001 is a local event display system for a diploma project. It lets admini
 
 ## Main Routes
 
-- `/kiosk` for kiosk display mode
-- `/kiosk/feed` for kiosk event cards
-- `/tv` for TV display mode
-- `/preview` for preview display mode
-- `/admin` for administration
-- `/api/version` for client update checks
+See the [web route map](WEB.md#route-map) for the public screens and the five admin areas. Browser refreshes use the [public API](../kiosk/features/api/README.md).
 
 ## System Idea
 

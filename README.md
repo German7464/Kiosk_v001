@@ -1,239 +1,46 @@
 # SCREEN AXIS
 
-One hub. Every screen.
+SCREEN AXIS is a local Windows-hosted server for publishing photo posts and stories to kiosk and TV browsers. Administration, editing and display playback run in the browser.
 
-SCREEN AXIS is a local system for publishing posts and stories to kiosks and TV screens. The [operator guide](docs/PILOT_OPERATOR.md) covers the Windows x64 ZIP, the signed update and the optional starter EXE refresh.
+## Install on Windows
 
-The [Windows launcher guide](docs/LAUNCHER.md) maps launcher scenarios to source and checks and covers packaging, settings, and local recovery.
-The [Kiosk Light v1 scenario map](docs/README.md) links event stories and display updates to their implementation and checks.
+Open the [SCREEN AXIS 1.0.0-light.14 release](https://github.com/German7464/Kiosk_v001/releases/tag/v1.0.0-light.14). For a new installation, download `SCREEN-AXIS-1.0.0-light.14-Windows-x64.zip` and `SHA256SUMS.txt`. For an existing managed 1.0.0-light.13 installation with SQLite schema 1, use the signed `.kiosk-update` instead. See the [operator guide](docs/PILOT_OPERATOR.md) for checksums, first login, publishing, LAN access, updates and recovery.
 
-## Technology Stack
+## Develop on Windows
 
-- Python
-- Flask
-- SQLite
-- HTML
-- CSS
-- JavaScript
-- Pillow
-- Waitress
-- PyInstaller
+Use the [project instructions](AGENTS.md) and [scenario map](docs/README.md) to find implementation and verification for your task. See the [architecture](docs/ARCHITECTURE.md) for the application layout.
 
-React is not used in the first version.
+### Environment
 
-## MVP Goal
+The **.14 Windows x64** artifacts were built with **CPython 3.14.5** and **PyInstaller 6.22.3**. The .9 release used CPython 3.15.2. Use the environment recorded for the artifact you are reproducing. `requirements.txt` pins the dependencies. Operators use the bundled interpreter and do not need a developer environment.
 
-The MVP provides a local Flask application with event management, kiosk and TV display modes, preview mode, admin editing tools, image processing, translations, automatic client update checks, and an EXE build.
-
-The MVP remains the compatibility baseline. Version 2 follows [the specification](docs/TZ.md) and the selected stage recorded in [progress](docs/TZ_PROGRESS.md).
-
-## Development Status
-
-The MVP baseline is preserved by the annotated Git tag `v1.0.0-mvp`. Version 2 development continues on branch `v2`; version 2 is not a completed release. See [Version 2 Plan](docs/V2_PLAN.md) for priorities, validation limits, and rollback instructions.
-
-The MVP Flask application is implemented with SQLite storage, admin management flows, public display routes, public API endpoints, image processing, translations, responsive layouts, and reusable developer smoke tests.
-
-## Working With This Project
-
-Use the root of Kiosk_LightVersionV1 as the only local checkout of kiosk-light-v1. [Working copy and publishing rules](docs/CODEX_WORKFLOW.md#working-copy)
-
-Before future tasks, read:
-
-1. [AGENTS.md](AGENTS.md)
-2. [docs/TZ.md](docs/TZ.md), [progress](docs/TZ_PROGRESS.md), [current plan](docs/V2_PLAN.md), and [MVP baseline](docs/MVP_SCOPE.md)
-3. The `README.md` inside the related major feature folder, when that feature exists
-
-Do not analyze the whole repository for every task. Make the smallest useful change, stay inside the selected stage, and update progress and [docs/CHANGELOG.md](docs/CHANGELOG.md) after every stage.
-
-## Environment
-
-The managed release build baseline is Windows x64 and CPython 3.15.2. The earlier baseline used CPython 3.14.5. `requirements.txt` pins runtime and build dependencies. The Windows starter includes the interpreter.
-
-Create a new environment with CPython 3.15.2. Use a different environment directory if `.venv` already contains your working installation.
+Create a new environment with CPython 3.14.5. Run `py -0p` to find the registered interpreters. If 3.14 is absent from that list, use the full path to its installed `python.exe` for the first two commands. Choose a different environment directory if `.venv` is already in use.
 
 ```powershell
-py -3.15 -c "import sys; assert sys.version_info[:3] == (3, 15, 2), sys.version"
-py -3.15 -m venv .venv
+py -3.14 -c "import sys; assert sys.version_info[:3] == (3, 14, 5), sys.version"
+py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m compileall run.py kiosk
-.\.venv\Scripts\python.exe -m PyInstaller --version
-node tests/test_kiosk_request_security.js
 ```
 
-Node is needed only for the JavaScript development check, not application startup. Package installation requires an available package index or a separately prepared local package source; everyday application operation does not require an index or Internet access. Do not recreate a working environment merely to run the application.
+When changing dependencies, compare the installed versions with `requirements.txt`, run [the full checks](docs/TESTING.md#running-checks) and record the environment and results. The pins reproduce package versions. Exact binary identity requires the release checksums.
 
-To update dependencies, select versions deliberately in a separate environment, keep all required transitive packages pinned, run `pip check`, compare installed package versions with `requirements.txt` (excluding the separately pinned pip), and repeat the complete Python/JavaScript and Flask route checks. Update the requirements and verification record together in one reviewed commit. Do not regenerate pins from an environment containing unrelated tools. Existing pins reproduce package versions, not artifact hashes or byte-identical executables. A successful PyInstaller version check does not verify an EXE build or a clean-machine installation.
+### Running locally
 
-## Running Locally
-
-In the Windows build, double-click `Kiosk_v001.exe` to start the launcher, then use its **Administrator** tab to create the account. For source use or terminal operation, first create the administrator in a local interactive terminal:
-
-```bash
-python serve.py --setup-admin
-Kiosk_v001_cli.exe --setup-admin
-```
-
-Use only the command matching your installation. Enter and confirm a password of 12 to 128 characters. Input is hidden; do not supply passwords as command arguments or through a pipe. This command refuses to run when accounts already exist and does not launch the server or browser.
-
-Development mode:
-
-```bash
-python run.py
-```
-
-Waitress mode for local production-style testing:
-
-```bash
-python serve.py
-```
-
-The GUI is the operating entry point. The technical CLI binds to `0.0.0.0` by default. Use `--host 127.0.0.1` for a loopback check. After this installation proves readiness, the CLI tries the co-located `ClientKiosk.exe` if present, then a browser in its Windows installation directory or the registered default. An occupied port without Kiosk proof returns a nonzero exit code.
-
-Disable automatic client and browser launching when you only want the server:
-
-```bash
-python serve.py --no-client
-Kiosk_v001_cli.exe --no-client
-```
-
-Launcher mode for opening kiosk or TV after startup:
-
-```bash
-python serve.py --open-kiosk
-python serve.py --open-tv
-python serve.py --host 0.0.0.0 --open-kiosk
-python serve.py --host 0.0.0.0 --open-tv
-python serve.py --host 0.0.0.0 --port 5000 --open-kiosk
-```
-
-If a local server is already running on `http://127.0.0.1:<port>/api/version`, the launcher reuses it instead of starting a duplicate server.
-
-LAN startup for phones, tablets, kiosks, and Smart TV browsers:
-
-```bash
-python serve.py --host 0.0.0.0
-```
-
-You can also bind to a specific host or port:
-
-```bash
-python serve.py --host 127.0.0.1
-python serve.py --host 192.168.1.117
-python serve.py --port 5000
-python serve.py --host 0.0.0.0 --port 5000
-```
-
-Use `python serve.py --host 127.0.0.1` when you need local-only startup.
-
-Waitress mode prints active local URLs for:
-
-```text
-http://127.0.0.1:5000/kiosk
-http://127.0.0.1:5000/kiosk/feed
-http://127.0.0.1:5000/tv
-http://127.0.0.1:5000/preview
-http://127.0.0.1:5000/admin/login
-http://127.0.0.1:5000/api/version
-```
-
-When you start with `--host 0.0.0.0`, use the computer LAN IP address from another device, for example:
-
-```text
-http://192.168.1.117:5000/tv
-```
-
-If another device cannot connect, disable VPN, check that both devices are on the same Wi-Fi, and allow TCP port 5000 in Windows Firewall.
-
-To reset the local admin password from the command line:
-
-```bash
-python serve.py --reset-admin-password
-```
-
-The packaged EXE supports the same reset mode:
-
-```text
-Kiosk_v001_cli.exe --reset-admin-password
-```
-
-The reset command requires a local interactive terminal, asks for a new password twice with hidden input, updates only the existing `admin` password hash and timestamp, and exits without starting the server. It does not print the password. If no accounts exist, use `--setup-admin` instead. Passwords must contain 12 to 128 characters.
-
-Existing `admin / admin` credentials are blocked for login, administrative actions, and kiosk fullscreen unlock until replaced locally. Startup does not replace existing hashes. Other existing credentials remain unchanged. Sessions from earlier releases require a new login; changing or resetting a password invalidates all previous sessions for that account. A valid session survives server restart when credentials and the installation key remain unchanged. Browser password changes return to login.
-
-Password setup and reset are local operations available in the launcher and the technical CLI. Administrative forms require a session CSRF token, and password checks share per-source limits (10 per username and 40 total in 60 seconds). Errors return 403 or 429. Reload stale forms or wait for the Retry-After interval. Counters reset on restart and are scoped to one server process. See the admin feature README for limits.
-
-The technical CLI can launch `ClientKiosk.exe` next to the executable. If the client fails to start or is absent, the CLI tries a browser and prints the manual URLs.
-
-## Building The Windows EXE
-
-Build the Windows launcher and the technical CLI with PyInstaller:
-
-```bash
-python -m PyInstaller --noconfirm --distpath dist --workpath build/launcher Kiosk_v001.spec
-```
-
-The output folder is:
-
-```text
-dist/Kiosk_v001/
-```
-
-Start the packaged app with:
-
-```text
-dist/Kiosk_v001/Kiosk_v001.exe
-```
-
-The EXE opens the control window and starts Waitress. Keep `_internal` and both executables in the application folder. Runtime data stays outside the executable, including `instance/kiosk.sqlite`, `instance/uploads/`, and `kiosk/static/uploads/`. Use the [launcher guide](docs/LAUNCHER.md#isolated-verification) for an isolated test run.
-
-Do not commit generated packaging or runtime data:
-
-```text
-build/
-dist/
-instance/
-logs/
-kiosk/static/uploads/
-```
-
-See [isolated data and the browser walkthrough](docs/TESTING.md) and [PC4, PC5, and Samsung lab setup](docs/LAB.md).
-
-## Developer Smoke Tests
-
-Run the reusable MVP smoke tests before packaging:
-
-```bash
-python -m unittest discover -s tests
-```
-
-The tests use an isolated temporary SQLite database and temporary upload folders. They do not use `instance/kiosk.sqlite`.
-
-## Request Security Checks
+Use the [isolated test commands](docs/TESTING.md#isolated-data) for checks. The commands below initialize local source data in `instance` and `kiosk/static/uploads`. For intentional first-time source setup, create the first [local administrator](kiosk/features/admin/README.md#local-administrator-setup-and-credential-sessions) from an interactive terminal, then use an available loopback port.
 
 ```powershell
-.\.venv\Scripts\python.exe -m compileall run.py kiosk
-.\.venv\Scripts\python.exe -m unittest discover -s tests
-node tests/test_kiosk_request_security.js
-git diff --check
-git status --short --branch
+.\.venv\Scripts\python.exe serve.py --setup-admin
+.\.venv\Scripts\python.exe serve.py --host 127.0.0.1 --port 5010 --no-client
 ```
 
-The Node command is a standalone development check for kiosk request/error behavior; Node is not an application dependency. Automated Flask checks cover forms with rendered CSRF tokens and isolated runtime data. Use Chrome through Windows-MCP only when automated tests leave browser-specific behavior unresolved.
+Open `http://127.0.0.1:5010/admin/login`, `/kiosk`, `/kiosk/feed` or `/tv`. Use `run.py` for the Flask development server. For launcher and technical CLI options, see [Build and CLI](docs/LAUNCHER.md#build-and-cli). For a second device, follow the operator guide's [network rules](docs/PILOT_OPERATOR.md#2-first-publication-and-display).
 
-Image safety defaults: 20 MiB per request, 16 MiB per file, 25 million pixels; see the admin feature README for configuration and error behavior. Run `python -m unittest discover -s tests` to include upload boundary and isolated Waitress HTTP checks.
+## Build and verify
 
-## Local MVP Baseline Measurement
+- [Development Windows build](docs/LAUNCHER.md#build-and-cli). PyInstaller's regular onedir output is for local checks.
+- [Managed release build and signing](kiosk/updates/README.md#build-and-sign-a-release). Use this path to produce and verify a starter and compatible signed offline package.
+- [Automated checks and release evidence](docs/TESTING.md). Node is needed for JavaScript development checks.
+- [Device lab](docs/LAB.md) for VM, Chrome, Samsung, and Fully Kiosk checks. [Performance](docs/PERFORMANCE.md) for the isolated loopback benchmark.
 
-On Windows, with the pinned dependencies installed:
-
-```powershell
-.\.venv\Scripts\python.exe -m tools.measure_mvp_baseline
-```
-
-The fixed profile starts its own four-thread Waitress process on a free loopback port and creates a disposable database, administrator, 100 events (80 active), 20 tags, 300 assignments, and 10 seeded synthetic images. It accepts no database path or external server address. It verifies HTTP authentication, API content, generated images, and content-version advancement before measuring seven public routes (three warmups and 50 sequential samples each), then 1000 requests with ten concurrent clients. Both client and server run on this computer. HTTP clients open connections through urllib; this is not a browser or 100-device simulation.
-
-JSON reports are stored under ignored `logs/measurements/`. Nonzero exit means a request, validation, sampling, timeout, or cleanup error; inspect the sanitized error records and any completed metrics. Requests have a ten-second timeout, and a 180-second watchdog terminates the temporary server if the scenario overruns; shutdown/cleanup can take additional time. Temporary data is removed after stopping the server. No working server or account is used. Windows process working memory is sampled every 100 ms throughout dataset preparation and measurements; its observed maximum is not a guaranteed peak. Reports contain no test passwords, cookies, installation secrets, hostnames, or server addresses.
-
-See [MVP Baseline](docs/MVP_BASELINE.md) for the measured checkpoint, metric definitions, and limitations. The command is an opt-in developer measurement, not part of normal application startup or a release acceptance threshold.
+Generated builds, local data, logs and test evidence stay out of Git. [Working copy and publishing rules](docs/CODEX_WORKFLOW.md#working-copy)

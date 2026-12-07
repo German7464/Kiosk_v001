@@ -1,4 +1,6 @@
-# Version 2 Development
+# Historical Version 2 plan
+
+This is the original V2 planning record. For current SCREEN AXIS work on `kiosk-light-v1`, use the [scenario map](README.md) and [assigned checkout rules](CODEX_WORKFLOW.md#working-copy).
 
 The current specification is [TZ](TZ.md), with implementation evidence in [TZ Progress](TZ_PROGRESS.md). [Version 2 Requirements](V2_REQUIREMENTS.md) retains earlier English decisions. Unresolved decisions remain open; the priorities below remain the initial stabilization work, not the complete network-system scope.
 
@@ -22,14 +24,7 @@ Keep changes small, run compilation and Flask test client checks, and commit com
 
 ## Restore the MVP Code
 
-Keep the version 2 working tree intact and open the MVP in a separate directory:
-
-```powershell
-git fetch origin --tags
-git worktree add ../Kiosk_v001_mvp v1.0.0-mvp
-```
-
-The MVP worktree uses a detached HEAD for inspection. Create a separate fix branch there before making changes. Do not force-push, move the baseline tag, or reset the version 2 branch to perform a rollback.
+The historical baseline is `v1.0.0-mvp`. Inspect it with `git show v1.0.0-mvp` from the assigned copy. For a current branch rollback, follow the [revert workflow](CODEX_WORKFLOW.md#rollback). A separate checkout requires the owner's direct approval.
 
 ## Runtime Data
 

@@ -1,4 +1,6 @@
-# MVP Scope
+# Original MVP scope
+
+This page records the scope of the historical MVP baseline. Current SCREEN AXIS behavior and tests are indexed in the [scenario map](README.md). Managed offline updates require a verified recovery point as part of the [update transaction](../kiosk/updates/README.md#transaction-and-migration-contract).
 
 ## Included
 

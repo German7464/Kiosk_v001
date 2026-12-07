@@ -1,4 +1,6 @@
-# Version 2 Requirements Specification
+# Historical Version 2 requirements
+
+This page preserves earlier V2 decisions for reference. See the [scenario map](README.md) and [current release evidence](TESTING.md#release-evidence) for SCREEN AXIS.
 
 Status: draft for owner review. This document records requested capabilities, proposed implementation choices, and unresolved decisions. Recommendations and provisional targets are not approved commitments. It does not authorize implementing every capability at once.
 

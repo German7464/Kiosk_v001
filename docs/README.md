@@ -1,15 +1,15 @@
-# Kiosk Light v1 scenario map
+# SCREEN AXIS scenario map
 
-Start with [AGENTS.md](../AGENTS.md). Follow the [pilot operator route](PILOT_OPERATOR.md) for a managed Windows installation, [testing](TESTING.md) for source and artifact evidence, and [TZ progress](TZ_PROGRESS.md) for stage history. The [historical MVP scope](MVP_SCOPE.md) excludes a general backup product. Managed offline updates have their own mandatory local recovery point.
-
-Start with [AGENTS.md](../AGENTS.md) and the [branch workflow](CODEX_WORKFLOW.md).
+Start with [AGENTS.md](../AGENTS.md) and the [branch workflow](CODEX_WORKFLOW.md). For an installation, open the [operator guide](PILOT_OPERATOR.md). For the published source commit, package compatibility and verification boundaries, see [release evidence](TESTING.md#release-evidence).
 
 ## Task map
 
 | Scenario | Entry point | Implementation | Verification |
 | --- | --- | --- | --- |
 | Open the Windows EXE, control the server, or recover administrator access | `Kiosk_v001.exe` | [Windows launcher guide](LAUNCHER.md) | `tests.test_launcher`, `tests.test_credentials` |
-| Import an old installation or install a signed offline release | Launcher → Updates | [Offline update guide](LAUNCHER.md#offline-updates) and [migration contract](../kiosk/updates/README.md) | [Windows and interruption checks](TESTING.md#offline-update-checks) |
+| Install a signed update, import a legacy build or restore a copy | Launcher → Updates or stable CLI | [UpdatePanel](../kiosk/launcher/update_panel.py) → [Update](../kiosk/updates/operations.py) → [Installation](../kiosk/updates/storage.py) and `store/active.json`. See the [transaction contract](../kiosk/updates/README.md#transaction-and-migration-contract). | `tests.test_updates`, `tests.test_update_maintenance`, [exact artifact and interruption checks](TESTING.md#offline-update-checks) |
+| Resume unsaved browser work after maintenance or sign-in | Editor → Continue or Restore local changes | [Status and acknowledgment routes](../kiosk/features/admin/routes.py) → [maintenance dialog](../kiosk/static/js/admin_maintenance.js), [IndexedDB editor recovery](../kiosk/static/js/admin_editor_recovery.js) and [server draft receipts](../kiosk/features/admin/editor_receipts.py) | `tests.test_update_maintenance`, `tests.test_post_editor`, [offline update checks](TESTING.md#offline-update-checks) |
+| Compare unsaved palette edits with current content | Admin → Settings → Appearance → Live preview | [Appearance logic](../kiosk/features/admin/appearance.py), [admin preview script](../kiosk/static/js/appearance_editor.js) and [web appearance](WEB.md#installation-appearance) | `tests.test_appearance`, [managed appearance checks](TESTING.md#managed-appearance-checks) |
 | Sign in and manage credentials | `/admin/login`, `/admin#account`, launcher Administrator tab | [Admin routes](../kiosk/features/admin/routes.py), [local administrator identity](../kiosk/core/credentials.py) | `tests.test_credentials`, `tests.test_session_security` |
 | Create, edit, publish, reorder or remove a publication | `/admin/posts`, New or Edit Post | [Editor](../kiosk/templates/admin_event_form.html) → `setupStoryEditor` in [admin_story_editor.js](../kiosk/static/js/admin_story_editor.js) → `store_draft` and `publish_draft` in [drafts.py](../kiosk/features/admin/drafts.py) | `tests.test_post_editor`, `tests.test_mvp_smoke`, [publication walkthrough](TESTING.md#publication-editor-and-preview) |
 | Resume a draft, preview both displays, or preserve the published media after a failed save | Editor → Save draft or Preview | `post_preview`, `post_draft_media` in [admin/routes.py](../kiosk/features/admin/routes.py), `draft_display` in [drafts.py](../kiosk/features/admin/drafts.py), `media_change` in [media.py](../kiosk/core/media.py) | `tests.test_post_editor`, `tests.test_upload_limits`, `tests.test_request_security` |
@@ -27,6 +27,6 @@ Start with [AGENTS.md](../AGENTS.md) and the [branch workflow](CODEX_WORKFLOW.md
 | Keep local volume and mute settings in launcher Chrome | Volume in post feed → close and reopen Chrome | `KioskBrowser.open` in [browser.py](../kiosk/launcher/browser.py), `changeSound` in [kiosk_events.js](../kiosk/static/js/kiosk_events.js) | [Chrome profile verification](LAUNCHER.md#isolated-verification) |
 | Recover display updates after a network error | `/kiosk`, `/kiosk/feed`, `/tv`, `/preview` | `watchDisplay` in [display_poll.js](../kiosk/static/js/display_poll.js) | `node tests/test_tv_updates.js` |
 
-See the [public API reference](../kiosk/features/api/README.md), [architecture](ARCHITECTURE.md), [changelog](CHANGELOG.md), and [verification history](TZ_PROGRESS.md).
+[Architecture](ARCHITECTURE.md) · [Web routes](WEB.md#route-map) · [Public API](../kiosk/features/api/README.md) · [Lab](LAB.md) · [Loopback performance](PERFORMANCE.md)
 
-See [local tests](TESTING.md), the [browser test lab](LAB.md), the [web route map](WEB.md#route-map), and [loopback performance](PERFORMANCE.md).
+[Changelog](CHANGELOG.md) covers changes by release. [Original MVP scope](MVP_SCOPE.md), [stage history](TZ_PROGRESS.md) and the [V2 plan](V2_PLAN.md) retain earlier requirements, decisions and evidence.

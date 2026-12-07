@@ -1,4 +1,6 @@
-# Kiosk Light v1 code audit
+# Historical Kiosk Light v1 code audit
+
+The findings below apply to the revisions stated in the original review. Read source paths at the reviewed revision when reproducing a finding. For current behavior and release evidence, use the [scenario map](README.md) and [release verification](TESTING.md#release-evidence).
 
 Reviewed `kiosk-light-v1` at `e52a2623859e1e6e028e072fa4f056febaf2233e`. The last application change was `4abb41485f57f46c0153698cff09d74fa7992fbd`. The review followed the Windows entry points into the launcher, browser processes and Waitress, then covered Flask routes, authentication, SQLite, uploads and display refresh. Build and delivery checks focused on the Windows package. This report records proposed changes.
 

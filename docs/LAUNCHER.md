@@ -1,12 +1,12 @@
 # Windows launcher
 
-The `kiosk-light-v1` branch adds a Windows control window to the standalone Kiosk build. Double-click `Kiosk_v001.exe` to start the server. Use **Server** (`Сервер`) for status and links, **Settings** (`Настройки`) for network and kiosk behavior, and **Administrator** (`Администратор`) for local setup and recovery. The web interface keeps its existing language settings.
+Open `Kiosk_v001.exe` from the complete [managed starter](PILOT_OPERATOR.md#1-first-installation) to start the SCREEN AXIS launcher. Use **Server** (`Сервер`) for status and links, **Settings** (`Настройки`) for network and kiosk behavior, and **Administrator** (`Администратор`) for local setup and recovery. The web interface keeps its existing language settings.
 
 ## Find the implementation
 
 | Scenario | Entry point | Implementation | Verification |
 | --- | --- | --- | --- |
-| Open the EXE without a console | `Kiosk_v001.exe` → [serve.py](../serve.py) `main` | [window.py](../kiosk/launcher/window.py) `launch`, `Launcher`; [windows.py](../kiosk/launcher/windows.py) `lock_instance`; [Kiosk_v001.spec](../Kiosk_v001.spec) windowed EXE | Open the packaged EXE from Explorer, check that only a Kiosk window appears, then open it again and verify the same window and server. |
+| Open the EXE without a console | `Kiosk_v001.exe` → [update_entry.py](../update_entry.py) → [serve.py](../serve.py) `main` | [window.py](../kiosk/launcher/window.py) `launch`, `Launcher`; [windows.py](../kiosk/launcher/windows.py) `lock_instance`; [Kiosk_v001.spec](../Kiosk_v001.spec) windowed EXE | Open the packaged EXE from Explorer, check that only a Kiosk window appears, then open it again and verify the same window and server. |
 | Start the server and verify readiness | [window.py](../kiosk/launcher/window.py) `Launcher.start_server`, `Launcher.server_notice` | [service.py](../kiosk/launcher/service.py) `ServerProcess`, `worker`, `managed_listener`, `identify_probe`, `ready`; [server.py](../kiosk/server.py) `create_managed_server` | Observe Starting → Running. Open `/api/version`. Repeat with a separately occupied port and verify the other process keeps listening. Run `tests.test_launcher`. |
 | Inspect local and LAN links | Server tab → page list and address selector | [window.py](../kiosk/launcher/window.py) `Launcher.update_groups`, `Launcher.update_links`, `Launcher.open_link`, `Launcher.copy`; [server.py](../kiosk/server.py) `active_urls`, `detected_lan_addresses` | Open and copy a selected address, compare local and LAN values on a wildcard binding, and verify kiosk, events, TV, preview, admin login, and API responses. |
 | Stop, restore from the tray, and exit | Server Stop button, window Close button, or notification-area icon | [window.py](../kiosk/launcher/window.py) `Launcher.stop_server`, `Launcher.hide`, `Launcher.show`, `Launcher.request_exit`; [windows.py](../kiosk/launcher/windows.py) `Tray`; [service.py](../kiosk/launcher/service.py) `ServerProcess.release` | Close to the tray and restore. Cancel the exit confirmation, confirm the server still responds, then stop and check the port. Start again and confirm exit. |
@@ -18,7 +18,7 @@ The `kiosk-light-v1` branch adds a Windows control window to the standalone Kios
 
 ## Settings and data
 
-- The application directory is the folder containing the EXEs. The server still uses `instance/kiosk.sqlite`, `instance/session.key`, `instance/uploads/`, and `kiosk/static/uploads/` relative to that folder. The browser resources are packaged under `_internal`.
+- In a managed install, paths such as `instance/launcher.json` are relative to the selected **data** directory. In the development onedir build they are relative to the executable folder. See [data and resources](ARCHITECTURE.md#data-and-resources).
 - `instance/launcher.json` stores the bind address and port, kiosk auto-open, delay, browser choice, and `startup_page`. Choose **Home**, **Feed**, or **TV** in Settings. Existing files without the field select Home (`/kiosk`). The timer and **Open now** during a countdown open the selected page after readiness. The Server tab's manual links keep their existing behavior. Turning auto-open off cancels an active countdown.
 - **Open after (seconds)** accepts a number from 0 to 3600. The countdown begins after server readiness. Zero opens the page as soon as the server is ready. Saving a new delay during a countdown keeps its elapsed time and recalculates the remaining time. After cancellation or browser opening, the new value applies at the next server start.
 - The defaults are `0.0.0.0:5000`, kiosk auto-open enabled, and 10 seconds after readiness. When present, Chrome is chosen first, then Edge. A saved browser choice applies at the next kiosk open. Network changes apply at the next server start.
@@ -30,7 +30,7 @@ The `kiosk-light-v1` branch adds a Windows control window to the standalone Kios
 
 The launcher has one window instance per installation per Windows session. It starts Waitress in a child process with an exclusive Windows listener. It verifies HTTP 200 on `/api/version` and checks that the response contains the private challenge sent to that child. Ordinary API responses retain their existing fields. The dashboard displays the listener address and the actual port. With a wildcard listener, this computer uses `127.0.0.1` and other devices use a detected LAN address. [Windows exclusive socket binding](https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse)
 
-Stop cancels the pending countdown and closes the child's control pipe. The child closes Waitress, and the launcher waits for the process to exit before enabling another start. If graceful shutdown times out, the launcher attempts to terminate its own child. A port owned by another process results in a bind error with a prompt to choose a different port. Stop and exit target only the supervised child.
+Stop cancels the countdown and pauses new writes while the worker drains accepted saves. The launcher waits for the worker before allowing another start. A drain timeout keeps the server available so accepted work can finish. **Force stop** requires an explicit confirmation and may interrupt a save. A foreign listener produces a bind error and stays running. See `ServerProcess.stop` and `worker` in [service.py](../kiosk/launcher/service.py).
 
 The browser launch checks the process associated with the dedicated Chromium profile and waits up to 40 seconds for an uncloaked window that covers its monitor. Looking up the profile also handles Chrome or Edge forwarding the command from the starting process to another browser process. When the selected browser is missing or fails the fullscreen check, the launcher offers Settings and keeps the selected preference available to change. The server remains available. [Chromium process lookup](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/win/chrome_process_finder.cc) · [Microsoft Edge kiosk mode](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-configure-kiosk-mode)
 
@@ -42,7 +42,7 @@ Administrator operations run locally against the existing database, including wh
 
 ## Appearance
 
-The launcher uses the applied theme from `instance/kiosk.sqlite`. It reads the same palette as the web app, maps it to Tk/ttk colors and fonts, and checks for palette changes every three seconds. It can read the last applied theme while the HTTP server is stopped. When there is no accessible valid selection, the launcher and the web app use SCREEN AXIS. The Windows window frame and native file dialogs follow Windows appearance. See the [operator guide](PILOT_OPERATOR.md#refresh-the-starter-exes-on-an-existing-installation) for refreshing the two root EXEs after a signed update.
+The launcher uses the applied theme from `instance/kiosk.sqlite`. It reads the same palette as the web app, maps it to Tk/ttk colors and fonts, and checks for palette changes every three seconds. It can read the last applied theme while the HTTP server is stopped. When there is no accessible valid selection, the launcher and the web app use SCREEN AXIS. The Windows window frame and native file dialogs follow Windows appearance. See the [operator guide](PILOT_OPERATOR.md#5-refresh-the-starter-exes-on-an-existing-installation) for refreshing the two root EXEs after a signed update.
 
 ## Local diagnostic journal
 
@@ -59,18 +59,18 @@ The interactive PC5 check of the diagnostics checkpoint (`7ba2be7`) verified the
 
 ## Build and CLI
 
-For a complete pilot starter use the [operator guide](PILOT_OPERATOR.md). For development builds, use Windows x64 CPython 3.15.2 and the environment in the [root README](../README.md#environment). The earlier Windows VM results below used CPython 3.14.5.
+Use the [operator release](PILOT_OPERATOR.md#1-first-installation) for installation and the [pinned development environment](../README.md#environment) for a local build.
 
 For distribution with the offline updater, use the [managed release command](#build-and-sign-a-release). The direct spec command below builds the application runtime used inside a managed release.
 
 ```powershell
 $env:KIOSK_BUILD_ID = git rev-parse HEAD
-python -m PyInstaller --noconfirm --distpath dist --workpath build/launcher Kiosk_v001.spec
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --distpath dist/dev-launcher --workpath build/launcher Kiosk_v001.spec
 ```
 
 Set `KIOSK_BUILD_ID` for a clean, committed package to include its source commit in reports.
 
-Keep the contents of `dist/Kiosk_v001/` together. The folder contains `Kiosk_v001.exe`, `Kiosk_v001_cli.exe`, and `_internal`. Use the GUI executable for normal operation and the console executable for interactive commands and scripts that wait for an exit code.
+Keep the contents of `dist/dev-launcher/Kiosk_v001/` together. The folder contains `Kiosk_v001.exe`, `Kiosk_v001_cli.exe`, and `_internal`. Use the GUI executable for normal operation and the console executable for interactive commands and scripts that wait for an exit code.
 
 The Python environment must include working Tcl/Tk. If the target output contains runtime data, the spec requires a fresh `--distpath`.
 
@@ -83,11 +83,11 @@ The Python environment must include working Tcl/Tk. If the target output contain
 .\Kiosk_v001_cli.exe --reset-admin-password
 ```
 
-Run either display flag alone. Combine host, port and `--no-client` as before. Password commands require an interactive local terminal. Explicit legacy flags also dispatch from `Kiosk_v001.exe`, with console output attached when available. `python serve.py` retains the source CLI and accepts `--launcher` for the GUI.
+Run either display flag alone. The console entry defaults to a wildcard bind. Pass `--host 127.0.0.1` for local checks. The current CLI confirms that a responding server belongs to this installation before reusing it. An unrelated HTTP listener does not prove readiness. For connection failures, follow the [operator's scoped network checks](PILOT_OPERATOR.md#2-first-publication-and-display). Use the GUI for operation and follow the [account CLI reference](../kiosk/features/admin/README.md#local-administrator-setup-and-credential-sessions) for local interactive password commands. `python serve.py --launcher` opens the source GUI.
 
 ## Isolated verification
 
-Build into a fresh output directory or copy the build folder before using it. Start with only the packaged files. Do not copy `instance` or editable uploads from a live installation. To avoid port 5000 and the LAN during checks, prepare `instance/launcher.json` **inside the test copy** while the launcher is closed, using a free loopback port and a longer countdown for the first walkthrough:
+For this walkthrough, use a fresh development onedir build with disposable data and no live installation files. While closed, place `instance/launcher.json` beside its data under that development build. Use a free loopback port and a longer countdown. For a managed package, use the [exact artifact procedure](TESTING.md#offline-update-checks) and its active slot data path.
 
 ```json
 {"host":"127.0.0.1","port":53127,"auto_kiosk":true,"delay":30,"browser":"chrome"}
@@ -105,7 +105,7 @@ node tests/test_tv_updates.js
 
 ### Verification status
 
-PC4 and PC5 ran the same Windows x64 package built with CPython 3.14.5 and PyInstaller 6.22.3. The GUI EXE SHA-256 was `B8BA40A913608BD4056D684829CC0490E4483F5609174A6B3AA10CC3E34BA754`.
+Historical Windows VM result. PC4 and PC5 ran the same Windows x64 package built with CPython 3.14.5 and PyInstaller 6.22.3. The GUI EXE SHA-256 was `B8BA40A913608BD4056D684829CC0490E4483F5609174A6B3AA10CC3E34BA754`.
 
 - Both Windows 10 Pro VMs passed all 53 Python tests and both JavaScript checks. The unmodified package started a GUI window with the Windows GUI subsystem, returned HTTP 200 on the six listed routes and 302 for unauthenticated `/admin`, auto-opened Chrome fullscreen, preserved the existing server on a duplicate launch, released the worker after parent exit, and ran the technical CLI flags.
 - On PC4 and PC5, the interactive controller check passed link opening and copying, countdown cancellation, local admin setup and reset with revocation, tray hide and restore, cancellation and confirmation of exit, stop and restart, occupied port, unavailable browser handling, independent startup switches, and manual and timed fullscreen. The manual path also opened the selected Edge profile. Fullscreen was checked through the native browser process and monitor bounds. PC5 passed the controller check on an isolated rerun after the first run's restart observation timed out.
@@ -129,7 +129,7 @@ Open the existing posts and account in the new installation before retiring the 
 
 ### Install and recover
 
-The pilot 1.0.0-light.11 package accepts managed 1.0.0-light.9 with SQLite schema 1 and preserves schema 1. Use the complete starter for an empty first installation. Historical packages retain their own compatibility rules. The production 1.0.0-light.9 package accepts .7 with schema 1, and .7 accepts .5 with schema 1. The .10 packages were laboratory fixtures.
+Use the [operator guide](PILOT_OPERATOR.md#4-update-an-existing-installation) for the published .13 → .14 update and the expected editor and server behavior. For older packages follow their signed source allowlists and [release evidence](TESTING.md#release-evidence).
 
 The .5 launcher can report `FileNotFoundError` during preflight if a deep installation path and the Chrome profile exceed Windows directory enumeration limits. The existing server and data remain active. Record the failing path and keep the installation in place. The .7 package cannot correct a failure that occurs before the .5 installer starts.
 
@@ -147,16 +147,16 @@ Use a private, empty managed starter with compatible embedded trust and the matc
 
 The current launcher checks actual nested paths and the planned snapshot and candidate locations before stopping the server. An unusable external destination can be replaced or omitted. Windows settings are not changed. The already installed .5 and .7 launchers cannot accept a normal update package if their own preflight fails on a deep profile path. Use the corrected starter for first delivery.
 
-On a running installation the Updates tab warns web admins, waits for local editor confirmations and drains writes before closing its managed Chrome profile. A timeout or storage failure leaves the existing server running. The update report records the stage and reason.
+On a running installation preparation alerts open admin pages, waits for their local editor confirmations and drains accepted writes before the launcher closes its managed Chrome and stops the server. Other browsers can show the maintenance result when reachable. See the [operator recovery actions](PILOT_OPERATOR.md#4-update-an-existing-installation) and the [transaction contract](../kiosk/updates/README.md#transaction-and-migration-contract).
 
 Use **Copies and space** in the Updates tab to review occupied space and the last verified recovery point. Confirm cleanup to remove inactive versions and older or incomplete local copies. Cleanup preserves the active program/data slot and the most recent point that passes verification. Copies selected on separate disks are left under the owner's control.
 
 ### Repair an active installation
 
-If the active version accepts writes and the GUI fails, keep the existing data and stop the installation's server and launcher. From a verified pilot starter, run the stable CLI in an interactive terminal and use the exact signed package for the active version or a newer compatible package.
+If the active version accepts writes and the GUI fails, keep the existing data and stop the installation's server and launcher. From a verified managed starter, run the stable CLI in an interactive terminal. Select the exact signed package for the active version, or a newer compatible package verified for the installed source.
 
 ```powershell
-.\Kiosk_v001_cli.exe --repair-installation 'C:\Users\Operator\Kiosk' 'D:\Delivery\Kiosk-Light-1.0.0-light.11.kiosk-update'
+.\Kiosk_v001_cli.exe --repair-installation 'C:\Users\Operator\Kiosk' 'D:\Delivery\SCREEN-AXIS-1.0.0-light.14.kiosk-update'
 ```
 
 In an installation whose permanent CLI already supports repair, `--repair-update <package>` selects that installation. The command authenticates the current Kiosk account and requires exclusive access. It prepares a recovery point with current data, checks the candidate and moves the active pointer only after validation. A same-release repair requires the signed build and schema already recorded for that version. It resumes the launcher with the server stopped. Start it manually after reviewing the report.

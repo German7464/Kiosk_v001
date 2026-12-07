@@ -1,4 +1,6 @@
-# Development Plan
+# Original MVP development plan
+
+This historical checklist records the original implementation order. Use the [current scenario map](docs/README.md) for active development.
 
 1. Create initial project documentation.
 2. Create the base Flask project structure without feature logic.

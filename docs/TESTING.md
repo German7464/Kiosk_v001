@@ -1,5 +1,18 @@
 # Server and browser checks
 
+## Release evidence
+
+The published managed Windows x64 release is **SCREEN AXIS 1.0.0-light.14**, runtime commit `b1694562338215c04d64066fb1a81f3998b39b0b` and SQLite schema 1. Its signed package accepts only managed **1.0.0-light.13, schema 1**. The official assets and hashes are on the [release page](https://github.com/German7464/Kiosk_v001/releases/tag/v1.0.0-light.14). The local acceptance receipt is `build/screen-axis14/ACCEPTANCE.md`. `release-final.log` records CPython 3.14.5 and PyInstaller 6.22.3. `github-release-verified.json` records downloaded asset hashes.
+
+| Evidence level | .14 result |
+| --- | --- |
+| Source and Flask | 122 Python tests and all four Node suites passed at the release commit. Public screens returned HTTP 200, anonymous Admin 302, and signed-in Admin 200. |
+| Exact Windows artifacts | The clean starter initialized its database. The test created a disposable account using the fixture and verified it with the running .14 EXE. The .13 launcher installed the signed update on populated data and preserved posts, drafts, venue branding and a custom palette. The separate permanent EXE refresh preserved the active data and saved startup path. |
+| Chrome desktop and touch emulation | Admin, editor, appearance previews and story playback were exercised. The final appearance cadence run observed uninterrupted MP3. Another run reported a pause. Some Chrome jobs required process cleanup. |
+| Physical and separate-device LAN | Samsung, Xiaomi, Fully Kiosk TV playback and independent LAN acceptance were outside the .14 run. Use the [owner device checks](LAB.md#pilot-acceptance-on-owner-devices). |
+
+Older evidence is version-specific. The .9 Windows receipt `build/u9/VERIFICATION.md` and matrix `build/u9/MATRIX.md` cover the signed .7 → .9 upgrade and the .9 → test .10 maintenance scenario. The .10 fixture used a laboratory key. See the [verification history](TZ_PROGRESS.md) for environments and results.
+
 ## Running checks
 
 For admin layout, password controls, logo cropping and kiosk home fit, run the managed Chrome case twice.
@@ -21,6 +34,7 @@ python -m tools.browser_checks --scenario feed-repeat --autoplay --mobile --clos
 From the workspace root with the [local environment](../README.md#environment), run the Python suite and the standalone Node scripts.
 
 ```powershell
+.\.venv\Scripts\python.exe -m compileall run.py serve.py update_entry.py kiosk
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests
 node tests/test_kiosk_request_security.js
 node tests/test_tv_updates.js
@@ -92,7 +106,7 @@ For a Classic regression image, compare `/kiosk` in the same Chromium version, v
 
 Reuse the temporary app configuration in [test_mvp_smoke.py](../tests/test_mvp_smoke.py). Put the database, private and public uploads, and instance directory under a disposable root. `BASE_DIR` and `STATIC_FOLDER` must match the test files' layout. [BrowserClient](../tests/browser_client.py) reads a rendered session token for normal Flask test submissions. Use a raw test client to check that a missing token is rejected.
 
-For visual checks use a synthetic JPG or PNG from [the local fixtures](../upload-test-data/_info/README.md). The [geometry and orientation patterns](../upload-test-data/display_patterns/_info/README.md) help check image scaling and portrait display.
+Use synthetic JPG or PNG photos. Wide, tall and square patterns help check image scaling. If present, `upload-test-data` is an optional untracked fixture library. Managed browser checks generate their own disposable images.
 
 ## Browser walkthrough
 
@@ -117,7 +131,7 @@ For unchanged-photo recovery, interrupt the active image request in an isolated 
 3. Reload and verify the draft fields and files. Try an invalid or interrupted upload and verify retry and the old published data. Compare the two previews with the actual kiosk and TV after publishing. Preview pages and media require sign-in and do not increment the public version or report a display ID.
 4. Change an existing post between kiosk, TV and both. Confirm the active displays keep other current posts and advance to a remaining post if the current one loses its target. Check an empty display when no matching posts remain.
 5. Test a one-shot and looping segment. In the kiosk, swipe and use hold and Space while audio is playing. On TV, use a caption that runs longer than the story. Test a blocked-autoplay profile independently of the permitted playback. Repeat a legacy full-track story after opening a previous database.
-6. On Samsung, open the editor with the [USB lab procedure](LAB.md#samsung-по-usb-через-adb). Check portrait, landscape and the actual soft keyboard. Record physical Xiaomi playback and audibility separately from Chrome.
+6. On Samsung, open the editor with the [USB lab procedure](LAB.md#samsung-by-usb-with-adb). Check portrait, landscape and the actual soft keyboard. Record physical Xiaomi playback and audibility separately from Chrome.
 
 ### Feed playback and input
 
@@ -132,7 +146,7 @@ For unchanged-photo recovery, interrupt the active image request in an isolated 
 1. Publish a wide photo with a short caption, a portrait photo without a caption, and a three-photo story with MP3 and a 100-word caption in several paragraphs. Also try a long URL and a story with a missing middle image. Keep the test data isolated.
 2. Open `/tv`. At Full HD, 4K, laptop, tablet and phone sizes, confirm that the photo fits, the fill stays within the photo area, and the caption, version and fullscreen button stay visible. A caption-free photo uses the full grid.
 3. Use a timer and capture the beginning, a point during scrolling, and the final held lines of the 100-word post. Check the same image, caption and header bounds at each phase. Expect about 51 seconds. The final photo holds after the story ends. Repeat with a short caption and confirm the last photo gets its full interval.
-4. While the text is moving, resize or enter fullscreen. On a USB-connected Samsung, use the [ADB lab procedure](LAB.md#samsung-по-usb-через-adb) and check both orientations. Confirm the same post and slide stay active, and that reading continues near the same place. Publish a change to another post and verify that the current caption and audio continue.
+4. While the text is moving, resize or enter fullscreen. On a USB-connected Samsung, use the [ADB lab procedure](LAB.md#samsung-by-usb-with-adb) and check both orientations. Confirm the same post and slide stay active, and that reading continues near the same place. Publish a change to another post and verify that the current caption and audio continue.
 5. In a clean Chrome profile, confirm that rejected autoplay leaves a silent TV story which advances. With playback allowed, check audio progress and the absence of sound controls. On the Xiaomi, separately check audibility, remote volume, scroll smoothness, and text legibility from the usual viewing distance. On `/kiosk/feed`, verify the speaker is still available.
 
 ## Diagnostics and recovery
@@ -144,14 +158,9 @@ For unchanged-photo recovery, interrupt the active image request in an isolated 
 
 ## Offline update checks
 
-Run `python -m unittest tests.test_update_maintenance tests.test_post_editor` for write admission, late HTTP 503, bounded waits, authenticated operation status, path failure classification and transactional editor receipts. For a native acceptance run, start the source launcher on isolated, populated data. Keep an editor open, hold a write across the admission boundary and verify that the late request receives 503 while the accepted one survives. Reopen the browser with the same profile to restore IndexedDB work. Verify application both directions of the test matrix: an earlier release delivering the fix and a fixed launcher preparing the next release.
+Run `python -m unittest tests.test_updates tests.test_update_maintenance tests.test_post_editor` for transaction and editor behavior. For exact delivery acceptance, install the signed target through the verified predecessor's packaged **Updates** tab on isolated populated data. To verify the target's updater behavior, use the target launcher with a separately signed successor fixture in the lab. Keep an editor open, hold a write across admission, verify HTTP 503 for a late request, and restore IndexedDB work using the same profile and origin.
 
-```powershell
-python -m compileall run.py serve.py update_entry.py kiosk
-python -m unittest tests.test_updates tests.test_launcher tests.test_credentials tests.test_session_security tests.test_post_editor tests.test_event_stories tests.test_upload_limits tests.test_appearance tests.test_diagnostics tests.test_mvp_smoke tests.test_request_security
-node tests/test_story_player.js
-node tests/test_tv_updates.js
-```
+Use the [full check commands](#running-checks) before packaging.
 
 On a dedicated Windows VM, transfer the exact legacy onedir build into an empty managed installation with disposable credentials and documented copies of its data. Record the version route and running process identity before the update. Install a signed build with the same schema and then a separately signed fixture build targeting schema 3 from schema 1. Observe both intermediate steps. Exercise the **Updates** tab and the optional external copy. Disconnect the VM from the Internet for the application test.
 
