@@ -6,6 +6,7 @@ from shutil import rmtree
 from urllib.parse import urlsplit
 
 from kiosk.config import Config
+from kiosk.core.branding import PRODUCT_NAME
 from kiosk.core.native_display import chrome_profile
 
 from kiosk.core.diagnostics import error_code
@@ -100,11 +101,11 @@ class KioskBrowser:
         if not pid:
             return
         if not browser_uses_profile(pid, profile, path):
-            raise BrowserLaunchError(f"Не удалось подтвердить профиль Kiosk в {name}.", "browser_profile_busy")
+            raise BrowserLaunchError(f"Не удалось подтвердить профиль {PRODUCT_NAME} в {name}.", "browser_profile_busy")
         for hwnd in browser_display_windows(pid):
             close_browser_window(hwnd)
         if not wait_for_browser_exit(pid, 5000):
-            raise BrowserLaunchError(f"Закройте предыдущее окно Kiosk в {name} и повторите открытие.", "browser_profile_busy")
+            raise BrowserLaunchError(f"Закройте предыдущее окно {PRODUCT_NAME} в {name} и повторите открытие.", "browser_profile_busy")
 
     def cleanup_after_exit(self, profile, pid):
         def cleanup():

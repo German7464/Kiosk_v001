@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from kiosk.core.branding import PRODUCT_NAME
 from kiosk.updates.backup import PROOF, external_copy, recovery_point, restore_copy
 from kiosk.updates.data import (
     copy_data, compare_data, data_size, database_path, inspect_media, read_database, roomy_copy_bytes, snapshot_program,
@@ -353,8 +354,8 @@ def repair_installation(installation, package):
 
     require(sys.stdin.isatty(), "interactive_terminal_required")
     require(installation.active_path.is_file(), "managed_installation_required")
-    plan = {"username": input("Kiosk administrator username: ").strip(),
-            "password": getpass.getpass("Kiosk administrator password: "),
+    plan = {"username": input(f"{PRODUCT_NAME} administrator username: ").strip(),
+            "password": getpass.getpass(f"{PRODUCT_NAME} administrator password: "),
             "package": str(package), "running": False}
     update = Update(installation, uuid.uuid4().hex, None)
     result = update.run(plan)

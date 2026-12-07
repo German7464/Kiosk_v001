@@ -118,7 +118,7 @@ def main():
         message("Идёт обновление этой установки. Дождитесь результата во вкладке «Обновления».")
     except (OSError, ValueError, UpdateError) as error:
         reason = str(error) if isinstance(error, UpdateError) else type(error).__name__
-        message(f"Не удалось открыть установку Kiosk. Код: {reason}. Проверьте папку store и отчёт обновления.")
+        message(f"Не удалось открыть установку {PRODUCT_NAME}. Код: {reason}. Проверьте папку store и отчёт обновления.")
     return 1
 
 

@@ -449,7 +449,7 @@ def run_waitress_with_launcher(host=None, port=None, path="/kiosk", auto_launch=
     try:
         settings = Settings(host=host or Config.SERVER_HOST, port=port if port is not None else Config.SERVER_PORT)
         if local_server_is_ready(settings.host, settings.port):
-            print("This Kiosk installation is already serving.", flush=True)
+            print(f"This {PRODUCT_NAME} installation is already serving.", flush=True)
             announce(settings.host, settings.port)
             return 0
     except (ValueError, RuntimeError) as error:

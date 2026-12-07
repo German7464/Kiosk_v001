@@ -12,6 +12,7 @@ from pathlib import Path
 
 from kiosk.app import create_app
 from kiosk.config import Config
+from kiosk.core.branding import PRODUCT_NAME
 from kiosk.core.native_display import chrome_profile
 from kiosk.core.diagnostics import DiagnosticJournal, error_code, error_reason
 from kiosk.server import create_managed_server, detected_lan_addresses, launch_host
@@ -184,7 +185,7 @@ def startup_error(report, host, port):
             return f"Порт {port} занят или зарезервирован Windows. Выберите другой порт в настройках. (код {code})"
         return f"Не удалось привязаться к {host}:{port}. Проверьте адрес этого компьютера. (код {code or report['error']})"
     if report.get("stage") == "database":
-        return f"Не удалось открыть данные Kiosk. Проверьте доступ к папке instance и место на диске. ({report['error']})"
+        return f"Не удалось открыть данные {PRODUCT_NAME}. Проверьте доступ к папке instance и место на диске. ({report['error']})"
     return f"Не удалось запустить Waitress. Повторите запуск. ({report.get('error', 'нет ответа от сервера')})"
 
 
@@ -240,14 +241,14 @@ class ServerProcess:
             terminal = ("server_error", f"Адрес «{settings.host}» не найден. Укажите IPv4-адрес этого компьютера.")
         except Exception as error:
             self.log("server_start_failed", "spawn", error_code(error), error)
-            terminal = ("server_error", f"Не удалось запустить процесс Kiosk. ({type(error).__name__})")
+            terminal = ("server_error", f"Не удалось запустить процесс {PRODUCT_NAME}. ({type(error).__name__})")
         finally:
             if process is not None:
                 try:
                     self.release(process)
                 except Exception as error:
                     self.log("server_stop_failed", error_reason(error), error_code(error), error)
-                    self.report("stop_error", "Не удалось проверить завершение процесса Kiosk.")
+                    self.report("stop_error", f"Не удалось проверить завершение процесса {PRODUCT_NAME}.")
                     process.wait()
             if terminal[0] == "stopped":
                 self.log("server_stopped")
@@ -360,7 +361,7 @@ class ServerProcess:
                 except (OSError, subprocess.TimeoutExpired) as error:
                     self.log("server_stop_failed", error_reason(error), error_code(error), error)
                     self.stop_requested.clear()
-                    self.report("stop_error", "Не удалось завершить процесс Kiosk. Повторите остановку.")
+                    self.report("stop_error", f"Не удалось завершить процесс {PRODUCT_NAME}. Повторите остановку.")
                     while process.poll() is None and not self.stop_requested.wait(0.2):
                         pass
         finally:
