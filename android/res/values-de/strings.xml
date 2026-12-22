@@ -1,4 +1,12 @@
 <resources>
+    <string name="personal">Zur Beitragsverwaltung anmelden</string>
+    <string name="request_management">Zugriff auf Verwaltung anfragen</string>
+    <string name="words_match">Wörter stimmen überein</string>
+    <string name="compare_words">Die Administration muss vor der Freigabe alle fünf Wörter in dieser Reihenfolge prüfen. Die Anfrage läuft nach fünf Minuten ab.\n\n%1$s</string>
+    <string name="accept_management">Das Gerät wurde freigegeben. Nur bei vollständiger Übereinstimmung zur persönlichen Anmeldung wechseln.\n\n%1$s</string>
+    <string name="denied">Verwaltung gesperrt. Zugriff in den Geräteeinstellungen erneut anfragen.</string>
+    <string name="login_failed">Verwaltung nicht erreichbar. Verbindung prüfen und erneut anmelden.</string>
+    <string name="leave">Verwaltung schließen? Ungespeicherte Änderungen können verloren gehen.</string>
     <string name="play">Wiedergabe starten</string>
     <string name="waiting">Gespeicherte Inhalte werden geprüft…</string>
     <string name="try_again">Erneut versuchen</string>

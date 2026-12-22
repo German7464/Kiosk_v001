@@ -1,4 +1,12 @@
 <resources>
+    <string name="personal">Войти для работы с постами</string>
+    <string name="request_management">Запросить доступ к управлению</string>
+    <string name="words_match">Слова совпадают</string>
+    <string name="compare_words">Попросите администратора сверить пять слов по порядку перед выдачей доступа. Заявка действует пять минут.\n\n%1$s</string>
+    <string name="accept_management">Администратор одобрил устройство. Переходите к личному входу, только если все слова совпали.\n\n%1$s</string>
+    <string name="denied">Доступ к управлению закрыт. Запросите его снова в настройках устройства.</string>
+    <string name="login_failed">Не удалось открыть управление. Проверьте соединение и войдите снова.</string>
+    <string name="leave">Закрыть управление? Несохранённые изменения могут быть потеряны.</string>
     <string name="play">Запустить показ</string>
     <string name="waiting">Проверяем сохранённые материалы…</string>
     <string name="try_again">Повторить</string>

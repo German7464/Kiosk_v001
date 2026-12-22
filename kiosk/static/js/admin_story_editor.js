@@ -41,6 +41,8 @@ function setupStoryEditor(form) {
     let editSequence = 0;
     let frozen = false;
     let unknown = null;
+    let checking = false;
+    const retryLabel = retry.textContent;
     let localSaved = true;
     let localWrites = Promise.resolve();
     let localRevision = 0;
@@ -78,16 +80,18 @@ function setupStoryEditor(form) {
     }
 
     function syncActions() {
-        for (const button of actions.querySelectorAll("button")) button.disabled = frozen || busy || conflict || Boolean(unknown || pending.length);
+        const blocked = frozen || busy || checking || conflict || Boolean(unknown || pending.length);
+        for (const button of actions.querySelectorAll("button")) button.disabled = blocked;
         if (recipients && !recipients.valid()) publish.disabled = true;
-        save.disabled = frozen || busy || conflict || Boolean(unknown || pending.length);
+        save.disabled = blocked;
         retry.hidden = !(unknown || (!conflict && (pending.length || (error && dirty))));
-        retry.disabled = frozen || busy;
+        retry.textContent = unknown ? labels.checkResult : retryLabel;
+        retry.disabled = frozen || busy || checking;
         cancel.hidden = !pending.length;
-        cancel.disabled = busy;
+        cancel.disabled = busy || checking || Boolean(unknown);
         discard.hidden = !state.revision;
-        discard.disabled = busy;
-        settings.disabled = frozen || busy || conflict || Boolean(pending.length);
+        discard.disabled = busy || checking || Boolean(unknown);
+        settings.disabled = frozen || busy || checking || conflict || Boolean(pending.length);
     }
 
     async function request(url, data) {
@@ -121,7 +125,23 @@ function setupStoryEditor(form) {
             }
             return await request(url, data);
         } catch (issue) {
-            if (issue.rejected) {
+            if (!issue.rejected && !frozen && unknown) {
+                const submitted = unknown;
+                let result;
+                try {
+                    result = await resultFor(submitted);
+                } catch {
+                    throw new Error(labels.unknownResult);
+                }
+                if (frozen || unknown !== submitted) throw new Error(labels.unknownResult);
+                if (result.kind === "publish") return result;
+                if (result.kind === "draft") {
+                    if (result.state) return result.state;
+                    reportConflict();
+                    throw new Error(labels.conflict);
+                }
+            }
+            if (issue.rejected || !frozen) {
                 unknown = null;
                 checkpoint();
             }
@@ -576,11 +596,24 @@ function setupStoryEditor(form) {
     }
 
     async function resultFor(operation) {
-        const response = await fetch(form.dataset.result.replace(/0$/, operation.id), {
-            headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(3500),
-        });
-        if (!response.ok || response.redirected) throw new Error(labels.unknownResult);
-        return response.json();
+        if (checking) throw new Error(labels.unknownResult);
+        checking = true;
+        message(labels.checking);
+        try {
+            const response = await fetch(form.dataset.result.replace(/0$/, operation.id), {
+                headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(3500),
+            });
+            if (!response.ok || response.redirected) throw new Error(labels.unknownResult);
+            const result = await response.json();
+            if (result?.result === null && Object.keys(result).length === 1) return result;
+            const expected = operation.kind === "publish" ? "publish" : "draft";
+            if (result?.kind !== expected || String(result.post) !== form.dataset.postId ||
+                (expected === "publish" ? !result.url : !result.revision)) throw new Error(labels.unknownResult);
+            return result;
+        } finally {
+            checking = false;
+            syncActions();
+        }
     }
 
     async function reconcile() {
@@ -612,18 +645,18 @@ function setupStoryEditor(form) {
                     dirty = submitted.sequence !== editSequence;
                     message(dirty ? labels.restoredLocal : labels.saved);
                 }
-            }
+            } else message(labels.failed, true);
             unknown = null;
             syncActions();
             return checkpoint();
-        } catch (problem) {
-            recovery.warn(labels.unknownResult);
+        } catch {
+            message(labels.unknownResult, true);
             return localSaved;
         }
     }
 
     async function restore(copy) {
-        if (busy || frozen || workExists()) return false;
+        if (busy || checking || frozen || workExists()) return false;
         let candidate = copy;
         try {
             if (copy.format === 1 && copy.unknown) {
@@ -633,6 +666,7 @@ function setupStoryEditor(form) {
                     location.assign(result.url);
                     return true;
                 }
+                if (result.result === null) candidate = { ...copy, unknown: null };
                 if (result.kind === "draft" && result.state && result.revision === state.revision) {
                     const same = copy.editSequence === copy.unknown.sequence;
                     candidate = {
@@ -643,7 +677,8 @@ function setupStoryEditor(form) {
                     };
                 }
             }
-            if (copy.format !== 1 || candidate.state.revision !== state.revision || candidate.state.baseVersion !== state.baseVersion || conflict) {
+            if (copy.format !== 1 || candidate.unknown || candidate.state.revision !== state.revision || candidate.state.baseVersion !== state.baseVersion || conflict) {
+                message(labels.recoveryConflict, true);
                 recovery.warn(labels.recoveryConflict, false);
                 find("[data-recovery-current]").hidden = false;
                 return false;
@@ -659,7 +694,9 @@ function setupStoryEditor(form) {
             await recovery.remove(copy.key);
             return true;
         } catch {
-            recovery.warn(labels.localFailed);
+            const reason = copy.unknown ? labels.unknownResult : labels.localFailed;
+            message(reason, true);
+            recovery.warn(reason, false);
             return false;
         }
     }

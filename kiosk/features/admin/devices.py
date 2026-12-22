@@ -2,13 +2,15 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import abort, flash, g, redirect, render_template, request, url_for
 from werkzeug.security import generate_password_hash
 
-from kiosk.core.credentials import USERNAME_PATTERN, validate_password
+from kiosk.core.credentials import USERNAME_PATTERN, admin_password_matches, validate_password
 from kiosk.core.request_security import reserve_password_work, security_error
+from kiosk.core.security import admin_session_is_current
 from kiosk.database import get_database
-from kiosk.features.devices.management import revoke_device
+from kiosk.features.devices import exit_code
+from kiosk.features.devices.management import approved_management, personal_user, revoke_device
 from kiosk.features.devices.receipts import screen_statuses
 from kiosk.features.devices.recipients import SelectionError, allowed_screens, current_selection
 from kiosk.features.devices.registration import display_name
@@ -72,12 +74,49 @@ def update_device(database, actor, credentials):
         raise SelectionError()
 
 
+def check_owner(database):
+    binding = g.get("management_binding")
+    owner = personal_user(database) if binding else None
+    if (not owner or owner["role"] != "admin" or owner["password_hash"] != g.admin_user["password_hash"]
+            or not approved_management(database, binding[0])
+            or not admin_session_is_current(database, owner["id"], touch=False)):
+        abort(403)
+
+
+def issue_exit_code():
+    db = get_database()
+    check_owner(db)
+    owner = g.admin_user
+    wait = reserve_password_work(request.remote_addr or "unknown", owner["username"])
+    if wait:
+        return security_error("security.too_many_attempts", 429, wait)
+    if not admin_password_matches(owner, request.form.get("password", "")):
+        abort(401)
+    device = request.form.get("device_id", "")
+    code, grant = exit_code.new_code()
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        check_owner(db)
+        if exit_code.status(db, device)["id"] != request.form.get("previous", ""):
+            abort(409)
+        try:
+            exit_code.assign_code(db, device, grant)
+        except ValueError:
+            abort(409)
+    return {"code": code, "expires": grant["expires"]}, 200, {"Cache-Control": "no-store"}
+
+
 def panel(actor, event=None, error=None):
     db = get_database()
     with db:
         db.execute("BEGIN")
-        actor.check(db)
-        staff = actor.user if actor.role == "staff" else None
+        if actor:
+            actor.check(db)
+        else:
+            check_owner(db)
+            if event is not None:
+                abort(404)
+        staff = actor.user if actor and actor.role == "staff" else None
         post = None
         if event is not None:
             post = db.execute("SELECT id,title FROM events WHERE id=? AND status='active'", (event,)).fetchone()
@@ -85,8 +124,14 @@ def panel(actor, event=None, error=None):
                 abort(404)
             current_selection(db, actor, event)
         screens = screen_statuses(db, staff=staff, event=event)
+        if not actor:
+            screens = [screen for screen in screens if screen["mode"] == "kiosk"]
         accounts = []
         if staff is None and not event:
+            for screen in screens:
+                if screen["mode"] == "kiosk":
+                    screen["exit_code"] = exit_code.status(db, screen["id"])
+        if actor and staff is None and not event:
             for user in db.execute(
                 "SELECT id,username FROM users JOIN user_roles ON id=user_id WHERE role='staff' ORDER BY username",
             ):
@@ -98,13 +143,12 @@ def panel(actor, event=None, error=None):
 def register_device_routes(blueprint, admin_required, managed_actor):
     @admin_required
     def screen_status():
-        actor = managed_actor()
-        if not actor:
-            abort(404)
-        return panel(actor, request.args.get("event", type=int))
+        return panel(managed_actor(), request.args.get("event", type=int))
 
     @admin_required
     def change_screen():
+        if request.form.get("action") == "exit_code":
+            return issue_exit_code()
         actor = managed_actor()
         if not actor:
             abort(404)

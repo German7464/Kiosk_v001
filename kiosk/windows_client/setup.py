@@ -203,8 +203,14 @@ class SetupWindow:
 
         self.task(start, self.dashboard)
 
+    def pages_update(self):
+        from .page_update import show_updates
+
+        show_updates(self)
+
     def dashboard(self, _result=None):
         from .management import remote_access
+        from .rotation import rotate_key
 
         self.reset()
         app = self.desktop
@@ -243,6 +249,9 @@ class SetupWindow:
             self.text(f"{app.site.server.name}   ·   {app.site.address[0]}   ·   {app.site.address[1]}")
             self.actions(("manage", lambda: self.task(lambda: app.open(manager=True))),
                          ("pending", self.requests), ("announce", lambda: self.task(app.site.announce)))
+            self.actions(("tls_key", lambda: rotate_key(self)), ("pages_update", self.pages_update))
+            if app.site.server.renewal_error:
+                self.message.set(self.t(app.site.server.renewal_error))
         if self.role != "portable" and getattr(sys, "frozen", False):
             ttk.Checkbutton(self.body, variable=self.startup, text=self.t("autostart"),
                             command=self.toggle_startup).grid(row=self.row, column=0, columnspan=2, sticky="w", pady=12)

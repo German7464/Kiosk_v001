@@ -6,7 +6,9 @@ from pathlib import Path
 
 from kiosk.device_transport import DeviceClient, TransportError
 from kiosk.features.devices.registration import RegistrationError
+from kiosk.updates.page_install import install_pages, rollback_pages
 from kiosk.updates.storage import UpdateError, load
+from kiosk.windows_client.page_update import inspect_pages, summary
 from kiosk.windows_client.session import DisplaySession
 from kiosk.windows_client.site import ScreenSite, open_device
 from tools.build_display_lab import prepare
@@ -57,6 +59,33 @@ class DisplaySiteTests(unittest.TestCase):
         reopened.setup("Local", *credentials, "de", "127.0.0.1", profile["port"])
         cold.synchronize()
         self.assertEqual(cold.snapshot.generation, 2)
+
+    def test_local_page_review_rejects_replacement_and_supports_authorized_rollback(self):
+        site = ScreenSite(self.root / "review", self.resources)
+        self.addCleanup(site.stop)
+        credentials = "admin", secrets.token_urlsafe(24)
+        site.setup("Local", *credentials, "en", "127.0.0.1", 0)
+        installation = site.installation
+        baseline = self.resources / "baseline.kiosk-update"
+        path = self.root / "controls.kiosk-update"
+        current, previous, _ = summary(installation)
+        self.assertEqual((current, previous), ("1.0.0-light.15", None))
+        review = inspect_pages(installation, path)
+        self.assertGreater(review.required_bytes, path.stat().st_size)
+        self.assertEqual(review.manifest["parts"]["pages"]["requires"], {"server": current})
+        with self.assertRaisesRegex(UpdateError, "page_selection_changed"):
+            install_pages(installation, baseline, review, *credentials)
+        self.assertEqual(summary(installation)[0], current)
+        version = install_pages(installation, path, review, *credentials)
+        selected, previous, expected = summary(installation)
+        self.assertEqual((selected, previous), (version, current))
+        with self.assertRaisesRegex(UpdateError, "invalid_credentials"):
+            rollback_pages(installation, expected, "admin", "wrong")
+        self.assertEqual(rollback_pages(installation, expected, *credentials), current)
+        with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
+            inspect_pages(installation, path)
+        with self.assertRaisesRegex(UpdateError, "page_check_failed"):
+            inspect_pages(installation, self.root / "removed.kiosk-update")
 
     def test_refuse_existing_installation(self):
         folder = self.root / "other"

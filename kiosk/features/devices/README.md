@@ -38,6 +38,14 @@ The owner reviews the requested platform and public key fingerprint from `pendin
 
 Separate [management approval](../../device_transport/permissions.py) binds an additional management key to an existing display through `settings.management_parent.<management ID>`. Access requires both devices to remain approved. Revoking a display from registration or the Screens panel revokes its associated management device in the same transaction. Withdrawing the management key alone leaves playback available. Standalone local management does not need a parent.
 
+## Protected kiosk exit
+
+The [owner's Screens panel](../admin/README.md#personal-access-and-screen-selection) issues a one-time code to enable protected exit on a selected kiosk. [Exit code handling](exit_code.py) uses 16 random decimal digits with leading zeros preserved. Only a random identifier, verifier, seven-day expiry and last known delivery state go to `settings` under `kiosk_exit.<device ID>`. Use [PBKDF2-HMAC-SHA256](https://docs.python.org/3/library/hashlib.html#hashlib.pbkdf2_hmac) with the ASCII identifier as salt, [600,000 iterations](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2) and 32 output bytes. The one-time value and the administrator password never enter display data or client storage.
+
+The approved kiosk receives a Base64-encoded JSON object in `X-Axis-Kiosk-Exit` on a successful HTTPS heartbeat. It carries `id`, `expires`, `verifier` and `used`. A subsequent signed heartbeat can include `exit_code` containing the identifier and used flag. Ignore stale receipts. This traffic is independent of content changes and playback counts. TV and public browsers receive no exit code.
+
+The [Windows client](../../device_transport/exit_access.py) protects its local verifier and attempt counter with DPAPI. Three failures start a persistent delay. The successful action must spend the code durably before releasing the screen. A repeated delivery does not reset attempts or reactivate a used code. The app cannot change the exit policy of an unreachable kiosk until the device reconnects. Verify with `python -B -m unittest tests.test_exit_access tests.test_recipients`.
+
 ## Display synchronization
 
 In the isolated restricted mode, [management.py](management.py) binds personal sessions to a verified app session. [recipients.py](recipients.py) resolves `device_groups`, `device_group_members` and `device_grants` and enforces the final delivery list. See the [editor and Screens panel](../admin/README.md#personal-access-and-screen-selection) for personal access, publication, delivery totals and administrative controls. An explicit retry advances the device generation on the next heartbeat, preserving the content version and allowing cached objects to be reused.

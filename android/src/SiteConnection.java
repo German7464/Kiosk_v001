@@ -65,6 +65,7 @@ final class SiteConnection {
     private final SSLSocketFactory sockets;
     private final DeviceKey key;
     private String nonce;
+    JSONObject assigned;
 
     private static X509Certificate propose(ServerCandidate endpoint) throws Exception {
         Candidate candidate = new Candidate();
@@ -93,6 +94,11 @@ final class SiteConnection {
     }
 
     SiteConnection(ServerCandidate address, JSONObject approved) throws Exception {
+        this(address, approved, null);
+    }
+
+    SiteConnection(ServerCandidate address, JSONObject approved, DeviceKey manager) throws Exception {
+        Data.require(manager == null || approved != null);
         endpoint = address;
         X509Certificate ca = approved == null ? propose(endpoint)
             : (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(
@@ -107,8 +113,9 @@ final class SiteConnection {
         SSLContext context = SSLContext.getInstance("TLS");
         context.init(null, factory.getTrustManagers(), null);
         sockets = context.getSocketFactory();
-        key = new DeviceKey(approved == null);
-        verification = verification(ca.getEncoded(), key);
+        DeviceKey display = new DeviceKey(approved == null);
+        key = manager == null ? display : manager;
+        verification = verification(ca.getEncoded(), display);
         JSONObject site = identify();
         serverId = site.getString("server_id");
         Data.require(serverId.matches("[0-9a-f]{32}"));
@@ -126,11 +133,12 @@ final class SiteConnection {
     }
 
     private byte[] request(String action, byte[] body, int limit) throws Exception {
+        boolean management = action.equals("manage");
         URL url = endpoint.httpsOrigin().resolve("/v1/" + action).toURL();
         HttpsURLConnection http = (HttpsURLConnection) url.openConnection(Proxy.NO_PROXY);
         try {
             http.setConnectTimeout(TIMEOUT);
-            http.setReadTimeout(TIMEOUT);
+            http.setReadTimeout(management ? 60000 : TIMEOUT);
             http.setInstanceFollowRedirects(false);
             http.setSSLSocketFactory(sockets);
             http.setHostnameVerifier((host, session) -> HttpsURLConnection.getDefaultHostnameVerifier().verify(HOST, session));
@@ -140,7 +148,7 @@ final class SiteConnection {
                 Data.require(nonce != null && nonce.matches("[0-9a-f]{64}"));
                 String header = "screenaxis-v1\n" + serverId + "\n" + action + "\n" + nonce + "\n";
                 http.setRequestMethod("POST");
-                http.setRequestProperty("Content-Type", "application/json");
+                http.setRequestProperty("Content-Type", management ? "application/octet-stream" : "application/json");
                 http.setRequestProperty("X-Axis-Key", Base64.getEncoder().encodeToString(key.publicKey));
                 http.setRequestProperty("X-Axis-Nonce", nonce);
                 http.setRequestProperty("X-Axis-Signature", key.sign(header.getBytes(StandardCharsets.US_ASCII), body));
@@ -163,7 +171,11 @@ final class SiteConnection {
             }
             boolean binary = action.equals("fetch");
             String type = http.getContentType();
-            Data.require(type != null && type.split(";")[0].equals(binary ? "application/octet-stream" : "application/json"));
+            Data.require(type != null && type.split(";")[0].equals(binary || management ? "application/octet-stream" : "application/json"));
+            if (action.equals("heartbeat")) {
+                String profile = http.getHeaderField("X-Axis-Profile");
+                assigned = profile == null ? null : Data.json(Base64.getDecoder().decode(profile));
+            }
             if (binary) Data.require(http.getContentLengthLong() == limit);
             try (InputStream in = http.getInputStream()) {
                 byte[] result = Data.read(in, limit);
@@ -176,7 +188,15 @@ final class SiteConnection {
     }
 
     private byte[] post(String action, JSONObject payload, int limit) throws Exception {
-        byte[] content = payload.toString().getBytes(StandardCharsets.UTF_8);
+        return post(action, payload.toString().getBytes(StandardCharsets.UTF_8), limit);
+    }
+
+    byte[] manage(byte[] content) throws Exception {
+        Data.require(content.length <= 20 * 1024 * 1024 + 8192);
+        return post("manage", content, 32 * 1024 * 1024 + 8192);
+    }
+
+    private synchronized byte[] post(String action, byte[] content, int limit) throws Exception {
         if (nonce != null) {
             try {
                 return request(action, content, limit);

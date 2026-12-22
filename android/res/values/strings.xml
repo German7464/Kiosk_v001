@@ -1,4 +1,12 @@
 <resources>
+    <string name="personal">Sign in to manage posts</string>
+    <string name="request_management">Request access to manage posts</string>
+    <string name="words_match">Words match</string>
+    <string name="compare_words">Ask the administrator to compare these five words in order before approving access. The request expires in five minutes.\n\n%1$s</string>
+    <string name="accept_management">The administrator approved this device. Continue to personal sign-in only if all words match.\n\n%1$s</string>
+    <string name="denied">Management access is unavailable. Request access again from device setup.</string>
+    <string name="login_failed">Cannot open management. Check the connection and sign in again.</string>
+    <string name="leave">Close management? Unsaved edits may be lost.</string>
     <string name="play">Start playback</string>
     <string name="waiting">Checking saved content…</string>
     <string name="try_again">Retry</string>

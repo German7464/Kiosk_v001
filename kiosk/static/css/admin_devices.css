@@ -117,8 +117,22 @@
     overflow: auto;
 }
 
-.screen-options [hidden] {
+.screen-options [hidden],
+[data-exit-issue] [hidden] {
     display: none !important;
+}
+
+[data-exit-issue] output {
+    display: block;
+    color: var(--theme-link);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(1.05rem, 4vw, 1.65rem);
+    margin-block: .8rem;
+}
+
+[data-exit-issue] form[aria-busy] {
+    cursor: progress;
 }
 
 .publication-toolbar > .publication-actions button {

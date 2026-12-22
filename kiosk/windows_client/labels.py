@@ -1,5 +1,21 @@
 LANGUAGES = {"ru": "Русский", "en": "English", "de": "Deutsch"}
 LABELS = {
+    "tls_key": ("Ключ HTTPS", "HTTPS key", "HTTPS-Schlüssel"),
+    "certificate_expiry": ("Сертификат действует до {expiry}.", "Certificate valid until {expiry}.",
+                           "Zertifikat gültig bis {expiry}."),
+    "tls_details": ("Сервер автоматически обновляет ключ и сертификат. Владелец может заменить их сейчас. "
+                    "Подключённые экраны сохранят доступ, показ продолжится.",
+                    "The server renews its key and certificate automatically. The owner can replace them now. "
+                    "Approved screens stay connected and playback continues.",
+                    "Der Server erneuert Schlüssel und Zertifikat automatisch. Der Inhaber kann sie jetzt ersetzen. "
+                    "Freigegebene Geräte bleiben verbunden. Die Wiedergabe läuft weiter."),
+    "rotate_tls": ("Заменить ключ", "Replace key", "Schlüssel ersetzen"),
+    "tls_ready": ("Ключ и сертификат HTTPS заменены. Доступ сохранён.",
+                  "HTTPS key and certificate replaced. Access preserved.",
+                  "HTTPS-Schlüssel und Zertifikat ersetzt. Der Zugriff bleibt erhalten."),
+    "certificate_renewal_failed": ("Сохранён прежний ключ. Проверьте дату и место на диске, затем повторите замену.",
+                                   "Previous key retained. Check the date and disk space, then replace the key again.",
+                                   "Der bisherige Schlüssel bleibt gültig. Datum und Speicherplatz prüfen und erneut versuchen."),
     "setup": ("Настройка", "Setup", "Einrichtung"),
     "mode": ("Роль компьютера", "Computer role", "Rolle des Computers"),
     "server": ("Только сервер", "Server only", "Nur Server"),
@@ -99,9 +115,35 @@ LABELS = {
     "browser_unavailable": ("Установите Chrome или Edge.", "Install Chrome or Edge.", "Chrome oder Edge installieren."),
     "error": ("Проверьте настройки и повторите попытку.", "Check settings and try again.", "Einstellungen prüfen und erneut versuchen."),
     "close_editor": ("Сохраните работу и закройте окно редактора.", "Save your work and close the editor.", "Änderungen speichern und Editor schließen."),
+    "pages_update": ("Страницы", "Pages", "Seiten"),
+    "current_pages": ("Сейчас используется версия {version}.", "Active version {version}.", "Aktive Version {version}."),
+    "choose_pages": ("Выбрать файл обновления", "Choose update file", "Updatedatei auswählen"),
+    "pages_checked": ("Подпись проверена. {file}\nСтраницы {version} · {space} байт\nТребуется {needs}",
+                      "Signature verified. {file}\nPages {version} · {space} bytes\nRequires {needs}",
+                      "Signatur geprüft. {file}\nSeiten {version} · {space} Byte\nErfordert {needs}"),
+    "page_delivery": ("Экраны получат страницы при следующем подключении. Публикации сохранятся.",
+                      "Screens will receive these pages on their next connection. Posts will stay in place.",
+                      "Die Bildschirme erhalten die Seiten beim nächsten Kontakt. Beiträge bleiben erhalten."),
+    "apply_pages": ("Применить", "Apply", "Übernehmen"),
+    "restore_previous": ("Вернуть предыдущие страницы", "Restore previous pages", "Vorherige Seiten wiederherstellen"),
+    "restore_pages": ("Вернуть версию {version}?", "Restore version {version}?", "Version {version} wiederherstellen?"),
+    "pages_installed": ("На сервере выбраны страницы {version}.", "Server pages set to {version}.",
+                        "Seiten auf dem Server auf {version} gesetzt."),
+    "pages_only": ("Выберите пакет только со страницами.", "Choose a pages-only package.",
+                   "Wählen Sie ein Paket nur mit Seiten."),
+    "downgrade_or_same_version": ("Выберите более новую версию страниц.", "Choose a newer page version.",
+                                 "Wählen Sie eine neuere Seitenversion."),
+    "page_selection_changed": ("Файл или версия изменились. Проверьте обновление заново.",
+                               "The file or version changed. Review the update again.",
+                               "Datei oder Version geändert. Prüfen Sie das Update erneut."),
+    "page_check_failed": ("Обновление не применено. Проверьте файл и его совместимость с сервером.",
+                          "Update not applied. Check the file and server compatibility.",
+                          "Update nicht angewendet. Prüfen Sie die Datei und die Serverkompatibilität."),
     "exit": ("Завершить работу", "Quit", "Beenden"),
 }
 
 
 def label(language, key):
+    if key == "insufficient_disk_space":
+        key = "low_space"
     return LABELS.get(key, LABELS["error"])[list(LANGUAGES).index(language)]

@@ -62,6 +62,11 @@ function setupEditorRecovery(form, labels) {
         return transaction("readwrite", (store) => store.delete(key));
     }
 
+    function dismiss(row) {
+        row.remove();
+        if (!items.children.length && [labels.localFound, labels.unknownResult, labels.recoveryConflict].includes(status.textContent)) root.hidden = true;
+    }
+
     async function list(restore, currentCopy) {
         exportButton.addEventListener("click", () => exportWork(currentCopy()));
         try {
@@ -78,7 +83,7 @@ function setupEditorRecovery(form, labels) {
                 const use = button(labels.recover, async () => {
                     use.disabled = true;
                     try {
-                        if (await restore(entry)) row.remove();
+                        if (await restore(entry)) dismiss(row);
                     } finally {
                         use.disabled = activeElsewhere;
                     }
@@ -87,7 +92,7 @@ function setupEditorRecovery(form, labels) {
                     if (!confirm(labels.confirmDiscard)) return;
                     try {
                         await remove(entry.key);
-                        row.remove();
+                        dismiss(row);
                     } catch {
                         warn(labels.localFailed);
                     }

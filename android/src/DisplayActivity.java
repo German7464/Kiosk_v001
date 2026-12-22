@@ -101,6 +101,27 @@ public final class DisplayActivity extends Activity {
             if (closed) return;
             Data.require(response.getString("device_id").equals(profile.getString("device_id"))
                 && response.getString("server_id").equals(profile.getString("server_id")));
+            if (connection.assigned != null) {
+                JSONObject assigned = connection.assigned;
+                Data.require(assigned.getString("device_id").equals(profile.getString("device_id")));
+                boolean changed = !profile.getString("mode").equals(assigned.getString("mode"))
+                    || !profile.getString("language").equals(assigned.getString("language"))
+                    || profile.getInt("volume") != assigned.getInt("volume");
+                if (changed || !profile.getString("server_version").equals(assigned.getString("server_version"))
+                        || !profile.getString("name").equals(assigned.getString("name"))
+                        || profile.optBoolean("management_allowed") != assigned.optBoolean("management_allowed")) {
+                    settings.approve(assigned, connection);
+                    profile = assigned;
+                    store = new DisplayStore(this, profile);
+                }
+                if (changed) {
+                    withdraw();
+                    if (response.optBoolean("unchanged")) {
+                        schedule(0);
+                        return;
+                    }
+                }
+            }
             if (response.optBoolean("unchanged")) {
                 Data.require(selected != null && response.getLong("generation") == selected.generation);
             } else {

@@ -253,3 +253,33 @@ class RecipientTests(unittest.TestCase):
             password_hash.side_effect = authorize
             self.assertEqual(self.owner.post("/admin/screens", data=fields).status_code, 302)
             password_hash.assert_called_once()
+
+    def test_exit_grants_require_approved_admin_and_password_without_enabling_ordinary_http(self):
+        fields = {"action": "exit_code", "device_id": self.kiosk, "password": self.auth["password"]}
+        self.assertNotIn("data-exit-issue", self.client.get("/admin/screens").text)
+        self.assertEqual(self.client.post("/admin/screens", data=fields).status_code, 403)
+        self.assertEqual(self.owner.post("/admin/screens", data={**fields, "password": "no"}).status_code, 401)
+        self.assertEqual(self.owner.post("/admin/screens", data={**fields, "device_id": self.tv}).status_code, 409)
+        self.assertIn("data-exit-issue", self.owner.get("/admin/screens").text)
+        result = self.owner.post("/admin/screens", data=fields)
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("no-store", result.headers["Cache-Control"])
+        code = result.json["code"]
+        self.assertRegex(code, "^[0-9]{16}$")
+        self.assertNotIn(code, self.owner.get("/admin/screens").text)
+        self.assertEqual(self.owner.post("/admin/screens", data=fields).status_code, 409)
+        with self.db:
+            self.db.execute("DELETE FROM settings WHERE key='access_mode'")
+        http = browser_client(self.app)
+        self.assertEqual(http.get("/admin/screens").status_code, 404)
+        self.assertEqual(http.post("/admin/login", data=self.auth).status_code, 302)
+        self.assertEqual(http.get("/admin/screens").status_code, 404)
+        self.assertEqual(http.post("/admin/screens", data=fields).status_code, 404)
+        legacy = self.sign_in(self.auth)
+        page = legacy.get("/admin/screens")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("data-exit-issue", page.text)
+        self.assertNotIn("Screen A", page.text)
+        self.assertNotIn('name="action" value="grants"', page.text)
+        self.assertEqual(legacy.post("/admin/screens", data={"action": "retry", "device_id": self.tv}).status_code, 404)
+        self.assertEqual(self.db.execute("SELECT value FROM settings WHERE key='content_version'").fetchone()[0], "1")

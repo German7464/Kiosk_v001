@@ -10,6 +10,7 @@ from werkzeug.wrappers import Request, Response
 
 from kiosk.core.request_security import AuthenticationLimiter
 from kiosk.database import get_database
+from kiosk.features.devices import exit_code
 from kiosk.features.devices.registration import Registration, RegistrationError, site_record
 from kiosk.features.devices.sync import SyncError
 from kiosk.updates.platform import file_lock
@@ -53,6 +54,7 @@ class DeviceServer:
         self._attempts = AuthenticationLimiter(account_limit=120, source_limit=120)
         self._listener = None
         self.port = None
+        self._renew_lock = threading.Lock()
         self.renewal_error = None
 
     def configure(self, *, username, password, name):
@@ -176,11 +178,15 @@ class DeviceServer:
         check(action in FIELDS, "unknown_route", 404)
         key = self._challenges.consume(request.headers, self.server_id, action, body)
         data = body
+        receipt = None
         if not binary_request:
             data = document(body, 400)
             fields = FIELDS[action]
             if action == "heartbeat" and "report" in data:
                 fields = fields | {"report"}
+            if action == "heartbeat" and "exit_code" in data:
+                receipt = data.pop("exit_code")
+                check(exit_code.valid_receipt(receipt), "invalid_request", 400)
             check(data.keys() == fields, "invalid_request", 400)
         headers = {}
         with self.app.app_context():
@@ -194,6 +200,10 @@ class DeviceServer:
                 check(result.get("screen", profile["mode"]) == profile["mode"], "stale_generation", 409)
                 headers["X-Axis-Version"] = profile["server_version"]
                 headers["X-Axis-Profile"] = encode(canonical(profile))
+                if profile["mode"] == "kiosk":
+                    grant = exit_code.delivery(database, profile["device_id"], receipt)
+                    if grant:
+                        headers[exit_code.EXIT_HEADER] = encode(canonical(grant))
         headers["X-Axis-Nonce"] = self._challenges.issue(key)
         return result, headers
 
@@ -247,26 +257,45 @@ class DeviceServer:
         self._renewal.start()
         return self.port
 
-    def renew(self, *, force=False):
+    @property
+    def certificate_expiry(self):
         check(self._listener is not None, "server_not_running")
-        if force or self._expires <= datetime.now(timezone.utc) + timedelta(days=1):
-            adapter, expires = self._site.tls()
+        return self._expires
+
+    def rotate_tls(self, *, username, password):
+        with self.app.app_context():
+            database, _ = self._checked_database()
+            with self.registration._owner(database, username, password) as (site, _):
+                check(site["public_key"] == self.public_key, "site_identity_mismatch")
+                self.renew(force=True)
+                return self.certificate_expiry
+
+    def renew(self, *, force=False):
+        with self._renew_lock:
+            check(self._listener is not None and not self._stopping.is_set(), "server_not_running")
+            if not force and self._expires > datetime.now(timezone.utc) + timedelta(days=1):
+                return False
+            try:
+                adapter, expires = self._site.tls()
+            except (OSError, ValueError, TransportError):
+                self.renewal_error = "certificate_renewal_failed"
+                raise TransportError(self.renewal_error) from None
             self._listener.ssl_adapter = adapter
             self._expires = expires
             self.renewal_error = None
             return True
-        return False
 
     def _renew_loop(self):
         while not self._stopping.wait(3600):
             try:
                 self.renew()
-            except (OSError, ValueError, TransportError):
-                self.renewal_error = "certificate_renewal_failed"
+            except TransportError:
+                continue
 
     def stop(self):
         if self._listener is not None:
-            self._stopping.set()
+            with self._renew_lock:
+                self._stopping.set()
             self._renewal.join(10)
             self._listener.stop()
             self._thread.join(10)

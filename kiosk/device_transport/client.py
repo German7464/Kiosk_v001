@@ -10,9 +10,11 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from kiosk.core.i18n import SUPPORTED_LANGUAGES
 from kiosk.display_cache.manifest import MAX_CHUNK, MAX_MANIFEST
+from kiosk.features.devices.exit_code import EXIT_HEADER
 from kiosk.features.devices.registration import RegistrationError, display_name
 from kiosk.updates.storage import HEX, SHA, VERSION, canonical, valid_id
 
+from .exit_access import ExitAccess
 from .identity import Identity
 from .management import MANAGEMENT_DOWNLOAD, MANAGEMENT_UPLOAD, RESPONSE_HEADERS, pack, safe_headers, unpack
 from .permissions import agreement
@@ -72,6 +74,7 @@ def validate_profile(profile, server_id):
 class DeviceClient:
     def __init__(self, root, *, create=False, timeout=5):
         self._identity = Identity(root, "client", create)
+        self.exit_access = ExitAccess(self._identity)
         self.public_key = self._identity.public_key
         self._nonce = None
         self._timeout = timeout
@@ -98,6 +101,8 @@ class DeviceClient:
         record = {"private": self._identity.record["private"], **changes}
         if "profile" in changes and self.management_port:
             record["management_port"] = self.management_port
+        if "profile" in changes and self._identity.record.get("exit_required"):
+            record["exit_required"] = self._identity.record["exit_required"]
         self._identity.save(record)
         self._candidate = record.get("connection")
 
@@ -161,6 +166,11 @@ class DeviceClient:
                         self._approved(profile)
                     elif version != self.profile["server_version"]:
                         self._save(connection=peer, profile={**self.profile, "server_version": version})
+                    grant = response.getheader(EXIT_HEADER)
+                    if grant:
+                        check(result.get("server_id") == self.profile["server_id"]
+                              and result.get("device_id") == self.profile["device_id"] and self.profile["mode"] == "kiosk")
+                        self.exit_access.receive(grant)
                 return result
         except ssl.SSLCertVerificationError:
             raise TransportError("server_untrusted") from None
@@ -329,6 +339,9 @@ class DeviceClient:
         data = {"generation": generation}
         if report is not None:
             data["report"] = report
+        receipt = self.exit_access.receipt()
+        if receipt:
+            data["exit_code"] = receipt
         result = self._post("heartbeat", data)
         check(result.get("server_id") == self.profile["server_id"] and
               result.get("device_id") == self.profile["device_id"], "wrong_device")

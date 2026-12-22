@@ -11,6 +11,8 @@ Provides admin authentication, posts, stories, tags, system branding, language s
 
 Local editor copies contain the draft model and selected media files. Their keys scope access to this installation, administrator, post and browser tab. Recovery checks the original draft and published-post versions and keeps divergent copies available for download. Reopening offers recovery without publishing or uploading automatically.
 
+If a draft, upload or publication reply is lost, the editor automatically looks up the original operation once and checks its kind and post. A recorded publication opens the saved result. A recorded draft uses the matching revision. While the outcome is uncertain, the editor offers **Check result** and blocks repeat submissions. An empty receipt leaves the local work available for an explicit retry. The [browser checks](../../../tools/browser_checks/editor-recovery.cjs) exercise this behavior over both direct and approved management connections.
+
 - `kiosk/features/admin/routes.py`
 - `kiosk/features/admin/logo.py`, `kiosk/static/js/admin_logo.js`, `kiosk/static/css/admin_logo.css`
 - `kiosk/templates/admin_workspace.html`, `kiosk/templates/admin_navigation.html`, `kiosk/static/css/admin_workspace.css`
@@ -210,6 +212,8 @@ The [editor](../../templates/admin_event_form.html) includes a selection of name
 The [recipient rules](../devices/recipients.py) recheck the device, account, session, ownership, publication revision, grants and active screens inside the existing publication transaction. Delivery writes `post_access` and `post_recipients` together with the story and the operation receipt. A conflict preserves the draft and the concurrent publication. An accepted publication increments the content version once. Configuration and [application receipts](../devices/receipts.py) leave it unchanged. The post list links to `/admin/screens?event=<id>` for confirmations. A screen must report applying the current authorized set. Browser views and repeated reports do not count.
 
 The Screens panel limits a staff member's totals and details to current grants. The administrator retains the full view of eligible recipients. A retry or a settings change leaves the post version unchanged. Revoking a display also disables its linked management key. Staff account creation shares the password work limit and computes the password hash before taking the write lock.
+
+The approved management app also exposes kiosk exit controls at `/admin/screens` on schema-2 legacy sites. Ordinary HTTP sessions cannot use this route. On the chosen kiosk, confirm the administrator password and issue a one-time [exit code](../devices/README.md#protected-kiosk-exit). Record it securely while it is visible. The page hides the code after one minute. Refresh until the screen acknowledges the code before disconnecting. A new code replaces the old one on delivery. The code works once within seven days, including offline. Consumption and expiry keep exit protection active. Issue another code and reconnect the kiosk to prepare the next exit. This action never grants management rights.
 
 Use `python -B -m unittest tests.test_recipients tests.test_device_receipts` and `python -B -m tools.browser_checks --scenario recipients` on synthetic data. The browser check uses a managed Chrome profile and the HTTPS management transport. Add `--mobile` for a narrow emulated viewport. The [two-screen check](../devices/README.md#display-synchronization) covers the application counts and linked devices through the same editor.
 

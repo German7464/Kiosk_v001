@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Android management with personal login, automatic checks after lost editor replies, Windows page review and rollback, TLS renewal controls and administrator-issued kiosk exit codes. Verified two-machine offline playback with the server stopped.
+
 - Added encrypted site backups, controlled trust transfer after shutdown and recovery with a new identity. Verified staff targeting and separate application receipts with a disconnected screen.
 
 - Approve publication access separately from playback, check five words on both computers and revoke related management rights together with a display. Limit staff receipt totals to current grants.

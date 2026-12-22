@@ -68,6 +68,7 @@ public final class SetupActivity extends Activity {
         findViewById(R.id.discover).setOnClickListener(view -> search());
         findViewById(R.id.connect).setOnClickListener(view -> connect());
         findViewById(R.id.play).setOnClickListener(view -> play());
+        findViewById(R.id.manage).setOnClickListener(view -> manage());
         findViewById(R.id.access).setOnClickListener(view -> askNetworkAccess());
         denied = state != null && state.getBoolean("denied");
         notificationsDenied = state != null && state.getBoolean("notificationsDenied");
@@ -145,11 +146,15 @@ public final class SetupActivity extends Activity {
     private void connect() {
         ServerCandidate candidate = input();
         if (candidate == null || !network()) return;
-        if (mode.getSelectedItemPosition() == 2 && !settings.paired()) {
-            result.setText(R.string.display_only);
-            return;
-        }
-        enrollment = new Enrollment(this, settings, candidate, this::play);
+        boolean request = mode.getSelectedItemPosition() == 2 && !settings.paired();
+        enrollment = new Enrollment(this, settings, candidate, request ? this::manage : this::play, false);
+        enrollment.start();
+    }
+
+    private void manage() {
+        if (!settings.paired() || settings.revoked() || !network()) return;
+        enrollment = new Enrollment(this, settings, settings.pendingServer(),
+            () -> startActivity(new Intent(this, ManagementActivity.class)), true);
         enrollment.start();
     }
 
@@ -160,6 +165,9 @@ public final class SetupActivity extends Activity {
     private void paired() {
         ((TextView) findViewById(R.id.state)).setText(R.string.paired);
         findViewById(R.id.play).setVisibility(View.VISIBLE);
+        Button manage = findViewById(R.id.manage);
+        manage.setText(settings.canManage() ? R.string.personal : R.string.request_management);
+        manage.setVisibility(View.VISIBLE);
         findViewById(R.id.save).setVisibility(View.GONE);
         mode.setSelection(settings.mode());
         mode.setEnabled(false);
@@ -193,6 +201,7 @@ public final class SetupActivity extends Activity {
             ((TextView) findViewById(R.id.state)).setText(R.string.revoked);
             findViewById(R.id.connect).setEnabled(false);
             findViewById(R.id.play).setVisibility(View.GONE);
+            findViewById(R.id.manage).setVisibility(View.GONE);
             findViewById(R.id.save).setVisibility(View.GONE);
         }
     }

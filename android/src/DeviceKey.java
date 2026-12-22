@@ -17,19 +17,30 @@ final class DeviceKey {
     private final PrivateKey privateKey;
 
     DeviceKey(boolean create) throws Exception {
+        this(create, false);
+    }
+
+    DeviceKey(boolean create, boolean management) throws Exception {
+        String alias = management ? NAME + ".management" : NAME;
         KeyStore store = KeyStore.getInstance(PROVIDER);
         store.load(null);
-        if (!store.containsAlias(NAME)) {
+        if (!store.containsAlias(alias)) {
             if (!create) throw new SecurityException();
             KeyPairGenerator generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, PROVIDER);
-            generator.initialize(new KeyGenParameterSpec.Builder(NAME, KeyProperties.PURPOSE_SIGN)
+            generator.initialize(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
                 .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
                 .setDigests(KeyProperties.DIGEST_SHA256).build());
             generator.generateKeyPair();
         }
-        publicKey = store.getCertificate(NAME).getPublicKey().getEncoded();
-        privateKey = (PrivateKey) store.getKey(NAME, null);
+        publicKey = store.getCertificate(alias).getPublicKey().getEncoded();
+        privateKey = (PrivateKey) store.getKey(alias, null);
         if (privateKey == null) throw new SecurityException();
+    }
+
+    static void retireManager() throws Exception {
+        KeyStore store = KeyStore.getInstance(PROVIDER);
+        store.load(null);
+        store.deleteEntry(NAME + ".management");
     }
 
     String sign(byte[] header, byte[] body) throws Exception {

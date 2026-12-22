@@ -60,6 +60,18 @@ final class DeviceSettings {
         return store.getBoolean("revoked", false);
     }
 
+    boolean canManage() {
+        return paired() && !revoked() && store.contains("manager");
+    }
+
+    void setManager(String identity) {
+        Data.require(store.edit().putString("manager", identity).commit());
+    }
+
+    boolean sameManager(String identity) {
+        return canManage() && identity.equals(store.getString("manager", null));
+    }
+
     boolean save(ServerCandidate candidate, int mode, int volume) {
         return store.edit().putString("candidate", candidate.host).putInt("port", candidate.port)
             .putString("mode", MODES[mode]).putInt("volume", volume).commit();

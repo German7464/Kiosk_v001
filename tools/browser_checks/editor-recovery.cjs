@@ -45,19 +45,29 @@ async function main() {
         await run(`{
             const request = window.fetch;
             sessionStorage.setItem("publishCount", "0");
-            window.uploadChecked = false;
+            window.uploadChecks = 0;
+            window.publishChecks = 0;
+            window.uploads = 0;
             window.fetch = async (url, options) => {
-                if (url.endsWith('/publish')) {
+                const path = String(url);
+                if (path.endsWith('/publish')) {
                     sessionStorage.publishCount = Number(sessionStorage.publishCount) + 1;
                     sessionStorage.publishOperation = options.body.get('operation');
                 }
                 const response = await request(url, options);
-                if (url.endsWith('/publish') && response.ok) {
+                if (path.endsWith('/publish') && response.ok) {
                     throw new TypeError('Simulated lost publication reply');
                 }
-                if (url.includes('/result/')) {
-                    if (url.endsWith('/' + sessionStorage.publishOperation)) sessionStorage.verified = response.status;
-                    else window.uploadChecked = true;
+                if (path.endsWith('/draft') && options?.body?.has('media') && response.ok) {
+                    window.uploads++;
+                    throw new TypeError('Simulated lost upload reply');
+                }
+                if (path.includes('/result/')) {
+                    if (path.endsWith('/' + sessionStorage.publishOperation)) {
+                        window.publishChecks++;
+                        await new Promise(resolve => { window.releaseReceipt = resolve; });
+                        sessionStorage.verified = response.status;
+                    } else window.uploadChecks++;
                 }
                 return response;
             };
@@ -67,24 +77,26 @@ async function main() {
         assert.equal(await run("document.querySelector('[name=short_description]').value"), caption);
         const photoReady = `document.querySelector('[data-selected-photo]').naturalWidth > 0 &&
             !document.querySelector('[data-publish-button]').disabled`;
-        if (!await run(photoReady)) {
-            await wait(retryReady);
-            await run("window.uploadChecked = false");
-            await click("[data-editor-retry]");
-            await wait(() => run(`window.uploadChecked || (${photoReady})`));
-            if (await retryReady()) await click("[data-editor-retry]");
-        }
+        assert.ok(await run("document.querySelector('[data-editor-recovery]').hidden"));
+        assert.equal(await run("window.uploadChecks"), 1);
+        await wait(retryReady);
+        await click("[data-editor-retry]");
         await wait(() => run(photoReady));
+        assert.equal(await run("window.uploads"), 1);
+        assert.equal(await run("window.uploadChecks"), 2);
         assert.deepEqual(await display(), before);
         await click("[data-publish-button]");
-        await wait(retryReady);
+        await wait(() => run("!!window.releaseReceipt"));
+        assert.equal(await run("window.publishChecks"), 1);
+        assert.ok(await run("document.querySelector('[data-editor-status]').textContent === JSON.parse(document.querySelector('#post-editor-labels').textContent).checking"));
+        assert.ok(!await retryReady());
         assert.ok(await run("document.querySelector('[data-publish-button]').disabled"));
         const applied = await display();
         assert.equal(applied.content_version, before.content_version + 1);
         const matches = applied.events.filter(event => event.short_description === caption);
         assert.equal(matches.length, 1);
         assert.ok(matches[0].image_tv);
-        await click("[data-editor-retry]");
+        await run("window.releaseReceipt()");
         await wait(() => run(`location.pathname === '/admin/posts/${matches[0].id}/edit' &&
             !!document.querySelector('[data-story-editor]')`));
         assert.equal(await run("sessionStorage.verified"), "200");

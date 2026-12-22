@@ -82,6 +82,7 @@ def build(sdk, trust=None):
             "--lib", platform, "--output", work, work / "classes.jar")
         with ZipFile(archive, "a") as apk:
             apk.write(work / "classes.dex", "classes.dex")
+            apk.write(ROOT / "assets/management.js", "assets/management.js")
             if trust:
                 apk.writestr("assets/pages.json", page_keys(trust))
         aligned = work / "aligned.apk"

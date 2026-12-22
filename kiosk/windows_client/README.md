@@ -43,3 +43,9 @@ On the second computer select a discovered site or enter its address. Match the 
 ## Management from another screen
 
 Open Publications on an approved display and request access. In the server's display requests, open publication access. Check the requesting device and all five words with the operator before confirming. The operator confirms the matching request and signs in personally. [Management controls](management.py) use a separate key and the [device service](../device_transport/README.md). Requests expire after five minutes. Removing publication access keeps playback available. Revoking the display also revokes its associated management device.
+
+## Signed page updates
+
+On the server choose Pages, select a pages-only `.kiosk-update` from local storage and review its version, dependencies and disk requirement. [Page review](page_update.py) uses the [existing installer](../updates/README.md) to verify the file. Enter the administrator credentials to apply it. The installer rechecks the signed manifest and active selection under the installation lock. If the file or selection changes, start again with the correct file. Restore previous pages uses the same approval and preserves the highest accepted version. Screens receive the selected pages on contact. The server confirmation is separate from application at a display.
+
+Use `python -B -m unittest tests.test_display_site` for preflight, file replacement, owner checks and rollback. Use the HTTPS key action for planned renewal of the server certificate and its private key under the existing installation authority. [Rotation](rotation.py) leaves the current listener available if replacing the certificate fails.

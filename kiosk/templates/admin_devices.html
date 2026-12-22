@@ -1,5 +1,5 @@
 {% extends "admin_workspace.html" %}
-{% block title %}{{ t("screens.title") }}{% endblock %}
+{% block title %}{{ t("screens.title" if g.scoped else "screens.exit") }}{% endblock %}
 {% block workspace_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_devices.css') }}">
 {% endblock %}
@@ -21,7 +21,7 @@
 <section class="workspace-panel screen-directory">
     <header>
         <div>
-            <h1>{{ t("screens.title") }}</h1>
+            <h1>{{ t("screens.title" if g.scoped else "screens.exit") }}</h1>
             {% if event %}
             <a href="{{ url_for('admin.edit_event', event_id=event.id) }}">{{ event.title }}</a>
             <p>{{ t("screens.applied_help") }}</p>
@@ -50,7 +50,29 @@
             {{ device.received|filesizeformat(true) }} / {{ device.total|filesizeformat(true) }}</label>
         {% endif %}
         {% if device.error %}<p role="status" class="form-error">{{ t("screens." ~ device.error) }}</p>{% endif %}
-        {% if not g.staff and not event %}
+        {% if device.exit_code %}
+        <details data-exit-issue>
+            <summary>{{ t("screens.exit") }} · {{ t("screens.exit_" ~ device.exit_code.state) }}</summary>
+            <form method="post" class="workspace-form" autocomplete="off"
+                data-failure="{{ t('screens.exit_failed') }}" data-password-error="{{ t('security.invalid_credentials') }}"
+                data-throttle="{{ t('security.too_many_attempts') }}">
+                {{ token("exit_code",device) }}
+                <input type="hidden" name="previous" value="{{ device.exit_code.id }}">
+                <p>{{ t("screens.exit_help") }}</p>
+                <label>{{ t("admin.password") }}
+                    <input type="password" required name="password" maxlength="128" autocomplete="off">
+                </label>
+                <button class="workspace-button workspace-primary" disabled>{{ t("screens.issue") }}</button>
+                <p class="form-error" role="alert" hidden></p>
+            </form>
+            <section hidden role="status">
+                <output dir="ltr"></output>
+                <p>{{ t("screens.exit_once") }}</p>
+                <a class="workspace-button" href="{{ url_for('admin.screen_status') }}">{{ t("screens.refresh") }}</a>
+            </section>
+        </details>
+        {% endif %}
+        {% if g.scoped and not g.staff and not event %}
         <details>
             <summary>{{ t("screens.manage") }}</summary>
             <form method="post" class="workspace-form">
@@ -75,7 +97,7 @@
         {% endif %}
     </article>
     {% endfor %}
-    {% if not g.staff and not event %}
+    {% if g.scoped and not g.staff and not event %}
     <h2>{{ t("screens.access") }}</h2>
     <details>
         <summary>{{ t("screens.new_group") }}</summary>

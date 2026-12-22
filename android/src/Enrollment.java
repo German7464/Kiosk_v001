@@ -8,6 +8,8 @@ import android.view.WindowManager;
 
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -20,21 +22,25 @@ final class Enrollment {
     private final ServerCandidate endpoint;
     private final Runnable connected;
     private SiteConnection connection;
+    private SiteConnection manager;
+    private final boolean management;
+    private String words;
     private JSONObject ticket;
     private volatile boolean closed;
 
-    Enrollment(Activity host, DeviceSettings settings, ServerCandidate endpoint, Runnable connected) {
+    Enrollment(Activity host, DeviceSettings settings, ServerCandidate endpoint, Runnable connected, boolean management) {
+        this.management = management;
         this.host = host;
         this.settings = settings;
         this.endpoint = endpoint;
         this.connected = connected;
         worker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         dialog = new AlertDialog.Builder(host)
-            .setTitle(R.string.connect)
+            .setTitle(management ? R.string.personal : R.string.connect)
             .setMessage(R.string.connecting)
             .setCancelable(false)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.confirm, null)
+            .setPositiveButton(management ? R.string.words_match : R.string.confirm, null)
             .setOnDismissListener(view -> close()).create();
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
@@ -52,7 +58,9 @@ final class Enrollment {
         ui.removeCallbacksAndMessages(null);
         worker.execute(() -> {
             try {
-                if (ticket != null) {
+                if (ticket != null && management) {
+                    connection.invoke("cancel-management", new JSONObject().put("request_id", ticket.getString("request_id")));
+                } else if (ticket != null) {
                     connection.invoke("cancel", new JSONObject().put("request_id", ticket.getString("request_id"))
                         .put("cancel_token", ticket.getString("cancel_token")));
                 }
@@ -71,6 +79,10 @@ final class Enrollment {
             JSONObject prior = settings.paired() ? settings.profile() : null;
             connection = new SiteConnection(endpoint, prior);
             if (closed) return;
+            if (management) {
+                requestManagement(prior);
+                return;
+            }
             JSONObject status;
             try {
                 status = connection.invoke("status", new JSONObject());
@@ -105,6 +117,34 @@ final class Enrollment {
         }
     }
 
+    private void requestManagement(JSONObject prior) throws Exception {
+        JSONObject screen = connection.invoke("status", new JSONObject());
+        String identity = prior.getString("device_id");
+        Data.require(identity.equals(screen.getString("device_id")));
+        if (settings.canManage() && !screen.optBoolean("management_allowed")) {
+            settings.setManager(null);
+            DeviceKey.retireManager();
+        }
+        DeviceKey key = new DeviceKey(true, true);
+        manager = new SiteConnection(endpoint, prior, key);
+        if (screen.optBoolean("management_allowed")) {
+            JSONObject existing = manager.invoke("status", new JSONObject());
+            Data.require(settings.sameManager(existing.getString("device_id")));
+            store(existing);
+            return;
+        }
+        String publicKey = Base64.getEncoder().encodeToString(key.publicKey);
+        String agreement = "screenaxis-management-v1\n" + connection.serverId + "\n" + identity + "\n" + publicKey;
+        String proof = key.sign(agreement.getBytes(StandardCharsets.US_ASCII), new byte[0]);
+        ticket = connection.invoke("request-management", new JSONObject().put("public_key", publicKey).put("proof", proof));
+        words = ticket.getString("words");
+        Data.require(words.matches("[\\p{L}]{1,30}( [\\p{L}]{1,30}){4}"));
+        ui.post(() -> {
+            if (!closed) dialog.setMessage(host.getString(R.string.compare_words, words));
+        });
+        poll();
+    }
+
     private String grouped() {
         return connection.verification.replaceAll("(.{4})(?!$)", "$1 ");
     }
@@ -112,7 +152,7 @@ final class Enrollment {
     private void poll() {
         if (!closed) worker.schedule(() -> {
             try {
-                JSONObject status = connection.invoke("status", new JSONObject());
+                JSONObject status = (management ? manager : connection).invoke("status", new JSONObject());
                 if (status.optBoolean("pending")) {
                     poll();
                 } else {
@@ -129,7 +169,7 @@ final class Enrollment {
         ui.post(() -> {
             if (closed) return;
             dialog.setTitle(connection.name);
-            dialog.setMessage(host.getString(R.string.approved, grouped()));
+            dialog.setMessage(management ? host.getString(R.string.accept_management, words) : host.getString(R.string.approved, grouped()));
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 view.setEnabled(false);
@@ -141,7 +181,15 @@ final class Enrollment {
     private void store(JSONObject profile) {
         try {
             if (closed) return;
-            settings.approve(profile, connection);
+            if (management) {
+                Data.require("management".equals(profile.getString("mode"))
+                    && profile.getString("server_id").equals(connection.serverId)
+                    && profile.getString("parent_device_id").equals(settings.profile().getString("device_id"))
+                    && profile.getString("device_id").matches("[a-f0-9]{32}"));
+                settings.setManager(profile.getString("device_id"));
+            } else {
+                settings.approve(profile, connection);
+            }
             ui.post(() -> {
                 if (closed) return;
                 close();
@@ -160,8 +208,8 @@ final class Enrollment {
                 return;
             }
             if (response.status == 403 && response.reason.equals("revoked_device")) {
-                if (settings.paired()) settings.revoke();
-                failure(R.string.revoked);
+                if (settings.paired() && (!management || manager == null)) settings.revoke();
+                failure(management && manager != null ? R.string.denied : R.string.revoked);
                 return;
             }
             if (response.reason.equals("request_closed")) {
@@ -176,7 +224,7 @@ final class Enrollment {
     private void failure(int message) {
         ui.post(() -> {
             if (closed) return;
-            dialog.setTitle(R.string.connect);
+            dialog.setTitle(management ? R.string.personal : R.string.connect);
             dialog.setMessage(host.getText(message));
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setText(android.R.string.ok);
