@@ -10,6 +10,7 @@ Install a complete, signed SCREEN AXIS Windows release from a local file. The la
 - `storage.py` and `platform.py` manage the installation pointer, durable records, Windows file locks and local ACLs.
 - `operations.py`, `backup.py`, `data.py`, and `migrations.py` own installation, snapshots and schema transitions.
 - `package.py` and `signature.py` validate the signed manifest and payload. `health.py` probes the candidate through its own Waitress worker.
+- `bundle.py` provides preflight for server packages and multi-component files. `tools/build_bundle.py` assembles signed component files and `tests/test_update_bundle.py` exercises the format with an ephemeral Windows key.
 - `kiosk/launcher/update_panel.py` displays preflight results, accepts administrator credentials and hands over to the independent installer.
 - `tools/build_update.py` and `tools/sign_update.ps1` build and sign release artifacts. See the [launcher guide](../../docs/LAUNCHER.md#offline-updates).
 
@@ -30,6 +31,23 @@ The kiosk, feed and TV continue to use their existing URLs. They lose the server
 ## Administration
 
 Use the Windows launcher's **Updates** tab with the current Kiosk administrator login. Authentication resolves the same administrator ID as the web and local account forms, including when Waitress is stopped. Existing schema-1 databases with only the original administrator work before the identity is recorded. An ambiguous database stops the operation. Reports are available from the tab with the server stopped. The report uses stage and reason codes. Sensitive data belongs to the access-controlled recovery directory, separate from the report.
+
+## Component preflight
+
+Select a signed `.kiosk-update` in **Updates**. **Contents** (`Состав…`) shows component versions, minimum dependencies and required space on the installation volume. Format 1 retains its existing server installation path. The current format 2 implementation is inspection only. It displays the result and disables installation and credentials. It does not stop Waitress, request maintenance, migrate data, change the active slot or modify the display. The original server worker rejects format 2 independently.
+
+The format 2 ZIP stores `manifest.json`, `manifest.sig` and any nonempty subset of `parts/server`, `parts/pages`, `parts/windows` and `parts/android`. Store the parts without outer compression for bounded random reads. The same embedded trust and signature verification cover the product, format, key ID and the version, minimum versions (`requires`), byte size and SHA-256 of each named part. This allows verification of an individual part with the signed manifest. The combined payload limit is 8 GiB. Versions use the existing numeric `X.Y.Z-light.N` ordering. Non-server parts require at least the development bridge `1.0.0-light.15`. Dependencies must be met by installed versions or by earlier components in the computed installation order. Reject missing dependencies, cycles, unsupported sources, stale versions, extra members and mismatches before any stop.
+
+The server part is a complete independently signed format 1 package. Preflight checks both signatures, the candidate identity, the old schema, paths and recovery space. The pages part is the ZIP built by `tools.build_pages`. Preflight verifies its web manifest, version, resource paths and bytes. Preflight checks client payloads against the signed sizes and hashes without executing or extracting them. Device-specific installation compatibility, signature checks by the operating system and launch receipts belong to the separate rollout. Disk estimates cover staging the parts, expanded pages and the server's existing recovery allowance when applicable. Client free space must be checked on the receiving device.
+
+To prepare a component file, create a local JSON specification keyed by component name. Each value supplies a local `path`, `version` and a `requires` object mapping component names to minimum versions. Resolve relative paths from the command's working directory. Keep signing keys outside the installation. For lab use select an isolated test certificate and matching test trust.
+
+```powershell
+python -m tools.build_bundle manifest $specification $key $manifest
+.\tools\sign_update.ps1 -Thumbprint $certificateThumbprint -Trust $trust -Manifest $manifest -Signature $signature
+python -m tools.build_bundle pack $specification $manifest $signature $trust $output
+python -B -m unittest tests.test_update_bundle tests.test_updates tests.test_update_maintenance
+```
 
 ## Transaction and migration contract
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{ active_language }}" data-theme-background="{{ appearance.palette.background_mode }}"
+<html lang="{{ active_language }}"{% if web_version %} data-web-version="{{ web_version }}"{% endif %}{% if portable_display %} data-portable-display{% endif %} data-theme-background="{{ appearance.palette.background_mode }}"
     data-theme-font="{{ appearance.palette.font }}" data-theme-tone="{{ 'dark' if appearance.dark else 'light' }}"
     {% if appearance.standard_decor %}data-theme-standard-decor{% endif %} style="{{ appearance_css }}">
 <head>
@@ -17,6 +17,9 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_maintenance.css') }}">
     {% endif %}
     {% block styles %}{% endblock %}
+    {% if web_version %}
+    <link rel="stylesheet" data-display-controls href="{{ url_for('static', filename='css/display_controls.css') }}">
+    {% endif %}
 </head>
 <body{% block body_attributes %}{% endblock %}>
     <main class="page">
@@ -36,6 +39,9 @@
     </main>
     {% if not (appearance_sample and request.view_args.screen == 'admin') %}
     <script src="{{ url_for('static', filename='js/appearance.js') }}"></script>
+    {% if web_version %}
+    <script src="{{ url_for('static', filename='js/display_pages.js') }}"></script>
+    {% endif %}
     {% endif %}
     {% if g.admin_user and request.endpoint not in ('admin.post_preview', 'admin.appearance_sample') %}
     {% include "admin_maintenance.html" %}

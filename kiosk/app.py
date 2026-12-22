@@ -4,7 +4,7 @@ from flask import Flask, got_request_exception, render_template, send_from_direc
 
 from kiosk.config import Config
 from kiosk.core.appearance import css_variables, public_appearance
-from kiosk.core.branding import BRAND_ICON, PRODUCT_NAME, WINDOWS_ICON, site_title
+from kiosk.core.branding import BRAND_ICON, PRODUCT_NAME, WINDOWS_ICON
 from kiosk.core.diagnostics import BUILD_VERSION, error_code, error_reason
 from kiosk.core.i18n import translate
 from kiosk.core.media import serve_referenced_media
@@ -13,6 +13,7 @@ from kiosk.core.security import configure_session_security
 from kiosk.database import close_database, get_database, initialize_database
 from kiosk.features.admin import admin_blueprint
 from kiosk.features.api import api_blueprint
+from kiosk.features.api.pages import register_pages, system_settings
 
 
 def create_app(config_overrides=None, diagnostics=None):
@@ -38,6 +39,7 @@ def create_app(config_overrides=None, diagnostics=None):
     configure_request_security(app)
     app.register_blueprint(admin_blueprint)
     app.register_blueprint(api_blueprint)
+    register_pages(app)
 
     if diagnostics is not None:
         app.extensions["diagnostics"] = diagnostics
@@ -58,36 +60,6 @@ def create_app(config_overrides=None, diagnostics=None):
             return serve_referenced_media(get_database(), filename.removeprefix("uploads/"))
 
         return send_from_directory(app.config["RESOURCE_STATIC_DIR"], filename)
-
-    def system_settings():
-        rows = get_database().execute(
-            """
-            SELECT key, value
-            FROM settings
-            WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                "site_title",
-                "interface_language",
-                "site_icon",
-                "tv_slide_duration",
-                "kiosk_label",
-                "kiosk_heading",
-                "kiosk_description",
-                "content_version",
-            ),
-        ).fetchall()
-        settings = {row["key"]: row["value"] for row in rows}
-        return {
-            "site_title": site_title(settings.get("site_title")),
-            "interface_language": settings.get("interface_language", "en"),
-            "site_icon": settings.get("site_icon", ""),
-            "tv_slide_duration": settings.get("tv_slide_duration", "10"),
-            "kiosk_label": settings.get("kiosk_label", ""),
-            "kiosk_heading": settings.get("kiosk_heading", ""),
-            "kiosk_description": settings.get("kiosk_description", ""),
-            "content_version": settings.get("content_version", "1"),
-        }
 
     @app.context_processor
     def i18n_context():

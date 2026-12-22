@@ -2,25 +2,25 @@
 
 [Acceptance plan](../PLANS.md) · [Resume and retry rules](CODEX_WORKFLOW.md#autonomous-development) · [Tests](TESTING.md#development-baseline) · [Devices](LAB.md#development-devices)
 
-**Verified 2/23 checks. Completed 1/6 stages.** This measures the new plan. Historical .14 results remain in [release evidence](TESTING.md#release-evidence).
+**Verified 6/23 checks. Completed 2/6 stages.** This measures the new plan. Historical .14 results remain in [release evidence](TESTING.md#release-evidence).
 
 Read the current summary first. Start only the work assigned by the owner. Each table link opens the relevant acceptance criteria.
 
 | Stage | Checks | Status | Verified | Passed IDs |
 | --- | --- | --- | --- | --- |
 | [A. Baseline](../PLANS.md#a-protect-existing-behavior) | 00–01 | Complete | 2/2 | 00, 01 |
-| [B. Shared pages](../PLANS.md#b-change-the-interface-during-playback) | 02–04 | Not started | 0/3 | — |
-| [C. Windows pair](../PLANS.md#c-keep-two-windows-screens-playing-offline) | 05–10 | Not started | 0/6 | — |
+| [B. Shared pages](../PLANS.md#b-change-the-interface-during-playback) | 02–04 | Complete | 3/3 | 02, 03, 04 |
+| [C. Windows pair](../PLANS.md#c-keep-two-windows-screens-playing-offline) | 05–10 | In progress | 1/6 | 05 |
 | [D. Android and publishing](../PLANS.md#d-publish-from-an-approved-computer-or-phone) | 11–13 | Not started | 0/3 | — |
 | [E. Access and delivery](../PLANS.md#e-deliver-to-selected-screens-and-protect-management) | 14–18 | Not started | 0/5 | — |
 | [F. Updates and recovery](../PLANS.md#f-update-a-site-and-recover-from-failure) | 19–22 | Not started | 0/4 | — |
 
 ## Resume here
 
-- **Next action** — B / 02. Check web updates independently in the current poll before returning on unchanged content.
-- **Last verified implementation** — A test checkpoint on `12e896794debb0a21f3c7fd7f6f631d0cc4fea2b`, runtime unchanged from published .14.
-- **Partial work and evidence** — See 00 below. Preserve the owner-local changelog line and two untracked directories.
-- **Open blockers and retry counts** — No source blocker. PC4 initially had disconnected links. Check the assigned guest interface and pinned SSH configuration before installation.
+- **Next action** — C / 06. Exercise the schema-1 bridge with a test trust root, then install and recover the compatible controls package on the same live server.
+- **Last verified implementation** — Display and preflight checkpoint based on `2c0660f`. See the evidence below. Preserve the owner-local changelog line and two untracked directories.
+- **Partial work and evidence** — PC4 Windows 10 Pro 19045 runs the isolated .14 starter. USB Samsung reached it over Wi-Fi. Test keys do not establish release compatibility.
+- **Open blockers and retry counts** — No outstanding source failure from the baseline. The physical TV, unaided user and production signing are separate evidence. Use the private lab inventory for reconnects.
 - **Decisions affecting later work** — The active plan groups the former 23 steps into six outcomes. Continue across verified stages during an end-to-end assignment. The release decision remains with the owner.
 
 ## Evidence history
@@ -42,3 +42,11 @@ Use this entry format — date · stage and check IDs · tested revision or arti
 The [source suites](TESTING.md#running-checks) on 12e8967 with these tests passed compileall, 123 Python tests in 58.236 s (3.14.5, same temporary-file warning) and four Node suites, exit 0. Logs in `%TEMP%/ScreenAxisChecks/*-A01.log`. Existing post editor, event stories and smoke suites cover order, publication, drafts, media, screen selection and retry. Appearance, session, credential and request suites protect access and palette changes. Playback and polling suites cover controls, audio, caption timing and failures. Added RU/EN/DE label and author-text assertions and the exact 120 s warning, 30 s countdown, last-millisecond cancellation and single-item case.
 
 The [recovery scenario](TESTING.md#publication-editor-and-preview) recovered text and a pending photo after an offline upload and reload. Dropping the successful publication response led to a receipt lookup (200), one POST, one matching item and one version increment. The first sandboxed Chrome process disconnected. The managed run outside the sandbox passed, including the final test revision under `build/axis-a01/story-27bda8fb4f9c47dd9c43f016e8271221`, no forced or residual processes or ports. Follow up in 13 on the redundant check after restoring a missing operation. No application edits in this checkpoint.
+
+### 2026-12-23 · B / 02–04 and C / 05 · display and preflight checkpoint
+
+- CPython 3.14.5, Chrome 158, Node 26 on Windows 11. In the first full run the added settings object broke the exact preview comparison. Made it opt-in and verified the original assertion unchanged. Compileall, all 131 checkpoint Python tests (57.201 s) and four Node suites passed, including old and simultaneous versions, local proof, cancellation, superseded downloads, sleep, corrupted resources and duplicate version protection. See `%TEMP%/ScreenAxisChecks/*-BC05fix.log`. Managed feed-repeat, tv-cycles, appearance and story passed with graceful cleanup in `%TEMP%/ScreenAxisChecks/B-regression`.
+- In [the Chrome comparison](TESTING.md#managed-tv-story-cycles), TV then feed matched the saved documents and snapshots for decoded photo order, two 5 s frames, captions, palette and MP3 timing. Asset addresses identify each version. The live document, player and post survived .15 → .16 with content version 6. TV switched 0.9 ms into a new loop. The pinned kiosk waited for settings to close and input to stop. A failed TV render and interrupted kiosk transfer kept .16. See `build/axis-b/tv-cycles-05932e2c296545c591810988dc7df42e` for JSON and screenshots. Fixed fixture route ordering and CDP initialization before the passing run. This proves a compatible stylesheet switch, with identical scripts and markup. Media still used the lab server.
+- [Preflight](../kiosk/updates/README.md#component-preflight) verified all 15 subsets with temporary CNG signatures and real archived pages, fixture server and client payloads, dependencies, cycles, tampering, unsigned input, nested server identity and low space. Hidden Tk panel at 655 × 595 showed details and disabled unsupported actions. Format 1 verified the original .14 package with .13 schema 1 (1,127 files, 54,903,391 bytes). Device delivery is outside preflight.
+- The edge case waited for editor initialization after an early input race. Chrome then resumed a frozen tab after 11.002 s, switched at post 1 → 3, reverted while empty and resumed MP3 playback. The other tab retained unsaved text through both switches. Saving and reopening preserved it. Both page scenarios exited 0 with graceful cleanup. See `build/axis-b/tv-cycles-102ce90c909f4cb6bbda254bf37befca/display-transitions.json`. This was a browser freeze, not hardware sleep.
+- PC4 identity and pinned SSH verified. Fresh isolated starter ZIP SHA-256 `5d46ac4197634338f38511ee9f9f2ad9d3464988aaaaaef67d650501ecd8e321` matched before and after transfer. Schema 1, build b169456, one draft, synthetic posts with sound. Guest loopback HTTP 200 on version, kiosk, feed, TV, preview and both display selections. Direct Samsung Wi-Fi HTTP 200 on all of those except preview (not queried), 4 kiosk posts and 5 TV posts at version 8. See `build/axis-lab/pc4-local.log` and `pc4-wifi.log`. No Android application acceptance inferred.

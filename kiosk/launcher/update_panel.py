@@ -11,10 +11,9 @@ from kiosk.core.branding import PRODUCT_NAME
 from kiosk.core.credentials import local_admin_status
 from kiosk.updates.backup import review_storage
 from kiosk.updates.bootstrap import recover
-from kiosk.updates.data import roomy_copy_bytes
-from kiosk.updates.migrations import validate_schema
+from kiosk.updates.bundle import inspect_update
 from kiosk.updates.operations import close_profiles, reason
-from kiosk.updates.package import SUFFIX, compatible, ensure_space, open_package, trust_keys
+from kiosk.updates.package import SUFFIX
 from kiosk.updates.paths import project_paths
 from kiosk.updates.platform import Busy, file_lock, launcher_process
 from kiosk.updates.progress import REASONS, describe
@@ -22,6 +21,26 @@ from kiosk.updates.storage import ENTRY, Installation, load, write
 
 
 TERMINAL = ("installed", "failed", "cancelled", "restored")
+COMPONENT_LABELS = {"server": "Сервер", "pages": "Страницы", "windows": "Клиент Windows", "android": "Клиент Android"}
+BUNDLE_NOTICE = "Доступна только проверка состава. Для установки компонентов нужен совместимый установщик. Сервер не остановлен."
+
+
+def describe_contents(inspection):
+    manifest = inspection.manifest
+    lines = []
+    if inspection.server_package:
+        lines.append(f"Сервер {manifest['version']} · схема {manifest['schema']}")
+    else:
+        for name in inspection.order:
+            part = manifest["parts"][name]
+            lines.append(f"{COMPONENT_LABELS[name]} {part['version']}")
+            for other, minimum in part["requires"].items():
+                lines.append(f"    Требуется {COMPONENT_LABELS[other]} {minimum} или новее")
+    mib = (inspection.required_bytes + 1024**2 - 1) // 1024**2
+    lines.append(f"\nНужно на диске установки — {mib} МиБ")
+    if not inspection.server_package:
+        lines.append("\n" + BUNDLE_NOTICE)
+    return "\n".join(lines)
 
 
 class UpdatePanel(ttk.Frame):
@@ -44,7 +63,11 @@ class UpdatePanel(ttk.Frame):
         self.version = StringVar(value="Обновления доступны в установленной Windows-сборке.")
         self.status = StringVar()
         ttk.Label(self, text="Обновления", style="Heading.TLabel").pack(anchor="w", pady=(0, 5))
-        ttk.Label(self, textvariable=self.version, wraplength=565).pack(anchor="w")
+        versions = ttk.Frame(self)
+        versions.pack(fill="x")
+        self.details_button = ttk.Button(versions, text="Состав…", command=self.show_contents)
+        self.details_button.pack(side="right")
+        ttk.Label(versions, textvariable=self.version, wraplength=470).pack(side="left")
         ttk.Label(self, text="Подписанный файл обновления", style="Muted.TLabel").pack(anchor="w", pady=(13, 3))
         self.package_button = self.path_row(self.selected, self.select_package)
         ttk.Label(self, text="Внешняя копия на другом диске · по желанию", style="Muted.TLabel").pack(anchor="w", pady=(10, 3))
@@ -90,7 +113,7 @@ class UpdatePanel(ttk.Frame):
     def refresh(self):
         if self.installation:
             active = self.installation.active()
-            suffix = f"  →  {self.prepared['version']}" if self.prepared else ""
+            suffix = f"  →  {self.prepared.manifest['version']}" if self.prepared and self.prepared.server_package else ""
             self.version.set(f"Установлена версия {active['version']}{suffix}")
             if self.process_report_exists and not self.status.get():
                 self.status.set(describe(load(self.installation.history)))
@@ -118,9 +141,12 @@ class UpdatePanel(ttk.Frame):
 
     def toggle(self):
         idle = self.installation is not None and not self.busy and not self.checking
-        for button in (self.package_button, self.copy_button, self.login_entry, self.password_entry):
-            button.state(["!disabled" if idle else "disabled"])
-        self.install_button.state(["!disabled" if idle and self.prepared else "disabled"])
+        supported = self.prepared is None or self.prepared.server_package
+        self.package_button.state(["!disabled" if idle else "disabled"])
+        self.details_button.state(["!disabled" if idle and self.prepared else "disabled"])
+        for button in (self.copy_button, self.login_entry, self.password_entry):
+            button.state(["!disabled" if idle and supported else "disabled"])
+        self.install_button.state(["!disabled" if idle and self.prepared and supported else "disabled"])
         self.cancel_button.state(["!disabled" if self.busy else "disabled"])
         self.report_button.state(["!disabled" if self.process_report_exists else "disabled"])
         self.storage_button.state(["!disabled" if idle else "disabled"])
@@ -141,24 +167,15 @@ class UpdatePanel(ttk.Frame):
         self.status.set("Проверяем подпись, совместимость и место на диске…")
         self.refresh()
 
-        def inspect():
-            installation = self.installation
-            with file_lock(installation.gate):
-                active = installation.active()
-                validate_schema(installation.data(active["slot"]), active["schema"])
-                with open_package(Path(path), trust_keys(installation)) as package:
-                    compatible(package.manifest, active)
-                    project_paths(installation, active, package.manifest["files"])
-                    ensure_space(installation.state, package.bytes +
-                                 roomy_copy_bytes(installation.data(active["slot"]), installation.program(active["slot"])))
-                    package.transfer()
-                    return package.manifest
-
-        def verified(manifest):
+        def verified(inspection):
             self.checking = False
-            self.prepared = manifest
-            self.status.set("Подпись и содержимое проверены. Введите учётные данные и нажмите «Установить».")
+            self.prepared = inspection
+            self.status.set("Подпись и содержимое проверены. Введите учётные данные и нажмите «Установить»."
+                            if inspection.server_package else BUNDLE_NOTICE)
             self.refresh()
+            if not inspection.server_package:
+                self.show_contents()
+                return
             self.password_entry.focus_set()
             self.check_external()
 
@@ -168,7 +185,11 @@ class UpdatePanel(ttk.Frame):
             self.status.set(REASONS.get(code, f"Проверка пакета прервана. Код {code}."))
             self.refresh()
 
-        self.app.background(inspect, verified, failed)
+        self.app.background(lambda: inspect_update(self.installation, Path(path)), verified, failed)
+
+    def show_contents(self):
+        if self.prepared:
+            messagebox.showinfo("Состав обновления", describe_contents(self.prepared), parent=self)
 
     def select_external(self):
         path = filedialog.askdirectory(parent=self, mustexist=True)
@@ -179,12 +200,12 @@ class UpdatePanel(ttk.Frame):
             self.external.set("")
 
     def check_external(self):
-        if not self.prepared or not self.external.get():
+        if not self.prepared or not self.prepared.server_package or not self.external.get():
             return
         self.checking = True
         self.toggle()
         destination = Path(self.external.get())
-        manifest = self.prepared
+        manifest = self.prepared.manifest
 
         def verify():
             project_paths(self.installation, self.installation.active(), manifest["files"], destination)
@@ -204,7 +225,7 @@ class UpdatePanel(ttk.Frame):
         self.app.background(verify, verified, failed)
 
     def install(self):
-        if self.busy or not self.prepared or self.checking:
+        if self.busy or not self.prepared or not self.prepared.server_package or self.checking:
             return
         if not self.password.get() or not self.username.get().strip():
             self.status.set(f"Введите логин и пароль администратора {PRODUCT_NAME}.")

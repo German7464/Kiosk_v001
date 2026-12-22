@@ -1,14 +1,17 @@
 import json
+import mimetypes
 import os
 from pathlib import Path
+from zipfile import ZipFile
 
-from flask import send_file
+from flask import abort, request, send_file
 from waitress import create_server, wasyncore
 
 from kiosk.app import create_app
 from kiosk.core.credentials import save_admin_password
 from kiosk.database import get_database
 from kiosk.features.admin.story import stored_story, write_event_story
+from kiosk.features.api.pages import BUNDLED_WEB_VERSION, build_pages
 from kiosk.updates.maintenance import Maintenance
 from kiosk.updates.storage import Installation
 from tools.seed_story_timeline import seed
@@ -39,9 +42,46 @@ def prepare_tv_cycles(mode):
     visible = (1, 3) if mode == "transition" else (3, 3)
     with database:
         frames = json.dumps([{"duration": 5000}, {"duration": 5000}])
+        if mode == "pages":
+            frames = json.dumps([{"duration": 5000, "caption": caption} for caption in ("Первый", "Второй")])
         database.execute("UPDATE post_presentation SET frames=?, audio_clip=? WHERE event_id=3", (frames, json.dumps(clip)))
         database.execute("UPDATE events SET sort_order=0, short_description=? WHERE id=3", (title,))
         database.execute("UPDATE events SET status='hidden' WHERE id NOT IN (?, ?)", visible)
+
+
+def saved_pages(app, directory):
+    pages = app.extensions["display_pages"]
+    pages.prepare("1.0.0-light.16", b":root{--display-controls-ready:1} [data-tv-fullscreen]{border-radius:50%!important} "
+                  b"[data-repeat-post]{border-radius:12px!important}")
+    pages.prepare("1.0.0-light.17", b":root{--display-controls-ready:0}")
+    bundle = directory / "pages.zip"
+    build_pages(app, bundle, BUNDLED_WEB_VERSION)
+    with ZipFile(bundle) as archive:
+        resources = {name: archive.read(name) for name in archive.namelist()}
+
+    @app.before_request
+    def select_fixture():
+        pages.active = next((f"1.0.0-light.{n}" for n in (17, 16) if (directory / f"controls-{n}").exists()),
+                            BUNDLED_WEB_VERSION)
+        prefix = f"/web/{BUNDLED_WEB_VERSION}/"
+        if request.path.startswith(prefix):
+            name = request.path[len(prefix):]
+            if name in resources:
+                return resources[name], {"Content-Type": mimetypes.guess_type(name)[0] or "application/octet-stream"}
+
+    @app.get("/api/saved-display")
+    def saved_snapshot():
+        screen = request.args.get("screen", "kiosk")
+        if screen not in ("tv", "kiosk"):
+            abort(400)
+        return send_file(directory / (screen + ".json"))
+
+    client = app.test_client()
+    for screen in ("tv", "kiosk"):
+        response = client.get("/api/display?screen=" + screen + "&include=settings")
+        if response.status_code != 200:
+            raise RuntimeError("Display snapshot unavailable")
+        (directory / (screen + ".json")).write_bytes(response.data)
 
 
 def main():
@@ -76,6 +116,7 @@ def main():
                 prepare_tv_cycles(mode)
 
             if mode == "compare":
+                @app.get(f"/web/{BUNDLED_WEB_VERSION}/static/js/story_player.js")
                 @app.get("/static/js/story_player.js")
                 def cycle_player():
                     player = directory / "legacy-story-player.js"
@@ -106,6 +147,9 @@ def main():
     @app.get("/_browser-test/ready")
     def ready():
         return identity
+
+    if kind == "tv-cycles" and mode == "pages":
+        saved_pages(app, directory)
 
     channels = {}
     server = create_server(app, map=channels, host="127.0.0.1", port=0,

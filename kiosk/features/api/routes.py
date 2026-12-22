@@ -8,6 +8,7 @@ from kiosk.core.diagnostics import DISPLAY_EVENTS, IDENTIFIER, RETENTION, VIEW_E
 from kiosk.core.request_security import AuthenticationLimiter, csrf_token, valid_csrf
 from kiosk.core.security import LOCAL_CHALLENGE, LOCAL_PROOF, local_server_proof
 from kiosk.database import get_database, read_story_media
+from kiosk.features.api.pages import system_settings
 
 
 api_blueprint = Blueprint("api", __name__, url_prefix="/api")
@@ -86,7 +87,8 @@ def get_version():
     database = get_database()
     with database:
         database.execute("BEGIN")
-        data = {"content_version": content_version(database), "appearance": public_appearance(database)}
+        data = {"content_version": content_version(database), "appearance": public_appearance(database),
+                **current_app.extensions["display_pages"].describe()}
     headers = {}
     if request.remote_addr in {"127.0.0.1", "::1", current_app.config["SERVER_HOST"]}:
         proof = local_server_proof(current_app.secret_key, current_app.config["SERVER_PORT"],
@@ -199,6 +201,7 @@ def get_display():
         return {
             "content_version": content_version(database),
             "appearance": public_appearance(database),
+            **({"settings": system_settings()} if request.args.get("include") == "settings" else {}),
             "events": active_events(database, DISPLAY_SCREENS[screen]) if screen else active_events(database),
             "tags": all_tags(database),
         }

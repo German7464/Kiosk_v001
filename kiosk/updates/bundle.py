@@ -1,0 +1,124 @@
+from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
+from zipfile import ZIP_STORED
+
+from kiosk.features.api.pages import BUNDLED_WEB_VERSION, verify_pages
+from kiosk.updates.data import roomy_copy_bytes
+from kiosk.updates.migrations import validate_schema
+from kiosk.updates.package import FORMAT, MAX_PAYLOAD, PRODUCT, Package, compatible, ensure_space, open_package, trust_keys
+from kiosk.updates.paths import project_paths
+from kiosk.updates.platform import file_lock
+from kiosk.updates.storage import SHA, UpdateError, decode, require, valid_id, version_order
+
+
+BUNDLE_FORMAT = 2
+COMPONENTS = ("server", "pages", "windows", "android")
+BRIDGE = "1.0.0-light.15"
+
+
+def validate_bundle(manifest):
+    require(isinstance(manifest, dict) and set(manifest) == {"format", "product", "key", "parts"}
+            and type(manifest["format"]) is int and manifest["format"] == BUNDLE_FORMAT
+            and manifest["product"] == PRODUCT and valid_id(manifest["key"], SHA), "invalid_manifest")
+    parts = manifest["parts"]
+    require(isinstance(parts, dict) and parts and parts.keys() <= set(COMPONENTS), "invalid_bundle_parts")
+    total = 0
+    for name, part in parts.items():
+        require(isinstance(part, dict) and set(part) == {"version", "requires", "size", "sha256"}
+                and type(part["size"]) is int and 0 < part["size"] <= MAX_PAYLOAD
+                and valid_id(part["sha256"], SHA), "invalid_bundle_parts")
+        version_order(part["version"])
+        dependencies = part["requires"]
+        require(isinstance(dependencies, dict) and dependencies.keys() <= set(COMPONENTS) - {name},
+                "invalid_bundle_dependencies")
+        for version in dependencies.values():
+            version_order(version)
+        if name != "server":
+            require("server" in dependencies and version_order(dependencies["server"]) >= version_order(BRIDGE),
+                    "invalid_bundle_dependencies")
+        total += part["size"]
+    require(total <= MAX_PAYLOAD, "package_too_large")
+    return total
+
+
+def dependency_order(parts, installed):
+    graph = TopologicalSorter()
+    for name, part in parts.items():
+        if name in installed:
+            require(version_order(part["version"]) > version_order(installed[name]), "downgrade_or_same_version")
+        graph.add(name)
+        for dependency, minimum in part["requires"].items():
+            if dependency in installed and version_order(installed[dependency]) >= version_order(minimum):
+                continue
+            require(dependency in parts and version_order(parts[dependency]["version"]) >= version_order(minimum),
+                    "missing_bundle_dependency")
+            graph.add(name, dependency)
+    try:
+        return tuple(graph.static_order())
+    except CycleError as error:
+        raise UpdateError("invalid_bundle_dependencies") from error
+
+
+class Delivery(Package):
+    def payload_index(self):
+        if self.manifest.get("format") != BUNDLE_FORMAT:
+            return super().payload_index()
+        size = validate_bundle(self.manifest)
+        require(all(entry.compress_type == ZIP_STORED for entry in self.entries.values()
+                    if entry.filename.startswith("parts/")), "invalid_bundle_parts")
+        return "parts/", self.manifest["parts"], size
+
+
+@dataclass(frozen=True)
+class Inspection:
+    manifest: dict
+    required_bytes: int
+    order: tuple
+
+    @property
+    def server_package(self):
+        return self.manifest["format"] == FORMAT
+
+
+def server_space(installation, active, package):
+    compatible(package.manifest, active)
+    data = installation.data(active["slot"])
+    validate_schema(data, active["schema"])
+    project_paths(installation, active, package.manifest["files"])
+    return package.bytes + roomy_copy_bytes(data, installation.program(active["slot"]))
+
+
+def inspect_bundle(installation, active, delivery, keys, installed):
+    parts = delivery.members
+    order = dependency_order(parts, {"pages": BUNDLED_WEB_VERSION, **installed, "server": active["version"]})
+    needed = delivery.bytes
+    ensure_space(installation.state, needed)
+    delivery.transfer()
+    if "server" in parts:
+        with delivery.archive.open("parts/server") as stream, open_package(stream, keys) as server:
+            require(server.manifest["version"] == parts["server"]["version"], "payload_identity_mismatch")
+            needed += server_space(installation, active, server)
+            server.transfer()
+            release = decode(server.short_entry("program/_internal/update-release.json", 4096))
+            build = server.short_entry("program/_internal/build-id.txt", 128).decode("ascii").strip()
+            require(release == {key: server.manifest[key] for key in ("version", "build", "schema")}
+                    and build == server.manifest["build"], "payload_identity_mismatch")
+    if "pages" in parts:
+        with delivery.archive.open("parts/pages") as stream:
+            pages = verify_pages(stream, parts["pages"]["version"])
+            needed += sum(item["size"] for item in pages["files"].values())
+    ensure_space(installation.state, needed)
+    return Inspection(delivery.manifest, needed, order)
+
+
+def inspect_update(installation, path, *, installed=None):
+    with file_lock(installation.gate):
+        active = installation.active()
+        keys = trust_keys(installation)
+        with open_package(path, keys, reader=Delivery) as delivery:
+            if delivery.manifest["format"] == BUNDLE_FORMAT:
+                return inspect_bundle(installation, active, delivery, keys, installed or {})
+            needed = server_space(installation, active, delivery)
+            ensure_space(installation.state, needed)
+            delivery.transfer()
+            return Inspection(delivery.manifest, needed, ("server",))

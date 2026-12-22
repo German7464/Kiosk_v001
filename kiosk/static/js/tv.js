@@ -8,10 +8,9 @@ const tvVersion = document.querySelector("[data-tv-version]");
 const tvPostStatus = document.querySelector("[data-tv-post-status]");
 const tvEmptyState = document.querySelector("[data-tv-empty-state]");
 const tvFullscreenButton = document.querySelector("[data-tv-fullscreen]");
-const baseSlideDuration = Number(tvScreen.dataset.slideDuration);
 const labels = tvScreen.dataset;
 const tvPreview = labels.previewSnapshot;
-const tvDiagnostics = tvPreview
+const tvDiagnostics = tvPreview || document.documentElement?.hasAttribute?.("data-portable-display")
     ? { update() {}, clear() {}, failure() {} } : createDisplayDiagnostics("tv");
 
 let tvEvents = [];
@@ -22,6 +21,9 @@ let tvStory = null;
 let tvCover = null;
 let tvSlide;
 let tvSlideCount;
+const tvPages = !tvPreview && typeof displayPages === "function" ? displayPages({
+    boundary: () => !tvPlayback || (tvPlayback.mediaDone && tvPlayback.captionDone),
+}) : null;
 
 function fullscreenElement() {
     return document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
@@ -168,7 +170,7 @@ function startTvMedia(event, playlist, playback) {
         fill: true, onError: () => tvDiagnostics.failure("image_failed"),
     });
     tvCover.show({ url: event.image_tv || event.image_kiosk, thumbnail: event.image_thumb }, null, { retry: true });
-    slideTimer = window.setTimeout(finishMedia, baseSlideDuration || 10000);
+    slideTimer = window.setTimeout(finishMedia, Number(labels.slideDuration) || 10000);
 }
 
 function applyTvEvent(event) {
@@ -195,6 +197,7 @@ function applyTvEvent(event) {
 
 function advanceTvWhenReady(playback) {
     if (tvPlayback !== playback || !playback.mediaDone || !playback.captionDone) return;
+    tvPages?.boundary();
     if (tvEvents.length > 1) {
         const index = tvEvents.findIndex((event) => event.id === playback.id);
         applyTvEvent(tvEvents[(index + 1) % tvEvents.length]);
@@ -217,6 +220,7 @@ function applyTvData(data) {
     if (tvEvents.length === 0) {
         tvPostStatus.hidden = true;
         stopTvPlayback();
+        tvPages?.boundary();
         tvDiagnostics.clear();
     } else {
         const byId = new Map(tvEvents.map((event) => [event.id, event]));
@@ -241,6 +245,7 @@ if (tvPreview) {
     applyTvData(JSON.parse(tvPreview));
     window.addEventListener("kiosk-preview-sound", () => tvStory?.setSound(1, false, true));
 } else watchDisplay(labels, {
+    pages: tvPages,
     snapshot: true,
     apply: applyTvData,
     onFailure: tvDiagnostics.pollFailed,

@@ -125,6 +125,10 @@ The runner requests `Browser.close`, waits for the browser tree, then shuts down
 
 ### Managed TV story cycles
 
+For versioned pages, use `python -m tools.browser_checks --scenario tv-cycles --autoplay --case-arg pages --script tools/browser_checks/display-pages.cjs --close-timeout 15 --timeout 180`. The test serves static localized HTML and assets from the archive and compares them with live playback. It blocks live page and display requests during the saved-page comparison. The story media still comes from the isolated server. The test switches prepared control styles using files in the private run directory, checks a rejected render and an interrupted download, and writes screenshots and `display-pages.json`. This is separate from signed activation or a disconnected cold start.
+
+Append `--case-arg edge` for a frozen and resumed tab, multiple posts, an empty screen, restored playback and a separate editor with a blocked draft save.
+
 ```powershell
 python -m tools.browser_checks --scenario tv-cycles
 ```

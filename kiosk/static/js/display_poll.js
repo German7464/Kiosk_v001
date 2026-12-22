@@ -1,8 +1,9 @@
 function watchDisplay(settings, { apply, snapshot = false, initialVersion = null, onError = () => {}, onFailure = () => {},
-    onSuccess = () => {} }) {
+    onSuccess = () => {}, pages = null }) {
     const interval = Number(settings.versionPollInterval);
     const maxDelay = Number(settings.updateDelayMax);
     let version = initialVersion;
+    const saved = document.documentElement?.hasAttribute?.("data-portable-display");
 
     async function read(url) {
         const request = new AbortController();
@@ -25,7 +26,9 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
     async function poll() {
         try {
             const next = version === null && snapshot ? null : await read("/api/version");
-            if (next && next.content_version === version) {
+            const webChanged = next && pages?.changed(next);
+            const unchanged = next && next.content_version === version;
+            if (unchanged && !webChanged) {
                 onSuccess();
                 return;
             }
@@ -35,13 +38,20 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
                     await new Promise(resolve => window.setTimeout(resolve, delay));
                 }
             }
+            if (webChanged) pages.prepare(next);
+            if (unchanged) {
+                onSuccess();
+                return;
+            }
             const screen = settings.displayScreen;
-            const data = snapshot ? await read(screen ? `/api/display?screen=${screen}` : "/api/display") : next;
+            const endpoint = saved ? "/api/saved-display" : "/api/display";
+            const data = snapshot ? await read(screen ? endpoint + "?screen=" + screen : endpoint) : next;
             if (snapshot && (!Array.isArray(data.events) || !Array.isArray(data.tags))) {
                 throw new Error("Invalid display snapshot");
             }
             if (data.content_version !== version) {
                 if (data.appearance) applyAppearance(data.appearance);
+                if (saved) portableSettings(data);
                 await apply(data);
                 version = data.content_version;
             }

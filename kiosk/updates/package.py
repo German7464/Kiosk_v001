@@ -5,6 +5,7 @@ import re
 import shutil
 import stat
 import sys
+import zlib
 from contextlib import contextmanager
 from pathlib import PurePosixPath
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
@@ -111,15 +112,18 @@ class Package:
         key = keys.get(untrusted["key"])
         require(key is not None, "untrusted_signing_key")
         verify(key, raw, signature)
-        self.bytes = validate_manifest(untrusted)
         self.manifest = untrusted
         self.raw = raw
         self.signature = signature
-        members = untrusted["files"]
-        require(set(self.entries) == {"manifest.json", "manifest.sig", *(f"program/{name}" for name in members)},
+        self.prefix, self.members, self.bytes = self.payload_index()
+        require(set(self.entries) == {"manifest.json", "manifest.sig", *(self.prefix + name for name in self.members)},
                 "unexpected_archive_member")
-        for name, metadata in members.items():
-            require(self.entries[f"program/{name}"].file_size == metadata["size"], "payload_size_mismatch")
+        for name, metadata in self.members.items():
+            require(self.entries[self.prefix + name].file_size == metadata["size"], "payload_size_mismatch")
+
+    def payload_index(self):
+        size = validate_manifest(self.manifest)
+        return "program/", self.manifest["files"], size
 
     def short_entry(self, name, limit):
         entry = self.entries.get(name)
@@ -127,12 +131,12 @@ class Package:
         return self.archive.read(entry)
 
     def transfer(self, target=None, cancelled=lambda: None):
-        for name, metadata in self.manifest["files"].items():
+        for name, metadata in self.members.items():
             cancelled()
             destination = target / name if target is not None else None
             if destination is not None:
                 destination.parent.mkdir(parents=True, exist_ok=True)
-            with self.archive.open(self.entries[f"program/{name}"]) as source:
+            with self.archive.open(self.entries[self.prefix + name]) as source:
                 checksum = hashlib.sha256()
                 count = 0
                 writer = destination.open("xb") if destination is not None else None
@@ -161,11 +165,11 @@ class Package:
 
 
 @contextmanager
-def open_package(path, keys):
+def open_package(path, keys, *, reader=Package):
     try:
         with ZipFile(path) as archive:
-            yield Package(archive, keys)
-    except (BadZipFile, ValueError, UnicodeError, NotImplementedError) as error:
+            yield reader(archive, keys)
+    except (BadZipFile, ValueError, NotImplementedError, RecursionError, EOFError, zlib.error) as error:
         raise UpdateError("damaged_package") from error
 
 

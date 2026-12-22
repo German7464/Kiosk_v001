@@ -94,10 +94,16 @@ async function openKioskCredentials(mode) {
 
 async function sendKioskCredentials() {
     const isLogin = credentialMode === "login";
+    const token = document.querySelector('meta[name="csrf-token"]');
+    if (!token.content) {
+        const session = await fetch("/api/display/diagnostics", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+        if (!session.ok) throw new Error();
+        token.content = (await session.json()).csrf_token;
+    }
     const headers = {
         "Content-Type": "application/json",
         "X-Kiosk-Controls": "1",
-        "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content,
+        "X-CSRF-Token": token.content,
     };
     if (!isLogin && nativeExitToken) headers["X-Kiosk-Native-Exit"] = nativeExitToken;
     const response = await fetch(isLogin ? "/admin/kiosk/login" : "/admin/fullscreen/validate", {

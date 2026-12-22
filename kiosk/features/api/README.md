@@ -7,6 +7,7 @@ Provides public JSON snapshots and best-effort local diagnostic reporting for di
 ## Related Files
 
 - `kiosk/features/api/routes.py`
+- `kiosk/features/api/pages.py`, `tools/build_pages.py`, `kiosk/static/js/display_pages.js` and `display_poll.js`
 - `kiosk/features/api/__init__.py`
 - `kiosk/app.py`
 - `kiosk/database.py`
@@ -22,15 +23,16 @@ Provides public JSON snapshots and best-effort local diagnostic reporting for di
 
 ## Related Routes
 
-- No HTML routes.
+- The live displays use `/tv`, `/kiosk` and `/kiosk/feed`. Their reusable assets use `/web/<version>/static/…`. Uploads and application data are never served through that prefix.
 
 ## Related API Endpoints
 
-- `GET /api/version` returns the current `content_version` and applied `appearance` from the same SQLite read transaction.
+- `GET /api/version` returns the current `content_version` and applied `appearance` from the same SQLite read transaction. The independent `web_version` and `web_integrity` identify the control stylesheet for the compatible player. The existing loopback challenge and proof remain unchanged. Clients tolerate a missing web version.
 - `GET /api/events`
 - `GET /api/events/<id>`
 - `GET /api/tags`
 - `GET /api/display` returns `content_version`, active `events` with their tags, global `tags` and applied `appearance` from one SQLite read transaction. With `?screen=kiosk` or `?screen=tv`, only posts assigned to that screen are included. An unknown screen returns 400. Legacy rows appear on both screens.
+- Add `&include=settings` to a screen request for the public venue labels, icon, language and timing needed to replay an authorized snapshot. Without this option the original payload shape is preserved.
 - `appearance` contains the applied palette and flags for standard decorations and a dark surface. Theme names, IDs, saved edits and the theme library are available in admin settings.
 - Authored stories include optional `duration_ms` (1,000–60,000, fallback 5,000) and `caption` on each frame. `story_audio_clip` has `start` and `end` in source milliseconds, `offset` in milliseconds of silent lead-in on the story timeline, and `loop`. Clients use five-second frames and full-track loop for older stories without timing metadata. Drafts are excluded from public routes.
 - `POST /api/display/diagnostics` accepts up to 512 bytes of JSON with a session-bound `X-CSRF-Token`. Modern payloads include `device` (32 lowercase hex digits generated in the browser), `screen` (`kiosk` or `tv`), and `view` (null when nothing is playing). A view includes the same screen, positive integer `post`, `position`, `total`, and optional paired `slide` and `slides`.
@@ -43,13 +45,23 @@ Event objects on all three event-bearing endpoints include `story_slides` and `s
 
 This feature does not update content version. It only reads the current version from `settings`.
 
+## Reusable display pages
+
+Run `python -m tools.build_pages build/pages.zip` to render TV, feed and home for each supported language with neutral settings, no session tokens and no publications. The ZIP includes only referenced static assets and a versioned size and SHA-256 inventory. It must arrive inside a trusted distribution before installation. The local player serves the selected document and its versioned assets, the matching saved data at `/api/saved-display?screen=tv` or `kiosk`, and the corresponding media. This saved-data route belongs to the player or isolated test fixture. It is absent from the public server.
+
+The shared poll compares page and content identities before skipping a refresh. It staggers both changes once and does not request the playlist for a page-only change. The first compatible pair differs only in `display_controls.css`. Browser [subresource integrity](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Subresource_Integrity) checks the incoming file before use. Stage it with inactive media, switch at the boundary, check the readiness property and layout before painting, and restore the old stylesheet on failure. A failed version waits at least one minute before another attempt. Superseded candidates are discarded. The player and editor DOM stay in place. Changes to scripts or markup require a compatible player upgrade.
+
 ## How the Feature Is Shown in Kiosk Mode
 
 Kiosk mode polls `/api/version` at 5-second intervals. The home screen compares with the version in the rendered page, then reloads after a random delay of up to 10 seconds when the version changes. The feed loads `/api/display?screen=kiosk` initially and after a detected change. It records the version attached to the applied snapshot.
 
+The live home reload applies only to content changes. A page-only switch waits for 4.5 seconds of inactivity and closed panels and dialogs. A held gesture, paused story or idle warning also postpones the feed switch.
+
 ## How the Feature Is Shown in TV Mode
 
 TV mode loads `/api/display?screen=tv` initially, then polls `/api/version` at 10-second intervals. A version change triggers a staggered snapshot refresh and retains the current card while it remains available on TV. Display requests have a five-second timeout and run one at a time. A failed initial load is retried and a later request failure preserves the last applied cards for the current page lifetime.
+
+TV switches compatible page styles after both media and caption completion or while empty. Hidden tabs defer activation. A single completed photo can accept the switch without a new timer.
 
 ## How the Feature Is Shown in Preview Mode
 

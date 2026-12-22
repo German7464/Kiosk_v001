@@ -214,4 +214,114 @@ async function otherDisplays() {
     console.log("Home and preview recovered after an initial HTTP failure.");
 }
 
-run().then(otherDisplays).catch(error => { console.error(error); process.exitCode = 1; });
+async function independentVersions() {
+    const timers = new Map();
+    const plans = [];
+    const snapshots = [];
+    const reads = [];
+    let advertised;
+    let id = 0;
+    let current = "a";
+    const context = vm.createContext({
+        document: {}, AbortController,
+        Math: { random: () => 0.5, floor: Math.floor },
+        window: {
+            setTimeout(callback, delay) { timers.set(++id, { callback, delay }); return id; },
+            clearTimeout(key) { timers.delete(key); },
+        },
+        async fetch(url) {
+            reads.push(url);
+            return { ok: true, json: async () => url === "/api/version" ? advertised :
+                { content_version: advertised.content_version, events: [], tags: [] } };
+        },
+    });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js/display_poll.js"), "utf8"), context);
+    async function settle() {
+        for (let i = 0; i < 16; i++) await Promise.resolve();
+    }
+    async function advance(delay) {
+        assert.equal(timers.size, 1);
+        const [key, timer] = timers.entries().next().value;
+        assert.equal(timer.delay, delay);
+        timers.delete(key);
+        timer.callback();
+        await settle();
+    }
+    advertised = { content_version: 1, web_version: "a" };
+    context.watchDisplay({ versionPollInterval: 10000, updateDelayMax: 10000, displayScreen: "tv" }, {
+        snapshot: true, initialVersion: 1,
+        pages: {
+            changed: data => data.web_version && data.web_version !== current,
+            prepare(data) { current = data.web_version; plans.push(current); },
+        },
+        apply(data) { snapshots.push(data.content_version); },
+    });
+    await settle();
+    for (const [content, web, delayed] of [[1, undefined, false], [1, "b", true], [2, "b", true],
+        [3, "c", true], [3, "c", false], [4, undefined, true]]) {
+        advertised = { content_version: content, web_version: web };
+        await advance(10000);
+        if (delayed) await advance(5000);
+    }
+    assert.deepEqual(plans, ["b", "c"]);
+    assert.deepEqual(snapshots, [2, 3, 4]);
+    assert.equal(reads.filter(url => url === "/api/version").length, 7);
+    assert.equal(reads.filter(url => url === "/api/display?screen=tv").length, 3);
+    assert.equal(timers.size, 1);
+    console.log("Legacy, unchanged, web, content and simultaneous changes share one staggered poll.");
+}
+
+function stagedControls() {
+    const root = { dataset: { webVersion: "1.0.0-light.15" } };
+    const active = { remove() { this.removed = true; } };
+    const listeners = {};
+    const links = [];
+    const failures = [];
+    const context = vm.createContext({
+        document: {
+            documentElement: root, hidden: false,
+            querySelector: name => name.startsWith("link") ? active : { getClientRects: () => [1] },
+            createElement: () => ({ dataset: {}, remove() { this.removed = true; } }),
+            head: { append: link => links.push(link) },
+            addEventListener(name, callback) { listeners[name] = callback; },
+        },
+        window: { addEventListener() {}, dispatchEvent(event) { failures.push(event.detail.version); } },
+        CustomEvent: class { constructor(_name, options) { this.detail = options.detail; } },
+        getComputedStyle: () => ({ getPropertyValue: () => "1" }),
+        setTimeout() {}, clearTimeout() {},
+    });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js/display_pages.js"), "utf8"), context);
+    const pages = context.displayPages({ boundary: () => false });
+    const change = number => ({ web_version: "1.0.0-light." + number, web_integrity: "sha256-" + "A".repeat(43) + "=" });
+    assert.equal(pages.changed({}), false);
+    assert.equal(pages.changed(change(15)), false);
+    assert.equal(pages.changed(change(16)), true);
+    pages.prepare(change(16));
+    links[0].onerror();
+    assert.deepEqual(failures, [change(16).web_version]);
+    assert.equal(pages.changed(change(16)), false);
+    assert.equal(active.removed, undefined);
+    pages.prepare(change(17));
+    links[1].onload();
+    assert.equal(root.dataset.webVersion, change(15).web_version);
+    assert.equal(pages.changed(change(18)), true);
+    assert.equal(links[1].removed, true);
+    pages.prepare(change(18));
+    context.document.hidden = true;
+    links[2].onload();
+    pages.boundary();
+    assert.equal(active.removed, undefined);
+    context.document.hidden = false;
+    listeners.visibilitychange();
+    assert.equal(active.removed, undefined);
+    pages.boundary();
+    assert.equal(root.dataset.webVersion, change(18).web_version);
+    assert.equal(active.removed, true);
+    assert.equal(links[2].media, "all");
+    console.log("Interrupted, superseded and sleeping page changes keep the last rendered version.");
+}
+
+run().then(otherDisplays).then(independentVersions).then(stagedControls).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

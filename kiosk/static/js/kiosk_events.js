@@ -35,7 +35,7 @@ const panels = [[volumeButton, volumePanel], [settingsButton, settingsPanel]];
 const labels = feed.dataset;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const kioskPreview = labels.previewSnapshot;
-const diagnostics = kioskPreview
+const diagnostics = kioskPreview || document.documentElement?.hasAttribute?.("data-portable-display")
     ? { update() {}, clear() {}, failure() {} } : createDisplayDiagnostics("kiosk");
 const inactivityWarningDelaySeconds = 120;
 const inactivityWarningCountdownSeconds = 30;
@@ -739,6 +739,9 @@ if (kioskPreview) {
         changeSound();
     });
 } else watchDisplay(labels, {
+    pages: typeof displayPages === "function" ? displayPages({
+        idle: () => !pointer && !moveDirection && !playbackPaused() && !controlsOpen() && inactivityWarning.hidden,
+    }) : null,
     snapshot: true,
     apply: applyEventsData,
     onError() { version.textContent = labels.versionUnavailable; },
