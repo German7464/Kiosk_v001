@@ -70,6 +70,8 @@ class DeviceHealthTests(unittest.TestCase):
                 requests.append(path)
                 if path == "/api/display":
                     status, payload = 200, json.dumps(show).encode()
+                elif contract.restricted and not denied and path == "/preview":
+                    status, payload = 200, b"legacy preview"
                 elif denied and path in ("/preview", "/admin/posts", "/admin/login"):
                     status, payload = (403 if path == "/preview" else 404), b""
                 else:

@@ -9,6 +9,7 @@ from kiosk.core.request_security import AuthenticationLimiter, csrf_token, valid
 from kiosk.core.security import LOCAL_CHALLENGE, LOCAL_PROOF, local_server_proof
 from kiosk.database import get_database, read_story_media
 from kiosk.features.api.pages import system_settings
+from kiosk.features.devices.visibility import shared_filter
 
 
 api_blueprint = Blueprint("api", __name__, url_prefix="/api")
@@ -101,14 +102,14 @@ def get_version():
 DISPLAY_SCREENS = {"kiosk": 1, "tv": 2}
 
 
-def active_events(database, screen=3):
+def active_events(database, screen=3, *, visibility=""):
     rows = database.execute(
-        """
+        f"""
         SELECT id, title, short_description, full_description, event_date, place,
                image_kiosk, image_tv, image_thumb, status,
                sort_order, created_at, updated_at, mode, frames, audio_clip
         FROM events LEFT JOIN post_presentation ON event_id = id
-        WHERE status = ? AND (COALESCE(screens, 3) & ?) != 0
+        WHERE status = ? AND (COALESCE(screens, 3) & ?) != 0 {visibility}
         ORDER BY sort_order ASC, event_date ASC, id ASC
         """,
         ("active", screen),
@@ -141,7 +142,7 @@ def get_events():
     database = get_database()
     with database:
         database.execute("BEGIN")
-        return {"events": active_events(database)}
+        return {"events": active_events(database, visibility=shared_filter(database))}
 
 
 @api_blueprint.get("/events/<int:event_id>")
@@ -154,12 +155,12 @@ def get_event(event_id):
 
 def event_detail(database, event_id):
     row = database.execute(
-        """
+        f"""
         SELECT id, title, short_description, full_description, event_date, place,
                image_kiosk, image_tv, image_thumb, status,
                sort_order, created_at, updated_at
         FROM events
-        WHERE id = ? AND status = ?
+        WHERE id = ? AND status = ? {shared_filter(database)}
         """,
         (event_id, "active"),
     ).fetchone()
@@ -173,13 +174,21 @@ def event_detail(database, event_id):
                                   audio.get(event_id), presentation)}
 
 
-def all_tags(database):
+def all_tags(database, *, visibility="", screen=3):
+    if visibility:
+        visibility = f"""WHERE tags.id IN (
+            SELECT event_tags.tag_id FROM event_tags
+            JOIN events ON events.id=event_tags.event_id
+            LEFT JOIN post_presentation AS p ON p.event_id=events.id
+            WHERE events.status='active' AND (COALESCE(p.screens, 3) & ?) != 0 {visibility}
+        )"""
     rows = database.execute(
-        """
+        f"""
         SELECT id, name, created_at, updated_at
-        FROM tags
+        FROM tags {visibility}
         ORDER BY name ASC, id ASC
-        """
+        """,
+        (screen,) if visibility else (),
     ).fetchall()
 
     return [row_to_tag(row) for row in rows]
@@ -187,7 +196,10 @@ def all_tags(database):
 
 @api_blueprint.get("/tags")
 def get_tags():
-    return {"tags": all_tags(get_database())}
+    database = get_database()
+    with database:
+        database.execute("BEGIN")
+        return {"tags": all_tags(database, visibility=shared_filter(database))}
 
 
 @api_blueprint.get("/display")
@@ -198,12 +210,14 @@ def get_display():
         return {"error": "Invalid screen"}, 400
     with database:
         database.execute("BEGIN")
+        visibility = shared_filter(database)
+        mask = DISPLAY_SCREENS.get(screen, 3)
         return {
             "content_version": content_version(database),
             "appearance": public_appearance(database),
             **({"settings": system_settings()} if request.args.get("include") == "settings" else {}),
-            "events": active_events(database, DISPLAY_SCREENS[screen]) if screen else active_events(database),
-            "tags": all_tags(database),
+            "events": active_events(database, mask, visibility=visibility),
+            "tags": all_tags(database, visibility=visibility, screen=mask),
         }
 
 

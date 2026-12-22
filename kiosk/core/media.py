@@ -8,6 +8,7 @@ from flask import abort, current_app, send_file
 from kiosk.core.diagnostics import error_code, error_reason
 from kiosk.core.images import IMAGE_SIZES, discard_images
 from kiosk.database import increase_content_version
+from kiosk.features.devices.visibility import shared_filter
 
 
 IMAGE_KEYS = ("image_original", "image_kiosk", "image_tv", "image_thumb")
@@ -66,19 +67,23 @@ def serve_referenced_media(database, filename, post_id=None):
     if post_id is None and path.parent.name == "icons":
         reference = database.execute("SELECT 1 FROM settings WHERE key='site_icon' AND value=?", (value,)).fetchone()
     else:
-        visibility = "e.status='active' AND (COALESCE(p.screens, 3) & 3) != 0" if post_id is None else "e.id=?"
-        reference = database.execute(
-            f"""
-            SELECT 1 FROM events AS e LEFT JOIN post_presentation AS p ON p.event_id=e.id
-            WHERE {visibility} AND (
-                ? IN (e.image_kiosk, e.image_tv, e.image_thumb)
-                OR EXISTS (SELECT 1 FROM event_story_slides AS s
-                           WHERE s.event_id=e.id AND ? IN (s.image_kiosk, s.image_tv, s.image_thumb))
-                OR EXISTS (SELECT 1 FROM event_story_audio AS a WHERE a.event_id=e.id AND a.audio_path=?)
-            ) LIMIT 1
-            """,
-            (value, value, value) if post_id is None else (post_id, value, value, value),
-        ).fetchone()
+        with database:
+            database.execute("BEGIN")
+            visibility = "events.id=?"
+            if post_id is None:
+                visibility = f"events.status='active' AND (COALESCE(p.screens, 3) & 3) != 0 {shared_filter(database)}"
+            reference = database.execute(
+                f"""
+                SELECT 1 FROM events LEFT JOIN post_presentation AS p ON p.event_id=events.id
+                WHERE {visibility} AND (
+                    ? IN (events.image_kiosk, events.image_tv, events.image_thumb)
+                    OR EXISTS (SELECT 1 FROM event_story_slides AS s
+                               WHERE s.event_id=events.id AND ? IN (s.image_kiosk, s.image_tv, s.image_thumb))
+                    OR EXISTS (SELECT 1 FROM event_story_audio AS a WHERE a.event_id=events.id AND a.audio_path=?)
+                ) LIMIT 1
+                """,
+                (value, value, value) if post_id is None else (post_id, value, value, value),
+            ).fetchone()
     if reference is None or not path.is_file():
         abort(404)
     mimetype = {".mp3": "audio/mpeg", ".jpg": "image/jpeg", ".png": "image/png"}.get(path.suffix.lower())

@@ -86,7 +86,8 @@ def saved_pages(app, directory):
 
 def main():
     directory = Path(os.environ["KIOSK_BROWSER_RUN_DIR"])
-    if os.environ["KIOSK_BROWSER_FIXTURE"] == "offline":
+    kind = os.environ["KIOSK_BROWSER_FIXTURE"]
+    if kind == "offline":
         from .offline import run
 
         return run(directory, prepare_tv_cycles)
@@ -95,9 +96,9 @@ def main():
     app = create_app({
         "BASE_DIR": directory, "INSTANCE_DIR": instance, "DATABASE_PATH": instance / "kiosk.sqlite",
         "STATIC_FOLDER": static, "PRIVATE_UPLOAD_DIR": instance / "uploads", "PUBLIC_UPLOAD_DIR": static / "uploads",
+        **({"DEVICE_STORAGE": True, "DATA_SCHEMA": 2} if kind == "public-access" else {}),
     })
-    kind = os.environ["KIOSK_BROWSER_FIXTURE"]
-    if kind in {"demo", "playback", "tv-cycles", "appearance", "admin", "feed-repeat"}:
+    if kind in {"demo", "playback", "tv-cycles", "appearance", "admin", "feed-repeat", "public-access"}:
         save_admin_password(app, os.environ["KIOSK_EDITOR_TEST_PASSWORD"], setup=True)
         with app.app_context():
             database = get_database()
@@ -156,6 +157,10 @@ def serve_fixture(app, directory, maintenance=None):
 
     @app.get("/_browser-test/ready")
     def ready():
+        if os.environ["KIOSK_BROWSER_FIXTURE"] == "public-access":
+            from .public_access import prepare_restricted_site
+
+            prepare_restricted_site(directory)
         return identity
 
     channels = {}

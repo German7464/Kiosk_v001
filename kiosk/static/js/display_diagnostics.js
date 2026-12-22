@@ -1,4 +1,7 @@
 function createDisplayDiagnostics(screen) {
+    if (document.documentElement?.hasAttribute?.("data-public-display")) {
+        return { update() {}, clear() {}, failure() {}, pollFailed() {}, pollSucceeded() {} };
+    }
     const prefix = "kiosk:diagnostics:" + screen;
     const limit = 48;
     const identifier = /^[0-9a-f]{32}$/;

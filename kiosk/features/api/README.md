@@ -41,6 +41,16 @@ Provides public JSON snapshots and best-effort local diagnostic reporting for di
 
 Event objects on all three event-bearing endpoints include `story_slides` and `story_audio`. A playlist contains ordered public derivatives `image_kiosk`, `image_tv` and `image_thumb`, starting with the event cover. A plain single-image event has an empty list. `story_audio` is a public MP3 URL or `null`. A public media request requires a live published reference. Private original filenames are omitted from event objects. JSON responses use `Cache-Control: no-store`.
 
+## Shared display access
+
+The [visibility rules](../devices/visibility.py) preserve legacy access on unmapped sites. An existing `post_access` map or an explicit `targeted` or `restricted` value in `settings.access_mode` narrows browser snapshots to active rows with `shared=1`. A screen filter also limits tags to the matched posts. A device ID in the query grants no rights. Only the authenticated [device service](../devices/README.md) can return a recipient selection. An empty map in either scoped mode exposes no posts. An unknown mode denies post reads.
+
+The list, detail, tags, TV empty state and [public media](../../core/media.py) check permission in the same [SQLite read transaction](https://www.sqlite.org/lang_transaction.html) as the corresponding lookup. Apply the same rule to every frame, thumbnail and soundtrack, including HEAD and byte-range requests. Application assets are separate from uploaded files. A shared file remains public while any active shared post still references it. These checks follow [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html).
+
+On a schema-2 test database `preview_legacy_access(database)` proposes only proven active screen assignments and flags uncertain rows for review. It does not write or expand the map. The isolated `restricted` fixture denies the old admin, kiosk authentication, diagnostics and preview paths before form or session handling. The public kiosk omits password controls. Neither the server nor the updater activates this transition. Do not enable private publishing or retire legacy login on a live installation before the management, recovery and delivery gates.
+
+Run `python -B -m unittest tests.test_public_access tests.test_device_health` for direct requests and a live [installer probe](../../updates/health.py). On Windows run `python -B -m tools.browser_checks --scenario public-access` for the TV, feed, tag filter, private links and screenshots. Both use isolated records, including a hidden post, a draft, an assigned story and a row without an assignment.
+
 ## How the Feature Updates Content Version
 
 This feature does not update content version. It only reads the current version from `settings`.

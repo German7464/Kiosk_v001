@@ -30,9 +30,11 @@
         </p>
         <a class="primary-action" href="{{ url_for('kiosk_feed') }}"{% if appearance_sample %} inert{% endif %}>{{ t("kiosk.open_events") }}</a>
     </div>
-    {{ fullscreen_button(sample=appearance_sample|default(false)) }}
-    {% if not appearance_sample %}
-    {{ credential_dialog() }}
+    {% if not public_display %}
+        {{ fullscreen_button(sample=appearance_sample|default(false)) }}
+        {% if not appearance_sample %}
+        {{ credential_dialog() }}
+        {% endif %}
     {% endif %}
 </section>
 {% endblock %}
@@ -40,7 +42,9 @@
 {% block scripts %}
 {% if not appearance_sample %}
 <script src="{{ url_for('static', filename='js/display_poll.js') }}"></script>
+{% if not public_display %}
 <script src="{{ url_for('static', filename='js/kiosk_controls.js') }}"></script>
+{% endif %}
 <script src="{{ url_for('static', filename='js/kiosk_home.js') }}"></script>
 {% endif %}
 {% endblock %}

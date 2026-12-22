@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Limit public event lists, tags, previews and files to their permitted scope in isolated device-mode installations. Keep the existing login on legacy sites.
+
 - Play a verified Windows cache over a private loopback session at the assigned volume. Remove withdrawn posts even on pause or when the public content version stays unchanged.
 
 - Verify the lab .14 → .15 → .16 Windows chain and restore. Add the signed display cache, scoped synchronization service and a disconnected Windows player prototype pending integration tests.

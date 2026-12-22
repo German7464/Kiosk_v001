@@ -1,6 +1,6 @@
 import sqlite3
 
-from flask import Flask, got_request_exception, render_template, send_from_directory
+from flask import Flask, abort, got_request_exception, render_template, send_from_directory
 
 from kiosk.config import Config
 from kiosk.core.appearance import css_variables, public_appearance
@@ -14,6 +14,7 @@ from kiosk.database import close_database, get_database, initialize_database
 from kiosk.features.admin import admin_blueprint
 from kiosk.features.api import api_blueprint
 from kiosk.features.api.pages import register_pages, system_settings
+from kiosk.features.devices.visibility import access_mode, public_tv_has_posts, restrict_browser
 
 
 def create_app(config_overrides=None, diagnostics=None):
@@ -36,6 +37,7 @@ def create_app(config_overrides=None, diagnostics=None):
     configure_session_security(app)
     app.teardown_appcontext(close_database)
     initialize_database(app)
+    app.before_request(restrict_browser)
     configure_request_security(app)
     app.register_blueprint(admin_blueprint)
     app.register_blueprint(api_blueprint)
@@ -59,6 +61,8 @@ def create_app(config_overrides=None, diagnostics=None):
         if filename.startswith("uploads/"):
             return serve_referenced_media(get_database(), filename.removeprefix("uploads/"))
 
+        if not filename.startswith(("css/", "img/", "js/")) or ".." in filename.split("/") or "\\" in filename:
+            abort(404)
         return send_from_directory(app.config["RESOURCE_STATIC_DIR"], filename)
 
     @app.context_processor
@@ -71,6 +75,7 @@ def create_app(config_overrides=None, diagnostics=None):
 
         appearance = public_appearance(get_database())
         return {"t": t, "active_language": language, "settings": settings,
+                "public_display": access_mode(get_database()) not in ("legacy", "targeted"),
                 "product_name": PRODUCT_NAME, "brand_icon": BRAND_ICON, "windows_icon": WINDOWS_ICON,
                 "appearance": appearance, "appearance_css": css_variables(appearance["palette"])}
 
@@ -84,16 +89,7 @@ def create_app(config_overrides=None, diagnostics=None):
 
     @app.get("/tv")
     def tv():
-        database = get_database()
-        row = database.execute(
-            """
-            SELECT 1 FROM events LEFT JOIN post_presentation ON post_presentation.event_id = events.id
-            WHERE status = ? AND (COALESCE(screens, 3) & 2) != 0
-            LIMIT 1
-            """,
-            ("active",),
-        ).fetchone()
-        return render_template("tv.html", settings=system_settings(), has_active_events=row is not None)
+        return render_template("tv.html", settings=system_settings(), has_active_events=public_tv_has_posts(get_database()))
 
     @app.get("/preview")
     def preview():

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{ active_language }}"{% if web_version %} data-web-version="{{ web_version }}"{% endif %}{% if portable_display %} data-portable-display{% endif %} data-theme-background="{{ appearance.palette.background_mode }}"
+<html lang="{{ active_language }}"{% if web_version %} data-web-version="{{ web_version }}"{% endif %}{% if portable_display %} data-portable-display{% endif %}{% if public_display %} data-public-display{% endif %} data-theme-background="{{ appearance.palette.background_mode }}"
     data-theme-font="{{ appearance.palette.font }}" data-theme-tone="{{ 'dark' if appearance.dark else 'light' }}"
     {% if appearance.standard_decor %}data-theme-standard-decor{% endif %} style="{{ appearance_css }}">
 <head>
