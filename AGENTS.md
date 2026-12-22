@@ -8,9 +8,15 @@ Check existing edits for overlap. Coordinate overlapping writes with the current
 
 Use the [scenario map](docs/README.md) to trace requests through storage, templates, browser scripts, and tests. Preserve compatible routes, data, translations, and local changes.
 
+## Active SCREEN AXIS development
+
+For a development assignment, start at [Resume here](docs/PROGRESS.md#resume-here), then read the current [acceptance stage](PLANS.md) and [autonomous workflow](docs/CODEX_WORKFLOW.md#autonomous-development). The six stages define outcomes. Checks 00–22 do not require individual prompts. On a full-plan run, proceed across verified results and complete independent work even when another check is blocked. Respect a narrower user request.
+
+Resolve routine choices and test setup independently. The [approved lab](docs/LAB.md#development-devices) includes PC4, the designated USB phone and isolated client testing on the development computer. Apply the [retry limits](docs/CODEX_WORKFLOW.md#stop-repeating-failed-work) across sessions. Escalate only critical decisions. Do not infer completion from an old report.
+
 ## Project goal
 
-Maintain SCREEN AXIS on `kiosk-light-v1`. It serves the admin, editor and display routes from a local Windows-hosted server. Preserve the [original MVP compatibility baseline](docs/MVP_SCOPE.md). Apply the specification and stage records only when task scope requires them. Use the [operator guide](docs/PILOT_OPERATOR.md) and [release evidence](docs/TESTING.md#release-evidence) for the published build.
+Maintain SCREEN AXIS on `kiosk-light-v1`. It serves the admin, editor and display routes from a local Windows-hosted server. Keep the working baseline during development. The [original MVP](docs/MVP_SCOPE.md) records earlier scope. Planned changes to access and compatibility must pass the transition checks in [the active plan](PLANS.md). Use the [operator guide](docs/PILOT_OPERATOR.md) and [release evidence](docs/TESTING.md#release-evidence) for the published build.
 
 ## Technology stack
 
@@ -66,14 +72,14 @@ Each feature README.md must include:
 - How the feature is shown in TV mode
 - How the feature is managed in admin panel
 
-Update docs/CHANGELOG.md after every completed task.
+Record completed changes in [the changelog](docs/CHANGELOG.md). During a full-plan run, group related internal actions under their outcome. Keep intermediate evidence in [progress](docs/PROGRESS.md).
 
 ## Task workflow
 
 1. Confirm the expected result and check the assigned working copy and existing edits.
-2. Follow the [scenario map](docs/README.md#task-map) to the feature reference, code and tests. Read the [specification](docs/TZ.md) or [stage history](docs/TZ_PROGRESS.md) only for the affected requirement or earlier evidence.
+2. Follow the [scenario map](docs/README.md#task-map) to the feature reference, code and tests. Read [earlier requirements](docs/TZ.md) or [stage history](docs/TZ_PROGRESS.md) only for specific historical evidence.
 3. Make the smallest useful change within the selected scope. Preserve data, routes and existing evidence. Update the primary document for a changed behavior and link to it from other pages.
-4. Use the [Codex workflow](docs/CODEX_WORKFLOW.md) and [verification guide](docs/TESTING.md). Record the code or artifact identity, environment, measured results and limits. Update the changelog per completed task and the historical ledger when a specification stage is completed.
+4. Use the [Codex workflow](docs/CODEX_WORKFLOW.md) and [verification guide](docs/TESTING.md). Record the code or artifact identity, environment, measured results and limits. For active development, [record the result and continuation](docs/CODEX_WORKFLOW.md#record-progress) before a handoff. Preserve the earlier ledger.
 
 ## Communication language
 
@@ -87,7 +93,7 @@ The owner grants standing permission for ordinary commits and pushes for assigne
 
 ## Testing and reporting
 
-Use the relevant [source, browser and release checks](docs/TESTING.md). Test with isolated data and keep working credentials and profiles private. Use Chrome on Windows for practical browser verification. Run the existing managed checks first and use Windows-MCP when a visible check remains. Record physical-device checks separately.
+Use the relevant [source, browser and release checks](docs/TESTING.md). Test mobile behavior on the [assigned USB device](docs/LAB.md#samsung-by-usb-with-adb). Test with isolated data and keep working credentials and profiles private. Use Chrome on Windows for practical browser verification. Run the existing managed checks first and use Windows-MCP when a visible check remains. Record physical-device checks separately.
 
 Report changed files, checks and results, route status codes where applicable, verification limits, Git status, and the checkpoint and remote SHA. Include the relevant local URLs for visual changes.
 

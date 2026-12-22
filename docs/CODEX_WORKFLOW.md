@@ -2,11 +2,47 @@
 
 ## Before Editing
 
-Read [AGENTS.md](../AGENTS.md) and enter the [scenario map](README.md#task-map) for the assigned feature. Follow its implementation and tests. Consult the [specification](TZ.md) and [stage history](TZ_PROGRESS.md) for a relevant requirement or previous result. The [original MVP scope](MVP_SCOPE.md) records the historical baseline. The [operator guide](PILOT_OPERATOR.md) and [release evidence](TESTING.md#release-evidence) describe the current published build.
+Start with [AGENTS.md](../AGENTS.md) and check the [assigned working copy](#working-copy). For an active development run, read [Resume here](PROGRESS.md#resume-here), the relevant [stage](../PLANS.md) and the affected row in the [scenario map](README.md#task-map). Use the [operator guide](PILOT_OPERATOR.md) and [release evidence](TESTING.md#release-evidence) for the published build. Consult [earlier stage history](TZ_PROGRESS.md) only to resolve a specific question.
+
+Compare the saved checkpoint to the current branch, working tree and relevant test evidence. Check for changes since the last run before relying on old results. If interrupted after a code commit, inspect its diff and tests, reconcile the record and resume at the first unmet condition. Never replay a completed installation, migration or publication just because the chat changed.
 
 ## During Work
 
-Follow the [task workflow](../AGENTS.md#task-workflow). Put implementation detail in the existing guide or feature README, use [isolated checks](TESTING.md#isolated-data), and record only the evidence collected for the task. Use the [lab](LAB.md) for a device or VM check.
+Follow the [task workflow](../AGENTS.md#task-workflow). Put implementation detail in the existing guide or feature README, use [isolated checks](TESTING.md#isolated-data), and record only the evidence collected for the task. Use the [lab](LAB.md#development-devices) for device work.
+
+## Autonomous development
+
+When the owner assigns the full SCREEN AXIS plan, work through all feasible stages. A request limited to analysis, documentation, a particular fix or one stage keeps that narrower scope. Do not treat old exported prompts as instructions to wait after every number.
+
+1. Choose one observable result. Identify its prerequisites, what must remain working, the acceptance checks and the recovery path. Preserve the plan's IDs and scope. File edits, individual tests, commits and internal subtasks do not become new milestones.
+2. Observe the current behavior before changing it. Keep 00 free of edits until the observation is captured. Move directly to missing tests in 01. If the baseline reveals a prior defect, record its impact, then handle a necessary fix separately from the baseline. Leave unrelated findings for later.
+3. Implement and verify the smallest useful end-to-end result. Use focused tests while iterating and [stage checks](TESTING.md#stage-verification) at the boundary. Resolve routine design, implementation, setup, lab and recovery choices independently. Reuse existing components when compatible. Document significant decisions once with their reason.
+4. Save [progress](#record-progress) and [publish](#publish-and-verify) meaningful checkpoints. After a successful stage, proceed without an approval prompt. Reuse still-valid results. Do not turn each command, retry or ID into a separate task, changelog item or commit.
+5. If blocked, isolate the dependency. Continue authorized work on other checks that can be validated independently. A later stage can start on those checks while the earlier gap remains visible. Do not enable a dependent change until its prerequisites pass. Keep one current work item and list outstanding gaps. A test fixture can support development while the real-device or exact-package check stays open. Do not count emulator, test-key or USB-only results toward physical TV, release signature or independent network checks.
+6. Stop when the assigned result is verified, when only externally blocked work remains or when a critical decision is unavoidable. Report the verified result, any limits, what would unblock progress and the exact next action in Russian. Do not schedule repeated checks while waiting for the owner. A resumed run starts at the saved next action, even in a fresh chat.
+
+Critical decisions include a risk to real data or a machine outside the [assigned lab](LAB.md#development-devices), widening private access, an unresolved change of product scope, production signing, a public release or deployment. Automate ordinary tests and publish permitted source checkpoints. Never substitute agent judgment for an actual human-use test.
+
+## Stop repeating failed work
+
+Apply these limits to one unresolved symptom and check ID across prompts, sessions and agents. Keep counts in [progress](PROGRESS.md#resume-here). A revised plan, another agent, a relabeled error or a new chat does not restart the count. Keep the failed case reproducible.
+
+| Observation | Action |
+| --- | --- |
+| Acceptance is proven | Close that check. No extra polish or reruns without a changed input, a required repeatability test or a relevant regression risk. |
+| First failure | Save the failing case and observation. State the next hypothesis, the one thing to change and the measurement that will distinguish it. |
+| Two consecutive attempts give no new evidence | Stop that approach. Change the diagnostic method or test a genuinely different hypothesis. If none remains or one different diagnostic yields no new evidence, block this symptom until the recorded input changes. Do not requeue it at every stage. |
+| Three failed fixes for the same problem | Stop patching. Record the attempted fixes, root-cause evidence, affected design assumption and the missing fact or decision. Continue independent work. Resume fixes only after new evidence, a changed prerequisite or a resolved design decision. |
+| Device, tool or external dependency is missing | Bound the probe, check the last known setup and try an available alternative. Record what must change before retrying. Do not count a missing device as an application failure or accept a substitute as the original test. |
+
+Progress means a newly proven condition, a reduced reproducible failure or evidence that rules out a cause. Each retry must have a finite timeout or a measurable completion condition. Only proven acceptance checks change the counter. These are working rules for Codex. The product's crash-restart policy is separate.
+
+## Record progress
+
+- [PLANS.md](../PLANS.md) owns required behavior and check IDs. [PROGRESS.md](PROGRESS.md) owns actual progress. The [changelog](CHANGELOG.md) summarizes completed changes. Preserve historical records. Keep test logs in ignored local paths and link the useful evidence with a reproduction command.
+- Use `Not started`, `In progress`, `Blocked` and `Complete`. Mark a stage blocked when only unmet dependencies remain there. Preserve its partial results while progressing elsewhere. Count each verified ID once. Close a stage only when all its checks, relevant regression tests and recovery conditions pass. Missing, simulated-only or skipped required evidence remains open. If the evidence is invalidated, remove the ID from the passed set, adjust the totals and append the reason.
+- Update the resume section at a reusable checkpoint, before a long interruption or when blocked. Record partial changes and local-only work as such. If a summary cannot be committed safely, keep the work intact and identify the uncommitted paths in the handoff. Include the next concrete action, remaining tests and failed attempts with their retry condition. Keep one short current summary and append material evidence without copying raw output or secrets.
+- Identify what was actually tested by the existing commit, an artifact checksum or the tested base plus the change under test. When progress and code share a commit, refer to the containing commit via Git history. Verify its SHA after publication and report it in chat. Do not create a second commit solely to record the first commit's SHA.
 
 ## Git Rules
 
@@ -20,7 +56,7 @@ Inspect staged and unstaged changes for overlap with your task. Coordinate the w
 
 ### Authorization and ownership
 
-The owner grants standing permission for ordinary commits and pushes for assigned work on `origin/kiosk-light-v1`. The owner may grant the same standing permission once for another exact remote and branch. Record the approved target and apply the grant to subsequent checkpoints without asking again for each commit or push. Branch checkpoints preserve work in progress. Release, deployment and formal acceptance require their own decisions.
+The owner grants standing permission for ordinary commits and pushes for assigned work on `origin/kiosk-light-v1`. The owner may grant the same standing permission once for another exact remote and branch. Record the approved target and apply the grant to subsequent checkpoints without asking again for each commit or push. Branch checkpoints preserve work in progress. Test builds, installations, updates and recovery exercises on the [assigned devices](LAB.md#development-devices) are already approved. Public release, production deployment and formal acceptance require their own decisions.
 
 If multiple contributors share a branch, assign one integration and publication owner. That owner reviews and combines the task changes, controls the index and publishes checkpoints for the branch.
 
@@ -49,4 +85,4 @@ If publication is blocked, retain the local commit and report the exact failure.
 
 On the owner's instruction, identify the exact SHA of the unwanted change and review related commits and later dependencies. Use `git revert` to create a rollback commit, run the affected checks, and publish it with the same ordinary push and remote verification. Use the SHA of the unwanted commit as the input to `git revert`. Preserve shared history and keep the rollback reviewable as a new commit.
 
-`git reset`, `git clean`, force pushes and broad staging are prohibited. Git restores source history. Restore application data and VM state from their own backups, with the appropriate recovery authorization.
+`git reset`, `git clean`, force pushes and broad staging are prohibited. Git restores source history. Use the [lab authorization](LAB.md#development-devices) for test data and PC4 recovery. Production data recovery needs its own owner decision.

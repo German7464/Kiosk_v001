@@ -1,4 +1,7 @@
 # ТЕХНИЧЕСКОЕ ЗАДАНИЕ
+
+> Historical specification for the earlier `v2` branch. For current SCREEN AXIS work on `kiosk-light-v1`, follow the [active plan](../PLANS.md) and [progress](PROGRESS.md). The text below preserves the original context.
+
 ## Kiosk v2.0 — модульная система управления информационными киосками и экранами
 
 **Версия ТЗ:** 1.0  

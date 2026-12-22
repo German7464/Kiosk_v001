@@ -13,6 +13,51 @@ The published managed Windows x64 release is **SCREEN AXIS 1.0.0-light.14**, run
 
 Older evidence is version-specific. The .9 Windows receipt `build/u9/VERIFICATION.md` and matrix `build/u9/MATRIX.md` cover the signed .7 → .9 upgrade and the .9 → test .10 maintenance scenario. The .10 fixture used a laboratory key. See the [verification history](TZ_PROGRESS.md) for environments and results.
 
+## Development baseline
+
+Use this once for check 00 on the Windows development computer. Start a private PowerShell session in the [assigned checkout](../AGENTS.md#assigned-working-copy). Verify the Git root, common metadata directory, upstream, starting revision and both sets of edits. Read the actual remote tip. A missing remote result stays unverified. Run in the [project environment](../README.md#environment) with [disposable data](#isolated-data).
+
+```powershell
+git rev-parse --show-toplevel
+git rev-parse --path-format=absolute --git-common-dir
+git status --short --branch
+git rev-parse HEAD
+git diff --stat
+git diff --cached --stat
+git ls-remote --exit-code origin refs/heads/kiosk-light-v1
+```
+
+Check each result before proceeding. Resolve a wrong root or branch before testing. Preserve all unrelated changes. Record the observed exit code of each test separately. Run the existing [Python and four Node suites](#running-checks) first. During 00 omit `compileall` to avoid writing bytecode. Use the existing `-B` flag and set `$env:PYTHONDONTWRITEBYTECODE = '1'` in this session. For browser tests use the following isolated runs.
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+$runRoot = Join-Path $env:TEMP 'ScreenAxisChecks'
+foreach ($case in 'smoke', 'admin', 'story', 'tv') {
+    & $python -B -m tools.browser_checks --scenario $case --runs-dir $runRoot
+    $result = $LASTEXITCODE
+    Write-Output "$case exit code $result"
+}
+```
+
+Inspect each new `run.json`. A clean pass requires exit zero, `outcome` equal to `passed`, `forced` equal to `false` and empty `remaining_pids` and `remaining_ports`. See [managed checks](#managed-windows-browser-checks) for ownership and cleanup. Do not count the smoke run as an editor, audio or hardware test.
+
+Compare the starting status, revision and tracked edits again before recording 00. Run `git diff --check` and `git diff --cached --check`. Report missing tools and prior defects separately. Resolve routine test setup independently in an isolated environment, then rerun the affected check. Avoid touching a working installation or generating new application code to make the baseline pass.
+
+## Stage verification
+
+Use targeted checks after a local change. At a stage boundary run the [full source checks](#running-checks), changed user journeys and applicable [device tests](LAB.md#test-sequence). A passing suite at a different commit cannot establish the new result. Reuse valid evidence for an unchanged candidate instead of repeating it for a documentation-only checkpoint.
+
+| Stage | Additional evidence |
+| --- | --- |
+| [A](../PLANS.md#a-protect-existing-behavior) | Compare [route expectations](../tests/test_mvp_smoke.py) and [installer probes](../kiosk/updates/health.py) on the original version. Include an open draft and a published story. Separate expectations from measured responses. |
+| [B](../PLANS.md#b-change-the-interface-during-playback) | Record page and content versions, before and after visuals, an uninterrupted story, failed switch and draft survival. Run `feed-repeat`, `tv-cycles` and the affected appearance and editor cases. |
+| [C](../PLANS.md#c-keep-two-windows-screens-playing-offline) | Check the [launcher](LAUNCHER.md#isolated-verification), [offline update](#offline-update-checks) and two real Windows processes on separate machines. Prove a cold start on both without even a local server. |
+| [D](../PLANS.md#d-publish-from-an-approved-computer-or-phone) | Verify phone touch, keyboard, authentication and publish retry with the Android package. Record physical TV, remote and startup checks by model. Keep browser and native app evidence separate. |
+| [E](../PLANS.md#e-deliver-to-selected-screens-and-protect-management) | Use private and public fixtures on the same server. Verify browser denials, personal permissions, reconnect receipts and recovery. Keep the prior login expectations for the bridge build and test restricted mode separately. |
+| [F](../PLANS.md#f-update-a-site-and-recover-from-failure) | Rehearse the signed chain, interruption and recovery with a post written after the switch. Measure all assigned targets and actual transferred bytes. Separate supported devices, untested combinations and user observations. |
+
+Save local evidence under an ignored run directory. Record the tested identity, scope, command, concise result and remaining conditions in [progress](PROGRESS.md). If a check fails, follow the [retry policy](CODEX_WORKFLOW.md#stop-repeating-failed-work). Never translate unavailable hardware into a pass.
+
 ## Running checks
 
 For admin layout, password controls, logo cropping and kiosk home fit, run the managed Chrome case twice.
@@ -110,6 +155,8 @@ Use synthetic JPG or PNG photos. Wide, tall and square patterns help check image
 
 ## Browser walkthrough
 
+These walkthroughs describe the existing browser release. During the transition, run them against the applicable compatibility build. Verify the approved clients and public-only browser behavior against the [new access checks](../PLANS.md#e-deliver-to-selected-screens-and-protect-management) before switching. Keep the two sets of evidence separate.
+
 For a run on PC4, PC5 or the Samsung phone, use the [browser test lab guide](LAB.md) to identify the target and confirm network or USB access.
 
 Run `python -m tools.browser_checks --scenario admin` and repeat with `--mobile` for the Account and System settings forms. Check that Cancel clears entries and returns focus, that changing either credential keeps the other one, and that validation reopens the appropriate form at the affected field. For System settings, save twice, crop and cancel a logo, then submit an invalid selection. Verify focus reaches the inline result, the saved logo remains published after an error, and the settings confirmation appears once beside Save.
@@ -131,7 +178,7 @@ For unchanged-photo recovery, interrupt the active image request in an isolated 
 3. Reload and verify the draft fields and files. Try an invalid or interrupted upload and verify retry and the old published data. Compare the two previews with the actual kiosk and TV after publishing. Preview pages and media require sign-in and do not increment the public version or report a display ID.
 4. Change an existing post between kiosk, TV and both. Confirm the active displays keep other current posts and advance to a remaining post if the current one loses its target. Check an empty display when no matching posts remain.
 5. Test a one-shot and looping segment. In the kiosk, swipe and use hold and Space while audio is playing. On TV, use a caption that runs longer than the story. Test a blocked-autoplay profile independently of the permitted playback. Repeat a legacy full-track story after opening a previous database.
-6. On Samsung, open the editor with the [USB lab procedure](LAB.md#samsung-by-usb-with-adb). Check portrait, landscape and the actual soft keyboard. Record physical Xiaomi playback and audibility separately from Chrome.
+6. On the assigned phone, open the editor with the [USB lab procedure](LAB.md#samsung-by-usb-with-adb). Check portrait, landscape and the actual soft keyboard. Record physical Xiaomi playback and audibility separately from Chrome.
 
 ### Feed playback and input
 
@@ -146,7 +193,7 @@ For unchanged-photo recovery, interrupt the active image request in an isolated 
 1. Publish a wide photo with a short caption, a portrait photo without a caption, and a three-photo story with MP3 and a 100-word caption in several paragraphs. Also try a long URL and a story with a missing middle image. Keep the test data isolated.
 2. Open `/tv`. At Full HD, 4K, laptop, tablet and phone sizes, confirm that the photo fits, the fill stays within the photo area, and the caption, version and fullscreen button stay visible. A caption-free photo uses the full grid.
 3. Use a timer and capture the beginning, a point during scrolling, and the final held lines of the 100-word post. Check the same image, caption and header bounds at each phase. Expect about 51 seconds. The final photo holds after the story ends. Repeat with a short caption and confirm the last photo gets its full interval.
-4. While the text is moving, resize or enter fullscreen. On a USB-connected Samsung, use the [ADB lab procedure](LAB.md#samsung-by-usb-with-adb) and check both orientations. Confirm the same post and slide stay active, and that reading continues near the same place. Publish a change to another post and verify that the current caption and audio continue.
+4. While the text is moving, resize or enter fullscreen. On the assigned USB phone, use the [ADB lab procedure](LAB.md#samsung-by-usb-with-adb) and check both orientations. Confirm the same post and slide stay active, and that reading continues near the same place. Publish a change to another post and verify that the current caption and audio continue.
 5. In a clean Chrome profile, confirm that rejected autoplay leaves a silent TV story which advances. With playback allowed, check audio progress and the absence of sound controls. On the Xiaomi, separately check audibility, remote volume, scroll smoothness, and text legibility from the usual viewing distance. On `/kiosk/feed`, verify the speaker is still available.
 
 ## Diagnostics and recovery

@@ -2,7 +2,7 @@
 
 This is the original V2 planning record. For current SCREEN AXIS work on `kiosk-light-v1`, use the [scenario map](README.md) and [assigned checkout rules](CODEX_WORKFLOW.md#working-copy).
 
-The current specification is [TZ](TZ.md), with implementation evidence in [TZ Progress](TZ_PROGRESS.md). [Version 2 Requirements](V2_REQUIREMENTS.md) retains earlier English decisions. Unresolved decisions remain open; the priorities below remain the initial stabilization work, not the complete network-system scope.
+This earlier plan used [TZ](TZ.md) and [TZ Progress](TZ_PROGRESS.md). Current objectives and results live in the [SCREEN AXIS plan](../PLANS.md) and [progress](PROGRESS.md). [Version 2 Requirements](V2_REQUIREMENTS.md) retains earlier English decisions. Unresolved decisions remain open; the priorities below remain the initial stabilization work, not the complete network-system scope.
 
 ## Baseline
 

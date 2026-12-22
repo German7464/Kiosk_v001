@@ -8,6 +8,8 @@ Open the [SCREEN AXIS 1.0.0-light.14 release](https://github.com/German7464/Kios
 
 ## Develop on Windows
 
+For client development, open the [current progress and next action](docs/PROGRESS.md), [six-stage plan](PLANS.md) and [test devices](docs/LAB.md#development-devices). The plan describes targets beyond the browser-based .14 release.
+
 Use the [project instructions](AGENTS.md) and [scenario map](docs/README.md) to find implementation and verification for your task. See the [architecture](docs/ARCHITECTURE.md) for the application layout.
 
 ### Environment

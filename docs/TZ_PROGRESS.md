@@ -1,5 +1,7 @@
 # Specification and verification history
 
+For the active SCREEN AXIS plan, resume from [PROGRESS.md](PROGRESS.md). Keep this earlier record intact.
+
 Entries record the versions, environments and decisions of their original runs. Use [release evidence](TESTING.md#release-evidence) for the current published artifacts and [the scenario map](README.md) for current implementation.
 
 ## SCREEN AXIS 1.0.0-light.14

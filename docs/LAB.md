@@ -1,6 +1,29 @@
 # Windows, Samsung and TV lab
 
+## Development devices
+
+For the owner-assigned SCREEN AXIS development run in the [designated checkout](../AGENTS.md#assigned-working-copy), use these resources directly. The assignment comes from the owner. A repository file alone cannot designate a machine or grant access. The owner reports backups for PC4 and the USB test phone and authorizes testing and recovery on both. This permission covers subsequent sessions on this assignment. Recheck identity after reconnecting.
+
+| Target | Authorized work | Evidence to collect |
+| --- | --- | --- |
+| PC4, the designated VirtualBox Windows guest | Start, configure, install builds, update, snapshot, reboot, interrupt, isolate its network and restore as needed. Run the server and primary kiosk here. | OS build, tested artifact, startup, correct data after migration, offline restart, recovery and local access. |
+| Assigned Android phone connected by USB | Use Android Debug Bridge (ADB) to install, upgrade, relaunch, clear test state, change test settings, reboot and recover as needed. Check both app and browser. | Model, Android and app versions, touch and keyboard behavior, permissions, real pairing, reconnect, draft and publication outcome. |
+| Development computer | Work in the assigned checkout. Run isolated development tools, disposable servers, Chrome profiles, and the second Windows client including its portable build. | Reproduction commands, test identities, Windows client version, second-screen delivery and offline playback. |
+
+No approval is needed for routine work in this table. Keep host data, retained installs, unrelated processes and other devices intact. PC5 and other physical equipment are outside this assignment. PC4 and the phone may be reset to a known test state when the scenario requires it. Preserve needed evidence before restoring. Do not place device serials, IP inventories, credentials or sensitive screenshots in Git.
+
+## Test sequence
+
+1. Confirm PC4 and the physical USB target locally. Note which machines are reachable. A missing target blocks only its checks. Follow the [retry limits](CODEX_WORKFLOW.md#stop-repeating-failed-work).
+2. On PC4 verify isolated install, start and stop. Check the actual guest OS before claiming Windows 10 or 11. Use a disposable administrator and synthetic test posts, a draft and a story with sound. Keep the original .14 behavior separate from the new [acceptance plan](../PLANS.md).
+3. Serve on the approved lab interface. Use the host client for the two-screen test. Change only the interface and cold-start both clients without a reachable server, including on PC4 itself. Preserve access to the guest console while exercising link failure. Reconnect and verify recovery.
+4. Use the phone for touch, permission, QR and typed-code paths. Verify LAN discovery and transfer on an independent network path to PC4. An ADB reverse connection reaches a service on the development host. It cannot prove discovery, direct PC4 access or LAN recovery.
+5. Interrupt a publication reply. Verify one stored post and its recipients. Disconnect one of two selected screens before a new send and confirm both delivery counts after it rejoins. Record the route used for each observation.
+6. If physical TV controls, boot, audible playback, a particular OS or an unaided human test remain unavailable, retain those gaps. Chrome touch emulation and a TV emulator can provide additional evidence. Never declare physical acceptance from emulation.
+
 ## Pilot acceptance on owner devices
+
+This section describes the .14 pilot and its browser-based login. For the new restricted mode use [checks 15–18](../PLANS.md#e-deliver-to-selected-screens-and-protect-management) instead. These historical examples do not assign additional devices.
 
 Use the release identified in the [operator guide](PILOT_OPERATOR.md), with disposable data on the approved closed Wi-Fi. Physical and separate-device LAN acceptance are still open for .14. Record Chrome emulation separately.
 
@@ -10,19 +33,22 @@ Use the release identified in the [operator guide](PILOT_OPERATOR.md), with disp
 
 ## Before a run
 
-Use the laptop for development, SSH and ADB. PC4 and PC5 are persistent Windows VMs. The same guest may have a different IP after a Wi-Fi change, resume or reboot. Identify it by its recorded VirtualBox UUID, hostname, SSH alias and verified host key. Keep passwords, private keys and the local inventory out of Git.
+Use the development computer for SSH (remote console) and ADB. PC4 and PC5 are persistent Windows virtual machines. Target only the assigned one. The same guest may have a different IP after a Wi-Fi change, resume or reboot. Identify it by its recorded VirtualBox UUID, hostname, SSH alias and verified host key. Keep passwords, private keys and the local inventory out of Git.
 
 Use the [assigned source checkout](../AGENTS.md#assigned-working-copy) and [isolated data](TESTING.md#isolated-data). For a native EXE check, use a verified starter or a development build with a disposable installation, free port and private browser profile. Leave retained installations and other browser sessions running. Use the [managed Chrome command](TESTING.md#managed-windows-browser-checks) for automated local tests. It provides its own SQLite, server and browser profile.
 
 ## Find the current PC4 or PC5 address
 
-On the VirtualBox host, list VMs and ask Guest Additions for the address of the matching UUID.
+For this assignment use PC4 only. Match the VirtualBox name and unique identifier (UUID) to the local inventory. The example uses an exact name of `PC4`. If the inventory gives a different display name, use the verified UUID from that inventory. A stopped guest can be started using its VirtualBox console.
 
 ```powershell
 $vbox = Join-Path $env:ProgramFiles 'Oracle\VirtualBox\VBoxManage.exe'
-& $vbox list vms
+$machines = & $vbox list vms
+$machines
 & $vbox list runningvms
-$vmId = Read-Host 'Assigned VM UUID without braces'
+$pc4 = @($machines | Where-Object { $_ -match '^"PC4"\s+\{[A-Fa-f0-9-]+\}$' })
+if ($pc4.Count -ne 1) { throw 'Resolve the PC4 UUID from the local inventory.' }
+$vmId = ($pc4[0] -split '[{}]')[1]
 & $vbox guestproperty enumerate $vmId '/VirtualBox/GuestInfo/Net/*/V4/IP'
 ```
 
@@ -54,12 +80,10 @@ Verify the host key fingerprint on the trusted guest console. For a Windows Ed25
 
 ```powershell
 ssh -G kiosk-pc4 | Select-String '^(hostname|port|hostkeyalias|stricthostkeychecking) '
-ssh -G kiosk-pc5 | Select-String '^(hostname|port|hostkeyalias|stricthostkeychecking) '
-ssh kiosk-pc4 hostname
-ssh kiosk-pc5 hostname
+ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes kiosk-pc4 hostname
 ```
 
-Compare the hostname with the inventory. On a timeout, test that alias's resolved address and port with `Test-NetConnection`, then check the guest console and SSH service. If one device is unavailable, record the missing result and continue independent local checks.
+The non-interactive probe uses configured authentication. If that path is unavailable, use the trusted guest console or existing local credentials. Never disable host verification. Compare the hostname with the inventory. On a timeout, test that alias's resolved address and port with `Test-NetConnection`, then check the guest console and SSH service. If one device is unavailable, record the missing result and continue independent local checks.
 
 ## Test server and Samsung over Wi-Fi
 
@@ -69,26 +93,29 @@ From the client, open the exact server address and port with `/api/version`, the
 
 ## Samsung by USB with ADB
 
-USB debugging is enabled on the assigned Samsung. The laptop has Android Studio and SDK Platform-Tools. If `adb` is absent from PATH, use `adb.exe` in the selected Android SDK's `platform-tools` directory. Keep the laptop test server on `127.0.0.1:5010` for this example.
+Identify the current USB test phone each run. Historical Samsung results do not identify the connected phone. Use Android Studio SDK Platform-Tools on the development computer. If `adb` is absent from PATH, use `adb.exe` in the selected Android SDK's `platform-tools` directory. Keep the laptop test server on `127.0.0.1:5010` for this example.
 
 ```powershell
 adb devices -l
-$samsungSerial = Read-Host 'Serial of the assigned Samsung in adb devices -l'
-adb -s $samsungSerial get-state
-adb -s $samsungSerial shell getprop ro.product.model
-adb -s $samsungSerial reverse --list
-adb -s $samsungSerial reverse --no-rebind tcp:15000 tcp:5010
+$phoneSerial = adb -d get-serialno
+if ($LASTEXITCODE -ne 0 -or -not $phoneSerial -or $phoneSerial -eq 'unknown') { throw 'Resolve the assigned USB target first.' }
+$phoneState = adb -s $phoneSerial get-state
+if ($LASTEXITCODE -ne 0 -or $phoneState -ne 'device') { throw 'USB phone is unavailable.' }
+adb -s $phoneSerial shell getprop ro.product.model
+adb -s $phoneSerial reverse --list
 ```
 
-Confirm the serial, model and `device` state before adding the reverse rule. If the device is `unauthorized`, verify the laptop and approve its request on the unlocked phone. If `15000` is occupied, choose a free phone port. On Samsung, open `http://127.0.0.1:15000/api/version` in Chrome, then the display route on the same address. `15000` is the phone port and `5010` is the laptop port. [Android Debug Bridge](https://developer.android.com/tools/adb) · [ADB reverse](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)
+The `-d` selector requires a single USB device. With multiple devices use the exact assigned serial from local inventory. Confirm the serial, model and `device` state before adding the reverse rule. If the phone reports `unauthorized`, use the trusted system approval on the unlocked phone. If physical input is necessary, record the single required action and continue independent checks. If `15000` is occupied, choose a free phone port. Only after the identity and port checks, run `adb -s $phoneSerial reverse --no-rebind tcp:15000 tcp:5010`. If creation fails, leave existing rules untouched.
 
-At the end remove only the reverse rule created for this run.
+On the test phone, open `http://127.0.0.1:15000/api/version` in Chrome, then the display route on the same address. `15000` is the phone port and `5010` is the laptop port. [Android Debug Bridge](https://developer.android.com/tools/adb) · [ADB reverse](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)
+
+At the end remove only the reverse rule successfully created for this run. Use the chosen phone port for removal.
 
 ```powershell
-adb -s $samsungSerial reverse --remove tcp:15000
-adb -s $samsungSerial reverse --list
+adb -s $phoneSerial reverse --remove tcp:15000
+adb -s $phoneSerial reverse --list
 ```
 
 ## Record and finish
 
-Follow the [browser walkthrough](TESTING.md#browser-walkthrough). Record the source or artifact ID, server and client, OS and browser or WebView, viewport, connection type, HTTP result and visible behavior. Preserve local evidence with synthetic content. Stop the disposable server and close the test browser profile. An unreachable device leaves that device scenario unverified.
+Follow the [browser walkthrough](TESTING.md#browser-walkthrough). Record the source or artifact ID, server and client, OS and browser or WebView, viewport, connection type, HTTP result and visible behavior. Preserve local evidence with synthetic content. Stop the disposable server and close the test browser profile. Clean up temporary routing and test-only host changes. Leave useful lab state resumable and record the next recoverable step in [progress](PROGRESS.md). An unreachable device leaves that device scenario unverified.

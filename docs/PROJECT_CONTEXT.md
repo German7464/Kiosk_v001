@@ -1,5 +1,7 @@
 # Project Context
 
+This page describes the published .14 baseline. For upcoming clients, independent interface updates and delivery checks, see the [active plan](../PLANS.md) and [verified progress](PROGRESS.md).
+
 ## Purpose
 
 SCREEN AXIS is a local Windows-hosted server for publishing photo posts and stories to kiosk, TV and preview browsers. See the [current scenario map](README.md) for implementation and verification.

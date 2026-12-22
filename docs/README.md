@@ -2,6 +2,17 @@
 
 Start with [AGENTS.md](../AGENTS.md) and the [branch workflow](CODEX_WORKFLOW.md). For an installation, open the [operator guide](PILOT_OPERATOR.md). For the published source commit, package compatibility and verification boundaries, see [release evidence](TESTING.md#release-evidence).
 
+## Continue development
+
+| Question | Authoritative page |
+| --- | --- |
+| What did the last run verify and where should work resume? | [Progress and open checks](PROGRESS.md) |
+| What must the next version do? | [SCREEN AXIS plan and acceptance checks](../PLANS.md) |
+| How can Codex continue, stop retries or publish a checkpoint? | [Development workflow](CODEX_WORKFLOW.md#autonomous-development) |
+| How do we verify it on Windows and Android? | [Baseline and regression checks](TESTING.md#development-baseline) and [assigned devices](LAB.md#development-devices) |
+
+Use the map below for existing behavior. Update the affected row when a new entry point actually works.
+
 ## Task map
 
 | Scenario | Entry point | Implementation | Verification |
@@ -29,4 +40,4 @@ Start with [AGENTS.md](../AGENTS.md) and the [branch workflow](CODEX_WORKFLOW.md
 
 [Architecture](ARCHITECTURE.md) · [Web routes](WEB.md#route-map) · [Public API](../kiosk/features/api/README.md) · [Lab](LAB.md) · [Loopback performance](PERFORMANCE.md)
 
-[Changelog](CHANGELOG.md) covers changes by release. [Original MVP scope](MVP_SCOPE.md), [stage history](TZ_PROGRESS.md) and the [V2 plan](V2_PLAN.md) retain earlier requirements, decisions and evidence.
+[Changelog](CHANGELOG.md) covers changes by release. [Original MVP scope](MVP_SCOPE.md), the [earlier specification](TZ.md), [stage history](TZ_PROGRESS.md) and [V2 plan](V2_PLAN.md) are historical references.
