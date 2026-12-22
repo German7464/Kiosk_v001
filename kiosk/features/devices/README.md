@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Set up the local site identity, authorize local management and approve display devices on verified schema 2. This module contains the registration rules only. The schema-1 server keeps its existing access rules. The transport, secure key store, device proof of possession, client setup screens and deployment checks are separate work.
+Set up the local site identity, authorize local management and approve display devices on verified schema 2. The schema-1 server keeps its existing access rules. [Device transport](../../device_transport/README.md) provides the separate HTTPS service, key storage and device authentication.
 
 ## Related files
 
@@ -16,7 +16,7 @@ Set up the local site identity, authorize local management and approve display d
 
 ## Related routes and API endpoints
 
-No routes or HTTP endpoints are registered. Use one `Registration` instance per installation and a separate SQLite connection per request. Set `row_factory = sqlite3.Row`, enable foreign keys and finish any earlier transaction before calling the service. It verifies the schema fingerprint and owns the transaction for each change.
+The public Flask app exposes no pairing endpoints. See the [HTTPS API](../../device_transport/README.md#related-routes-and-api-endpoints). Use one `Registration` instance per installation and a separate SQLite connection per request. Set `row_factory = sqlite3.Row`, enable foreign keys and finish any earlier transaction before calling the service. It verifies the schema fingerprint and owns the transaction for each change.
 
 Supply a stable, private, per-installation pairing key of at least 32 random bytes, kept separately from the database. Losing it invalidates pending codes and cancellation tokens. Never log or retain the supplied owner password, plaintext pairing code or cancellation token. The transport must authenticate the server, verify possession of each submitted device key and supply the trusted request source. Restrict `configure` and `approve_local` to the local setup interface. Key bytes in this module are opaque. Their format, cryptographic verification and safe storage belong to the trusted caller.
 
@@ -38,8 +38,8 @@ The owner reviews the requested platform and public key fingerprint from `pendin
 
 ## Display synchronization
 
-[sync.py](sync.py) projects settings, appearance, the current posts, tags and authorized media into the [cache contract](../../display_cache/README.md). [Tests](../../../tests/test_device_sync.py) call the service in a Flask application context. No HTTP route or identity transport is enabled. Never take a device ID directly from unverified client input.
+[sync.py](sync.py) projects settings, appearance, the current posts, tags and authorized media into the [cache contract](../../display_cache/README.md). [Tests](../../../tests/test_device_sync.py) call the service in a Flask application context. Never take a device ID directly from unverified client input.
 
-Construct `DeviceSync(installation, bundled_pages)` with a signed baseline pages-only package matching the running resources. `heartbeat(device_id, generation)` returns the complete authorized manifest or a short unchanged response. A generation in `settings` is separate from the publication version. The service uses current `devices`, `post_access` and `post_recipients` records to narrow the legacy projection when an access map or a restricted mode is present. It does not enable public targeting or write application receipts.
+Construct `DeviceSync(installation, bundled_pages)` with a signed baseline pages-only package matching the running resources. `heartbeat(device_id, generation)` returns the complete authorized manifest or a short unchanged response. A generation in `settings` is separate from the publication version. The service uses current `devices`, `post_access` and `post_recipients` records to narrow the legacy projection when an access map or a restricted mode is present. An optional validated report goes to [receipts.py](receipts.py). It updates the device status in `settings`. Only a matching applied generation with all bytes complete and no error can write `delivery_receipts` for current recipients. Legacy views never count. The first receipt is retained. The screen list treats a report at least 120 seconds old as offline.
 
-`fetch(device_id, generation, sha256, offset, length)` reads only a granted resource under the current selection. Each call checks revocation, generation, resource identity and bounds. Defaults allow four concurrent operations, an aggregate 8 MiB/s token budget and 1 MiB per range. Honor retry delays on 429. Refresh a stale generation after 409. Stop the player on authenticated revocation. Test both actions through verified HTTPS before integration.
+`fetch(device_id, generation, sha256, offset, length)` reads only a granted resource under the current selection. Each call checks revocation, generation, resource identity and bounds. Defaults allow four concurrent operations, an aggregate 8 MiB/s token budget and 1 MiB per range. Honor retry delays on 429. Refresh a stale generation after 409. Stop the player on authenticated revocation. See [Windows session tests](../../../tests/test_display_session.py) for live HTTPS verification.

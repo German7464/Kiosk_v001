@@ -15,6 +15,7 @@ const tvDiagnostics = tvPreview || document.documentElement?.hasAttribute?.("dat
 
 let tvEvents = [];
 let tvSound;
+let tvRevision;
 let tvPlayback = null;
 let tvResumeId;
 let slideTimer = null;
@@ -218,6 +219,7 @@ function applyTvData(data) {
     const previousIndex = tvEvents.findIndex((event) => event.id === activeId);
     const previousOrder = previousIndex < 0 ? [] : tvEvents.slice(previousIndex + 1).concat(tvEvents.slice(0, previousIndex));
     tvEvents = data.events;
+    tvRevision = data.local_revision;
     tvVersion.textContent = `${labels.versionLabel} ${data.content_version}`;
     tvCard.hidden = !tvEvents.length;
     tvEmptyState.hidden = Boolean(tvEvents.length);
@@ -253,6 +255,7 @@ if (tvPreview) {
     pages: tvPages,
     snapshot: true,
     apply: applyTvData,
+    playback: () => ({ revision: tvRevision, post: tvPlayback?.id ?? null }),
     onFailure: tvDiagnostics.pollFailed,
     onSuccess: tvDiagnostics.pollSucceeded,
     onError() {

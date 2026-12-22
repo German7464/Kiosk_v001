@@ -23,3 +23,11 @@ The player reads the snapshot versions without writing to the server. A local ch
 ## Kiosk, TV and administration
 
 Kiosk uses `/kiosk` and `/kiosk/feed`. TV uses `/tv`. Each mode must deny the other mode. The player has no admin panel, personal login or setup route. [Waitress checks](../../tests/test_offline_player.py) use freshly signed fixtures. The [managed Chrome scenario](../../tools/browser_checks/offline.cjs) uses a separate test controller for switching sets and never serves the original page routes. Run `python -B -m tools.browser_checks --scenario offline --close-timeout 15` on Windows with the local story fixtures.
+
+## Client lifecycle
+
+Create [DisplaySession](session.py) with an approved [DeviceClient](../device_transport/README.md), private cache parent and release keys from the application. Use `start()` to restore first and then connect. On the ready notification use `session.player.entry_url()` for an isolated browser. Stop the session at shutdown. A registered device has separate storage per mode. Never start the player when the protected profile cannot be opened.
+
+One worker staggers startup and calls the device heartbeat every 30 seconds, including between ranges during long downloads. Disconnects back off up to two minutes and respect server retry delays. When the authorized set shrinks, the cache calls the withdrawal handler before fetching missing bytes. Authenticated revocation blocks both mode caches.
+
+The saved page reports its actual data revision, web version, generation and current post to `POST /api/local-applied` after rendering. This local endpoint requires the exact origin and player session. An outdated generation or different page version returns 409. A report expires after 45 seconds. The client includes the verified result in the next device heartbeat. A client can confirm that a set was applied without claiming that anyone saw a post.

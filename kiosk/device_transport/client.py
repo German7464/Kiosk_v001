@@ -1,0 +1,263 @@
+import re
+import socket
+import ssl
+from dataclasses import dataclass, field
+from http.client import HTTPException, HTTPSConnection
+
+from cryptography import x509
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from kiosk.core.i18n import SUPPORTED_LANGUAGES
+from kiosk.display_cache.manifest import MAX_CHUNK, MAX_MANIFEST
+from kiosk.features.devices.registration import RegistrationError, display_name
+from kiosk.updates.storage import HEX, SHA, VERSION, canonical, valid_id
+
+from .identity import Identity
+from .protocol import (
+    SIGNATURE, TLS_NAME, TransportError, binary, check, document, encode, matches, request_bytes, verification,
+)
+
+
+@dataclass(frozen=True)
+class ConnectionRequest:
+    request_id: str
+    name: str
+    server_id: str
+    expires_at: int
+    code: str = field(repr=False)
+    verification: str = field(repr=False)
+
+
+def endpoint(host, port):
+    check(isinstance(host, str) and len(host) <= 253 and all(
+        re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", name) for name in host.split(".")
+    ) and type(port) is int and 1 <= port <= 65535, "invalid_address")
+    return {"host": host, "port": port}
+
+
+def proposed_ca(host, port, timeout):
+    probe = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    probe.check_hostname = False
+    probe.verify_mode = ssl.CERT_NONE
+    probe.minimum_version = ssl.TLSVersion.TLSv1_2
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as raw:
+            with probe.wrap_socket(raw, server_hostname=TLS_NAME) as sock:
+                chain = sock.get_unverified_chain()
+        check(len(chain) == 2 and len(chain[-1]) <= 4096, "server_untrusted")
+        ca = x509.load_der_x509_certificate(chain[-1])
+        ca.verify_directly_issued_by(ca)
+        key = ca.public_key()
+        check(isinstance(key, ec.EllipticCurvePublicKey) and isinstance(key.curve, ec.SECP256R1)
+              and ca.extensions.get_extension_for_class(x509.BasicConstraints).value.ca, "server_untrusted")
+        return chain[-1]
+    except (ValueError, TypeError, InvalidSignature, UnsupportedAlgorithm, x509.ExtensionNotFound, ssl.SSLError):
+        raise TransportError("server_untrusted") from None
+    except OSError:
+        raise TransportError("offline") from None
+
+
+def validate_profile(profile, server_id):
+    check(valid_id(profile.get("device_id"), HEX) and profile.get("server_id") == server_id
+          and valid_id(profile.get("server_version"), VERSION)
+          and profile.get("mode") in ("kiosk", "tv", "management")
+          and isinstance(profile.get("name"), str) and 0 < len(profile["name"]) <= 120
+          and isinstance(profile.get("language"), str) and profile["language"] in SUPPORTED_LANGUAGES
+          and type(profile.get("volume")) is int and 0 <= profile["volume"] <= 100)
+
+
+class DeviceClient:
+    def __init__(self, root, *, create=False, timeout=5):
+        self._identity = Identity(root, "client", create)
+        self.public_key = self._identity.public_key
+        self._nonce = None
+        self._timeout = timeout
+        self._candidate = self._identity.record.get("connection")
+
+    @property
+    def profile(self):
+        profile = self._identity.record.get("profile")
+        return dict(profile) if profile else None
+
+    @property
+    def pending(self):
+        request = self._identity.record.get("pending")
+        if not request:
+            return None
+        return ConnectionRequest(**{name: request[name] for name in ConnectionRequest.__annotations__})
+
+    def require_unpaired(self):
+        check(not self._identity.record.get("revoked"), "revoked_device", 403)
+        check(not self.profile, "already_registered")
+        check(not self.pending, "already_pending")
+
+    def _save(self, **changes):
+        record = {"private": self._identity.record["private"], **changes}
+        self._identity.save(record)
+        self._candidate = record.get("connection")
+
+    def _request(self, action, body=None, headers=None, length=None):
+        peer = self._candidate
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_verify_locations(cadata=binary(peer["ca"]))
+        context.verify_flags |= ssl.VERIFY_X509_STRICT
+        connection = HTTPSConnection(TLS_NAME, peer["port"], timeout=self._timeout, context=context)
+        try:
+            with socket.create_connection((peer["host"], peer["port"]), timeout=self._timeout) as raw:
+                connection.sock = context.wrap_socket(raw, server_hostname=TLS_NAME)
+                connection.request("POST" if body is not None else "GET", "/v1/" + action, body=body,
+                                   headers={"Connection": "close", **(headers or {})})
+                response = connection.getresponse()
+                binary_result = length is not None and response.status == 200
+                limit = length if binary_result else MAX_MANIFEST if action == "heartbeat" else 8192
+                media = "application/octet-stream" if binary_result else "application/json"
+                check(response.headers.get_content_type() == media and response.length is not None
+                      and 0 <= response.length <= limit and not response.getheader("Content-Encoding")
+                      and not response.getheader("Transfer-Encoding"))
+                payload = response.read()
+                if response.status != 200:
+                    error = document(payload).get("error")
+                    check(isinstance(error, str) and re.fullmatch(r"[a-z_]{1,64}", error))
+                    retry = response.getheader("Retry-After", "")
+                    if error == "revoked_device" and response.status == 403 and self.profile:
+                        self._save(revoked=True)
+                    raise TransportError(error, response.status, int(retry) if re.fullmatch(r"[0-9]{1,5}", retry) else None)
+                if action != "identity":
+                    nonce = response.getheader("X-Axis-Nonce")
+                    check(valid_id(nonce, SHA))
+                    self._nonce = nonce
+                if binary_result:
+                    check(len(payload) == length)
+                    return payload
+                result = document(payload)
+                if action == "heartbeat":
+                    version = response.getheader("X-Axis-Version")
+                    check(valid_id(version, VERSION))
+                    if version != self.profile["server_version"]:
+                        self._save(connection=peer, profile={**self.profile, "server_version": version})
+                return result
+        except ssl.SSLCertVerificationError:
+            raise TransportError("server_untrusted") from None
+        except (OSError, HTTPException):
+            raise TransportError("offline") from None
+        finally:
+            connection.close()
+
+    def _identify(self):
+        remote = self._request("identity")
+        check(valid_id(remote.get("nonce"), SHA) and valid_id(remote.get("server_id"), HEX))
+        try:
+            remote["name"] = display_name(remote.get("name"))
+        except RegistrationError:
+            raise TransportError("invalid_response") from None
+        check(remote["server_id"] == self._candidate.get("server_id", remote["server_id"]), "wrong_server")
+        self._nonce = remote["nonce"]
+        return remote
+
+    def _post(self, action, data, length=None):
+        check(not self._identity.record.get("revoked"), "revoked_device", 403)
+        check(self._candidate, "not_registered")
+        body = canonical(data)
+        for attempt in range(2):
+            if not self._nonce:
+                self._identify()
+            nonce, self._nonce = self._nonce, None
+            message = request_bytes(self._candidate["server_id"], action, nonce, body)
+            headers = {"Content-Type": "application/json", "X-Axis-Key": encode(self.public_key),
+                       "X-Axis-Nonce": nonce, "X-Axis-Signature": encode(self._identity.key.sign(message, SIGNATURE))}
+            try:
+                return self._request(action, body, headers, length)
+            except TransportError as error:
+                if attempt or error.status != 401 or error.code != "invalid_nonce":
+                    raise
+
+    def begin(self, host, port=5443, *, expected_verification=None):
+        self.require_unpaired()
+        address = endpoint(host, port)
+        ca = proposed_ca(host, port, self._timeout)
+        comparison = verification(ca, self.public_key)
+        if expected_verification is not None:
+            check(matches(expected_verification, comparison), "verification_mismatch")
+        self._candidate = {**address, "ca": encode(ca)}
+        remote = self._identify()
+        self._candidate["server_id"] = remote["server_id"]
+        request = self._post("begin", {"platform": "windows"})
+        check(valid_id(request.get("request_id"), HEX) and type(request.get("expires_at")) is int
+              and isinstance(request.get("code"), str) and re.fullmatch(r"[A-Z2-9]{3}-[A-Z2-9]{3}", request["code"])
+              and isinstance(request.get("cancel_token"), str) and len(request["cancel_token"]) == 44)
+        check(request.keys() == {"request_id", "expires_at", "code", "cancel_token"})
+        request.update(name=remote["name"], server_id=remote["server_id"], verification=comparison)
+        self._save(connection=self._candidate, pending=request)
+        return self.pending
+
+    def _approved(self, profile):
+        validate_profile(profile, self._candidate["server_id"])
+        if self.profile:
+            check(self.profile["device_id"] == profile["device_id"], "wrong_device")
+        profile.update(host=self._candidate["host"], port=self._candidate["port"])
+        self._save(connection=self._candidate, profile=profile)
+        return self.profile
+
+    def bind_local(self, ca, port, profile):
+        self.require_unpaired()
+        self._candidate = {**endpoint("127.0.0.1", port), "ca": encode(ca), "server_id": profile["server_id"]}
+        self._approved(profile)
+
+    def _status(self):
+        try:
+            return self._post("status", {})
+        except TransportError as error:
+            if error.code == "request_closed" and self.pending:
+                self._save()
+            raise
+
+    def status(self):
+        profile = self._status()
+        if profile == {"pending": True}:
+            return None
+        check(self.profile, "verification_required")
+        return self._approved(profile)
+
+    def confirm(self, verification):
+        check(self.pending and matches(verification, self.pending.verification), "verification_mismatch")
+        profile = self._status()
+        check(profile != {"pending": True}, "approval_pending")
+        check(profile.get("mode") in ("kiosk", "tv"), "device_denied")
+        return self._approved(profile)
+
+    def cancel(self):
+        check(self.pending, "request_closed")
+        ticket = self._identity.record["pending"]
+        result = self._post("cancel", {"request_id": ticket["request_id"], "cancel_token": ticket["cancel_token"]})
+        check(result == {"cancelled": True})
+        self._save()
+
+    def relocate(self, host, port=5443):
+        check(self.profile, "not_registered")
+        original = self._candidate
+        self._candidate = {**original, **endpoint(host, port)}
+        try:
+            self._identify()
+            return self.status()
+        finally:
+            self._candidate = self._identity.record.get("connection")
+
+    def heartbeat(self, generation=None, *, report=None):
+        check(self.profile, "revoked_device" if self._identity.record.get("revoked") else "not_registered")
+        data = {"generation": generation}
+        if report is not None:
+            data["report"] = report
+        result = self._post("heartbeat", data)
+        check(result.get("server_id") == self.profile["server_id"] and
+              result.get("device_id") == self.profile["device_id"], "wrong_device")
+        if result.get("unchanged"):
+            check(generation is not None and result.get("generation") == generation)
+        return result
+
+    def fetch(self, generation, sha256, offset, length):
+        check(self.profile, "revoked_device" if self._identity.record.get("revoked") else "not_registered")
+        check(type(length) is int and 0 < length <= MAX_CHUNK, "invalid_range")
+        return self._post("fetch", {"generation": generation, "sha256": sha256, "offset": offset,
+                                    "length": length}, length)

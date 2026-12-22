@@ -1,5 +1,33 @@
 function watchDisplay(settings, { apply, snapshot = false, initialVersion = null, onError = () => {}, onFailure = () => {},
-    onSuccess = () => {}, pages = null }) {
+    onSuccess = () => {}, pages = null, playback = null }) {
+    let localGeneration;
+    let sending = false;
+    let lastReport = "";
+    let sentAt = 0;
+
+    function report() {
+        if (!playback || !saved || !localGeneration || sending || stopped || document.hidden) return;
+        const current = playback();
+        if (!current || current.revision !== localRevision) return;
+        const body = JSON.stringify({ generation: localGeneration, revision: localRevision,
+            pages: document.documentElement.dataset.webVersion, post: current.post });
+        if (body === lastReport && Date.now() - sentAt < 15000) return;
+        sending = true;
+        window.requestAnimationFrame(() => window.requestAnimationFrame(async () => {
+            try {
+                if (stopped || document.hidden || playback()?.revision !== current.revision) return;
+                const result = await fetch("/api/local-applied", { method: "POST", cache: "no-store",
+                    headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(4000) });
+                if (result.status === 410) disconnect();
+                if (result.ok) {
+                    lastReport = body;
+                    sentAt = Date.now();
+                }
+            } catch {
+                lastReport = "";
+            } finally { sending = false; }
+        }));
+    }
     const interval = Number(settings.versionPollInterval);
     const maxDelay = Number(settings.updateDelayMax);
     let version = initialVersion;
@@ -65,6 +93,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
             const next = version === null && snapshot ? null : await read("/api/version");
             const webChanged = next && pages?.changed(next);
             const unchanged = next && next.content_version === version && (!saved || localRevision === next.local_revision);
+            if (unchanged && next.local_events) localGeneration = next.local_generation;
             if (unchanged && !webChanged) {
                 onSuccess();
                 return;
@@ -93,6 +122,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
                 await apply(data);
                 version = data.content_version;
                 localRevision = data.local_revision;
+                if (data.local_events) localGeneration = data.local_generation;
             }
             if (!stopped) onSuccess();
         } catch (_error) {
@@ -103,6 +133,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
             }
         } finally {
             running = false;
+            report();
             if (!stopped) timer = window.setTimeout(poll, pending ? 0 : interval);
         }
     }

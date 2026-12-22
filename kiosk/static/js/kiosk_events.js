@@ -74,6 +74,7 @@ let wheelStepped = false;
 let keyboardPaused = false;
 let informationPaused = false;
 let contentVersion;
+let feedRevision;
 let pendingSnapshot;
 let rejectClickUntil = 0;
 let autoMoving = false;
@@ -493,6 +494,7 @@ function applyEventsData(data) {
     const couldAdvance = events.length > 1;
     if (contentVersion === undefined && repeatButton) repeatingPostId = storedRepeatPost();
     allEvents = data.events;
+    feedRevision = data.local_revision;
     tags = data.tags;
     contentVersion = data.content_version;
     version.textContent = labels.versionLabel + " " + contentVersion;
@@ -755,6 +757,7 @@ if (kioskPreview) {
     }) : null,
     snapshot: true,
     apply: applyEventsData,
+    playback: () => ({ revision: feedRevision, post: events[currentEventIndex]?.id ?? null }),
     onError() { version.textContent = labels.versionUnavailable; },
     onFailure: diagnostics.pollFailed,
     onSuccess: diagnostics.pollSucceeded,

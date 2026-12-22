@@ -55,6 +55,9 @@ def run(directory, prepare):
             player, cache, manifest = players[mode]
             if action == "open":
                 return {"entry": player.entry_url()}
+            if action == "applied":
+                generation, post = player.displayed()
+                return {"generation": generation, "post": post}
             if action == "pages":
                 manifest.update(generation=2, web_version="1.0.0-light.17", pages=metadata(packages[17]))
                 player.replace(cache.apply(manifest, lambda key, start, count: packages[17][start:start + count]))

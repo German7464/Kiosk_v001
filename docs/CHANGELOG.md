@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pair a Windows display over HTTPS, protect device profiles on Windows, restore verified playback before reconnecting and report applied publication versions separately from downloads.
+
 - Limit public event lists, tags, previews and files to their permitted scope in isolated device-mode installations. Keep the existing login on legacy sites.
 
 - Play a verified Windows cache over a private loopback session at the assigned volume. Remove withdrawn posts even on pause or when the public content version stays unchanged.

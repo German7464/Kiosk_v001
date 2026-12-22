@@ -33,6 +33,11 @@ async function display(tab, mode) {
     assert.equal(await tab.run("document.documentElement.lang"), "ru");
     assert.equal(await tab.run("document.querySelector('.story-frame-caption').innerText"), "Первый");
     await tab.run(`window.firstStory = ${story}; void 0`);
+    const applied = async generation => {
+        const receipt = await command("applied");
+        return receipt.generation === generation && receipt.post === 3;
+    };
+    await wait(() => applied(1), 6);
     await tab.saveImage(mode + "-offline");
     await command("pages");
     await wait(() => tab.run("document.documentElement.dataset.webVersion === '1.0.0-light.17'"), 15);
@@ -40,6 +45,7 @@ async function display(tab, mode) {
     assert.ok(await tab.run(`window.firstStory === ${story}`));
     const style = await tab.run(`getComputedStyle(document.querySelector('${button}')).borderTopLeftRadius`);
     assert.equal(style, "17px");
+    await wait(() => applied(2), 12);
     if (!tv) {
         await tab.run("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))");
         assert.ok(await tab.run("playbackPaused()"));

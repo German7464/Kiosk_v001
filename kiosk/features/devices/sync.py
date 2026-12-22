@@ -22,6 +22,7 @@ from kiosk.display_cache.manifest import (
 )
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, system_settings
 from kiosk.features.api.routes import DISPLAY_SCREENS, active_events, all_tags, content_version
+from kiosk.features.devices.receipts import record_report, valid_report
 from kiosk.updates.package import SUFFIX, trust_keys
 from kiosk.updates.page_install import page_state, read_payload, refresh_pages, validate_payload
 from kiosk.updates.storage import HEX, SHA, UpdateError, canonical, digest, require, safe_node, valid_id
@@ -203,13 +204,15 @@ class DeviceSync:
                 continue
         raise SyncError("sync_unavailable", 503)
 
-    def heartbeat(self, device_id, generation=None):
+    def heartbeat(self, device_id, generation=None, *, report=None):
         if generation is not None and not positive(generation):
             raise SyncError("invalid_generation", 400)
         with self._request(device_id) as (database, key):
             with database:
                 database.execute("BEGIN")
                 scope = access(database, device_id)
+                if report is not None and not valid_report(report):
+                    raise SyncError("invalid_report", 400)
                 with self._lock:
                     grant = self._grants.get(device_id)
                 known = (grant and grant.scope == scope and grant.revision[0] == generation
@@ -223,8 +226,9 @@ class DeviceSync:
                 if (version == grant.version and pages == grant.resources.get(pages.sha256)
                         and all(stamp(item.path.stat()) == item.identity for item in grant.resources.values())):
                     with database:
-                        database.execute("BEGIN")
+                        database.execute("BEGIN IMMEDIATE" if report is not None else "BEGIN")
                         if scope == access(database, device_id) and grant.revision == revision(database, key):
+                            record_report(database, device_id, scope, report, generation, current=True)
                             return unchanged
                 with database:
                     database.execute("BEGIN")
@@ -260,6 +264,8 @@ class DeviceSync:
                            ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at""",
                         (key, f"{number}:{checksum}", datetime.now(timezone.utc).isoformat()),
                     )
+                record_report(database, device_id, scope, report, generation,
+                              current=checksum == previous and generation == number)
             with self._lock:
                 existing = self._grants.get(device_id)
                 if not existing or existing.revision[0] <= number:

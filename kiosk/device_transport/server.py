@@ -1,0 +1,236 @@
+import logging
+import sqlite3
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+
+from cheroot.wsgi import Server
+from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
+from werkzeug.wrappers import Request, Response
+
+from kiosk.core.request_security import AuthenticationLimiter
+from kiosk.database import get_database
+from kiosk.features.devices.registration import Registration, RegistrationError, site_record
+from kiosk.features.devices.sync import SyncError
+from kiosk.updates.storage import HEX, Installation, UpdateError, canonical, valid_id
+
+from .identity import Identity
+from .protocol import MAX_REQUEST, Challenges, TransportError, binary, check, document, encode, matches, verification
+
+
+FIELDS = {
+    "begin": {"platform"},
+    "cancel": {"request_id", "cancel_token"},
+    "status": set(),
+    "heartbeat": {"generation"},
+    "fetch": {"generation", "sha256", "offset", "length"},
+}
+
+
+class DeviceListener(Server):
+    def error_log(self, msg="", level=logging.INFO, traceback=False):
+        if level >= logging.ERROR and self.ready:
+            logging.getLogger(__name__).error("Device transport connection failed")
+
+
+class DeviceServer:
+    def __init__(self, app, sync, root, *, create=False):
+        self.app = app
+        self.sync = sync
+        self.installation = Installation(app.config["INSTALL_DIR"])
+        self._site = Identity(root, "server", create)
+        self.public_key = self._site.public_key
+        self._ca = binary(self._site.record["ca"])
+        self.registration = Registration(self._site.pairing_key)
+        self._attempts = AuthenticationLimiter(account_limit=120, source_limit=120)
+        self._listener = None
+        self.port = None
+        self.renewal_error = None
+
+    def configure(self, *, username, password, name):
+        with self.app.app_context():
+            return self.registration.configure(get_database(), username=username, password=password,
+                                               name=name, public_key=self.public_key)
+
+    def _checked_database(self):
+        database = get_database()
+        site = site_record(database)
+        if site["public_key"] != self.public_key:
+            raise RegistrationError("site_identity_mismatch")
+        return database, site
+
+    def _verification(self, database, ticket_id):
+        row = database.execute("SELECT public_key FROM pairing_requests WHERE id=?", (ticket_id,)).fetchone()
+        if not row:
+            raise RegistrationError("request_closed")
+        return verification(self._ca, row["public_key"])
+
+    def pending(self, *, username, password):
+        with self.app.app_context():
+            database, _ = self._checked_database()
+            rows = self.registration.pending(database, username=username, password=password)
+            return [{**row, "verification": self._verification(database, row["id"])} for row in rows]
+
+    def approve(self, ticket_id, code, *, verification, username, password, name, mode, language, volume):
+        with self.app.app_context():
+            database, _ = self._checked_database()
+            if not matches(verification, self._verification(database, ticket_id)):
+                raise RegistrationError("verification_mismatch")
+            return self.registration.approve(database, ticket_id, code, username=username, password=password,
+                                             name=name, mode=mode, language=language, volume=volume)
+
+    def approve_local(self, client, *, username, password, name, language):
+        check(self.port is not None, "server_not_running")
+        client.require_unpaired()
+        with self.app.app_context():
+            database, site = self._checked_database()
+            device_id = self.registration.approve_local(database, username=username, password=password, name=name,
+                                                        public_key=client.public_key, language=language)
+            profile = self._status(database, client.public_key, site["server_id"])
+            client.bind_local(self._ca, self.port, profile)
+            return device_id
+
+    def revoke(self, device_id, *, username, password):
+        with self.app.app_context():
+            database, _ = self._checked_database()
+            self.registration.revoke(database, device_id, username=username, password=password)
+
+    def _status(self, database, key, server_id):
+        row = database.execute(
+            "SELECT id, name, mode, language, volume, revoked_at FROM devices WHERE public_key=?", (key,),
+        ).fetchone()
+        if row:
+            check(row["revoked_at"] is None, "revoked_device", 403)
+            return {"device_id": row["id"], "name": row["name"], "mode": row["mode"], "language": row["language"],
+                    "volume": row["volume"], "server_id": server_id, "server_version": self.installation.active()["version"]}
+        now = int(time.time())
+        pending = database.execute(
+            """SELECT 1 FROM pairing_requests WHERE public_key=? AND status='pending'
+               AND created_at<=? AND expires_at>?""", (key, now, now),
+        ).fetchone()
+        check(pending, "request_closed", 403)
+        return {"pending": True}
+
+    def _action(self, action, database, key, data, source):
+        if action == "begin":
+            ticket = self.registration.begin(database, public_key=key, server_id=self.server_id, source=source,
+                                             platform=data["platform"])
+            return {"request_id": ticket.request_id, "expires_at": ticket.expires_at, "code": ticket.code,
+                    "cancel_token": encode(ticket.cancel_token)}
+        if action == "cancel":
+            request_id = data["request_id"]
+            check(valid_id(request_id, HEX) and database.execute(
+                "SELECT 1 FROM pairing_requests WHERE id=? AND public_key=?", (request_id, key),
+            ).fetchone(), "invalid_cancellation", 403)
+            self.registration.cancel(database, request_id, binary(data["cancel_token"]))
+            return {"cancelled": True}
+        if action == "status":
+            return self._status(database, key, self.server_id)
+        row = database.execute("SELECT id, revoked_at FROM devices WHERE public_key=?", (key,)).fetchone()
+        check(row, "device_denied", 403)
+        check(row["revoked_at"] is None, "revoked_device", 403)
+        if action == "heartbeat":
+            return self.sync.heartbeat(row["id"], **data)
+        return self.sync.fetch(row["id"], **data)
+
+    def _dispatch(self, request):
+        check(request.is_secure and not request.query_string, "invalid_request", 400)
+        check(request.path.startswith("/v1/"), "unknown_route", 404)
+        action = request.path[4:]
+        source = request.remote_addr
+        if request.method == "GET" and action == "identity":
+            delay = self._attempts.reserve(source, "identity")
+            if delay:
+                raise TransportError("rate_limited", 429, delay)
+            return {"server_id": self.server_id, "name": self.name, "nonce": self._challenges.issue()}, {}
+        check(request.method == "POST", "unknown_route", 404)
+        check(request.mimetype == "application/json" and 0 < (request.content_length or 0) <= MAX_REQUEST,
+              "invalid_request", 400)
+        body = request.get_data()
+        check(action in FIELDS, "unknown_route", 404)
+        key = self._challenges.consume(request.headers, self.server_id, action, body)
+        data = document(body, 400)
+        fields = FIELDS[action]
+        if action == "heartbeat" and "report" in data:
+            fields = fields | {"report"}
+        check(data.keys() == fields, "invalid_request", 400)
+        with self.app.app_context():
+            database = get_database()
+            site = database.execute("SELECT server_id, public_key FROM site_identity WHERE singleton=1").fetchone()
+            check(site and site["server_id"] == self.server_id and site["public_key"] == self.public_key,
+                  "site_identity_mismatch", 503)
+            result = self._action(action, database, key, data, source)
+        headers = {"X-Axis-Nonce": self._challenges.issue(key)}
+        if action == "heartbeat":
+            headers["X-Axis-Version"] = self.installation.active()["version"]
+        return result, headers
+
+    def _serve(self, environ, start_response):
+        request = Request(environ)
+        request.max_content_length = MAX_REQUEST
+        status, headers = 200, {}
+        try:
+            data, headers = self._dispatch(request)
+        except (TransportError, SyncError) as error:
+            status, data = error.status or 400, {"error": error.code}
+            if error.retry_after:
+                headers["Retry-After"] = str(error.retry_after)
+        except RegistrationError as error:
+            status, data = 403, {"error": str(error)}
+            if str(error) == "rate_limited":
+                status, headers["Retry-After"] = 429, "300"
+        except (ValueError, BadRequest, RequestEntityTooLarge):
+            status, data = 400, {"error": "invalid_request"}
+        except (OSError, sqlite3.Error, UpdateError):
+            status, data = 503, {"error": "service_unavailable"}
+        headers["Cache-Control"] = "no-store"
+        raw = isinstance(data, bytes)
+        response = Response(data if raw else canonical(data), status=status, headers=headers,
+                            mimetype="application/octet-stream" if raw else "application/json")
+        return response(environ, start_response)
+
+    def start(self, host="127.0.0.1", port=5443):
+        check(self._listener is None, "server_running")
+        with self.app.app_context():
+            _, site = self._checked_database()
+            self.server_id, self.name = site["server_id"], site["name"]
+        self._challenges = Challenges()
+        listener = DeviceListener((host, port), self._serve, numthreads=8, accepted_queue_size=32, timeout=5)
+        listener.max_request_body_size = MAX_REQUEST
+        listener.max_request_header_size = 16384
+        listener.ssl_adapter, self._expires = self._site.tls()
+        listener.prepare()
+        self._listener = listener
+        self.port = listener.socket.getsockname()[1]
+        self._stopping = threading.Event()
+        self._thread = threading.Thread(target=listener.serve, name="Device HTTPS", daemon=True)
+        self._renewal = threading.Thread(target=self._renew_loop, name="Device TLS renewal", daemon=True)
+        self._thread.start()
+        self._renewal.start()
+        return self.port
+
+    def renew(self, *, force=False):
+        check(self._listener is not None, "server_not_running")
+        if force or self._expires <= datetime.now(timezone.utc) + timedelta(days=1):
+            adapter, expires = self._site.tls()
+            self._listener.ssl_adapter = adapter
+            self._expires = expires
+            self.renewal_error = None
+            return True
+        return False
+
+    def _renew_loop(self):
+        while not self._stopping.wait(3600):
+            try:
+                self.renew()
+            except (OSError, ValueError, TransportError):
+                self.renewal_error = "certificate_renewal_failed"
+
+    def stop(self):
+        if self._listener is not None:
+            self._stopping.set()
+            self._renewal.join(10)
+            self._listener.stop()
+            self._thread.join(10)
+            check(not self._thread.is_alive() and not self._renewal.is_alive(), "shutdown_timeout")
+            self._listener = self.port = None

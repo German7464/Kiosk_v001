@@ -1,0 +1,169 @@
+import random
+import shutil
+import threading
+import time
+from pathlib import Path
+
+from kiosk.device_transport import TransportError
+from kiosk.display_cache import DisplayCache, signed_pages
+from kiosk.updates.storage import UpdateError, require
+
+from .player import OfflinePlayer
+
+
+PERIOD = 30
+ERRORS = {
+    "insufficient_disk_space": "low_space", "cache_limit_exceeded": "low_space", "offline": "offline",
+    "wrong_server": "wrong_server", "server_untrusted": "wrong_server", "invalid_page_version": "incompatible",
+    "unsatisfied_dependency": "incompatible", "download_hash_mismatch": "verification_failed",
+}
+
+
+def retry_delay(failures, retry_after=0):
+    interval = min(120, 2 ** min(failures, 7))
+    return max(retry_after or 0, random.uniform(interval * .75, interval))
+
+
+class DisplaySession:
+    def __init__(self, client, directory, keys, *, notify=lambda *_: None):
+        profile = client.profile
+        require(profile and profile["mode"] in ("tv", "kiosk"), "display_registration_required")
+        self.profile = profile
+        self.client = client
+        self.keys = keys
+        self.directory = Path(directory) / profile["device_id"]
+        self.cache = self._cache(profile["mode"])
+        self.notify = notify
+        self.player = self.snapshot = None
+        self.received = self.total = 0
+        self.error = None
+        self.stopped = threading.Event()
+        self.thread = None
+        self.deadline = 0
+
+    def _cache(self, mode):
+        return DisplayCache(self.directory / mode, server_id=self.profile["server_id"],
+                            device_id=self.profile["device_id"], screen=mode,
+                            verify_pages=signed_pages(self.keys, {"server": self.profile["server_version"]}))
+
+    def _select(self, snapshot):
+        if self.stopped.is_set():
+            return
+        if snapshot is None:
+            if self.player:
+                self.player.revoke()
+                self.player.stop()
+                self.player = None
+        elif self.player:
+            self.player.replace(snapshot)
+        else:
+            player = OfflinePlayer(snapshot, screen=self.profile["mode"], language=self.profile["language"],
+                                   volume=self.profile["volume"])
+            player.start()
+            self.player = player
+            self.notify("ready", snapshot.generation)
+        self.snapshot = snapshot
+
+    def restore(self):
+        require(not self.player and not self.stopped.is_set(), "invalid_player_state")
+        self._select(self.cache.current())
+
+    def _revoke(self):
+        self.stopped.set()
+        if self.player:
+            self.player.revoke()
+        self.snapshot = None
+        self.notify("revoked", None)
+        self.cache.revoke()
+        for mode in ("tv", "kiosk"):
+            if mode != self.profile["mode"] and (self.directory / mode).is_dir():
+                self._cache(mode).revoke()
+
+    def _progress(self, received, total):
+        self.received, self.total = received, total
+        self.notify("transfer", (received, total))
+
+    def _heartbeat(self, generation):
+        self.deadline = time.monotonic() + PERIOD
+        applied, post = self.player.displayed() if self.player else (None, None)
+        report = {"applied": applied, "post": post, "free": shutil.disk_usage(self.directory).free,
+                  "received": self.received, "total": self.total, "error": self.error}
+        return self.client.heartbeat(generation, report=report)
+
+    def _fetch(self, generation, key, start, count):
+        while not self.stopped.is_set():
+            if time.monotonic() >= self.deadline:
+                if not self._heartbeat(generation).get("unchanged"):
+                    raise TransportError("stale_generation", 409)
+            try:
+                return self.client.fetch(generation, key, start, count)
+            except TransportError as error:
+                if error.status != 429 or not error.retry_after or error.retry_after > PERIOD:
+                    raise
+                self.stopped.wait(error.retry_after)
+        raise UpdateError("transfer_cancelled")
+
+    def _withdrawn(self):
+        self._select(self.cache.current())
+
+    def synchronize(self):
+        require(not self.stopped.is_set(), "session_closed")
+        try:
+            current = self.snapshot
+            generation = current.generation if current and current.applied else None
+            manifest = self._heartbeat(generation)
+            if not manifest.get("unchanged"):
+                server = self.client.profile["server_version"]
+                if self.profile["server_version"] != server:
+                    self.profile = self.client.profile
+                    self.cache = self._cache(self.profile["mode"])
+                updated = self.cache.apply(
+                    manifest, lambda *args: self._fetch(manifest["generation"], *args),
+                    cancelled=self.stopped.is_set, progress=self._progress, withdrawn=self._withdrawn,
+                )
+                self._select(updated)
+            self.error = None
+            self.notify("current", manifest["generation"])
+        except (TransportError, UpdateError, OSError) as exc:
+            if isinstance(exc, TransportError) and exc.code == "revoked_device" and exc.status == 403:
+                self._revoke()
+                raise
+            if self.snapshot:
+                try:
+                    self.snapshot.version
+                except (OSError, UpdateError):
+                    self._withdrawn()
+            default = "storage_failed" if isinstance(exc, OSError) else (
+                "download_failed" if isinstance(exc, TransportError) else "verification_failed")
+            self.error = ERRORS.get(str(exc), default)
+            self.notify("error", self.error)
+            raise
+
+    def _run(self):
+        try:
+            self.restore()
+        except (OSError, UpdateError):
+            self.notify("error", "storage_failed")
+        failures = 0
+        delay = random.uniform(0, PERIOD if self.player else 2)
+        while not self.stopped.wait(delay):
+            try:
+                self.synchronize()
+                failures = 0
+                delay = max(0, self.deadline - time.monotonic())
+            except (TransportError, UpdateError, OSError) as error:
+                failures += 1
+                delay = retry_delay(failures, getattr(error, "retry_after", 0))
+
+    def start(self):
+        require(not self.thread and not self.stopped.is_set(), "invalid_player_state")
+        self.thread = threading.Thread(target=self._run, name="Screen synchronization", daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.stopped.set()
+        if self.thread:
+            self.thread.join(15)
+            require(not self.thread.is_alive(), "session_shutdown_timeout")
+        if self.player:
+            self.player.stop()

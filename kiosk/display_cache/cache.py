@@ -139,7 +139,7 @@ class DisplayCache:
         self._guard(state)
         return snapshot
 
-    def _authorize(self, manifest, identity):
+    def _authorize(self, manifest, identity, withdrawn):
         state = self._state()
         generation = manifest["generation"]
         if state["latest"] == identity:
@@ -154,6 +154,8 @@ class DisplayCache:
             if slots != state["slots"]:
                 self.selection.unlink(missing_ok=True)
             raise
+        if slots != state["slots"]:
+            withdrawn()
         return updated
 
     def _collect(self, state, sizes):
@@ -203,7 +205,7 @@ class DisplayCache:
                 raise UpdateError("download_hash_mismatch")
             replace_durable(partial, path)
 
-    def apply(self, manifest, fetch, *, cancelled=lambda: False, progress=lambda done, total: None):
+    def apply(self, manifest, fetch, *, cancelled=lambda: False, progress=lambda done, total: None, withdrawn=lambda: None):
         raw = canonical(manifest)
         require(len(raw) <= MAX_MANIFEST, "cache_manifest_too_large")
         manifest = decode(raw)
@@ -212,7 +214,7 @@ class DisplayCache:
         size(self.lock)
         with file_lock(self.lock):
             require(not self._denied(), "device_revoked")
-            state = self._authorize(manifest, identity)
+            state = self._authorize(manifest, identity, withdrawn)
             require(sum(sizes.values()) <= self.limits.total_bytes, "cache_limit_exceeded")
             check_cancelled(cancelled)
             if state["slots"] and state["slots"][0]["id"] == identity:

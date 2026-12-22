@@ -66,10 +66,10 @@ class OfflinePlayerTests(fixtures.DisplayCacheFixture):
             self.request(path, 404)
         self.assertEqual(self.request("/tv"), self.snapshot.page("ru/tv.html"))
         self.assertEqual(json.loads(self.request("/api/version")), {
-            **self.snapshot.version, "local_events": True, "local_revision": self.snapshot.display_revision,
+            **self.snapshot.version, "local_events": True, "local_generation": 1, "local_revision": self.snapshot.display_revision,
         })
         self.assertEqual(json.loads(self.request("/api/saved-display?screen=tv")),
-                         {**self.snapshot.display, "local_events": True, "local_volume": 100,
+                         {**self.snapshot.display, "local_events": True, "local_volume": 100, "local_generation": 1,
                           "local_revision": self.snapshot.display_revision})
 
     def test_kiosk_routes_media_ranges_and_resource_version(self):

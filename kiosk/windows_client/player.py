@@ -8,6 +8,7 @@ from waitress import create_server, wasyncore
 
 from kiosk.core.i18n import SUPPORTED_LANGUAGES
 from kiosk.display_cache import Snapshot
+from kiosk.display_cache.manifest import positive
 from kiosk.updates.storage import UpdateError, require
 
 
@@ -55,6 +56,7 @@ class OfflinePlayer:
         self._condition = threading.Condition()
         self._streams = threading.BoundedSemaphore(2)
         self._revision = 0
+        self._displayed = None
         self._revoked = False
         self._stopping = threading.Event()
         self._thread = None
@@ -110,6 +112,7 @@ class OfflinePlayer:
             require(not self._revoked and not self._stopping.is_set(), "invalid_player_state")
             self._snapshot = snapshot
             self._revision += 1
+            self._displayed = None
             self._condition.notify_all()
 
     def revoke(self):
@@ -117,6 +120,14 @@ class OfflinePlayer:
             self._revoked = True
             self._entry = self._snapshot = None
             self._condition.notify_all()
+
+    def displayed(self):
+        with self._condition:
+            if self._displayed and self._snapshot and not self._stopping.is_set():
+                generation, post, expiry = self._displayed
+                if time.monotonic() < expiry and self._snapshot.applied:
+                    return generation, post
+            return None, None
 
     def _active(self):
         with self._condition:
@@ -129,7 +140,10 @@ class OfflinePlayer:
                 or request.headers.get("Origin", self._origin) != self._origin
                 or request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none")):
             abort(403)
-        if request.method not in ("GET", "HEAD"):
+        if request.endpoint == "applied":
+            if request.headers.get("Origin") != self._origin or request.mimetype != "application/json":
+                abort(403)
+        elif request.method not in ("GET", "HEAD"):
             abort(405)
         if request.endpoint == "enter":
             return
@@ -196,7 +210,8 @@ class OfflinePlayer:
         @app.get("/api/version")
         def version():
             snapshot = self._active()
-            return {**snapshot.version, "local_events": True, "local_revision": snapshot.display_revision}
+            return {**snapshot.version, "local_events": True, "local_revision": snapshot.display_revision,
+                    "local_generation": snapshot.generation}
 
         @app.get("/api/saved-display")
         def saved():
@@ -204,7 +219,23 @@ class OfflinePlayer:
                 abort(404)
             snapshot = self._active()
             return {**snapshot.display, "local_events": True, "local_revision": snapshot.display_revision,
-                    "local_volume": self._volume}
+                    "local_volume": self._volume, "local_generation": snapshot.generation}
+
+        @app.post("/api/local-applied")
+        def applied():
+            data = request.get_json()
+            if not isinstance(data, dict) or set(data) != {"generation", "revision", "pages", "post"}:
+                abort(400)
+            with self._condition:
+                snapshot = self._active()
+                post = data["post"]
+                if (not positive(data["generation"]) or data["generation"] != snapshot.generation
+                        or data["revision"] != snapshot.display_revision or data["pages"] != snapshot.version["web_version"]
+                        or not snapshot.applied or post is not None and (
+                            not positive(post) or not any(event["id"] == post for event in snapshot.display["events"]))):
+                    abort(409)
+                self._displayed = snapshot.generation, post, time.monotonic() + 45
+            return Response(status=204)
 
         @app.get("/api/local-events")
         def events():
