@@ -173,6 +173,8 @@ For unchanged-photo recovery, interrupt the active image request in an isolated 
 
 ### Publication editor and preview
 
+Run `python -m tools.browser_checks --scenario story --script tools/browser_checks/editor-recovery.cjs --close-timeout 15` for offline IndexedDB recovery with an unsent image, followed by a lost successful publication response. It checks the original operation receipt, one publication request, one post and one version increment.
+
 1. Follow the Posts link and sign in from a direct editor URL. Check 404 for the old prefix, including edit and delete. Upload a test photo, enter a caption and publish to the kiosk. Verify the TV snapshot contains no reference to that post.
 2. Open a story on a phone. Choose several photos. Drag the handles and try the move buttons and keyboard. Rotate and crop one photo, set a custom duration and add its overlay. Use a separate long post caption. Add MP3 on the audio lane, move the photo row along its waveform, and check a 30-second excerpt repeated through a 50-second story in the joint preview.
 3. Reload and verify the draft fields and files. Try an invalid or interrupted upload and verify retry and the old published data. Compare the two previews with the actual kiosk and TV after publishing. Preview pages and media require sign-in and do not increment the public version or report a display ID.

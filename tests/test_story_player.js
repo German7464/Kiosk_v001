@@ -777,6 +777,44 @@ function testFiftySecondSoundtrack() {
     console.log("Ten-frame soundtrack, exact repeat boundary, partial repeat, direct seek and trailing silence passed.");
 }
 
+function testInactivityCountdown() {
+    const kiosk = harness("kiosk");
+    const warning = kiosk.read("[data-inactivity-warning]");
+    const countdown = kiosk.read("[data-inactivity-warning-countdown]");
+    const autoplay = kiosk.read("[data-autoplay-status]");
+    kiosk.apply([regular]);
+    kiosk.advance(150000);
+    assert.equal(warning.hidden, true);
+    assert.equal(autoplay.hidden, true);
+
+    kiosk.apply([regular, story]);
+    kiosk.advance(119999);
+    assert.equal(warning.hidden, true);
+    kiosk.advance(1);
+    assert.equal(warning.hidden, false);
+    assert.equal(Number(countdown.textContent), 30);
+    kiosk.advance(29999);
+    assert.equal(Number(countdown.textContent), 1);
+    assert.equal(autoplay.hidden, true);
+    kiosk.key("Tab");
+    assert.equal(warning.hidden, true);
+    kiosk.advance(119999);
+    assert.equal(warning.hidden, true);
+    assert.equal(autoplay.hidden, true);
+    assert.equal(kiosk.view().post, regular.id);
+    kiosk.advance(1);
+    assert.equal(warning.hidden, false);
+    assert.equal(Number(countdown.textContent), 30);
+    kiosk.advance(29999);
+    assert.equal(autoplay.hidden, true);
+    kiosk.advance(1);
+    assert.equal(warning.hidden, true);
+    assert.equal(autoplay.hidden, false);
+    kiosk.apply([regular]);
+    assert.equal(autoplay.hidden, true);
+    console.log("Single post, inactivity deadline, last-moment cancellation and full countdown passed.");
+}
+
 function testRepeatCurrentPost() {
     const kiosk = harness("kiosk");
     const repeat = kiosk.read("[data-repeat-post]");
@@ -876,7 +914,7 @@ async function testPhotoRecovery() {
     console.log("Active feed and TV photos recover without a new snapshot, card or soundtrack.");
 }
 
-testStories().then(testFeedInputsAndInformation).then(testRepeatCurrentPost).then(testTvReading).then(testEditedStory).then(testSoundtrackTimeline).then(testFiftySecondSoundtrack).then(testPhotoRecovery).catch(error => {
+testStories().then(testFeedInputsAndInformation).then(testInactivityCountdown).then(testRepeatCurrentPost).then(testTvReading).then(testEditedStory).then(testSoundtrackTimeline).then(testFiftySecondSoundtrack).then(testPhotoRecovery).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

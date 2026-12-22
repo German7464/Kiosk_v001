@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Verify the .14 baseline and extend regression coverage for display languages, kiosk inactivity, offline editor recovery and a lost publication response.
+
 - Organize SCREEN AXIS development into six outcomes with 23 acceptance checks. Add the [resume record](PROGRESS.md), [bounded retries](CODEX_WORKFLOW.md#stop-repeating-failed-work) and [PC4, USB phone and host procedures](LAB.md#development-devices). Preserve prior release evidence. No runtime changes.
 
 - Align installation, update and recovery instructions with the verified .14 delivery. Index release evidence, current implementation paths and device acceptance separately.

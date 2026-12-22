@@ -408,6 +408,29 @@ class MvpSmokeTests(unittest.TestCase):
             self.assertNotIn("kiosk.inactivity_warning_message", translation_text)
             self.assertNotIn("kiosk.inactivity_warning_touch", translation_text)
 
+    def test_display_languages_preserve_the_authors_text(self):
+        self.login()
+        text = "Встреча • Town Hall • Grüße"
+        response = self.client.post("/admin/posts/create", data={"short_description": text, "status": "active"})
+        self.assertEqual(response.status_code, 302)
+        visitor = self.app.test_client()
+        for language in ("ru", "en", "de"):
+            with self.subTest(language=language):
+                settings = {"site_title": "Town Hall", "interface_language": language}
+                self.assertEqual(self.client.post("/admin/settings", data=settings).status_code, 302)
+                labels = json.loads(Path(f"kiosk/translations/{language}.json").read_text(encoding="utf-8"))
+                for path, screen, keys in (
+                    ("/kiosk/feed", "kiosk", ("kiosk.repeat_post", "kiosk.inactivity_warning_text")),
+                    ("/tv", "tv", ("tv.fullscreen_enter", "tv.empty_title")),
+                ):
+                    page = visitor.get(path)
+                    self.assertEqual(page.status_code, 200)
+                    self.assertIn(f'<html lang="{language}"', page.text)
+                    for key in keys:
+                        self.assertIn(labels[key], page.text)
+                    events = visitor.get(f"/api/display?screen={screen}").json["events"]
+                    self.assertEqual([event["short_description"] for event in events], [text])
+
     def test_settings_flow_increases_content_version(self):
         self.login()
         initial_version = self.client.get("/api/version").get_json()["content_version"]
