@@ -1,0 +1,57 @@
+{% extends "admin_workspace.html" %}
+{% block title %}{{ t("pair.title") }}{% endblock %}
+{% block workspace_styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_devices.css') }}">
+{% endblock %}
+{% block workspace %}
+<section class="workspace-panel screen-directory" data-pairing data-wait="{{ t('pair.wait') }}">
+    <header>
+        <h1>{{ t("pair.title") }}</h1>
+        <a class="workspace-button" href="{{ url_for('admin.screen_status') }}">{{ t("common.cancel") }}</a>
+    </header>
+    {% if error %}<p role="alert" class="form-error">{{ t(error) }}</p>{% endif %}
+    {% if review %}
+    <form method="post" class="workspace-form" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="approve">
+        <input type="hidden" name="review" value="{{ review.token }}">
+        <p>{{ t("pair.verify") }}</p>
+        <strong dir="ltr">{{ review.platform|capitalize }} · {{ review.verification|batch(4)|map("join")|join(" ") }}</strong>
+        <label class="workspace-password-toggle">
+            <input type="checkbox" name="match" required value="yes">{{ t("pair.match") }}
+        </label>
+        <label>{{ t("screens.name") }}<input required maxlength="120" type="text" name="name"></label>
+        <label>{{ t("editor.mode") }}
+            <select name="mode">
+                {% for mode in ("tv", "kiosk") %}
+                <option value="{{ mode }}">{{ t("editor." ~ mode) }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>{{ t("admin.interface_language") }}
+            <select name="language">
+                {% for code, text in [("ru","Русский"),("en","English"),("de","Deutsch")] %}
+                <option value="{{ code }}"{% if code == active_language %} selected{% endif %}>{{ text }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>{{ t("pair.volume") }}<input required min="0" max="100" type="number" name="volume" value="75"></label>
+        <button class="workspace-button workspace-primary">{{ t("pair.allow") }}</button>
+    </form>
+    {% else %}
+    <p>{{ t("pair.instructions") }}</p>
+    <form method="post" class="workspace-form" autocomplete="off" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="review">
+        <label>{{ t("pair.code") }}
+            <input maxlength="7" type="text" name="code" placeholder="XXX-XXX" dir="ltr" spellcheck="false" autocapitalize="characters">
+        </label>
+        <label>{{ t("pair.photo") }}<input type="file" name="qr" accept="image/*" capture="environment"></label>
+        <button class="workspace-button workspace-primary">{{ t("pair.continue") }}</button>
+    </form>
+    {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static',filename='js/admin_pairing.js') }}"></script>
+{% endblock %}

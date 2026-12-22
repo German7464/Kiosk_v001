@@ -50,6 +50,24 @@ def display_name(value):
     return value
 
 
+def new_code():
+    return "".join(secrets.choice(ALPHABET) for _ in range(6))
+
+
+def normalize_code(value):
+    entered = value.upper() if isinstance(value, str) and value.isascii() and len(value) in (6, 7) else ""
+    if len(entered) == 7 and entered[3] == "-":
+        entered = entered[:3] + entered[4:]
+    return entered
+
+
+def device_settings(name, mode, language, volume, *, local=False):
+    require(mode in (("management",) if local else ("tv", "kiosk")), "invalid_mode")
+    require(isinstance(language, str) and language in SUPPORTED_LANGUAGES, "invalid_language")
+    require(type(volume) is int and 0 <= volume <= 100, "invalid_volume")
+    return {"name": display_name(name), "mode": mode, "language": language, "volume": volume}
+
+
 def check_key(public_key):
     require(isinstance(public_key, bytes) and 32 <= len(public_key) <= 4096, "invalid_public_key")
 
@@ -79,16 +97,14 @@ def ensure_unregistered(database, public_key):
 
 
 def _register_device(database, owner, name, platform, public_key, mode, language, volume, now, *, local=False):
-    require(mode in (("management",) if local else ("tv", "kiosk")), "invalid_mode")
-    require(isinstance(language, str) and language in SUPPORTED_LANGUAGES, "invalid_language")
-    require(type(volume) is int and 0 <= volume <= 100, "invalid_volume")
+    settings = device_settings(name, mode, language, volume, local=local)
     ensure_unregistered(database, public_key)
     device_id = uuid4().hex
     database.execute(
         """INSERT INTO devices (id, name, platform, public_key, mode, language, volume,
                                approved_by, approved_at, management_allowed)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (device_id, display_name(name), platform, public_key, mode, language, volume, owner, now, int(local)),
+        (device_id, settings["name"], platform, public_key, mode, language, volume, owner, now, int(local)),
     )
     return device_id
 
@@ -192,7 +208,7 @@ class Registration:
             ).fetchone(), "already_pending")
             request_id = uuid4().hex
             for _ in range(10):
-                code = "".join(secrets.choice(ALPHABET) for _ in range(6))
+                code = new_code()
                 inserted = database.execute(
                     """INSERT INTO pairing_requests (id, platform, public_key, code_digest, created_at, expires_at)
                        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(code_digest) WHERE status='pending' DO NOTHING""",
@@ -232,25 +248,34 @@ class Registration:
 
     def approve(self, database, ticket_id, code, *, username, password, name, mode, language, volume):
         with self._owner(database, username, password) as (_, owner):
-            now = int(self._clock())
-            self._expire(database, now)
-            row = database.execute("SELECT * FROM pairing_requests WHERE id=? AND status='pending'", (ticket_id,)).fetchone()
+            row = self.open_request(database, ticket_id, optional=True)
             if row:
-                entered = code.upper() if isinstance(code, str) and code.isascii() and len(code) in (6, 7) else ""
-                if len(entered) == 7 and entered[3] == "-":
-                    entered = entered[:3] + entered[4:]
-                if hmac.compare_digest(self._digest(b"code", entered), row["code_digest"]):
-                    device = _register_device(database, owner, name, row["platform"], row["public_key"],
-                                              mode, language, volume, now)
-                    database.execute("UPDATE pairing_requests SET status='approved', device_id=? WHERE id=?",
-                                     (device, ticket_id))
-                    return device
-                database.execute(
-                    """UPDATE pairing_requests SET attempts=attempts+1,
-                       status=CASE WHEN attempts+1>=? THEN 'locked' ELSE 'pending' END WHERE id=?""",
-                    (MAX_ATTEMPTS, ticket_id),
-                )
+                if hmac.compare_digest(self._digest(b"code", normalize_code(code)), row["code_digest"]):
+                    return self.finish_request(database, row, owner, name=name, mode=mode, language=language, volume=volume)
+                self.reject_code(database, ticket_id)
         raise RegistrationError("invalid_code" if row else "request_closed")
+
+    def open_request(self, database, ticket_id, *, optional=False):
+        require(database.in_transaction, "transaction_required")
+        self._expire(database, int(self._clock()))
+        row = database.execute("SELECT * FROM pairing_requests WHERE id=? AND status='pending'", (ticket_id,)).fetchone()
+        require(optional or row, "request_closed")
+        return row
+
+    @staticmethod
+    def reject_code(database, ticket_id):
+        database.execute(
+            """UPDATE pairing_requests SET attempts=attempts+1,
+               status=CASE WHEN attempts+1>=? THEN 'locked' ELSE 'pending' END WHERE id=? AND status='pending'""",
+            (MAX_ATTEMPTS, ticket_id),
+        )
+
+    def finish_request(self, database, row, owner, *, name, mode, language, volume):
+        require(database.in_transaction, "transaction_required")
+        device = _register_device(database, owner, name, row["platform"], row["public_key"], mode, language, volume,
+                                  int(self._clock()))
+        database.execute("UPDATE pairing_requests SET status='approved', device_id=? WHERE id=?", (device, row["id"]))
+        return device
 
     def revoke(self, database, device_id, *, username, password):
         with self._owner(database, username, password):

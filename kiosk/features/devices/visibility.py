@@ -22,7 +22,9 @@ def restrict_browser():
     mode = access_mode(get_database())
     if management_request(mode):
         return
-    if mode not in ("legacy", "targeted") or request.endpoint in {"admin.screen_status", "admin.change_screen"}:
+    if mode not in ("legacy", "targeted") or request.endpoint in {
+        "admin.screen_status", "admin.change_screen", "admin.pair_screen",
+    }:
         abort(404)
 
 

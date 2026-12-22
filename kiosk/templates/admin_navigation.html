@@ -12,7 +12,7 @@
         <li><a href="{{ url_for(route, _anchor='system-settings') if route == 'admin.admin_settings' else url_for(route) }}"{% if endpoint in active_routes %} aria-current="{{ 'page' if endpoint == route else 'location' }}"{% endif %}>{{ t(label) }}</a></li>
         {% endfor %}
         {% if g.management_binding %}
-        <li><a href="{{ url_for('admin.screen_status') }}"{% if endpoint in ('admin.screen_status', 'admin.change_screen') %} aria-current="page"{% endif %}>{{ t('screens.title' if g.scoped else 'screens.exit') }}</a></li>
+        <li><a href="{{ url_for('admin.screen_status') }}"{% if endpoint in ('admin.screen_status', 'admin.change_screen', 'admin.pair_screen') %} aria-current="page"{% endif %}>{{ t('screens.title') }}</a></li>
         {% endif %}
     </ul>
     <ul class="workspace-display-links">

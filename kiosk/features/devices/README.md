@@ -32,6 +32,8 @@ Each public key can receive at most five requests in five minutes, even across a
 
 ## Administration
 
+The [display approval paths](../../device_transport/README.md#approving-a-new-display) use the same request, expiry, display settings and registration transaction for local codes, owner-issued invitations and the signed management channel. These operations never create a management role.
+
 On a clean site, `configure` creates the first owner using the existing username and password rules. On an established site it checks the current owner's credentials and verifies the same account again under the write lock. Repeating the same setup is safe. Changing the server key through setup is rejected. Use `approve_local` for the local Windows management device without requiring a previously paired screen.
 
 The owner reviews the requested platform and public key fingerprint from `pending`, selects that request and confirms its code, name, mode, language and volume with `approve`. The client cannot request management through this operation. `revoke` records the withdrawal and disables management. An existing revoked key cannot be approved again. The owner operations are for explicit actions and share a bounded credential check budget. Avoid polling them with a password.

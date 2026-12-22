@@ -5,9 +5,9 @@ const { enter } = require("./management.cjs");
 
 const controller = process.env.KIOSK_EDITOR_ORIGIN;
 
-async function command(mode, action) {
+async function command(mode, action, body) {
     const response = await fetch(controller + "/" + mode + "/" + action, {
-        method: "POST", headers: { "X-Run": process.env.KIOSK_BROWSER_RUN_ID },
+        method: "POST", body, headers: { "X-Run": process.env.KIOSK_BROWSER_RUN_ID },
         signal: AbortSignal.timeout(15000),
     });
     assert.equal(response.status, 200, mode + "/" + action);
@@ -229,6 +229,11 @@ async function main() {
         `, true);
         await ready(editor, "location.pathname === '/admin/posts' && !!document.querySelector('.admin-events-panel')");
         await publish("Сеанс в зале", 2);
+        if (process.argv.includes("exit")) {
+            screens.kiosk = await openTab({ newTab: true });
+            await require("./exit.cjs").verify(editor, screens.kiosk, { ready, launch, command });
+            return;
+        }
         await checkReceipt(0);
         const bytes = {};
         for (const [mode, action, count] of [["tv", "sync", 1], ["kiosk", "cold", 2]]) {

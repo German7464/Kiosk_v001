@@ -11,6 +11,7 @@ from kiosk.launcher.windows import local_ipv4_addresses, set_startup, startup_en
 from kiosk.updates.storage import write
 
 from .desktop import Desktop, ROLES
+from .exit_prompt import exit_prompt, manage
 from .labels import LANGUAGES, label
 
 
@@ -33,7 +34,7 @@ class SetupWindow:
         self.message = tk.StringVar()
         root.title("SCREEN AXIS")
         root.resizable(True, True)
-        root.minsize(580, 500)
+        root.minsize(620, 530)
         root.configure(background="#f5f7fb")
         style = ttk.Style(root)
         style.theme_use("clam")
@@ -123,8 +124,8 @@ class SetupWindow:
         self.mode = self.field("screen", self.t("tv"), [self.t("tv"), self.t("kiosk")])
         self.volume = self.field("volume", "75%", [f"{i}%" for i in range(101)], editable=True)
 
-    def credentials(self):
-        self.user = self.field("username", "admin")
+    def credentials(self, username="admin"):
+        self.user = self.field("username", username)
         self.password = self.field("password")
 
     def get_credentials(self):
@@ -210,6 +211,7 @@ class SetupWindow:
 
     def dashboard(self, _result=None):
         from .management import remote_access
+        from .pairing import enter_invitation, issue_invitation, show_qr
         from .rotation import rotate_key
 
         self.reset()
@@ -234,6 +236,7 @@ class SetupWindow:
             tick()
             self.actions(("confirm", lambda: self.task(lambda: client.confirm(ticket.verification), self.resume)),
                          ("cancel", lambda: self.task(client.cancel, self.setup)))
+            self.actions(("show_qr", lambda: show_qr(self)), ("invite_enter", lambda: enter_invitation(self)))
             return
         if client and not client.profile:
             self.text(self.t("reset"))
@@ -243,13 +246,14 @@ class SetupWindow:
             self.text(f"{profile['name']}   ·   {self.t(profile['mode'])}   ·   {profile['language'].upper()}   ·   {profile['volume']}%")
             actions = [("open", lambda: self.task(app.open))]
             if not app.site:
-                actions.append(("manage", lambda: remote_access(self)))
+                actions.append(("manage", lambda: manage(self, lambda: remote_access(self))))
             self.actions(*actions)
         if app.site and app.site.address:
             self.text(f"{app.site.server.name}   ·   {app.site.address[0]}   ·   {app.site.address[1]}")
-            self.actions(("manage", lambda: self.task(lambda: app.open(manager=True))),
+            self.actions(("manage", lambda: manage(self, lambda: self.task(lambda: app.open(manager=True)))),
                          ("pending", self.requests), ("announce", lambda: self.task(app.site.announce)))
-            self.actions(("tls_key", lambda: rotate_key(self)), ("pages_update", self.pages_update))
+            self.actions(("tls_key", lambda: rotate_key(self)), ("invitation", lambda: issue_invitation(self)),
+                         ("pages_update", self.pages_update))
             if app.site.server.renewal_error:
                 self.message.set(self.t(app.site.server.renewal_error))
         if self.role != "portable" and getattr(sys, "frozen", False):
@@ -285,28 +289,41 @@ class SetupWindow:
         credentials = self.get_credentials()
         self.task(lambda: self.desktop.site.server.pending(**credentials), self.choose)
 
-    def choose(self, entries):
-        self.requests()
+    def choose(self, entries, *, invitation=False):
         if not entries:
-            self.message.set(self.t("none"))
+            self.message.set(self.t("no_display_requests"))
             return
+        username = self.user.get()
+        self.reset()
         self.text(self.t("verify"))
         self.entries = entries
         names = [item["platform"] + " · " + groups(item["verification"]) for item in entries]
         self.request = self.field("pending", names[0], names)
-        self.code = self.field("code")
+        if not invitation:
+            self.code = self.field("code")
         self.device = self.field("device")
         self.preferences()
         self.screen_language = self.field("language", LANGUAGES[self.language], list(LANGUAGES.values()))
-        self.actions(("approve", self.approve))
-        self.code.focus_set()
+        self.credentials(username)
+        if invitation:
+            from .pairing import send_invitation
+
+            self.actions(("invite_create", lambda: send_invitation(self)), ("cancel", self.dashboard))
+            self.device.focus_set()
+        else:
+            self.actions(("approve", self.approve), ("cancel", self.dashboard))
+            self.code.focus_set()
+
+    def registration(self):
+        entry = self.entries[self.request.current()]
+        options = dict(name=self.device.get().strip(), verification=entry["verification"],
+                       language=list(LANGUAGES)[self.screen_language.current()], **self.selection(), **self.get_credentials())
+        return entry["id"], options
 
     def approve(self):
-        entry = self.entries[self.request.current()]
         code = self.code.get().strip()
         try:
-            options = dict(name=self.device.get().strip(), verification=entry["verification"],
-                           language=list(LANGUAGES)[self.screen_language.current()], **self.selection(), **self.get_credentials())
+            request_id, options = self.registration()
         except ValueError:
             self.message.set(self.t("error"))
             return
@@ -315,15 +332,17 @@ class SetupWindow:
             self.dashboard()
             self.message.set(self.t("approved"))
 
-        self.task(lambda: self.desktop.site.server.approve(entry["id"], code, **options), done)
+        self.task(lambda: self.desktop.site.server.approve(request_id, code, **options), done)
 
     def task(self, action, then=None):
         if self.working:
             return
         self.working = True
         self.locale.configure(state="disabled")
-        for button in self.buttons:
-            button.configure(state="disabled")
+        inputs = [child for child in self.body.winfo_children() if isinstance(child, (ttk.Entry, ttk.Checkbutton))]
+        self.paused = [widget for widget in [*self.buttons, *inputs] if not widget.instate(["disabled"])]
+        for widget in self.paused:
+            widget.state(["disabled"])
         self.progress.configure(mode="indeterminate")
         self.progress.start(15)
         self.message.set(self.t("busy"))
@@ -346,8 +365,10 @@ class SetupWindow:
                 self.locale.configure(state="readonly")
                 self.progress.stop()
                 self.progress.configure(mode="determinate", value=0)
-                for button in self.buttons:
-                    button.configure(state="normal")
+                for widget in self.paused:
+                    if widget.winfo_exists():
+                        widget.state(["!disabled"])
+                self.paused.clear()
                 if self.closing:
                     self.root.destroy()
                     return
@@ -355,13 +376,19 @@ class SetupWindow:
                     if not self.buttons and self.desktop.options:
                         self.dashboard()
                     if value == "request_closed":
-                        self.setup()
+                        if self.desktop.site:
+                            self.dashboard()
+                        else:
+                            self.setup()
                     self.message.set(self.t(value))
                 else:
                     then, result = value
                     self.message.set(self.t("ready"))
                     if then:
                         then(result)
+            elif kind == "exit_prompt":
+                if self.desktop.display and self.desktop.display.player is value:
+                    exit_prompt(self)
             elif kind in ("ready", "revoked", "reopen"):
                 if self.working:
                     self.notify(kind, value)
@@ -394,7 +421,11 @@ class SetupWindow:
     def exit(self):
         if self.working:
             return
-        if self.desktop.activate("editor"):
+        if self.desktop.exit_locked():
+            exit_prompt(self, shutdown=True)
+            return
+        if self.desktop.window("editor"):
+            self.show()
             self.message.set(self.t("close_editor"))
             return
         self.closing = True

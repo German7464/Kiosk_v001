@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added approved pairing by typed code, invitation or QR photo and protected Windows kiosk exit using a one-time administrator code both online and offline.
+
 - Added Android management with personal login, automatic checks after lost editor replies, Windows page review and rollback, TLS renewal controls and administrator-issued kiosk exit codes. Verified two-machine offline playback with the server stopped.
 
 - Added encrypted site backups, controlled trust transfer after shutdown and recovery with a new identity. Verified staff targeting and separate application receipts with a disconnected screen.

@@ -31,6 +31,7 @@ Require TLS 1.2 or newer. Initial enrollment obtains a proposed CA from the TLS 
 | POST under /v1 | Request fields | Successful result |
 | --- | --- | --- |
 | `begin` | `platform` | `request_id`, `code`, `expires_at` in Unix seconds, `cancel_token` |
+| `invitation` | `request_id`, `invitation` | Approved display profile, same format as `status` |
 | `cancel` | `request_id`, `cancel_token` | `cancelled` |
 | `status` | Empty object | `pending` or the assigned profile with device and server IDs, name, mode, language, volume and server version |
 | `heartbeat` | `generation` or null, optional `report` | Manifest or `unchanged`, with `X-Axis-Version` and `X-Axis-Profile` |
@@ -38,6 +39,18 @@ Require TLS 1.2 or newer. Initial enrollment obtains a proposed CA from the TLS 
 | `manage` | Signed binary request for the approved management app | Binary envelope containing the Flask status, selected headers and exact response bytes |
 
 `X-Axis-Profile` carries the same device settings as `status` in Base64 of UTF-8 JSON. This lets a client update the name, volume, language or mode without a second poll. Changing mode requires a new display selection before showing the new mode.
+
+## Approving a new display
+
+Select the server on the new display. In an approved app the administrator opens **Publications → Screens → Connect a display**. Enter the screen code or take a photo using **Show QR code** on the display. Compare all six groups on both devices, assign a name, mode, language and volume, then approve. Confirm the match on the new display. Stop if anything differs.
+
+The [management form](../features/admin/enrollment.py) at `/admin/screens/pair` requires a personal administrator session, its original management device and CSRF protection. Public browsers get 404. The [QR reader](../features/devices/pairing_qr.py) uses [ZXing-C++](https://pypi.org/project/zxing-cpp/) locally on the server for one JPEG, PNG or WebP of up to 12 MiB and 32 million pixels. Photos are used only for the current request. The exact text is `screenaxis-pair-v1:<server_id>:<request_id>:<XXX-XXX>:<verification>`. A mismatch in any field rejects the request. The QR contains no password, key or cancellation secret.
+
+To issue an invitation choose **Invitation** on the Windows server. Sign in as owner, select a pending display, compare all verification groups and assign its settings. Issue a one-time code and share it only with the intended operator. Choose **Enter invitation** on that screen, confirm the match and enter the invitation. The [enrollment service](enrollment.py) accepts it only from the public key for that request. This flow grants playback only. A replacement invitation invalidates the previous one. An owner password change, server restart, cancellation or request closure invalidates the invitation.
+
+The original request and invitation share a five-minute deadline and a persistent five-error limit. The service additionally rate-limits attempts and review lookups by source and device. An invitation is kept as a keyed digest in server memory. The management form uses a temporary review token tied to the administrator, device and launch session. After a lost approval reply check the status with the original keys before retrying. Never copy a code, review token or photo into a log.
+
+On Windows run `python -B -m unittest tests.test_device_enrollment`. For the managed Chrome checks use `python -B -m tools.browser_checks --scenario management --case-arg pair`, then repeat with `--mobile`. The latter changes the viewport. Both use a generated JPEG and two disposable display profiles.
 
 ## Management app
 

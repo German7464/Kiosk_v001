@@ -9,6 +9,7 @@ from kiosk.core.credentials import USERNAME_PATTERN, admin_password_matches, val
 from kiosk.core.request_security import reserve_password_work, security_error
 from kiosk.core.security import admin_session_is_current
 from kiosk.database import get_database
+from kiosk.features.admin.enrollment import pairing_panel
 from kiosk.features.devices import exit_code
 from kiosk.features.devices.management import approved_management, personal_user, revoke_device
 from kiosk.features.devices.receipts import screen_statuses
@@ -142,6 +143,10 @@ def panel(actor, event=None, error=None):
 
 def register_device_routes(blueprint, admin_required, managed_actor):
     @admin_required
+    def pair_screen():
+        return pairing_panel(check_owner)
+
+    @admin_required
     def screen_status():
         return panel(managed_actor(), request.args.get("event", type=int))
 
@@ -178,6 +183,7 @@ def register_device_routes(blueprint, admin_required, managed_actor):
         if state.app.config["DEVICE_STORAGE"]:
             state.add_url_rule("/screens", "screen_status", screen_status, methods=["GET"])
             state.add_url_rule("/screens", "change_screen", change_screen, methods=["POST"])
+            state.add_url_rule("/screens/pair", "pair_screen", pair_screen, methods=["GET", "POST"])
 
     @blueprint.errorhandler(SelectionError)
     def denied_selection(error):

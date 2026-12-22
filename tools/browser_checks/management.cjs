@@ -27,7 +27,9 @@ async function enter() {
 module.exports = { enter };
 
 if (require.main === module) {
+    const control = process.env.KIOSK_EDITOR_ORIGIN;
     enter().then(() => {
+        if (process.argv.includes("pair")) return require("./pairing.cjs")(control);
         if (process.argv.includes("recovery")) require("./editor-recovery.cjs");
         else require("./story.cjs");
     }).catch(error => {

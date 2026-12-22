@@ -16,6 +16,7 @@ from kiosk.features.devices.sync import SyncError
 from kiosk.updates.platform import file_lock
 from kiosk.updates.storage import HEX, Installation, UpdateError, canonical, valid_id
 
+from .enrollment import Enrollment
 from .identity import Identity
 from .management import MANAGEMENT_UPLOAD, dispatch
 from .permissions import ManagementPermissions
@@ -24,6 +25,7 @@ from .protocol import MAX_REQUEST, Challenges, TransportError, binary, check, do
 
 FIELDS = {
     "begin": {"platform"},
+    "invitation": {"request_id", "invitation"},
     "cancel": {"request_id", "cancel_token"},
     "status": set(),
     "heartbeat": {"generation"},
@@ -51,6 +53,7 @@ class DeviceServer:
         self._ca = binary(self._site.record["ca"])
         self.registration = Registration(self._site.pairing_key)
         self.management = ManagementPermissions(self)
+        self.enrollment = Enrollment(self)
         self._attempts = AuthenticationLimiter(account_limit=120, source_limit=120)
         self._listener = None
         self.port = None
@@ -146,11 +149,14 @@ class DeviceServer:
             return {"cancelled": True}
         if action == "status":
             return self._status(database, key, self.server_id)
+        if action == "invitation":
+            self.enrollment.redeem(database, key, source, **data)
+            return self._status(database, key, self.server_id)
         row = database.execute("SELECT id, revoked_at FROM devices WHERE public_key=?", (key,)).fetchone()
         check(row, "device_denied", 403)
         check(row["revoked_at"] is None, "revoked_device", 403)
         if action == "manage":
-            return dispatch(self.app, database, row["id"], source, data)
+            return dispatch(self.app, database, row["id"], source, data, enrollment=self.enrollment)
         if action == "request-management":
             return self.management.begin(database, row["id"], source, **data)
         if action == "cancel-management":
@@ -302,4 +308,5 @@ class DeviceServer:
             check(not self._thread.is_alive() and not self._renewal.is_alive(), "shutdown_timeout")
             self._listener = self.port = None
             self.management = ManagementPermissions(self)
+            self.enrollment = Enrollment(self)
             self._running.__exit__(None, None, None)

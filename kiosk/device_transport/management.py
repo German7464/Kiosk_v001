@@ -45,7 +45,7 @@ def permitted_path(path):
         and not any(part in (".", "..") for part in path.split("/")))
 
 
-def dispatch(app, database, device, source, data):
+def dispatch(app, database, device, source, data, *, enrollment=None):
     check(approved_management(database, device), "management_denied", 403)
     metadata, payload = unpack(data, incoming=True)
     check(metadata.keys() == {"session", "method", "path", "query", "headers"}, "invalid_request", 400)
@@ -64,6 +64,7 @@ def dispatch(app, database, device, source, data):
         "QUERY_STRING": query, "REMOTE_ADDR": source, "SERVER_NAME": TLS_NAME, "SERVER_PORT": "443",
         "SERVER_PROTOCOL": "HTTP/1.1", "HTTP_HOST": TLS_NAME,
         "screen_axis.management_device": device, "screen_axis.management_session": metadata["session"],
+        "screen_axis.enrollment": enrollment,
     }
     for name, value in headers.items():
         key = "CONTENT_TYPE" if name == "Content-Type" else "HTTP_" + name.upper().replace("-", "_")

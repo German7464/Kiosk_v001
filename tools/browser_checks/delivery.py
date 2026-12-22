@@ -38,6 +38,7 @@ def run(directory):
         cleanup.callback(host.stop)
         sessions = {}
         ticks = {}
+        prompts = set()
 
         def connect(mode, automatic=False):
             ticks[mode] = []
@@ -45,6 +46,8 @@ def run(directory):
             def notify(event, value):
                 if event == "current":
                     ticks[mode].append(round(1000 * time.monotonic()))
+                elif event == "exit_prompt" and session.player is value:
+                    prompts.add(mode)
 
             client = DeviceClient(directory / mode)
             session = DisplaySession(client, directory / "cache", keys, notify=notify)
@@ -82,6 +85,20 @@ def run(directory):
                 screen = connect(mode)
             if not screen:
                 abort(409)
+            if os.environ.get("KIOSK_BROWSER_PLAYBACK") == "exit" and mode == "kiosk":
+                if action == "prompt":
+                    return {"requested": mode in prompts}
+                if action == "check":
+                    return {"outcome": screen.client.exit_access.attempt(request.get_data(as_text=True))}
+                if action == "offline":
+                    site.stop()
+                    screen.stop()
+                    screen = connect(mode)
+                    try:
+                        screen.synchronize()
+                    except TransportError as error:
+                        return {"error": error.code, "restored": bool(screen.player)}
+                    abort(409)
             if action in ("automatic", "manual"):
                 screen.stop()
                 connect(mode, automatic=action == "automatic")

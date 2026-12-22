@@ -35,6 +35,9 @@
         {% if not appearance_sample %}
         {{ credential_dialog() }}
         {% endif %}
+    {% elif portable_display %}
+        <button type="button" class="kiosk-exit" data-local-exit hidden>{{ t("screens.exit") }}</button>
+        <p data-local-exit-error role="alert" hidden>{{ t("kiosk.native_exit_unavailable") }}</p>
     {% endif %}
 </section>
 {% endblock %}

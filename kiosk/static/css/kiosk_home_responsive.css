@@ -2,6 +2,28 @@
     overflow-wrap: anywhere;
 }
 
+.kiosk-home .kiosk-exit {
+    margin-top: 1rem;
+    min-height: 44px;
+    padding: .5rem 1rem;
+    background: var(--soft);
+    color: inherit;
+    border: 1px solid currentColor;
+    border-radius: .75rem;
+    cursor: pointer;
+    font: inherit;
+}
+
+.kiosk-home .kiosk-exit:hover,
+.kiosk-home .kiosk-exit:focus-visible {
+    background: var(--theme-button);
+    color: var(--theme-on-button);
+}
+
+.kiosk-home .kiosk-exit:disabled {
+    cursor: progress;
+}
+
 .kiosk-home[data-kiosk-home] :is(.kiosk-brand, .kiosk-content) {
     min-width: 0;
     max-width: 100%;

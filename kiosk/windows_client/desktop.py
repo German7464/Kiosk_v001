@@ -35,6 +35,7 @@ class Desktop:
         self.site = self.client = self.display = self.management = None
         self.browser = KioskBrowser()
         self.profiles = {}
+        self.unlocked = None
 
     def configure(self, role, language, host, port, browser, name="", username="", password="", mode="tv", volume=75):
         require(role in ROLES and language in {"de", "ru", "en"}, "invalid_mode")
@@ -89,8 +90,33 @@ class Desktop:
             write(preferences, {"credentials_enable_service": False, "profile": {"password_manager_enabled": False}})
         return path
 
-    def open(self, *, manager=False):
+    def exit_locked(self):
+        if not self.client or not self.client.exit_access.active:
+            return False
+        return not self.unlocked or self.client.exit_access.receipt() != self.unlocked
+
+    def leave_kiosk(self, code):
+        if not self.exit_locked():
+            return "unavailable"
+        access = self.client.exit_access
+        outcome = access.attempt(code)
+        if outcome == "accepted":
+            receipt = access.receipt()
+            if not receipt or not receipt["used"]:
+                return "unavailable"
+            self.close_playback()
+            self.unlocked = receipt
+        return outcome
+
+    def open(self, *, manager=False, credentials=None):
         if manager:
+            if self.exit_locked():
+                require(self.site and credentials, "management_denied")
+                server = self.site.server
+                with server.app.app_context():
+                    database, _ = server._checked_database()
+                    with server.registration._owner(database, **credentials):
+                        pass
             if self.management and not self.management.client.profile:
                 self.management.stop()
                 self.management = None
@@ -108,6 +134,7 @@ class Desktop:
             device = entry.client.profile["device_id"]
         else:
             require(self.display and self.display.player, "display_not_ready")
+            self.unlocked = None
             entry = self.display.player
             device = self.display.profile["device_id"]
         name = "editor" if manager else "playback"
@@ -117,7 +144,7 @@ class Desktop:
         self.browser.open(browser, entry.entry_url(), fullscreen=not manager, replace_display=not manager,
                           private_profile=profile)
 
-    def activate(self, name):
+    def window(self, name):
         if name not in self.profiles:
             return False
         browser, profile = self.profiles[name]
@@ -125,14 +152,18 @@ class Desktop:
         pid = browser_profile_pid(profile, path)
         if not pid or not browser_uses_profile(pid, profile, path):
             return False
-        hwnd = browser_window(pid, fullscreen=False)
+        return browser_window(pid, fullscreen=False)
+
+    def activate(self, name):
+        hwnd = self.window(name)
         return bool(hwnd and foreground(hwnd))
 
     def close_playback(self):
         if "playback" in self.profiles:
-            browser, profile = self.profiles.pop("playback")
-            self.browser.sessions.pop((browser, profile), None)
+            browser, profile = self.profiles["playback"]
             self.browser.release_display(profile, available_browsers().get(browser), browser)
+            self.profiles.pop("playback")
+            self.browser.sessions.pop((browser, profile), None)
 
     def stop(self):
         try:

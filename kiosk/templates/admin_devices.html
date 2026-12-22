@@ -1,5 +1,5 @@
 {% extends "admin_workspace.html" %}
-{% block title %}{{ t("screens.title" if g.scoped else "screens.exit") }}{% endblock %}
+{% block title %}{{ t("screens.title") }}{% endblock %}
 {% block workspace_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_devices.css') }}">
 {% endblock %}
@@ -21,14 +21,18 @@
 <section class="workspace-panel screen-directory">
     <header>
         <div>
-            <h1>{{ t("screens.title" if g.scoped else "screens.exit") }}</h1>
+            <h1>{{ t("screens.title") }}</h1>
             {% if event %}
             <a href="{{ url_for('admin.edit_event', event_id=event.id) }}">{{ event.title }}</a>
             <p>{{ t("screens.applied_help") }}</p>
             {% endif %}
         </div>
         <a class="workspace-button" href="{{ url_for('admin.screen_status',event=event.id if event else none) }}">{{ t("screens.refresh") }}</a>
+        {% if not g.staff and not event and request.environ.get("screen_axis.enrollment") %}
+        <a class="workspace-button workspace-primary" href="{{ url_for('admin.pair_screen') }}">{{ t("pair.title") }}</a>
+        {% endif %}
     </header>
+    {% if not g.scoped %}<h2>{{ t("screens.exit") }}</h2>{% endif %}
     {% if error %}<p role="alert" class="form-error">{{ t(error) }}</p>{% endif %}
     {% if not devices %}<p>{{ t("screens.empty") }}</p>{% endif %}
     {% for device in devices %}

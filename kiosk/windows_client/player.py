@@ -44,12 +44,15 @@ def protect(response):
 
 
 class OfflinePlayer:
-    def __init__(self, snapshot, *, screen, language, volume=100):
+    def __init__(self, snapshot, *, screen, language, volume=100, exit_access=None, request_exit=None):
         require(type(volume) is int and 0 <= volume <= 100, "invalid_player_preferences")
         self._volume = volume
         require(screen in DOCUMENTS and language in SUPPORTED_LANGUAGES, "invalid_player_preferences")
         require(isinstance(snapshot, Snapshot) and snapshot.binding["screen"] == screen, "wrong_cache_binding")
         self._screen = screen
+        self._exit_access = exit_access
+        self._request_exit = request_exit
+        self._next_exit = 0
         self._language = language
         self._binding = snapshot.binding
         self._snapshot = snapshot
@@ -140,7 +143,7 @@ class OfflinePlayer:
                 or request.headers.get("Origin", self._origin) != self._origin
                 or request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none")):
             abort(403)
-        if request.endpoint == "applied":
+        if request.endpoint in {"applied", "local_exit"}:
             if request.headers.get("Origin") != self._origin or request.mimetype != "application/json":
                 abort(403)
         elif request.method not in ("GET", "HEAD"):
@@ -211,7 +214,7 @@ class OfflinePlayer:
         def version():
             snapshot = self._active()
             return {**snapshot.version, "local_events": True, "local_revision": snapshot.display_revision,
-                    "local_generation": snapshot.generation}
+                    "local_generation": snapshot.generation, **exit_capability()}
 
         @app.get("/api/saved-display")
         def saved():
@@ -219,7 +222,26 @@ class OfflinePlayer:
                 abort(404)
             snapshot = self._active()
             return {**snapshot.display, "local_events": True, "local_revision": snapshot.display_revision,
-                    "local_volume": self._volume, "local_generation": snapshot.generation}
+                    "local_volume": self._volume, "local_generation": snapshot.generation, **exit_capability()}
+
+        def exit_capability():
+            if self._screen == "kiosk" and self._exit_access and self._exit_access.active and self._request_exit:
+                return {"local_exit": True}
+            return {}
+
+        @app.post("/api/local-exit")
+        def local_exit():
+            if not exit_capability():
+                abort(404)
+            if request.get_json() != {}:
+                abort(400)
+            with self._condition:
+                current = time.monotonic()
+                if current < self._next_exit:
+                    abort(429)
+                self._next_exit = current + 3
+                self._request_exit(self)
+            return Response(status=202)
 
         @app.post("/api/local-applied")
         def applied():

@@ -58,7 +58,8 @@ class DisplaySession:
             self.player.replace(snapshot)
         else:
             player = OfflinePlayer(snapshot, screen=self.profile["mode"], language=self.profile["language"],
-                                   volume=self.profile["volume"])
+                                   volume=self.profile["volume"], exit_access=self.client.exit_access,
+                                   request_exit=lambda owner: self.notify("exit_prompt", owner))
             player.start()
             self.player = player
             self.notify("ready", snapshot.generation)

@@ -317,6 +317,18 @@ class DeviceClient:
         check(profile.get("mode") in ("kiosk", "tv"), "device_denied")
         return self._approved(profile)
 
+    def accept_invitation(self, invitation, verification):
+        check(self.pending and matches(verification, self.pending.verification), "verification_mismatch")
+        data = {"request_id": self.pending.request_id, "invitation": invitation}
+        try:
+            profile = self._post("invitation", data)
+        except TransportError as error:
+            if error.code == "request_closed":
+                return self.confirm(verification)
+            raise
+        check(profile.get("mode") in ("kiosk", "tv"), "device_denied")
+        return self._approved(profile)
+
     def cancel(self):
         check(self.pending, "request_closed")
         ticket = self._identity.record["pending"]

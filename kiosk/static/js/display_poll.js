@@ -1,5 +1,5 @@
 function watchDisplay(settings, { apply, snapshot = false, initialVersion = null, onError = () => {}, onFailure = () => {},
-    onSuccess = () => {}, pages = null, playback = null }) {
+    onSuccess = () => {}, pages = null, playback = null, onLocalCapabilities = null }) {
     let localGeneration;
     let nativeReport = false;
     let sending = false;
@@ -86,6 +86,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
                 throw new Error("Invalid display version");
             }
             if (stopped) throw new Error("Inactive display");
+            if (saved) onLocalCapabilities?.(data);
             listen(data);
             return data;
         } finally {
