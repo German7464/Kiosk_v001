@@ -6,6 +6,7 @@ from uuid import uuid4
 from kiosk.app import create_app
 from kiosk.device_transport import DeviceClient, DeviceServer
 from kiosk.device_transport.discovery import advertise
+from kiosk.device_transport.schedule import BackupSchedule
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION
 from kiosk.features.devices.sync import DeviceSync
 from kiosk.updates.bundle import inspect_update
@@ -77,12 +78,14 @@ class ScreenSite:
         require(version == BUNDLED_WEB_VERSION, "wrong_release")
         self.sync = DeviceSync(site, package)
         self.server = DeviceServer(self.app, self.sync, identity, create=fresh)
+        self.backups = BackupSchedule(self)
         self.broadcast = None
         self.manager = None
         self.address = None
 
     def start(self, host, port):
         self.server.start(host, port)
+        self.backups.start()
         self.address = host, self.server.port
 
     def announce(self):
@@ -95,8 +98,11 @@ class ScreenSite:
                 self.broadcast.close()
                 self.broadcast = None
         finally:
-            self.server.stop()
-            self.address = None
+            try:
+                self.backups.stop()
+            finally:
+                self.server.stop()
+                self.address = None
 
     def setup(self, name, username, password, language, host, port):
         credentials = dict(username=username, password=password)

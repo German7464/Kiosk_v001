@@ -51,6 +51,7 @@ def prepare(directory, build):
 def main():
     parser = argparse.ArgumentParser(description="Build disposable Windows display clients with temporary lab trust.")
     parser.add_argument("name")
+    parser.add_argument("--with-recovery", action="store_true")
     options = parser.parse_args()
     if os.name != "nt" or not options.name.isalnum():
         parser.error("Use an unused alphanumeric lab name on Windows.")
@@ -59,16 +60,22 @@ def main():
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     print("Source base", revision, flush=True)
     assets = prepare(directory, revision)
+    build(directory, assets, "ScreenAxis", ROOT / "screen_axis.py", "--windowed")
+    if options.with_recovery:
+        build(directory, assets, "ScreenAxisRecovery", ROOT / "tools/site_recovery.py", "--console")
+
+
+def build(directory, assets, name, entry, mode):
     args = [
-        sys.executable, "-B", "-m", "PyInstaller", "--onedir", "--windowed", "--noupx", "--name", "ScreenAxis",
+        sys.executable, "-B", "-m", "PyInstaller", "--onedir", mode, "--noupx", "--name", name,
         "--distpath", str(directory), "--specpath", str(directory), "--workpath", str(directory / "work"),
         "--icon", str(ROOT / "kiosk/static" / WINDOWS_ICON), "--paths", str(ROOT),
         "--add-data", f"{assets}:display-lab", "--collect-all", "zeroconf",
     ]
     for item in ("templates", "translations", "static/css", "static/img", "static/js"):
         args.extend(["--add-data", f"{ROOT / 'kiosk' / item}:kiosk/{item}"])
-    subprocess.run([*args, str(ROOT / "screen_axis.py")], check=True, cwd=ROOT, timeout=360)
-    print("ScreenAxis.exe", digest(directory / "ScreenAxis/ScreenAxis.exe"))
+    subprocess.run([*args, str(entry)], check=True, cwd=ROOT, timeout=360)
+    print(name + ".exe", digest(directory / name / (name + ".exe")))
 
 
 if __name__ == "__main__":

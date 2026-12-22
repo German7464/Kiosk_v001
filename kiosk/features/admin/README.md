@@ -209,7 +209,9 @@ The [editor](../../templates/admin_event_form.html) includes a selection of name
 
 The [recipient rules](../devices/recipients.py) recheck the device, account, session, ownership, publication revision, grants and active screens inside the existing publication transaction. Delivery writes `post_access` and `post_recipients` together with the story and the operation receipt. A conflict preserves the draft and the concurrent publication. An accepted publication increments the content version once. Configuration and [application receipts](../devices/receipts.py) leave it unchanged. The post list links to `/admin/screens?event=<id>` for confirmations. A screen must report applying the current authorized set. Browser views and repeated reports do not count.
 
-Use `python -B -m unittest tests.test_recipients tests.test_device_receipts` and `python -B -m tools.browser_checks --scenario recipients` on synthetic data. The browser check uses a managed Chrome profile and the HTTPS management transport. Add `--mobile` for a narrow emulated viewport.
+The Screens panel limits a staff member's totals and details to current grants. The administrator retains the full view of eligible recipients. A retry or a settings change leaves the post version unchanged. Revoking a display also disables its linked management key. Staff account creation shares the password work limit and computes the password hash before taking the write lock.
+
+Use `python -B -m unittest tests.test_recipients tests.test_device_receipts` and `python -B -m tools.browser_checks --scenario recipients` on synthetic data. The browser check uses a managed Chrome profile and the HTTPS management transport. Add `--mobile` for a narrow emulated viewport. The [two-screen check](../devices/README.md#display-synchronization) covers the application counts and linked devices through the same editor.
 
 ## Local Administrator Setup and Credential Sessions
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added encrypted site backups, controlled trust transfer after shutdown and recovery with a new identity. Verified staff targeting and separate application receipts with a disconnected screen.
+
 - Approve publication access separately from playback, check five words on both computers and revoke related management rights together with a display. Limit staff receipt totals to current grants.
 
 - Added an isolated Windows setup and paired Android playback with signed local pages, offline restart, caption-only synchronization and removal of withdrawn content.

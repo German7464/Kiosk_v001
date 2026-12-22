@@ -2,7 +2,7 @@
 
 [Acceptance plan](../PLANS.md) · [Resume and retry rules](CODEX_WORKFLOW.md#autonomous-development) · [Tests](TESTING.md#development-baseline) · [Devices](LAB.md#development-devices)
 
-**Verified 8/23 checks. Completed 2/6 stages.** Development resumed from the signed cache checkpoint. Historical .14 results remain in [release evidence](TESTING.md#release-evidence).
+**Verified 11/23 checks. Completed 2/6 stages.** Windows pairing and targeted delivery have passed in the isolated lab. Historical .14 results remain in [release evidence](TESTING.md#release-evidence).
 
 Read the current summary first. Start only the work assigned by the owner. Each table link opens the relevant acceptance criteria.
 
@@ -10,18 +10,18 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 | --- | --- | --- | --- | --- |
 | [A. Baseline](../PLANS.md#a-protect-existing-behavior) | 00–01 | Complete | 2/2 | 00, 01 |
 | [B. Shared pages](../PLANS.md#b-change-the-interface-during-playback) | 02–04 | Complete | 3/3 | 02, 03, 04 |
-| [C. Windows pair](../PLANS.md#c-keep-two-windows-screens-playing-offline) | 05–10 | In progress | 3/6 | 05, 06, 08 |
+| [C. Windows pair](../PLANS.md#c-keep-two-windows-screens-playing-offline) | 05–10 | In progress | 4/6 | 05, 06, 08, 09 |
 | [D. Android and publishing](../PLANS.md#d-publish-from-an-approved-computer-or-phone) | 11–13 | In progress | 0/3 | — |
-| [E. Access and delivery](../PLANS.md#e-deliver-to-selected-screens-and-protect-management) | 14–18 | In progress | 0/5 | — |
-| [F. Updates and recovery](../PLANS.md#f-update-a-site-and-recover-from-failure) | 19–22 | Not started | 0/4 | — |
+| [E. Access and delivery](../PLANS.md#e-deliver-to-selected-screens-and-protect-management) | 14–18 | In progress | 2/5 | 16, 17 |
+| [F. Updates and recovery](../PLANS.md#f-update-a-site-and-recover-from-failure) | 19–22 | In progress | 0/4 | — |
 
 ## Resume here
 
-- **Next action** — C / 07, 09 and 10. Run the signed two-machine story and cold restart with PC4 as server and display. Verify sign-in and installed modes separately. Do not replay the .14 → .15 → .16 installation.
+- **Next action** — C / 07 and 10. Run PC4 playback in the guest desktop session, verify cold start with both links down and the server stopped, then catch up. Verify sign-in and installed modes separately. Do not replay the .14 → .15 → .16 installation.
 - **Last verified implementation** — The .14 seed and lab packages from `2204fc56496941bddb08a2107bce1187e9bd6b3b` passed 06 and 08 on Windows 11. The later cache, synchronization and Android results are recorded below. The restart checkpoint was `cd7bcbc`. Resolve newer entries with `git log -1 --format=%H -- docs/PROGRESS.md`. Preserve the owner's existing changelog line, both untracked folders and ignored local configuration.
-- **Partial work** — Windows setup and a standalone lab build are available. Android resumed cached content on the designated phone and emulator. A second Windows key now permits approved editing after a separate five-word check. Continue D / 11–13 and E / 14–17, including phone editing, invitations, recovery and multi-screen delivery. E / 15 passed isolated public route and installer probe checks. The packaged transition is pending. No access policy was switched. Do not expose private targeting or retire legacy login.
+- **Partial work** — Windows setup and a standalone lab build are available. Continue D / 11–13 on Android, E / 14 exit and rotation, E / 15 packaged restricted transition and F / 19–21 installation and recovery. No access policy was switched. Do not expose private targeting or retire legacy login.
 - **Lab at the preceding restart** — PC4 was running with both network links down. The .14 fixture remains stopped. On USB Samsung both test apps were stopped. Chrome was in the background. The isolated emulator and its ADB server were shut down. No agent, updater or test service needs to be resumed. See the final measurements below.
-- **Open issues** — A previous phone Chrome inspection was inconclusive. The new APK has separate WebView evidence. A temporary-file warning remains in the source suite. A one-off comparison hit the running launcher's log lock and was resolved after shutdown. Physical TV, an unaided person and production signing require separate evidence and release approval.
+- **Open issues** — PC4 SSH forwarding was unavailable. A loopback-bound VirtualBox rule for the test HTTPS app worked. Chrome running under SSH timed out before opening a debugging endpoint. Use the guest desktop instead. A temporary-file warning remains in the source suite. Physical TV, an unaided person and production signing require separate evidence and release approval.
 
 ## Evidence history
 
@@ -151,3 +151,13 @@ Android 0.2.0-lab APK `418cda7d212781a981ba02618bf633916576911e0288ebbb2c190476b
 Windows 11 on cee4a6c plus this checkpoint. The two-key flow passed 15 focused tests in 17.561 s, including invalid proof and words, cancellation, 300 s expiry, management revocation while TV continued and dependent revocation. The wider permissions set passed 50 tests in 41.291 s after correcting stale staff totals and transaction boundaries. Missing CSRF returned 403 on 20 write routes, throttling 429 with Retry-After. See `build/axis-management/permissions-tests.log` and `build/axis-lab/e17-permissions.log`.
 
 The managed Chrome companion and recovery case `management-fec6de2d42ce46e491363274c15f1cb1` passed with graceful cleanup. A separate hidden Tk exercise verified the comparison checkbox, confirmation and withdrawal with browser launch observed via a substitute. Its largest measured layout was 573 × 473. The sandbox lacked Tcl initialization, so the Tk check ran in the Windows desktop session. QR, invitations and Android management remain open.
+
+### 2026-12-23 · C / 09, E / 14, 16–17 and F / 20 · paired delivery and recovery
+
+PC4 Windows 10 build 19045 and Windows 11 build 26300 ran the same frozen lab harness based on 22cea96 plus the server lease change. EXE `7fd9fdd558043cd6290b328c985a4d13eec60bb9b922d27fa11244dd3b1abe78`, ZIP `70aa6cc2bd322b55baa225845082c808b11fef4ae7aa9bf9edb22fc4d483d506` verified on both machines. PC4 initialized a site with a private test owner and local management, paired its own kiosk, saved a story through the editor services, reviewed the portable request and approved TV in Russian at 37% after comparing the manual code and verification. The second machine rendered both frames with MP3 playing and the selected volume. This exercised the setup controller and HTTPS through a temporary loopback-bound VirtualBox NAT rule. A separate local Tk test covers management. See `build/axis-player/lab2`. Together with the registration boundary, existing owner, wrong server, settings and duplicate approval tests above, this passes 09. The desktop playback failure on PC4 remains in 10.
+
+On Windows 11 the restricted recipient editor, grant and retained-conflict cases above, including `tests.test_recipients`, pass 16. The [delivery check](../kiosk/features/devices/README.md#display-synchronization) and receipt/session tests pass 17. Chrome runs under `build/axis-e17` used two independently registered profiles on one machine with real HTTPS. After a single send with the kiosk stopped the current version advanced 0/2 → 1/2 → 2/2 on its cold return. Initial media 3249399 bytes each. Run `delivery-09c1d5c213344ff3830c128253feb69f` covered retry at generation 4, rename, TV to kiosk, hiding and deletion on return and revocation with an empty cache and 410. Old, incomplete, duplicate and browser reports did not increase totals. These counts measure application only.
+
+Run `delivery-575149b81cd44713adae0329dc23b14c` used the automatic schedule. The caption saved in 637 ms, the kiosk showed it at 16710 ms and TV at 30043 ms with zero transferred media bytes. The local reports followed at 21639/39818 ms and 2/2 reached the server at 59714 ms. The editor stayed usable across 56 probes. The staggered reports remained about 30 s apart per device. A six-second browser assertion was adjusted for a ten-second background timer. No remaining ports or processes. Server crash recovery and load beyond this measured configuration remain open.
+
+On the same host, 13 backup and transport tests passed in 17.939 s in `build/axis-management/backup-tests.log`. With the original server stopped, encrypted recovery into a separate empty installation preserved the site CA, signed pages and media, and applied a later revocation (403). A stale publication, bad passphrase, damage, replay and occupied destination failed. Recovery without the original server created a new identity, hid posts and required reapproval. Public login returned 404. Scheduling rejected the actual same volume. A substitute volume check exercised the successful scheduler path. The frozen recovery utility `1c238feef2b0e2c23ec64e8ec4db7e31903e0478bcdd6e4ea91374debd520aee` returned 0 for status. A separate physical disk and interactive CLI password entry have not been tested.

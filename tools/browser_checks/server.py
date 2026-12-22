@@ -87,6 +87,10 @@ def saved_pages(app, directory):
 def main():
     directory = Path(os.environ["KIOSK_BROWSER_RUN_DIR"])
     kind = os.environ["KIOSK_BROWSER_FIXTURE"]
+    if kind == "delivery":
+        from .delivery import run
+
+        return run(directory)
     if kind == "recipients":
         from .recipients import run
 

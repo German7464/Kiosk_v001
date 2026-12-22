@@ -12,6 +12,7 @@ from kiosk.core.request_security import AuthenticationLimiter
 from kiosk.database import get_database
 from kiosk.features.devices.registration import Registration, RegistrationError, site_record
 from kiosk.features.devices.sync import SyncError
+from kiosk.updates.platform import file_lock
 from kiosk.updates.storage import HEX, Installation, UpdateError, canonical, valid_id
 
 from .identity import Identity
@@ -44,6 +45,7 @@ class DeviceServer:
         self.sync = sync
         self.installation = Installation(app.config["INSTALL_DIR"])
         self._site = Identity(root, "server", create)
+        self.lease = self._site.path.parent / "service.lock"
         self.public_key = self._site.public_key
         self._ca = binary(self._site.record["ca"])
         self.registration = Registration(self._site.pairing_key)
@@ -229,7 +231,13 @@ class DeviceServer:
         listener.max_request_body_size = MANAGEMENT_UPLOAD
         listener.max_request_header_size = 16384
         listener.ssl_adapter, self._expires = self._site.tls()
-        listener.prepare()
+        self._running = file_lock(self.lease)
+        self._running.__enter__()
+        try:
+            listener.prepare()
+        except BaseException:
+            self._running.__exit__(None, None, None)
+            raise
         self._listener = listener
         self.port = listener.socket.getsockname()[1]
         self._stopping = threading.Event()
@@ -265,3 +273,4 @@ class DeviceServer:
             check(not self._thread.is_alive() and not self._renewal.is_alive(), "shutdown_timeout")
             self._listener = self.port = None
             self.management = ManagementPermissions(self)
+            self._running.__exit__(None, None, None)

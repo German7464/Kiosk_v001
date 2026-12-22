@@ -64,3 +64,33 @@ Run [live HTTPS tests](../../tests/test_device_transport.py) with `python -B -m 
 [discovery.py](discovery.py) uses [python-zeroconf](https://python-zeroconf.readthedocs.io/en/latest/api.html) for optional DNS-SD on IPv4. Call `advertise(host, port, server_id, name)` on the selected interface after starting HTTPS. Close the returned object before stopping or changing the server. Instance and host names use the site ID. The service type is `_screenaxis._tcp.local.`. TXT fields carry the ID and a UTF-8 display name limited to 250 bytes. These fields are visible to nearby listeners. Do not include private details.
 
 Call `discover(timeout=5, interface=None)` off the UI thread, supplying the test interface when isolation matters. Results include name, server ID, address and port. Keep same-name results distinct and show their addresses. A result is an untrusted suggestion. Use verified HTTPS and the stored server ID and CA before changing an approved address. Manual entry remains available without multicast. Run `python -B -m unittest tests.test_device_discovery` for duplicate names, empty results, address changes and malformed fields.
+
+## Encrypted site backup and recovery
+
+[Backup](backup.py), [scheduling](schedule.py) and [recovery](recovery.py) support the separate schema-2 Windows lab installation. Build [the console utility](../../tools/site_recovery.py) alongside the display app with `python -B -m tools.build_display_lab <new-lab-name> --with-recovery`. Keep the matching signed runtime and the recovery utility from that build. Use a private terminal under the site owner's Windows account. Passwords are read interactively. Keep the backup passphrase separately from the archive and site. Loss of that passphrase prevents recovery.
+
+Set `$site` to the existing `ScreenAxisData/site` directory and `$external` to an existing folder on another medium. From the recovery program's directory run the following commands as needed.
+
+```powershell
+.\ScreenAxisRecovery.exe --site $site create $external
+.\ScreenAxisRecovery.exe --site $site schedule $external --hours 24
+.\ScreenAxisRecovery.exe --site $site status
+.\ScreenAxisRecovery.exe --site $site disable
+```
+
+The site checks for due work each minute while running. The schedule accepts intervals from one to 168 hours, checks the destination volume and directory identity and waits an hour after an error. A different logical volume alone cannot establish that the media are physically separate. Protect against loss of the original computer with removable or independent storage. The worker stores a DPAPI-protected derived key, schedule and destination locally. Disabling the schedule removes that record while retaining existing archives.
+
+The archive holds a checked SQLite snapshot, media, pending draft assets, selected signed pages and the installation identity. It excludes browser profiles, login session keys, device private keys, logs and program binaries. The schedule and manual export both use [Argon2id](https://cryptography.io/en/latest/hazmat/primitives/key-derivation-functions/#argon2id) with 64 MiB, three iterations and four lanes. [AES-GCM](https://cryptography.io/en/latest/hazmat/primitives/symmetric-encryption/#cryptography.hazmat.primitives.ciphers.modes.GCM) uses fresh 96-bit nonces and full authentication tags. The identity has an additional encrypted envelope. A new copy becomes visible only after authentication and complete ZIP readback. The size limit is 32 GiB. Keep space for temporary verification files on the site.
+
+### Transfer with the original Windows installation available
+
+1. Stop the old server. Keep it stopped. Take a final backup, including any posts, account changes and signed pages added since the previous copy.
+2. At the replacement machine, use `.\ScreenAxisRecovery.exe --site $newSite restore $archive`. Choose a destination that does not exist. Keep the fresh challenge visible.
+3. On the original machine with the service stopped use `.\ScreenAxisRecovery.exe --site $site approve $challenge $newFile`. Enter the owner credentials. Return the resulting file to the replacement machine and supply its path at the prompt. Approval lasts five minutes. The original installation and keys must be trustworthy.
+4. The tool authenticates the final approval, applies later device revocations, compares the data, rights and page selection, checks media references and disables prior local administration sessions before activating the directory. A stale copy requires a fresh backup. Old devices must reconnect to the restored site, whose TLS authority is retained. Set up local management again with the original site name and owner credentials. Do not start both copies.
+
+### Lost or compromised original installation
+
+Use `.\ScreenAxisRecovery.exe --site $newSite recover-isolated $archive` only for isolated recovery. Supply the passphrase and a fresh owner password. A new site ID and CA invalidate former device trust. The restored database revokes old devices, hides active posts, suspends staff roles, clears screen grants and selects restricted access. Review all records and permissions locally before republishing. Pair the required devices again. Both recovery modes leave existing directories untouched and discard old login sessions and pending pairings. Never substitute a stale backup for later writes.
+
+From source use `python -B -m tools.site_recovery --resources <matching-resource-directory> --site <directory> <command>`. Run `python -B -m unittest tests.test_device_backup` with disposable data and lab keys.
