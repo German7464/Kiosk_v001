@@ -6,13 +6,15 @@ from flask import abort, flash, redirect, render_template, request, url_for
 from werkzeug.security import generate_password_hash
 
 from kiosk.core.credentials import USERNAME_PATTERN, validate_password
+from kiosk.core.request_security import reserve_password_work, security_error
 from kiosk.database import get_database
+from kiosk.features.devices.management import revoke_device
 from kiosk.features.devices.receipts import screen_statuses
 from kiosk.features.devices.recipients import SelectionError, allowed_screens, current_selection
 from kiosk.features.devices.registration import display_name
 
 
-def save_assignment(database, actor, action):
+def save_assignment(database, actor, action, credentials):
     selected = set(request.form.getlist("device"))
     if not selected.issubset({row["id"] for row in allowed_screens(database, actor)}):
         raise SelectionError()
@@ -23,18 +25,14 @@ def save_assignment(database, actor, action):
         group = database.execute("INSERT INTO device_groups(name) VALUES (?)", (name,)).lastrowid
         database.executemany("INSERT INTO device_group_members VALUES (?,?)", ((group, key) for key in selected))
         return
-    username = request.form.get("username", "").strip()
     if action == "create":
-        if not USERNAME_PATTERN.fullmatch(username) or database.execute(
-                "SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (username,),
-        ).fetchone():
+        username, password_hash = credentials
+        if database.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (username,)).fetchone():
             raise SelectionError()
-        password = request.form.get("password", "")
-        validate_password(password)
         stamp = datetime.now(timezone.utc).isoformat()
         user = database.execute(
             "INSERT INTO users (username,password_hash,created_at,updated_at) VALUES (?,?,?,?)",
-            (username, generate_password_hash(password), stamp, stamp),
+            (username, password_hash, stamp, stamp),
         ).lastrowid
         database.execute("INSERT INTO user_roles VALUES (?,'staff')", (user,))
     else:
@@ -45,11 +43,11 @@ def save_assignment(database, actor, action):
     database.executemany("INSERT INTO device_grants VALUES (?,?)", ((user, key) for key in selected))
 
 
-def update_device(database, actor):
+def update_device(database, actor, credentials):
     action = request.form.get("action")
     actor.check(database, admin=True)
     if action in ("group", "grants", "create"):
-        save_assignment(database, actor, action)
+        save_assignment(database, actor, action, credentials)
         return
     device = request.form.get("device_id")
     if not database.execute(
@@ -63,7 +61,7 @@ def update_device(database, actor):
             raise SelectionError()
         database.execute("UPDATE devices SET name=?,mode=? WHERE id=?", (name, mode, device))
     elif action == "revoke" and request.form.get("confirm") == "yes":
-        database.execute("UPDATE devices SET revoked_at=?,management_allowed=0 WHERE id=?", (int(time.time()), device))
+        revoke_device(database, device, int(time.time()))
     elif action == "retry":
         database.execute(
             """INSERT INTO settings (key,value,updated_at) VALUES (?,1,?)
@@ -112,9 +110,20 @@ def register_device_routes(blueprint, admin_required, managed_actor):
             abort(404)
         db = get_database()
         try:
+            credentials = None
+            if request.form.get("action") == "create":
+                username = request.form.get("username", "").strip()
+                if not USERNAME_PATTERN.fullmatch(username):
+                    raise SelectionError()
+                password = request.form.get("password", "")
+                validate_password(password)
+                wait = reserve_password_work(request.remote_addr or "unknown", username)
+                if wait:
+                    return security_error("security.too_many_attempts", 429, wait)
+                credentials = username, generate_password_hash(password)
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                update_device(db, actor)
+                update_device(db, actor, credentials)
         except (ValueError, sqlite3.IntegrityError):
             return panel(actor, error="screens.invalid"), 400
         flash("screens." + request.form["action"] + "_saved")

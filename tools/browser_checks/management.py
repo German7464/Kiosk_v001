@@ -43,7 +43,17 @@ def run(directory, prepare=None):
         server.start(port=0)
         cleanup.callback(server.stop)
         client = DeviceClient(directory / "console", create=True)
-        server.approve_local(client, **owner, name="Console", language="ru")
+        if os.environ.get("KIOSK_BROWSER_PLAYBACK") == "companion":
+            display = DeviceClient(directory / "display", create=True)
+            ticket = display.begin("127.0.0.1", server.port)
+            server.approve(ticket.request_id, ticket.code, verification=ticket.verification,
+                           name="Screen", language="ru", mode="tv", volume=60, **owner)
+            display.confirm(ticket.verification)
+            pending = client.request_management(display)
+            server.management.approve(pending["request_id"], pending["words"], **owner)
+            client.confirm_management(pending["words"])
+        else:
+            server.approve_local(client, **owner, name="Console", language="ru")
         host = ManagementHost(client)
         host.start()
         cleanup.callback(host.stop)

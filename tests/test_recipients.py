@@ -5,8 +5,10 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from kiosk.app import create_app
+from kiosk.database import get_database
 from kiosk.features.devices.receipts import delivery_totals
 from kiosk.features.devices.registration import Registration
 from kiosk.updates.data import database_path
@@ -188,3 +190,66 @@ class RecipientTests(unittest.TestCase):
         self.assertEqual(self.owner.get("/admin/posts").status_code, 403)
         self.client.environ_base.clear()
         self.assertEqual(self.client.get("/admin/posts").status_code, 403)
+
+    def test_staff_grant_removal_limits_status_and_prevents_reuse(self):
+        self.assertEqual(self.publish(self.draft()).status_code, 200)
+        edit = self.state(1)
+        edit["text"] = "Change"
+        draft = self.save(edit, 1).json
+        self.assertEqual(self.owner.post("/admin/screens", data={
+            "action": "grants", "user_id": 2, "device": [self.kiosk],
+        }).status_code, 302)
+        self.assertEqual(self.publish(draft, 1).status_code, 403)
+        self.assertEqual(self.client.get("/admin/screens?event=1").text.count("<article data-screen>"), 1)
+        self.assertIn("Applied 0 / 1", self.client.get("/admin/posts").text)
+        self.assertIn("Applied 0 / 2", self.owner.get("/admin/posts").text)
+
+    def test_parent_approval_checked_for_management_and_revoke_cascades_through_admin(self):
+        child = secrets.token_hex(16)
+        key = "management_parent." + child
+        with self.db:
+            self.db.execute(
+                "INSERT INTO devices VALUES (?, 'Staff', 'windows', randomblob(32), 'management', 'en', 60, 1, 0, 1, NULL)",
+                (child,),
+            )
+            self.db.execute("INSERT INTO settings VALUES (?,?, 'now')", (key, self.tv))
+        account = browser_client(self.app)
+        account.environ_base.update({
+            "screen_axis.management_device": child, "screen_axis.management_session": secrets.token_hex(16),
+        })
+        self.assertEqual(account.post("/admin/login", data=self.staff).status_code, 302)
+        self.assertEqual(account.get("/admin/posts").status_code, 200)
+        for parent in (self.device, secrets.token_hex(16)):
+            with self.db:
+                self.db.execute("UPDATE settings SET value=? WHERE key=?", (parent, key))
+            self.assertEqual(account.get("/admin/posts").status_code, 403)
+        with self.db:
+            self.db.execute("UPDATE settings SET value=? WHERE key=?", (self.tv, key))
+        self.assertEqual(self.owner.post("/admin/screens", data={
+            "action": "revoke", "device_id": self.tv, "confirm": "yes",
+        }).status_code, 302)
+        devices = self.db.execute(
+            "SELECT management_allowed,revoked_at FROM devices WHERE id IN (?,?)", (child, self.tv),
+        ).fetchall()
+        self.assertIsNotNone(devices[0]["revoked_at"])
+        self.assertEqual([tuple(row) for row in devices], [(0, devices[0]["revoked_at"])] * 2)
+        self.assertEqual(account.get("/admin/posts").status_code, 403)
+        self.assertEqual(self.owner.get("/admin/screens").status_code, 200)
+
+    def test_staff_password_work_is_bounded_and_precedes_the_write_lock(self):
+        fields = {"action": "create", "username": "colleague", "password": secrets.token_urlsafe(24)}
+        slots = self.app.extensions["password_workers"]
+        for _ in range(2):
+            self.assertTrue(slots.acquire(blocking=False))
+        try:
+            self.assertEqual(self.owner.post("/admin/screens", data=fields).status_code, 429)
+        finally:
+            slots.release()
+            slots.release()
+        with patch("kiosk.features.admin.devices.generate_password_hash") as password_hash:
+            def authorize(_password):
+                self.assertFalse(get_database().in_transaction)
+                return "unused"
+            password_hash.side_effect = authorize
+            self.assertEqual(self.owner.post("/admin/screens", data=fields).status_code, 302)
+            password_hash.assert_called_once()

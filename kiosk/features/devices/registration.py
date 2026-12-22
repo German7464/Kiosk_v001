@@ -16,6 +16,7 @@ from kiosk.core.credentials import (
 )
 from kiosk.core.i18n import SUPPORTED_LANGUAGES
 from kiosk.core.request_security import AuthenticationLimiter
+from kiosk.features.devices.management import revoke_device
 from kiosk.updates.data import schema_fingerprint, schema_version
 from kiosk.updates.device_schema import DEVICE_SCHEMA, DEVICE_SCHEMA_FINGERPRINT
 
@@ -253,8 +254,4 @@ class Registration:
 
     def revoke(self, database, device_id, *, username, password):
         with self._owner(database, username, password):
-            changed = database.execute(
-                """UPDATE devices SET revoked_at=?, management_allowed=0, mode=CASE WHEN mode='management'
-                   THEN 'kiosk' ELSE mode END WHERE id=? AND revoked_at IS NULL""", (int(self._clock()), device_id),
-            )
-            require(changed.rowcount == 1, "unknown_device")
+            require(revoke_device(database, device_id, int(self._clock())), "unknown_device")

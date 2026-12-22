@@ -16,6 +16,7 @@ from kiosk.updates.storage import HEX, Installation, UpdateError, canonical, val
 
 from .identity import Identity
 from .management import MANAGEMENT_UPLOAD, dispatch
+from .permissions import ManagementPermissions
 from .protocol import MAX_REQUEST, Challenges, TransportError, binary, check, document, encode, matches, verification
 
 
@@ -26,6 +27,8 @@ FIELDS = {
     "heartbeat": {"generation"},
     "fetch": {"generation", "sha256", "offset", "length"},
     "manage": set(),
+    "request-management": {"public_key", "proof"},
+    "cancel-management": {"request_id"},
 }
 
 
@@ -44,6 +47,7 @@ class DeviceServer:
         self.public_key = self._site.public_key
         self._ca = binary(self._site.record["ca"])
         self.registration = Registration(self._site.pairing_key)
+        self.management = ManagementPermissions(self)
         self._attempts = AuthenticationLimiter(account_limit=120, source_limit=120)
         self._listener = None
         self.port = None
@@ -103,14 +107,24 @@ class DeviceServer:
         ).fetchone()
         if row:
             check(row["revoked_at"] is None, "revoked_device", 403)
-            return {"device_id": row["id"], "name": row["name"], "mode": row["mode"], "language": row["language"],
-                    "volume": row["volume"], "server_id": server_id, "server_version": self.installation.active()["version"]}
+            result = {"device_id": row["id"], "name": row["name"], "mode": row["mode"], "language": row["language"],
+                      "volume": row["volume"], "server_id": server_id, "server_version": self.installation.active()["version"]}
+            if row["mode"] == "management":
+                parent = database.execute("SELECT value FROM settings WHERE key=?", ("management_parent." + row["id"],)).fetchone()
+                if parent:
+                    result["parent_device_id"] = parent[0]
+            elif database.execute(
+                """SELECT 1 FROM devices d JOIN settings s ON s.key='management_parent.' || d.id
+                   WHERE s.value=? AND d.revoked_at IS NULL AND d.management_allowed=1""", (row["id"],),
+            ).fetchone():
+                result["management_allowed"] = True
+            return result
         now = int(time.time())
         pending = database.execute(
             """SELECT 1 FROM pairing_requests WHERE public_key=? AND status='pending'
                AND created_at<=? AND expires_at>?""", (key, now, now),
         ).fetchone()
-        check(pending, "request_closed", 403)
+        check(pending or self.management.awaiting(key), "request_closed", 403)
         return {"pending": True}
 
     def _action(self, action, database, key, data, source):
@@ -133,6 +147,10 @@ class DeviceServer:
         check(row["revoked_at"] is None, "revoked_device", 403)
         if action == "manage":
             return dispatch(self.app, database, row["id"], source, data)
+        if action == "request-management":
+            return self.management.begin(database, row["id"], source, **data)
+        if action == "cancel-management":
+            return self.management.cancel(row["id"], **data)
         if action == "heartbeat":
             return self.sync.heartbeat(row["id"], **data)
         return self.sync.fetch(row["id"], **data)
@@ -246,3 +264,4 @@ class DeviceServer:
             self._thread.join(10)
             check(not self._thread.is_alive() and not self._renewal.is_alive(), "shutdown_timeout")
             self._listener = self.port = None
+            self.management = ManagementPermissions(self)

@@ -16,9 +16,29 @@ UNSCOPED_WRITES = {"admin.create_event_post", "admin.edit_event_post", "admin.ed
 
 def approved_management(database, device):
     return database.execute(
-        """SELECT 1 FROM devices WHERE id=? AND management_allowed=1
-           AND mode='management' AND revoked_at IS NULL""", (device,),
+        """SELECT 1 FROM devices d
+           LEFT JOIN settings s ON s.key='management_parent.' || d.id
+           LEFT JOIN devices parent ON parent.id=s.value
+           WHERE d.id=? AND d.management_allowed=1 AND d.mode='management' AND d.revoked_at IS NULL
+             AND (s.key IS NULL OR (parent.mode IN ('kiosk','tv') AND parent.revoked_at IS NULL))""", (device,),
     ).fetchone() is not None
+
+
+def revoke_device(database, device, timestamp):
+    changed = database.execute(
+        """UPDATE devices SET revoked_at=?,management_allowed=0,
+           mode=CASE WHEN mode='management' THEN 'kiosk' ELSE mode END
+           WHERE id=? AND revoked_at IS NULL""", (timestamp, device),
+    )
+    if not changed.rowcount:
+        return False
+    database.execute(
+        """UPDATE devices SET revoked_at=?,management_allowed=0,mode='kiosk'
+           WHERE mode='management' AND revoked_at IS NULL AND EXISTS (
+               SELECT 1 FROM settings s WHERE s.key='management_parent.' || devices.id AND s.value=?
+           )""", (timestamp, device),
+    )
+    return True
 
 
 def management_request(mode):

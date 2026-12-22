@@ -15,6 +15,7 @@ from kiosk.updates.storage import HEX, SHA, VERSION, canonical, valid_id
 
 from .identity import Identity
 from .management import MANAGEMENT_DOWNLOAD, MANAGEMENT_UPLOAD, RESPONSE_HEADERS, pack, safe_headers, unpack
+from .permissions import agreement
 from .protocol import (
     SIGNATURE, TLS_NAME, TransportError, binary, check, document, encode, matches, request_bytes, verification,
 )
@@ -91,7 +92,7 @@ class DeviceClient:
     def require_unpaired(self):
         check(not self._identity.record.get("revoked"), "revoked_device", 403)
         check(not self.profile, "already_registered")
-        check(not self.pending, "already_pending")
+        check(not self.pending and not self.management_request, "already_pending")
 
     def _save(self, **changes):
         record = {"private": self._identity.record["private"], **changes}
@@ -229,6 +230,60 @@ class DeviceClient:
         self.require_unpaired()
         self._candidate = {**endpoint("127.0.0.1", port), "ca": encode(ca), "server_id": profile["server_id"]}
         self._approved(profile)
+
+    @property
+    def management_request(self):
+        return self._identity.record.get("management_request")
+
+    @property
+    def revoked(self):
+        return bool(self._identity.record.get("revoked"))
+
+    def request_management(self, display):
+        self.require_unpaired()
+        parent = display.profile
+        check(parent and parent["mode"] in ("tv", "kiosk"), "display_registration_required")
+        message = agreement(parent["server_id"], parent["device_id"], self.public_key)
+        ticket = display._post("request-management", {"public_key": encode(self.public_key),
+                                                       "proof": encode(self._identity.key.sign(message, SIGNATURE))})
+        check(valid_id(ticket.get("request_id"), HEX) and type(ticket.get("expires_at")) is int
+              and isinstance(ticket.get("words"), str) and len(ticket["words"].split()) == 5)
+        ticket["parent_device_id"] = parent["device_id"]
+        self._save(connection=display._candidate.copy(), management_request=ticket)
+        return ticket
+
+    def cancel_management(self, display):
+        ticket = self.management_request
+        check(ticket and display.profile and display.profile["device_id"] == ticket["parent_device_id"],
+              "permission_expired")
+        try:
+            display._post("cancel-management", {"request_id": ticket["request_id"]})
+        except TransportError as error:
+            if error.code != "request_closed":
+                raise
+            try:
+                status = self._status()
+            except TransportError as closed:
+                if closed.code != "request_closed":
+                    raise
+            else:
+                check(status.get("pending"), "already_approved", 403)
+        self._save()
+
+    def confirm_management(self, words):
+        ticket = self.management_request
+        check(ticket and ticket["words"] == words, "verification_mismatch")
+        try:
+            profile = self._status()
+        except TransportError as error:
+            if error.code != "request_closed":
+                raise
+            self._save()
+            raise TransportError("permission_expired", 403) from None
+        check(profile != {"pending": True}, "approval_pending")
+        check(profile.get("mode") == "management" and profile.get("parent_device_id") == ticket["parent_device_id"],
+              "management_denied")
+        return self._approved(profile)
 
     def _status(self):
         try:

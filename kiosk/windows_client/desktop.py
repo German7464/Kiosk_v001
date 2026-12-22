@@ -12,6 +12,7 @@ from kiosk.launcher.windows import browser_profile_pid, browser_uses_profile, br
 from kiosk.updates.storage import HEX, load, require, valid_id, write
 
 from .session import DisplaySession
+from .management import companion
 from .site import ScreenSite, open_device, private_folder
 
 
@@ -90,8 +91,16 @@ class Desktop:
 
     def open(self, *, manager=False):
         if manager:
+            if self.management and not self.management.client.profile:
+                self.management.stop()
+                self.management = None
             if not self.management:
-                client = self.site.manager or open_device(self.site.home / "manager")
+                if self.site:
+                    client = self.site.manager or open_device(self.site.home / "manager")
+                else:
+                    client = companion(self)
+                    require(client.profile and client.profile["mode"] == "management", "management_denied")
+                    client.status()
                 host = ManagementHost(client)
                 host.start()
                 self.management = host

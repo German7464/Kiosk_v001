@@ -54,11 +54,12 @@ def delivery_totals(database, *, author=None):
            LEFT JOIN post_recipients r ON r.event_id=e.id AND r.version=a.version AND EXISTS (
                SELECT 1 FROM devices d WHERE d.id=r.device_id AND d.revoked_at IS NULL
                    AND ((d.mode='kiosk' AND COALESCE(p.screens,3) & 1) OR (d.mode='tv' AND COALESCE(p.screens,3) & 2))
+                   AND (? IS NULL OR EXISTS (SELECT 1 FROM device_grants WHERE user_id=? AND device_id=d.id))
            )
            LEFT JOIN delivery_receipts receipt ON receipt.event_id=r.event_id AND receipt.version=r.version
                AND receipt.device_id=r.device_id
            WHERE e.status='active' AND (? IS NULL OR a.author_id=?) GROUP BY a.event_id""",
-        (author, author),
+        (author, author, author, author),
     )
     return {row["event_id"]: dict(row) for row in rows}
 

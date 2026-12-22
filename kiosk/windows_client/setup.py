@@ -204,6 +204,8 @@ class SetupWindow:
         self.task(start, self.dashboard)
 
     def dashboard(self, _result=None):
+        from .management import remote_access
+
         self.reset()
         app = self.desktop
         client = app.client
@@ -233,7 +235,10 @@ class SetupWindow:
         if app.display and client and client.profile:
             profile = app.display.profile
             self.text(f"{profile['name']}   ·   {self.t(profile['mode'])}   ·   {profile['language'].upper()}   ·   {profile['volume']}%")
-            self.actions(("open", lambda: self.task(app.open)))
+            actions = [("open", lambda: self.task(app.open))]
+            if not app.site:
+                actions.append(("manage", lambda: remote_access(self)))
+            self.actions(*actions)
         if app.site and app.site.address:
             self.text(f"{app.site.server.name}   ·   {app.site.address[0]}   ·   {app.site.address[1]}")
             self.actions(("manage", lambda: self.task(lambda: app.open(manager=True))),
@@ -259,9 +264,12 @@ class SetupWindow:
         self.setup()
 
     def requests(self):
+        from .management import review_access
+
         self.reset()
         self.credentials()
-        self.actions(("list", self.read_requests), ("cancel", self.dashboard))
+        self.actions(("list", self.read_requests), ("publish_access", lambda: review_access(self)),
+                     ("cancel", self.dashboard))
         self.password.focus_set()
 
     def read_requests(self):
