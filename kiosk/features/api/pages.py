@@ -88,6 +88,17 @@ def register_pages(app):
     app.extensions["display_pages"] = pages
     app.add_url_rule("/web/<version>/static/<path:filename>", "display_resource", pages.serve)
 
+    if app.config.get("INSTALL_DIR"):
+        from kiosk.updates.page_install import refresh_pages
+        from kiosk.updates.storage import Installation
+
+        installation = Installation(app.config["INSTALL_DIR"])
+
+        @app.before_request
+        def update_page_selection():
+            if request.endpoint in ("api.get_version", "tv", "kiosk_home", "kiosk_feed", "display_resource"):
+                refresh_pages(installation, pages)
+
     @app.context_processor
     def display_assets():
         if request.endpoint not in ("tv", "kiosk_home", "kiosk_feed"):

@@ -11,6 +11,7 @@ Install a complete, signed SCREEN AXIS Windows release from a local file. The la
 - `operations.py`, `backup.py`, `data.py`, and `migrations.py` own installation, snapshots and schema transitions.
 - `package.py` and `signature.py` validate the signed manifest and payload. `health.py` probes the candidate through its own Waitress worker.
 - `bundle.py` provides preflight for server packages and multi-component files. `tools/build_bundle.py` assembles signed component files and `tests/test_update_bundle.py` exercises the format with an ephemeral Windows key.
+- `page_install.py` selects signed display controls without changing the server slot. `tests/test_page_bundle.py` covers activation, damaged files, credentials, concurrent reads, interruption and recovery.
 - `kiosk/launcher/update_panel.py` displays preflight results, accepts administrator credentials and hands over to the independent installer.
 - `tools/build_update.py` and `tools/sign_update.ps1` build and sign release artifacts. See the [launcher guide](../../docs/LAUNCHER.md#offline-updates).
 
@@ -34,7 +35,7 @@ Use the Windows launcher's **Updates** tab with the current Kiosk administrator 
 
 ## Component preflight
 
-Select a signed `.kiosk-update` in **Updates**. **Contents** (`Состав…`) shows component versions, minimum dependencies and required space on the installation volume. Format 1 retains its existing server installation path. The current format 2 implementation is inspection only. It displays the result and disables installation and credentials. It does not stop Waitress, request maintenance, migrate data, change the active slot or modify the display. The original server worker rejects format 2 independently.
+Select a signed `.kiosk-update` in **Updates**. **Contents** (`Состав…`) shows component versions, minimum dependencies and required space on the installation volume. Format 1 retains its existing server installation path. The current format 2 implementation can activate a compatible pages-only file. Other combinations support inspection with installation disabled. The original server worker rejects format 2 independently.
 
 The format 2 ZIP stores `manifest.json`, `manifest.sig` and any nonempty subset of `parts/server`, `parts/pages`, `parts/windows` and `parts/android`. Store the parts without outer compression for bounded random reads. The same embedded trust and signature verification cover the product, format, key ID and the version, minimum versions (`requires`), byte size and SHA-256 of each named part. This allows verification of an individual part with the signed manifest. The combined payload limit is 8 GiB. Versions use the existing numeric `X.Y.Z-light.N` ordering. Non-server parts require at least the development bridge `1.0.0-light.15`. Dependencies must be met by installed versions or by earlier components in the computed installation order. Reject missing dependencies, cycles, unsupported sources, stale versions, extra members and mismatches before any stop.
 
@@ -46,8 +47,16 @@ To prepare a component file, create a local JSON specification keyed by componen
 python -m tools.build_bundle manifest $specification $key $manifest
 .\tools\sign_update.ps1 -Thumbprint $certificateThumbprint -Trust $trust -Manifest $manifest -Signature $signature
 python -m tools.build_bundle pack $specification $manifest $signature $trust $output
-python -B -m unittest tests.test_update_bundle tests.test_updates tests.test_update_maintenance
+python -B -m unittest tests.test_update_bundle tests.test_page_bundle tests.test_updates tests.test_update_maintenance
 ```
+
+## Live display control updates
+
+The development bridge accepts a pages-only format 2 package up to 40 MiB. The signed pages archive must match the installed templates, translations, images and scripts when rendered for its declared web version. The only replaceable resource in this bridge is `static/css/display_controls.css` (up to 256 KiB) with the `:root` readiness property `--display-controls-ready: 1`. The client checks the rendered result before switching. Changes to other resources need a compatible player.
+
+Enter the existing local administrator credentials and select **Install**. Under the installation lock the launcher rechecks the account, reviewed selection, embedded trust, dependencies and every signed byte. It flushes and verifies the signed file under `store/pages` before atomically replacing `store/pages/current.json`. This small local record contains the current and previous file hashes and the highest accepted version. Interrupted preparation leaves the previous selection in place. New packages must advance the highest version, including after a rollback.
+
+The server validates a changed selection and each cold start against the running player. Invalid stored payloads fall back to the last verified selection or the built-in controls. Use **Restore pages** (`Вернуть страницы…`) with administrator credentials to reselect the previous pages deliberately. Refresh uses the existing version poll and changes `web_version` independently of `content_version`. Neither operation stops Waitress, migrates the active database, opens server maintenance, replaces the permanent launcher or rewrites posts or drafts.
 
 ## Transaction and migration contract
 

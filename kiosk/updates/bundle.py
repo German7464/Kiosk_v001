@@ -1,8 +1,10 @@
+import os
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
+from pathlib import Path
 from zipfile import ZIP_STORED
 
-from kiosk.features.api.pages import BUNDLED_WEB_VERSION, verify_pages
+from kiosk.features.api.pages import verify_pages
 from kiosk.updates.data import roomy_copy_bytes
 from kiosk.updates.migrations import validate_schema
 from kiosk.updates.package import FORMAT, MAX_PAYLOAD, PRODUCT, Package, compatible, ensure_space, open_package, trust_keys
@@ -74,10 +76,15 @@ class Inspection:
     manifest: dict
     required_bytes: int
     order: tuple
+    source: tuple | None = None
 
     @property
     def server_package(self):
         return self.manifest["format"] == FORMAT
+
+    @property
+    def pages_only(self):
+        return self.order == ("pages",)
 
 
 def server_space(installation, active, package):
@@ -88,10 +95,19 @@ def server_space(installation, active, package):
     return package.bytes + roomy_copy_bytes(data, installation.program(active["slot"]))
 
 
-def inspect_bundle(installation, active, delivery, keys, installed):
+def inspect_bundle(installation, active, delivery, keys, installed, archive_size):
+    from kiosk.updates.page_install import MAX_PAGE_PACKAGE, checked_controls, page_state, selection_id, verified_selection
+
     parts = delivery.members
-    order = dependency_order(parts, {"pages": BUNDLED_WEB_VERSION, **installed, "server": active["version"]})
+    selected = page_state(installation)
+    if "pages" in parts:
+        require(version_order(parts["pages"]["version"]) > version_order(selected["highest"]), "downgrade_or_same_version")
+    current, _ = verified_selection(installation, active, selected)
+    order = dependency_order(parts, {**installed, "pages": current, "server": active["version"]})
     needed = delivery.bytes
+    if order == ("pages",):
+        require(archive_size <= MAX_PAGE_PACKAGE, "package_too_large")
+        needed = archive_size + 4096
     ensure_space(installation.state, needed)
     delivery.transfer()
     if "server" in parts:
@@ -105,19 +121,23 @@ def inspect_bundle(installation, active, delivery, keys, installed):
                     and build == server.manifest["build"], "payload_identity_mismatch")
     if "pages" in parts:
         with delivery.archive.open("parts/pages") as stream:
-            pages = verify_pages(stream, parts["pages"]["version"])
-            needed += sum(item["size"] for item in pages["files"].values())
+            version = parts["pages"]["version"]
+            if order == ("pages",):
+                checked_controls(stream, version)
+            else:
+                pages = verify_pages(stream, version)
+                needed += sum(item["size"] for item in pages["files"].values())
     ensure_space(installation.state, needed)
-    return Inspection(delivery.manifest, needed, order)
+    return Inspection(delivery.manifest, needed, order, selection_id(active, selected))
 
 
 def inspect_update(installation, path, *, installed=None):
     with file_lock(installation.gate):
         active = installation.active()
         keys = trust_keys(installation)
-        with open_package(path, keys, reader=Delivery) as delivery:
+        with Path(path).open("rb") as stream, open_package(stream, keys, reader=Delivery) as delivery:
             if delivery.manifest["format"] == BUNDLE_FORMAT:
-                return inspect_bundle(installation, active, delivery, keys, installed or {})
+                return inspect_bundle(installation, active, delivery, keys, installed or {}, os.fstat(stream.fileno()).st_size)
             needed = server_space(installation, active, delivery)
             ensure_space(installation.state, needed)
             delivery.transfer()

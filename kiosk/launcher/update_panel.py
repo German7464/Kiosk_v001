@@ -14,10 +14,11 @@ from kiosk.updates.bootstrap import recover
 from kiosk.updates.bundle import inspect_update
 from kiosk.updates.operations import close_profiles, reason
 from kiosk.updates.package import SUFFIX
+from kiosk.updates.page_install import install_pages, page_state, rollback_pages, selection_id
 from kiosk.updates.paths import project_paths
 from kiosk.updates.platform import Busy, file_lock, launcher_process
 from kiosk.updates.progress import REASONS, describe
-from kiosk.updates.storage import ENTRY, Installation, load, write
+from kiosk.updates.storage import ENTRY, Installation, UpdateError, load, write
 
 
 TERMINAL = ("installed", "failed", "cancelled", "restored")
@@ -38,7 +39,9 @@ def describe_contents(inspection):
                 lines.append(f"    Требуется {COMPONENT_LABELS[other]} {minimum} или новее")
     mib = (inspection.required_bytes + 1024**2 - 1) // 1024**2
     lines.append(f"\nНужно на диске установки — {mib} МиБ")
-    if not inspection.server_package:
+    if inspection.pages_only:
+        lines.append("\nСтраницы обновятся без остановки сервера. Предыдущую версию можно вернуть.")
+    elif not inspection.server_package:
         lines.append("\n" + BUNDLE_NOTICE)
     return "\n".join(lines)
 
@@ -54,6 +57,8 @@ class UpdatePanel(ttk.Frame):
         self.stopping = False
         self.running_before = False
         self.checking = False
+        self.changing_pages = False
+        self.page_origin = None
         self.stopped_once = False
         self.preparation_deadline = None
         self.selected = StringVar()
@@ -67,13 +72,14 @@ class UpdatePanel(ttk.Frame):
         versions.pack(fill="x")
         self.details_button = ttk.Button(versions, text="Состав…", command=self.show_contents)
         self.details_button.pack(side="right")
-        ttk.Label(versions, textvariable=self.version, wraplength=470).pack(side="left")
+        self.rollback_button = ttk.Button(versions, text="Вернуть страницы…", command=self.rollback)
+        ttk.Label(versions, textvariable=self.version, wraplength=340).pack(side="left")
         ttk.Label(self, text="Подписанный файл обновления", style="Muted.TLabel").pack(anchor="w", pady=(13, 3))
         self.package_button = self.path_row(self.selected, self.select_package)
         ttk.Label(self, text="Внешняя копия на другом диске · по желанию", style="Muted.TLabel").pack(anchor="w", pady=(10, 3))
         self.copy_button = self.path_row(self.external, self.select_external)
-        ttk.Label(self, text="Локальная точка восстановления создаётся при каждом обновлении.",
-                  style="Muted.TLabel", wraplength=560).pack(anchor="w", pady=(5, 0))
+        self.backup_note = StringVar()
+        ttk.Label(self, textvariable=self.backup_note, style="Muted.TLabel", wraplength=560).pack(anchor="w", pady=(5, 0))
 
         credentials = ttk.Frame(self)
         credentials.pack(fill="x", pady=(13, 0))
@@ -85,8 +91,8 @@ class UpdatePanel(ttk.Frame):
         self.password_entry = ttk.Entry(credentials, textvariable=self.password, show="•")
         self.password_entry.grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=(3, 0))
         self.password_entry.bind("<Return>", lambda _: self.install())
-        ttk.Label(self, text="На время переноса подключённые экраны потеряют связь с сервером.",
-                  wraplength=560, style="Muted.TLabel").pack(anchor="w", pady=(12, 0))
+        self.availability = StringVar()
+        ttk.Label(self, textvariable=self.availability, wraplength=560, style="Muted.TLabel").pack(anchor="w", pady=(12, 0))
         actions = ttk.Frame(self)
         actions.pack(fill="x", pady=(10, 0))
         self.install_button = ttk.Button(actions, text="Установить", command=self.install, style="Primary.TButton")
@@ -113,6 +119,16 @@ class UpdatePanel(ttk.Frame):
     def refresh(self):
         if self.installation:
             active = self.installation.active()
+            try:
+                selected = page_state(self.installation)
+                self.page_origin = selection_id(active, selected) if selected["current"] else None
+            except (OSError, ValueError, UpdateError):
+                self.page_origin = None
+                self.status.set("Запись версии страниц недоступна. Проверьте папку store/pages.")
+            if self.page_origin:
+                self.rollback_button.pack(side="right", padx=(0, 6))
+            else:
+                self.rollback_button.pack_forget()
             suffix = f"  →  {self.prepared.manifest['version']}" if self.prepared and self.prepared.server_package else ""
             self.version.set(f"Установлена версия {active['version']}{suffix}")
             if self.process_report_exists and not self.status.get():
@@ -133,7 +149,7 @@ class UpdatePanel(ttk.Frame):
 
     @property
     def busy(self):
-        return self.job is not None or self.stopping
+        return self.job is not None or self.stopping or self.changing_pages
 
     @property
     def process_report_exists(self):
@@ -141,13 +157,24 @@ class UpdatePanel(ttk.Frame):
 
     def toggle(self):
         idle = self.installation is not None and not self.busy and not self.checking
-        supported = self.prepared is None or self.prepared.server_package
+        server = self.prepared is None or self.prepared.server_package
+        supported = server or self.prepared.pages_only
+        self.backup_note.set("При обновлении сервера создаётся локальная точка восстановления."
+                             if server else "Внешняя копия нужна только при переносе данных сервера.")
+        if self.prepared is None:
+            self.availability.set("Выберите файл обновления для проверки совместимости и места на диске.")
+        elif server:
+            self.availability.set("На время переноса подключённые экраны потеряют связь с сервером.")
+        else:
+            self.availability.set("Проверка пакета и смена страниц проходят без остановки сервера.")
         self.package_button.state(["!disabled" if idle else "disabled"])
         self.details_button.state(["!disabled" if idle and self.prepared else "disabled"])
-        for button in (self.copy_button, self.login_entry, self.password_entry):
+        self.copy_button.state(["!disabled" if idle and server else "disabled"])
+        self.rollback_button.state(["!disabled" if idle and supported and self.page_origin else "disabled"])
+        for button in (self.login_entry, self.password_entry):
             button.state(["!disabled" if idle and supported else "disabled"])
         self.install_button.state(["!disabled" if idle and self.prepared and supported else "disabled"])
-        self.cancel_button.state(["!disabled" if self.busy else "disabled"])
+        self.cancel_button.state(["!disabled" if self.job else "disabled"])
         self.report_button.state(["!disabled" if self.process_report_exists else "disabled"])
         self.storage_button.state(["!disabled" if idle else "disabled"])
         if self.checking or self.busy:
@@ -171,11 +198,12 @@ class UpdatePanel(ttk.Frame):
             self.checking = False
             self.prepared = inspection
             self.status.set("Подпись и содержимое проверены. Введите учётные данные и нажмите «Установить»."
-                            if inspection.server_package else BUNDLE_NOTICE)
+                            if inspection.server_package or inspection.pages_only else BUNDLE_NOTICE)
             self.refresh()
             if not inspection.server_package:
                 self.show_contents()
-                return
+                if not inspection.pages_only:
+                    return
             self.password_entry.focus_set()
             self.check_external()
 
@@ -225,7 +253,12 @@ class UpdatePanel(ttk.Frame):
         self.app.background(verify, verified, failed)
 
     def install(self):
-        if self.busy or not self.prepared or not self.prepared.server_package or self.checking:
+        if self.busy or not self.prepared or self.checking:
+            return
+        if self.prepared.pages_only:
+            self.change_pages()
+            return
+        if not self.prepared.server_package:
             return
         if not self.password.get() or not self.username.get().strip():
             self.status.set(f"Введите логин и пароль администратора {PRODUCT_NAME}.")
@@ -260,6 +293,50 @@ class UpdatePanel(ttk.Frame):
         self.app.lock_update_tabs(True)
         self.status.set("Подтверждаем учётные данные и готовим обновление…")
         self.toggle()
+
+    def rollback(self):
+        if self.busy or self.checking or not self.page_origin:
+            return
+        if messagebox.askyesno("Вернуть страницы", "Вернуть предыдущие страницы на всех экранах? "
+                               "Публикации и настройки сохранятся.", parent=self):
+            self.change_pages(restore=True)
+
+    def change_pages(self, restore=False):
+        username, password = self.username.get(), self.password.get()
+        if not password or not username.strip():
+            self.status.set(f"Введите логин и пароль администратора {PRODUCT_NAME}.")
+            self.password_entry.focus_set()
+            return
+        if self.app.state in ("starting", "stopping") or self.app.access.busy or self.app.exit_dialog:
+            self.status.set("Дождитесь завершения текущего действия в лаунчере.")
+            return
+        origin, inspection, path = self.page_origin, self.prepared, Path(self.selected.get())
+        self.password.set("")
+        self.changing_pages = True
+        self.status.set("Проверяем права администратора и подпись страниц…")
+        self.toggle()
+
+        def apply():
+            if restore:
+                return rollback_pages(self.installation, origin, username, password)
+            return install_pages(self.installation, path, inspection, username, password)
+
+        def finished(version):
+            self.changing_pages = False
+            self.prepared = None
+            self.selected.set("")
+            self.status.set(f"Выбраны страницы {version}. Экраны применят их при следующей безопасной смене.")
+            self.refresh()
+
+        def failed(error):
+            self.changing_pages = False
+            code = reason(error)
+            if code != "invalid_credentials":
+                self.prepared = None
+            self.status.set(REASONS.get(code, f"Страницы не изменены. Проверьте файл и повторите. Код {code}."))
+            self.refresh()
+
+        self.app.background(apply, finished, failed)
 
     def cancel(self):
         if self.job:

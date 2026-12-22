@@ -1,0 +1,176 @@
+import hashlib
+import os
+import re
+import tempfile
+import threading
+import uuid
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZipFile
+
+from kiosk.features.api.pages import BUNDLED_WEB_VERSION, STYLE, build_pages, verify_pages
+from kiosk.updates.bundle import BUNDLE_FORMAT, Delivery, dependency_order
+from kiosk.updates.package import SUFFIX, ensure_space, open_package, trust_keys
+from kiosk.updates.platform import file_lock, replace_durable
+from kiosk.updates.storage import SHA, TRIAL_ENV, UpdateError, decode, require, safe_node, valid_id, version_order, write
+
+
+MAX_PAGE_PACKAGE = 40 * 1024**2
+REFRESH_LOCK = threading.Lock()
+EMPTY = {"current": None, "previous": None, "highest": BUNDLED_WEB_VERSION}
+
+
+def page_state(installation):
+    root = installation.state / "pages"
+    try:
+        safe_node(root)
+        path = root / "current.json"
+        require(safe_node(path).st_size <= 1024, "invalid_page_selection")
+        selected = decode(path.read_bytes())
+    except FileNotFoundError:
+        return EMPTY.copy()
+    except (ValueError, RecursionError) as error:
+        raise UpdateError("invalid_page_selection") from error
+    require(isinstance(selected, dict) and selected.keys() == EMPTY.keys()
+            and all(selected[name] is None or valid_id(selected[name], SHA) for name in ("current", "previous"))
+            and version_order(selected["highest"]) >= version_order(BUNDLED_WEB_VERSION), "invalid_page_selection")
+    return selected
+
+
+def selection_id(active, selected):
+    return active["slot"], selected["current"], selected["previous"], selected["highest"]
+
+
+def render_reference(version, controls):
+    from kiosk.app import create_app
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        app = create_app({
+            "BASE_DIR": root, "INSTANCE_DIR": root / "instance", "DATABASE_PATH": root / "instance/kiosk.sqlite",
+            "PUBLIC_UPLOAD_DIR": root / "static/uploads", "PRIVATE_UPLOAD_DIR": root / "instance/uploads",
+            "STATIC_FOLDER": root / "static", "INSTALL_DIR": None, "DATA_SCHEMA": None,
+        })
+        return build_pages(app, BytesIO(), version, controls)
+
+
+def checked_controls(source, version, app=None):
+    manifest = verify_pages(source, version)
+    with ZipFile(source) as archive:
+        controls = archive.read(STYLE)
+    require(0 < len(controls) <= 256 * 1024
+            and re.search(rb":root\s*\{[^}]*--display-controls-ready\s*:\s*1\s*[;}]", controls),
+            "incompatible_display_pages")
+    expected = build_pages(app, BytesIO(), version, controls) if app else render_reference(version, controls)
+    require(manifest == expected, "incompatible_display_pages")
+    return controls
+
+
+def read_payload(path):
+    require(safe_node(path).st_size <= MAX_PAGE_PACKAGE, "package_too_large")
+    with path.open("rb") as source:
+        data = source.read(MAX_PAGE_PACKAGE + 1)
+    require(len(data) <= MAX_PAGE_PACKAGE, "package_too_large")
+    return data
+
+
+def validate_payload(data, installation, active, *, app=None, expected=None, minimum=BUNDLED_WEB_VERSION):
+    with open_package(BytesIO(data), trust_keys(installation), reader=Delivery) as delivery:
+        require(delivery.manifest["format"] == BUNDLE_FORMAT and set(delivery.members) == {"pages"},
+                "invalid_bundle_parts")
+        require(expected is None or delivery.manifest == expected, "page_selection_changed")
+        dependency_order(delivery.members, {"server": active["version"], "pages": minimum})
+        delivery.transfer()
+        version = delivery.members["pages"]["version"]
+        with delivery.archive.open("parts/pages") as stream:
+            return version, checked_controls(stream, version, app)
+
+
+def read_release(installation, active, identity, app=None):
+    if identity is None:
+        return BUNDLED_WEB_VERSION, None
+    require(valid_id(identity, SHA), "invalid_page_selection")
+    data = read_payload(installation.state / "pages" / (identity + SUFFIX))
+    require(hashlib.sha256(data).hexdigest() == identity, "payload_hash_mismatch")
+    return validate_payload(data, installation, active, app=app)
+
+
+def verified_selection(installation, active, selected, pages=None):
+    chosen = BUNDLED_WEB_VERSION, None
+    if not selected["current"]:
+        return chosen
+    for identity in (selected["current"], selected["previous"]):
+        if not identity:
+            continue
+        try:
+            version, controls = read_release(installation, active, identity, pages.app if pages else None)
+            if pages is None:
+                return version, identity
+            pages.prepare(version, controls)
+            if chosen[1] is None:
+                chosen = version, identity
+        except (OSError, ValueError, UpdateError):
+            continue
+    return chosen
+
+
+def authorized_selection(installation, expected, username, password):
+    from kiosk.updates.operations import administrator
+
+    require(not installation.intent.exists(), "recovery_required")
+    active = installation.active()
+    administrator(installation.data(active["slot"]), username, password)
+    selected = page_state(installation)
+    require(selection_id(active, selected) == expected, "page_selection_changed")
+    return active, selected
+
+
+def install_pages(installation, path, inspection, username, password):
+    with file_lock(installation.gate):
+        active, selected = authorized_selection(installation, inspection.source, username, password)
+        payload = read_payload(path)
+        version, _ = validate_payload(payload, installation, active, expected=inspection.manifest, minimum=selected["highest"])
+        ensure_space(installation.state, len(payload) + 4096)
+        root = installation.state / "pages"
+        root.mkdir(exist_ok=True)
+        safe_node(root)
+        identity = hashlib.sha256(payload).hexdigest()
+        pending = root / (uuid.uuid4().hex + ".tmp")
+        try:
+            with pending.open("xb") as target:
+                target.write(payload)
+                target.flush()
+                os.fsync(target.fileno())
+            require(read_payload(pending) == payload, "payload_hash_mismatch")
+            replace_durable(pending, root / (identity + SUFFIX))
+        finally:
+            pending.unlink(missing_ok=True)
+        _, previous = verified_selection(installation, active, selected)
+        write(root / "current.json", {"current": identity, "previous": previous, "highest": version})
+        return version
+
+
+def rollback_pages(installation, expected, username, password):
+    with file_lock(installation.gate):
+        active, selected = authorized_selection(installation, expected, username, password)
+        require(selected["current"] is not None, "no_previous_pages")
+        version, _ = read_release(installation, active, selected["previous"])
+        write(installation.state / "pages/current.json",
+              {**selected, "current": selected["previous"], "previous": None})
+        return version
+
+
+def refresh_pages(installation, pages):
+    if installation is None or os.environ.get(TRIAL_ENV):
+        return
+    with REFRESH_LOCK:
+        try:
+            selected = page_state(installation)
+            marker = (installation.root, selected["current"], selected["previous"])
+            if getattr(pages, "_selection", None) == marker:
+                return
+            active = installation.active() if selected["current"] else None
+            pages.active, _ = verified_selection(installation, active, selected, pages)
+            pages._selection = marker
+        except (OSError, ValueError, UpdateError):
+            return

@@ -78,7 +78,7 @@ class BundleTests(unittest.TestCase):
             archive.writestr("manifest.sig", cls.sign(raw))
             for name in manifest["files"]:
                 archive.write(cls.root / "candidate" / name, "program/" + name)
-        build_pages(app, cls.paths["pages"], "1.0.0-light.17", b"button{border-radius:8px}")
+        build_pages(app, cls.paths["pages"], "1.0.0-light.17", b":root{--display-controls-ready:1}button{border-radius:8px}")
         for name in ("windows", "android"):
             cls.paths[name].write_bytes(name.encode("ascii"))
 
@@ -117,7 +117,11 @@ class BundleTests(unittest.TestCase):
                     for part in specification.values():
                         self.assertIn(part["version"], text)
                     self.assertIn("МиБ", text)
-                    self.assertIn(BUNDLE_NOTICE, text)
+                    if names == ("pages",):
+                        self.assertTrue(result.pages_only)
+                        self.assertIn("без остановки", text)
+                    else:
+                        self.assertIn(BUNDLE_NOTICE, text)
                     if names != ("server",):
                         self.assertIn("Требуется", text)
         self.assertEqual((digest(self.site.active_path), digest(self.database)), before)
@@ -183,7 +187,7 @@ class BundleTests(unittest.TestCase):
         self.assertFalse(self.site.intent.exists())
 
     def test_panel_rejects_bundle_install_and_preserves_legacy_package(self):
-        path = self.bundle(self.specification(["pages"]))
+        path = self.bundle(self.specification(["pages", "windows"]))
         panel = Mock(busy=False, checking=False, installation=self.site)
         panel.app.background.side_effect = lambda work, success, failure: success(work())
         with patch("kiosk.launcher.update_panel.filedialog.askopenfilename", return_value=str(path)):
