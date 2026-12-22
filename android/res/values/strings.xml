@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">SCREEN AXIS</string>
+    <string name="setup">Device setup</string>
+    <string name="unpaired">Not paired. This build saves settings on this device. Secure pairing is not available yet.</string>
+    <string name="address">Server name or IPv4 address</string>
+    <string name="port">HTTPS port</string>
+    <string name="mode">Startup mode</string>
+    <string name="volume">Playback volume</string>
+    <string name="level">Playback volume · %1$d%%</string>
+    <string name="save">Save on device</string>
+    <string name="saved">Settings saved. Device not paired.</string>
+    <string name="failure">Could not save. Check free space and try again.</string>
+    <string name="bad_address">Enter a name or IPv4 address without a scheme, port or path.</string>
+    <string name="bad_port">Enter a port from 1 to 65535.</string>
+    <string name="network">Allow local network access</string>
+    <string name="permission_reason">Server discovery requires local network access. Settings work offline.</string>
+    <string name="permission_off">Access denied. Allow nearby devices in app settings. Your settings are still available offline.</string>
+    <string name="permission_ok">Local network permission granted. Device not paired.</string>
+    <string name="app_settings">Open app settings</string>
+    <string-array name="modes">
+        <item>Kiosk</item>
+        <item>TV</item>
+        <item>Management</item>
+    </string-array>
+</resources>

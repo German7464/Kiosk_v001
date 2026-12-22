@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an offline-built Android lab app with localized setup, TV navigation and saved device preferences. Pairing and playback remain pending.
+
 - Prepare the schema-1 installer for the verified device storage transition. Separate data integrity from public display checks and add owner setup and one-time registration rules without switching legacy access.
 
 - Allow an authenticated administrator to install and restore a signed, compatible controls package without changing server data or interrupting playback.

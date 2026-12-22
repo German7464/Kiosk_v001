@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">SCREEN AXIS</string>
+    <string name="setup">Gerät einrichten</string>
+    <string name="unpaired">Nicht gekoppelt. Die Einstellungen bleiben auf diesem Gerät. Die sichere Kopplung ist noch nicht verfügbar.</string>
+    <string name="address">Servername oder IPv4-Adresse</string>
+    <string name="port">HTTPS-Port</string>
+    <string name="mode">Startmodus</string>
+    <string name="volume">Wiedergabelautstärke</string>
+    <string name="level">Wiedergabelautstärke · %1$d%%</string>
+    <string name="save">Auf Gerät speichern</string>
+    <string name="saved">Einstellungen gespeichert. Gerät nicht gekoppelt.</string>
+    <string name="failure">Speichern fehlgeschlagen. Speicherplatz prüfen und erneut versuchen.</string>
+    <string name="bad_address">Name oder IPv4-Adresse ohne Protokoll, Port oder Pfad eingeben.</string>
+    <string name="bad_port">Port von 1 bis 65535 eingeben.</string>
+    <string name="network">Zugriff auf lokales Netzwerk erlauben</string>
+    <string name="permission_reason">Die Serversuche benötigt Zugriff auf das lokale Netzwerk. Einstellungen sind offline verfügbar.</string>
+    <string name="permission_off">Zugriff abgelehnt. In den App-Einstellungen Geräte in der Nähe erlauben. Einstellungen sind offline verfügbar.</string>
+    <string name="permission_ok">Lokales Netzwerk erlaubt. Gerät nicht gekoppelt.</string>
+    <string name="app_settings">App-Einstellungen öffnen</string>
+    <string-array name="modes">
+        <item>Kiosk</item>
+        <item>TV</item>
+        <item>Verwaltung</item>
+    </string-array>
+</resources>

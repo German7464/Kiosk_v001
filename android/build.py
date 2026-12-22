@@ -1,0 +1,83 @@
+import argparse
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import tempfile
+from zipfile import ZipFile
+
+
+ROOT = Path(__file__).resolve().parent
+BUILD = ROOT / "build"
+IDENTITY = ROOT / ".lab"
+
+
+def run(*arguments, env=None):
+    subprocess.run([str(value) for value in arguments], check=True, timeout=120, env=env)
+
+
+def sign(tools, unsigned, output):
+    IDENTITY.mkdir(exist_ok=True)
+    key = IDENTITY / "debug.jks"
+    password = IDENTITY / "signing.txt"
+    if key.exists() != password.exists():
+        raise RuntimeError("Restore the lab signing files as a pair before upgrading the test app.")
+    if not key.exists():
+        with password.open("x", encoding="ascii") as stream:
+            stream.write(secrets.token_hex(24))
+        run("keytool", "-genkeypair", "-alias", "lab", "-keystore", key, "-keyalg", "RSA", "-keysize", 3072,
+            "-storepass:file", password, "-keypass:file", password, "-validity", "3650", "-dname", "CN=SCREEN AXIS Lab")
+    signer = tools / "lib/apksigner.jar"
+    run("java", "-jar", signer, "sign", "--ks", key, "--ks-pass", "file:" + str(password),
+        "--v4-signing-enabled", "false", "--out", output, unsigned)
+    run("java", "-jar", signer, "verify", "--verbose", output)
+
+
+def build(sdk):
+    platform = sdk / "platforms/android-37.0/android.jar"
+    tools = sdk / "build-tools/36.0.0"
+    aapt = tools / "aapt2.exe"
+    if not platform.is_file() or not aapt.is_file():
+        raise SystemExit("Install Android SDK Platform 37.0 and Build Tools 36.0.0.")
+    BUILD.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=BUILD) as task:
+        work = Path(task)
+        res = work / "res"
+        shutil.copytree(ROOT / "res", res)
+        icon = ROOT.parent / "kiosk/static/img/screen-axis.png"
+        (res / "drawable-nodpi").mkdir()
+        shutil.copyfile(icon, res / "drawable-nodpi/axis.png")
+        banner = res / "drawable-xhdpi/banner.png"
+        banner.parent.mkdir()
+        run("java", "-Djava.awt.headless=true", ROOT / "tools/TvBanner.java", icon, banner)
+        compiled = work / "compiled.zip"
+        archive = work / "resources.apk"
+        run(aapt, "compile", "--dir", res, "-o", compiled)
+        run(aapt, "link", "-I", platform, "--manifest", ROOT / "AndroidManifest.xml",
+            "-o", archive, "--java", work / "java", compiled)
+        classes = work / "classes"
+        sources = [*sorted((ROOT / "src").glob("*.java")), *sorted((work / "java").rglob("*.java"))]
+        run("javac", "--release", "17", "-encoding", "UTF-8", "-classpath", platform, "-d", classes, *sources)
+        run("javac", "--release", "17", "-classpath", classes, "-d", work / "tests", ROOT / "tests/ServerCandidateTest.java")
+        run("java", "-classpath", os.pathsep.join(map(str, [classes, work / "tests"])), "org.screenaxis.client.lab.ServerCandidateTest")
+        run("jar", "cf", work / "classes.jar", "-C", classes, ".")
+        run("java", "-classpath", tools / "lib/d8.jar", "com.android.tools.r8.D8", "--min-api", "30",
+            "--lib", platform, "--output", work, work / "classes.jar")
+        with ZipFile(archive, "a") as apk:
+            apk.write(work / "classes.dex", "classes.dex")
+        aligned = work / "aligned.apk"
+        run(tools / "zipalign.exe", "-f", "4", archive, aligned)
+        signed = work / "signed.apk"
+        sign(tools, aligned, signed)
+        run(tools / "zipalign.exe", "-c", "4", signed)
+        target = BUILD / "ScreenAxis-lab.apk"
+        signed.replace(target)
+        print(target)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    default = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk"
+    parser.add_argument("--sdk", default=default, type=Path)
+    build(parser.parse_args().sdk.resolve())

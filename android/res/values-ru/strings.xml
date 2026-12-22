@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">SCREEN AXIS</string>
+    <string name="setup">Настройка устройства</string>
+    <string name="unpaired">Устройство не подключено. Настройки хранятся на устройстве. Защищённое подключение пока недоступно.</string>
+    <string name="address">Имя или IPv4-адрес сервера</string>
+    <string name="port">Порт HTTPS</string>
+    <string name="mode">Режим запуска</string>
+    <string name="volume">Громкость воспроизведения</string>
+    <string name="level">Громкость воспроизведения · %1$d%%</string>
+    <string name="save">Сохранить на устройстве</string>
+    <string name="saved">Настройки сохранены. Устройство не подключено.</string>
+    <string name="failure">Не удалось сохранить. Проверьте свободное место и повторите.</string>
+    <string name="bad_address">Введите имя или IPv4-адрес без протокола, порта и пути.</string>
+    <string name="bad_port">Введите порт от 1 до 65535.</string>
+    <string name="network">Разрешить доступ к локальной сети</string>
+    <string name="permission_reason">Для поиска сервера нужен доступ к локальной сети. Настройки доступны без сети.</string>
+    <string name="permission_off">Нет доступа к локальной сети. Разрешите доступ к устройствам поблизости в настройках приложения. Настройки доступны без сети.</string>
+    <string name="permission_ok">Доступ к локальной сети разрешён. Устройство не подключено.</string>
+    <string name="app_settings">Открыть настройки приложения</string>
+    <string-array name="modes">
+        <item>Киоск</item>
+        <item>ТВ</item>
+        <item>Управление</item>
+    </string-array>
+</resources>

@@ -1,0 +1,39 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/viewport" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:clipToPadding="false">
+    <LinearLayout android:id="@+id/form" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal" android:paddingHorizontal="24dp" android:paddingVertical="24dp"
+        android:orientation="vertical">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+            <ImageView android:layout_width="42dp" android:layout_height="42dp" android:src="@drawable/axis" android:importantForAccessibility="no" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp"
+                android:text="@string/app_name" android:letterSpacing="0.07" android:textSize="20sp" android:textStyle="bold" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/setup"
+            android:layout_marginTop="22dp" android:textSize="26sp" android:textStyle="bold" />
+        <TextView android:id="@+id/state" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:textSize="16sp" android:textColor="#43536B" android:text="@string/unpaired" />
+        <TextView style="@style/Section" android:labelFor="@+id/address" android:text="@string/address" />
+        <EditText android:id="@id/address" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"
+            android:hint="screen.local" android:inputType="textUri|textNoSuggestions" android:imeOptions="actionNext" android:singleLine="true"
+            android:autofillHints="" android:maxLength="253" android:nextFocusDown="@+id/port" />
+        <TextView style="@style/Section" android:labelFor="@id/port" android:text="@string/port" />
+        <EditText android:id="@id/port" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:inputType="number" android:imeOptions="actionDone" android:singleLine="true"
+            android:maxLength="5" android:nextFocusUp="@id/address" android:nextFocusDown="@+id/mode" />
+        <TextView style="@style/Section" android:labelFor="@id/mode" android:text="@string/mode" />
+        <Spinner android:id="@id/mode" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:entries="@array/modes" android:spinnerMode="dialog" android:prompt="@string/mode"
+            android:nextFocusUp="@id/port" android:nextFocusDown="@+id/volume" />
+        <TextView android:id="@+id/level" style="@style/Section" android:labelFor="@id/volume" />
+        <SeekBar android:id="@id/volume" android:layout_width="match_parent" android:layout_height="48dp" android:max="100"
+            android:contentDescription="@string/volume" android:nextFocusUp="@id/mode" android:nextFocusDown="@+id/save" />
+        <Button android:id="@id/save" style="@style/Action" android:text="@string/save" android:nextFocusUp="@id/volume" />
+        <TextView android:id="@+id/result" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="10dp" android:textSize="16sp" android:textColor="#223E70" android:accessibilityLiveRegion="polite" />
+        <TextView android:id="@+id/access_description" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="16sp" android:textColor="#43536B" android:layout_marginTop="8dp" android:visibility="gone" />
+        <Button android:id="@+id/access" style="@style/Action" android:text="@string/network" android:visibility="gone"
+            android:nextFocusUp="@id/save" />
+    </LinearLayout>
+</ScrollView>
