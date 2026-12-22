@@ -15,6 +15,7 @@ from kiosk.features.devices.sync import SyncError
 from kiosk.updates.storage import HEX, Installation, UpdateError, canonical, valid_id
 
 from .identity import Identity
+from .management import MANAGEMENT_UPLOAD, dispatch
 from .protocol import MAX_REQUEST, Challenges, TransportError, binary, check, document, encode, matches, verification
 
 
@@ -24,6 +25,7 @@ FIELDS = {
     "status": set(),
     "heartbeat": {"generation"},
     "fetch": {"generation", "sha256", "offset", "length"},
+    "manage": set(),
 }
 
 
@@ -129,6 +131,8 @@ class DeviceServer:
         row = database.execute("SELECT id, revoked_at FROM devices WHERE public_key=?", (key,)).fetchone()
         check(row, "device_denied", 403)
         check(row["revoked_at"] is None, "revoked_device", 403)
+        if action == "manage":
+            return dispatch(self.app, database, row["id"], source, data)
         if action == "heartbeat":
             return self.sync.heartbeat(row["id"], **data)
         return self.sync.fetch(row["id"], **data)
@@ -144,30 +148,38 @@ class DeviceServer:
                 raise TransportError("rate_limited", 429, delay)
             return {"server_id": self.server_id, "name": self.name, "nonce": self._challenges.issue()}, {}
         check(request.method == "POST", "unknown_route", 404)
-        check(request.mimetype == "application/json" and 0 < (request.content_length or 0) <= MAX_REQUEST,
-              "invalid_request", 400)
+        binary_request = action == "manage"
+        media = "application/octet-stream" if binary_request else "application/json"
+        size = MANAGEMENT_UPLOAD if binary_request else MAX_REQUEST
+        check(request.mimetype == media and 0 < (request.content_length or 0) <= size, "invalid_request", 400)
         body = request.get_data()
         check(action in FIELDS, "unknown_route", 404)
         key = self._challenges.consume(request.headers, self.server_id, action, body)
-        data = document(body, 400)
-        fields = FIELDS[action]
-        if action == "heartbeat" and "report" in data:
-            fields = fields | {"report"}
-        check(data.keys() == fields, "invalid_request", 400)
+        data = body
+        if not binary_request:
+            data = document(body, 400)
+            fields = FIELDS[action]
+            if action == "heartbeat" and "report" in data:
+                fields = fields | {"report"}
+            check(data.keys() == fields, "invalid_request", 400)
+        headers = {}
         with self.app.app_context():
             database = get_database()
             site = database.execute("SELECT server_id, public_key FROM site_identity WHERE singleton=1").fetchone()
             check(site and site["server_id"] == self.server_id and site["public_key"] == self.public_key,
                   "site_identity_mismatch", 503)
             result = self._action(action, database, key, data, source)
-        headers = {"X-Axis-Nonce": self._challenges.issue(key)}
-        if action == "heartbeat":
-            headers["X-Axis-Version"] = self.installation.active()["version"]
+            if action == "heartbeat":
+                profile = self._status(database, key, self.server_id)
+                check(result.get("screen", profile["mode"]) == profile["mode"], "stale_generation", 409)
+                headers["X-Axis-Version"] = profile["server_version"]
+                headers["X-Axis-Profile"] = encode(canonical(profile))
+        headers["X-Axis-Nonce"] = self._challenges.issue(key)
         return result, headers
 
     def _serve(self, environ, start_response):
         request = Request(environ)
-        request.max_content_length = MAX_REQUEST
+        request.max_content_length = MANAGEMENT_UPLOAD
         status, headers = 200, {}
         try:
             data, headers = self._dispatch(request)
@@ -196,7 +208,7 @@ class DeviceServer:
             self.server_id, self.name = site["server_id"], site["name"]
         self._challenges = Challenges()
         listener = DeviceListener((host, port), self._serve, numthreads=8, accepted_queue_size=32, timeout=5)
-        listener.max_request_body_size = MAX_REQUEST
+        listener.max_request_body_size = MANAGEMENT_UPLOAD
         listener.max_request_header_size = 16384
         listener.ssl_adapter, self._expires = self._site.tls()
         listener.prepare()

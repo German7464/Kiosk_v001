@@ -116,6 +116,21 @@ class TransportTests(unittest.TestCase):
             self.client.status()
         self.assertIsNone(self.client.pending)
 
+    def test_heartbeat_updates_preferences_and_selection_without_secondary_poll(self):
+        profile = self.pair()
+        generation = self.client.heartbeat()["generation"]
+        with self.lab.db as database:
+            database.execute("UPDATE devices SET name='West', language='de', volume=20 WHERE id=?",
+                             (profile["device_id"],))
+        self.assertTrue(self.client.heartbeat(generation)["unchanged"])
+        self.assertEqual(self.client.profile, {**profile, "name": "West", "language": "de", "volume": 20})
+        with self.lab.db as database:
+            database.execute("UPDATE devices SET mode='kiosk' WHERE id=?", (profile["device_id"],))
+        manifest = self.client.heartbeat(generation)
+        self.assertEqual(manifest["screen"], "kiosk")
+        self.assertGreater(manifest["generation"], generation)
+        self.assertEqual(DeviceClient(self.root / "display").profile["mode"], "kiosk")
+
     def test_identity_survives_restart_address_change_and_tls_rotation(self):
         profile = self.pair()
         previous = proposed_ca(self.host, self.port, 3)

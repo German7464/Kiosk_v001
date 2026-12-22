@@ -14,6 +14,7 @@ from kiosk.features.devices.registration import RegistrationError, display_name
 from kiosk.updates.storage import HEX, SHA, VERSION, canonical, valid_id
 
 from .identity import Identity
+from .management import MANAGEMENT_DOWNLOAD, MANAGEMENT_UPLOAD, RESPONSE_HEADERS, pack, safe_headers, unpack
 from .protocol import (
     SIGNATURE, TLS_NAME, TransportError, binary, check, document, encode, matches, request_bytes, verification,
 )
@@ -94,8 +95,19 @@ class DeviceClient:
 
     def _save(self, **changes):
         record = {"private": self._identity.record["private"], **changes}
+        if "profile" in changes and self.management_port:
+            record["management_port"] = self.management_port
         self._identity.save(record)
         self._candidate = record.get("connection")
+
+    @property
+    def management_port(self):
+        return self._identity.record.get("management_port", 0)
+
+    def remember_management_port(self, port):
+        check(self.profile and self.profile["mode"] == "management", "management_denied", 403)
+        check(type(port) is int and 1024 <= port <= 65535, "invalid_port")
+        self._identity.save({**self._identity.record, "management_port": port})
 
     def _request(self, action, body=None, headers=None, length=None):
         peer = self._candidate
@@ -110,8 +122,10 @@ class DeviceClient:
                 connection.request("POST" if body is not None else "GET", "/v1/" + action, body=body,
                                    headers={"Connection": "close", **(headers or {})})
                 response = connection.getresponse()
-                binary_result = length is not None and response.status == 200
-                limit = length if binary_result else MAX_MANIFEST if action == "heartbeat" else 8192
+                binary_result = (length is not None or action == "manage") and response.status == 200
+                limit = {"manage": MANAGEMENT_DOWNLOAD, "heartbeat": MAX_MANIFEST}.get(action, 8192)
+                if binary_result and length is not None:
+                    limit = length
                 media = "application/octet-stream" if binary_result else "application/json"
                 check(response.headers.get_content_type() == media and response.length is not None
                       and 0 <= response.length <= limit and not response.getheader("Content-Encoding")
@@ -129,13 +143,22 @@ class DeviceClient:
                     check(valid_id(nonce, SHA))
                     self._nonce = nonce
                 if binary_result:
-                    check(len(payload) == length)
+                    check(length is None or len(payload) == length)
                     return payload
                 result = document(payload)
                 if action == "heartbeat":
                     version = response.getheader("X-Axis-Version")
                     check(valid_id(version, VERSION))
-                    if version != self.profile["server_version"]:
+                    encoded = response.getheader("X-Axis-Profile")
+                    if encoded:
+                        try:
+                            profile = document(binary(encoded))
+                        except ValueError:
+                            raise TransportError("invalid_response") from None
+                        check(profile.get("server_version") == version and profile.get("mode") in ("kiosk", "tv"))
+                        check(result.get("screen", self.profile["mode"]) == profile["mode"], "stale_generation", 409)
+                        self._approved(profile)
+                    elif version != self.profile["server_version"]:
                         self._save(connection=peer, profile={**self.profile, "server_version": version})
                 return result
         except ssl.SSLCertVerificationError:
@@ -159,13 +182,14 @@ class DeviceClient:
     def _post(self, action, data, length=None):
         check(not self._identity.record.get("revoked"), "revoked_device", 403)
         check(self._candidate, "not_registered")
-        body = canonical(data)
+        body = data if action == "manage" else canonical(data)
+        media = "application/octet-stream" if action == "manage" else "application/json"
         for attempt in range(2):
             if not self._nonce:
                 self._identify()
             nonce, self._nonce = self._nonce, None
             message = request_bytes(self._candidate["server_id"], action, nonce, body)
-            headers = {"Content-Type": "application/json", "X-Axis-Key": encode(self.public_key),
+            headers = {"Content-Type": media, "X-Axis-Key": encode(self.public_key),
                        "X-Axis-Nonce": nonce, "X-Axis-Signature": encode(self._identity.key.sign(message, SIGNATURE))}
             try:
                 return self._request(action, body, headers, length)
@@ -197,7 +221,8 @@ class DeviceClient:
         if self.profile:
             check(self.profile["device_id"] == profile["device_id"], "wrong_device")
         profile.update(host=self._candidate["host"], port=self._candidate["port"])
-        self._save(connection=self._candidate, profile=profile)
+        if self.profile != profile:
+            self._save(connection=self._candidate, profile=profile)
         return self.profile
 
     def bind_local(self, ca, port, profile):
@@ -261,3 +286,13 @@ class DeviceClient:
         check(type(length) is int and 0 < length <= MAX_CHUNK, "invalid_range")
         return self._post("fetch", {"generation": generation, "sha256": sha256, "offset": offset,
                                     "length": length}, length)
+
+    def manage(self, session, method, path, query="", headers=None, body=b""):
+        check(self.profile and self.profile["mode"] == "management", "management_denied", 403)
+        data = pack({"session": session, "method": method, "path": path, "query": query,
+                     "headers": headers or {}}, body)
+        check(len(data) <= MANAGEMENT_UPLOAD, "request_too_large", 413)
+        metadata, payload = unpack(self._post("manage", data))
+        check(metadata.keys() == {"status", "headers"} and type(metadata["status"]) is int
+              and 200 <= metadata["status"] <= 599 and safe_headers(metadata["headers"], RESPONSE_HEADERS))
+        return metadata["status"], metadata["headers"], payload

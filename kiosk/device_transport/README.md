@@ -31,8 +31,21 @@ Require TLS 1.2 or newer. Initial enrollment obtains a proposed CA from the TLS 
 | `begin` | `platform` | `request_id`, `code`, `expires_at` in Unix seconds, `cancel_token` |
 | `cancel` | `request_id`, `cancel_token` | `cancelled` |
 | `status` | Empty object | `pending` or the assigned profile with device and server IDs, name, mode, language, volume and server version |
-| `heartbeat` | `generation` or null, optional `report` | Manifest or `unchanged`, with `X-Axis-Version` |
+| `heartbeat` | `generation` or null, optional `report` | Manifest or `unchanged`, with `X-Axis-Version` and `X-Axis-Profile` |
 | `fetch` | `generation`, `sha256`, `offset`, `length` | Exact range, HTTP 200, at most 1 MiB |
+| `manage` | Signed binary request for the approved management app | Binary envelope containing the Flask status, selected headers and exact response bytes |
+
+`X-Axis-Profile` carries the same device settings as `status` in Base64 of UTF-8 JSON. This lets a client update the name, volume, language or mode without a second poll. Changing mode requires a new display selection before showing the new mode.
+
+## Management app
+
+The [management host](management_host.py) runs on loopback only. Give `ManagementHost(client)` an approved management client. Open the single-use address returned by `start()` in an isolated Chrome profile for that device. The device-specific localhost hostname and saved port keep the editor's IndexedDB origin stable across launches. A port conflict must be resolved before reopening the same drafts. Never expose the entry URL or reuse a display profile. `stop()` closes the listener and drops its session. A second launch can obtain a fresh `entry_url()`.
+
+The app validates host, origin, fetch context and a private HttpOnly SameSite cookie at the loopback boundary. It retains the upstream Flask session cookie in memory. It never forwards the browser's cookie or stores a password. Request and response headers are allowlisted. The [server bridge](management.py) checks the signing device and its management flag before invoking the existing Flask routes with the verified device and random launch ID. [Account checks](../features/devices/management.py) independently bind personal login sessions to both IDs. Existing CSRF checks and editor receipts remain active.
+
+`POST /v1/manage` uses `application/octet-stream`. Sign the complete body with the usual nonce and action. The first line is UTF-8 JSON metadata up to 8192 bytes, followed by LF and the exact HTTP payload. Requests include `session` (32 lowercase hex characters), `method`, `path`, `query` without the question mark, and `headers`. The 20 MiB upload cap also respects any lower site limit. Successful transport returns HTTP 200 with `status` and `headers` in the metadata and a response body up to 32 MiB. A failed transport returns the usual JSON error. Restore the original application status before returning to the editor. An interrupted mutation must be checked with the original operation ID.
+
+Run `python -B -m unittest tests.test_device_management` and the isolated Chrome scenarios `python -B -m tools.browser_checks --scenario management` and `python -B -m tools.browser_checks --scenario management --case-arg recovery`. The first browser case exercises story media and both previews. The second covers offline draft recovery and a lost publication reply. Both use a disposable approved Windows management profile on schema 2 with the legacy public access mode.
 
 ## Kiosk and TV
 

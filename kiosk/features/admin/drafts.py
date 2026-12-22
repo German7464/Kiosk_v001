@@ -12,6 +12,7 @@ from kiosk.core.media import media_change, media_path, media_paths
 from kiosk.core.story_audio import InvalidStoryAudio, mp3_profile, process_story_audio
 from kiosk.features.admin.editor_receipts import receipt, record
 from kiosk.features.admin.story import MAX_STORY_PHOTOS, stored_story, story_media_paths, write_event_story
+from kiosk.features.devices import recipients
 
 
 FULL_CROP = [0, 0, 1000, 1000]
@@ -177,7 +178,8 @@ def normalized_state(data, photo_sources, audio_sources):
             "tags": sorted({whole_number(tag, 1, 2**53 - 1) for tag in tags}), "frames": frames, "audio": audio}
 
 
-def store_draft(database, owner, post_id, revision, base_version, data, upload, upload_target, read_event, operation=""):
+def store_draft(database, owner, post_id, revision, base_version, data, upload, upload_target, read_event, operation="",
+                *, actor=None):
     created = []
     try:
         with database:
@@ -227,6 +229,9 @@ def store_draft(database, owner, post_id, revision, base_version, data, upload, 
                 else:
                     raise DraftError()
             state = normalized_state(data, photos, audio)
+            if actor:
+                actor.check(database)
+                state["recipients"] = recipients.validated_selection(data.get("recipients"))
             new_revision = uuid4().hex
             database.execute(
                 """
@@ -334,7 +339,7 @@ def frame_settings(frame):
     return {key: frame[key] for key in DEFAULT_FRAME}
 
 
-def publish_draft(database, owner, post_id, revision, read_event, operation=""):
+def publish_draft(database, owner, post_id, revision, read_event, operation="", *, actor=None):
     folder = draft_folder(owner, post_id)
     new_paths = set()
     try:
@@ -346,6 +351,8 @@ def publish_draft(database, owner, post_id, revision, read_event, operation=""):
             if not row or revision != row["revision"] or broken_draft(row, event):
                 raise DraftError("conflict", 409)
             state = json.loads(row["payload"])
+            if actor:
+                recipients.authorize_send(database, actor, post_id, state.get("recipients"), state["screens"])
             if not state["frames"] and (state["mode"] == "story" or not state["text"]):
                 raise DraftError("photo_required")
             if state["audio"] and state["audio"].get("offset", 0) >= sum(frame["duration"] for frame in state["frames"]):
@@ -396,6 +403,8 @@ def publish_draft(database, owner, post_id, revision, read_event, operation=""):
                     (state["text"], state["sort"], now, post_id),
                 )
             write_event_story(database, post_id, planned, audio)
+            if actor:
+                recipients.assign(database, actor, post_id, state["recipients"])
             database.execute(
                 """
                 INSERT INTO post_presentation (event_id, screens, mode, frames, audio_clip) VALUES (?, ?, ?, ?, ?)

@@ -5,6 +5,9 @@
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/cropper-1.7.0.min.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/post_editor.css') }}">
+{% if g.scoped %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_devices.css') }}">
+{% endif %}
 {% endblock %}
 {% block content %}
 <section class="admin-panel publication-editor">
@@ -143,6 +146,32 @@
                         {% endfor %}
                     </div>
                 </fieldset>
+                {% if g.scoped %}
+                <fieldset class="screen-options" data-recipients>
+                    <legend>{{ t("screens.recipients") }} <output data-screen-count aria-live="polite"></output></legend>
+                    <select aria-label="{{ t('screens.select') }}" data-screen-preset>
+                        <option value="">{{ t("screens.select") }}</option>
+                        <option value="all">{{ t("screens.all") }}</option>
+                        <option value="none">{{ t("screens.none") }}</option>
+                        {% for platform in ("windows", "android") %}
+                        <option value="{{ platform }}">{{ platform|capitalize }}</option>
+                        {% endfor %}
+                        {% for group in groups %}
+                        <option value="group-{{ loop.index }}" data-group='{{ group.devices | tojson }}'>{{ group.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <div data-screen-list>
+                    {% for device in devices %}
+                        <label><input type="checkbox" value="{{ device.id }}" data-screen-mode="{{ device.mode }}" data-platform="{{ device.platform }}">
+                            <span>{{ device.name }} · {{ t("editor." ~ device.mode) }}</span></label>
+                    {% endfor %}
+                    </div>
+                    {% if not g.staff %}
+                    <label><input type="checkbox" data-shared><span>{{ t("screens.shared") }}</span></label>
+                    {% endif %}
+                    <p class="form-error" data-screen-notice hidden role="status">{{ t("screens.check") }}</p>
+                </fieldset>
+                {% endif %}
                 <details>
                     <summary>{{ t("editor.tags_and_order") }} <output data-tag-count></output></summary>
                     {% with assigned_tag_ids=editor.tags %}{% include "admin_post_tag_options.html" %}{% endwith %}
@@ -207,7 +236,7 @@
     photo_required=t("editor.photo_required"), invalid_audio=t("story.invalid_audio"),
     audio_range=t("editor.audio_range"), missing_media=t("editor.missing_media"),
     invalid_photo=t("story.invalid_photo"), limit=t("story.too_many_photos"),
-    fileLimit=t("security.upload_limit"),
+    fileLimit=t("security.upload_limit"), recipients=t("screens.denied"),
     confirmDiscard=t("editor.confirm_discard"), confirmMode=t("editor.confirm_mode"),
     frames=t("editor.frames"),
     addAudio=t("editor.add_mp3"), unavailable=t("editor.audio_unavailable"),
@@ -232,5 +261,8 @@
 <script src="{{ url_for('static', filename='js/vendor/interact-1.10.27.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_story_timeline.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_editor_recovery.js') }}"></script>
+{% if g.scoped %}
+<script src="{{ url_for('static', filename='js/admin_recipients.js') }}"></script>
+{% endif %}
 <script src="{{ url_for('static', filename='js/admin_story_editor.js') }}"></script>
 {% endblock %}

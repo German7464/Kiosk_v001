@@ -199,6 +199,18 @@ Without an explicit `SECRET_KEY` configuration override, startup generates a cry
 
 Keep this file private and preserve it across restarts. Do not commit or publish it. Losing or replacing it invalidates sessions. The first upgrade from the shared development key requires signing in again. Explicit test keys do not create a key file. Debug mode is disabled by default. Session-key initialization does not modify database schema, password hashes, public API formats, or content version, and has no kiosk or TV UI changes. The credential increment below removes default-account creation and blocks legacy default credentials.
 
+## Personal access and screen selection
+
+The [management boundary](../devices/management.py) accepts only a currently approved management device in the trusted transport context. Login uses `users`, `user_roles` and `admin_sessions`. The user session also binds to the device and the current app session. Password changes end that user's sessions without modifying other users or display credentials. Legacy sites retain their local owner login. No route activates restricted access.
+
+On an isolated schema-2 site in restricted mode the [Screens panel](devices.py) uses `GET` and CSRF-protected `POST /admin/screens`. Administrators can create a staff account, assign screens, create groups, rename screens, change kiosk or TV mode, request a retry or explicitly revoke a screen. Staff see their own posts and assigned screens. Staff cannot change system settings, other accounts, global order or grants. An administrator can manage all posts and must explicitly select public browsers to make a post public.
+
+The [editor](../../templates/admin_event_form.html) includes a selection of named screens, their count, and shortcuts by group and platform. New personal drafts default to the current assignments. Editing keeps the previous recipients. The editor saves IDs in the draft and previews the selected list before sending. The kiosk and TV filters still limit eligible recipients. A group expands to the visible matching IDs. Later membership changes cannot add unseen recipients to the send.
+
+The [recipient rules](../devices/recipients.py) recheck the device, account, session, ownership, publication revision, grants and active screens inside the existing publication transaction. Delivery writes `post_access` and `post_recipients` together with the story and the operation receipt. A conflict preserves the draft and the concurrent publication. An accepted publication increments the content version once. Configuration and [application receipts](../devices/receipts.py) leave it unchanged. The post list links to `/admin/screens?event=<id>` for confirmations. A screen must report applying the current authorized set. Browser views and repeated reports do not count.
+
+Use `python -B -m unittest tests.test_recipients tests.test_device_receipts` and `python -B -m tools.browser_checks --scenario recipients` on synthetic data. The browser check uses a managed Chrome profile and the HTTPS management transport. Add `--mobile` for a narrow emulated viewport.
+
 ## Local Administrator Setup and Credential Sessions
 
 A new installation has no users. Use the launcher's **Administrator** tab, or run `python serve.py --setup-admin` or `Kiosk_v001_cli.exe --setup-admin` from a local terminal. The command asks for the password twice without echo, requires 12 to 128 characters, and creates `admin` only while the users table is empty. An immediate SQLite transaction serializes competing setup commands. Setup is refused once any account exists.

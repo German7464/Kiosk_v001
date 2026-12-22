@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open the existing editor through an approved Windows management profile with personal login. Add scoped accounts, recipients and application status on isolated restricted sites.
+
 - Discover nearby SCREEN AXIS servers without trusting their names and expose the rendered generation to a saved Android page without a JavaScript bridge.
 
 - Pair a Windows display over HTTPS, protect device profiles on Windows, restore verified playback before reconnecting and report applied publication versions separately from downloads.

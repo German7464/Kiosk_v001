@@ -19,7 +19,8 @@ async function main() {
         await run(`document.querySelector('[name=username]').value = 'admin';
             document.querySelector('[name=password]').value = ${JSON.stringify(password)};
             document.querySelector('form').requestSubmit()`);
-        await wait(() => run("location.pathname === '/admin'"));
+        const destination = process.env.KIOSK_BROWSER_FIXTURE === "management" ? "/admin/posts" : "/admin";
+        await wait(() => run("location.pathname === " + JSON.stringify(destination)));
         await open(origin + "/admin/posts/create", "!!document.querySelector('[data-story-editor]')");
         const before = await display();
         await network(true);

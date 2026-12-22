@@ -1,0 +1,62 @@
+function setupRecipients(root, readState, onChange) {
+    const screens = Array.from(root.querySelectorAll("[data-screen-mode]"));
+    const shared = root.querySelector("[data-shared]");
+    const preset = root.querySelector("[data-screen-preset]");
+    const notice = root.querySelector("[data-screen-notice]");
+    const count = root.querySelector("[data-screen-count]");
+    const initial = structuredClone(readState().recipients);
+
+    function selected() {
+        return screens.filter(input => !input.disabled && input.checked).map(input => input.value);
+    }
+
+    function valid() {
+        const recipients = readState().recipients;
+        const ids = selected();
+        return Boolean(recipients && (ids.length || recipients.shared) && recipients.devices.length === ids.length
+            && recipients.shared === Boolean(shared?.checked) && ids.every(id => recipients.devices.includes(id)));
+    }
+
+    function render() {
+        const state = readState();
+        state.recipients ??= { version: initial.version, shared: false, devices: [] };
+        for (const input of screens) {
+            input.disabled = state.screens !== "both" && state.screens !== input.dataset.screenMode;
+            input.closest("label").hidden = input.disabled;
+            input.checked = state.recipients.devices.includes(input.value);
+        }
+        if (shared) shared.checked = state.recipients.shared;
+        count.textContent = String(selected().length);
+        notice.hidden = valid();
+    }
+
+    function update() {
+        const recipients = readState().recipients;
+        recipients.devices = selected();
+        recipients.shared = Boolean(shared?.checked);
+        render();
+        onChange();
+    }
+
+    root.addEventListener("change", event => {
+        if (event.target === preset) {
+            if (!preset.value) return;
+            const group = JSON.parse(preset.selectedOptions[0].dataset.group || "[]");
+            for (const input of screens) {
+                input.checked = !input.disabled && (preset.value === "all" || preset.value === input.dataset.platform
+                    || group.includes(input.value));
+            }
+            preset.value = "";
+        }
+        update();
+    });
+
+    return {
+        render, valid,
+        filter() {
+            render();
+            readState().recipients.devices = selected();
+            render();
+        },
+    };
+}

@@ -24,14 +24,23 @@ from kiosk.core.request_security import reserve_password_work, security_error, v
 from kiosk.core.security import admin_session_is_current, create_admin_session, revoke_admin_session
 from kiosk.database import get_database, increase_content_version, read_story_media
 from kiosk.features.admin import appearance, drafts, logo
+from kiosk.features.admin.devices import register_device_routes
 from kiosk.features.admin.editor_receipts import OPERATION, receipt
 from kiosk.features.admin.story import InvalidStory, prepare_story_uploads, retire_event_story, save_event_story, stored_story
 from kiosk.features.api.routes import get_event_tags, row_to_event, content_version
+from kiosk.features.devices import recipients
+from kiosk.features.devices.management import personal_user, restrict_staff
+from kiosk.features.devices.receipts import delivery_totals
 from kiosk.updates.storage import HEX, valid_id
 
 
 admin_blueprint = Blueprint("admin", __name__, url_prefix="/admin")
 EDITOR_PROTOCOL = 1
+
+
+def managed_actor():
+    if g.get("scoped"):
+        return recipients.Actor(g.admin_user["id"], g.management_binding[0], g.admin_user["role"], session["admin_session"])
 
 
 def admin_required(route_handler):
@@ -55,12 +64,18 @@ def admin_required(route_handler):
             return redirect(url_for("admin.login"))
 
         g.admin_user = user
+        restrict_staff(user)
         return route_handler(*args, **kwargs)
 
     return wrapped_route
 
 
-def current_admin():
+register_device_routes(admin_blueprint, admin_required, managed_actor)
+
+
+def current_admin(username=None):
+    if g.get("management_binding"):
+        return personal_user(get_database(), username=username)
     if "local_admin" not in g:
         try:
             g.local_admin = local_admin(get_database())
@@ -71,7 +86,7 @@ def current_admin():
 
 
 def authenticate_admin_credentials(username, password):
-    user = current_admin()
+    user = current_admin(username)
     return user if user is not None and user["username"] == username and admin_password_matches(user, password) else None
 
 
@@ -471,20 +486,24 @@ def delete_tag(tag_id):
 @admin_required
 def admin_events():
     database = get_database()
+    staff = g.get("staff", False)
     events = database.execute(
-        """
-        SELECT id, short_description, image_thumb, image_kiosk, image_tv, status, sort_order,
+        f"""
+        SELECT id, short_description, image_thumb, image_kiosk, image_tv, status, sort_order, updated_at,
                COALESCE(screens, 3) AS screens, mode, d.revision AS draft_revision
         FROM events
         LEFT JOIN post_presentation ON event_id = id
         LEFT JOIN post_drafts AS d ON d.post_id = id AND d.owner_id = ?
+        {"WHERE events.id IN (SELECT event_id FROM post_access WHERE author_id=?)" if staff else ""}
         ORDER BY sort_order, event_date, id
         """,
-        (session["admin_user_id"],),
+        (session["admin_user_id"],) * (2 if staff else 1),
     ).fetchall()
     slides, audio = read_story_media(database, include_hidden=True)
+    receipts = delivery_totals(database, author=session["admin_user_id"] if staff else None) if g.get("scoped") else {}
     return render_template("admin_events.html", events=events, slides=slides, audio=audio,
                            new_draft=drafts.draft_row(database, session["admin_user_id"], 0),
+                           receipts=receipts,
                            screens=drafts.SCREEN_KEYS, published_media_url=published_media_url)
 
 
@@ -497,6 +516,12 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
     if form_data and not revision:
         state["text"] = form_data["short_description"]
     tags, _ = event_tag_selection(database, post_id)
+    actor = managed_actor()
+    devices = groups = []
+    if actor:
+        devices = recipients.allowed_screens(database, actor)
+        groups = recipients.screen_groups(database, devices)
+        state.setdefault("recipients", recipients.current_selection(database, actor, post_id, devices))
     secret = current_app.secret_key
     if isinstance(secret, str):
         secret = secret.encode()
@@ -509,6 +534,8 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
         error=error,
         story_error=story_error,
         tags=tags,
+        devices=devices,
+        groups=groups,
         editor=drafts.editor_state(state, post_id, revision, event),
         editor_scope=scope,
         conflict=drafts.broken_draft(row, event),
@@ -552,8 +579,9 @@ def save_post_draft(post_id):
             database, owner, post_id, request.form.get("revision", ""), request.form.get("baseVersion", ""),
             json.loads(request.form.get("state", "")), request.files.get("media"),
             request.form.get("target"), get_event_by_id, editor_operation(),
+            actor=managed_actor(),
         )
-    except drafts.DraftError as error:
+    except (drafts.DraftError, recipients.SelectionError) as error:
         return {"error": error.code}, error.status
     except InvalidImage:
         return {"error": "invalid_photo"}, 400
@@ -584,8 +612,9 @@ def discard_post_draft(post_id):
 def publish_post(post_id):
     try:
         result = drafts.publish_draft(get_database(), session["admin_user_id"], post_id,
-                                      request.form.get("revision", ""), get_event_by_id, editor_operation())
-    except drafts.DraftError as error:
+                                      request.form.get("revision", ""), get_event_by_id, editor_operation(),
+                                      actor=managed_actor())
+    except (drafts.DraftError, recipients.SelectionError) as error:
         return {"error": error.code}, error.status
     flash("flash.event_saved" if post_id else "flash.event_created")
     return {"url": url_for("admin.edit_event", event_id=result)}
@@ -774,7 +803,13 @@ def edit_event_tags_post(event_id):
 def delete_event(event_id):
     database = get_database()
     with media_change(database) as retired:
-        retire_event_story(database, get_event_by_id(event_id), retired)
+        event = get_event_by_id(event_id)
+        if actor := managed_actor():
+            actor.check(database)
+            recipients.current_selection(database, actor, event_id)
+            if request.form.get("baseVersion") != event["updated_at"]:
+                abort(409)
+        retire_event_story(database, event, retired)
         rows = database.execute("SELECT * FROM post_drafts WHERE post_id = ?", (event_id,)).fetchall()
         database.execute("DELETE FROM post_drafts WHERE post_id = ?", (event_id,))
         database.execute("DELETE FROM events WHERE id = ?", (event_id,))
@@ -789,19 +824,24 @@ def delete_event(event_id):
 @admin_blueprint.post("/posts/<int:event_id>/toggle")
 @admin_required
 def toggle_event(event_id):
-    event = get_event_by_id(event_id)
-    next_status = "hidden" if event["status"] == "active" else "active"
-    updated_at = datetime.now(timezone.utc).isoformat()
     database = get_database()
-    database.execute(
-        """
-        UPDATE events
-        SET status = ?, updated_at = ?
-        WHERE id = ?
-        """,
-        (next_status, updated_at, event_id),
-    )
-    save_event_change(database)
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        event = get_event_by_id(event_id)
+        next_status = "hidden" if event["status"] == "active" else "active"
+        if actor := managed_actor():
+            actor.check(database)
+            if request.form.get("baseVersion") != event["updated_at"]:
+                abort(409)
+            targets = recipients.current_selection(database, actor, event_id)
+            if next_status == "active":
+                presentation = drafts.presentation(database, event_id)
+                screens = drafts.SCREEN_KEYS[presentation["screens"]] if presentation else "both"
+                recipients.authorize_send(database, actor, event_id, targets, screens)
+            recipients.assign(database, actor, event_id, targets)
+        database.execute("UPDATE events SET status=?,updated_at=? WHERE id=?",
+                         (next_status, datetime.now(timezone.utc).isoformat(), event_id))
+        increase_content_version(database)
     flash("flash.event_status_changed")
 
     return redirect(url_for("admin.admin_events"))
@@ -850,7 +890,9 @@ def active_admin_language():
 def render_login(error=None, status=200):
     admin = current_admin()
     setup_message = None
-    if g.get("admin_identity_unavailable"):
+    if g.get("management_binding"):
+        setup_message = None
+    elif g.get("admin_identity_unavailable"):
         setup_message = "admin.account_ambiguous"
     elif admin is None:
         setup_message = "admin.setup_required"
@@ -863,7 +905,7 @@ def render_login(error=None, status=200):
 def login_post():
     username = request.form.get("username", "").strip()
     password = request.form.get("password", "")
-    admin = current_admin()
+    admin = current_admin(username)
     wait = reserve_password_work(kiosk_auth_source(), username, heavy=admin is not None and admin["username"] == username)
     if wait:
         return security_error("security.too_many_attempts", 429, retry_after=wait)
@@ -884,6 +926,8 @@ def start_admin_session(user):
     session["admin_username"] = user["username"]
     session["credential_token"] = session_credential_token(user)
     session["admin_session"] = identifier
+    if g.get("management_binding"):
+        session["management_binding"] = g.management_binding
 
 
 def kiosk_auth_source():
@@ -996,6 +1040,7 @@ def change_password_post():
             request.form.get("new_password", "") if changing_password else "",
             request.form.get("confirm_password", "") if changing_password else "",
             require_new_password=changing_password,
+            personal=bool(g.get("management_binding")),
         )
     except AccountError as error:
         if error.code == "stale":

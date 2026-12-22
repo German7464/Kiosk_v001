@@ -1,0 +1,116 @@
+{% extends "admin_workspace.html" %}
+{% block title %}{{ t("screens.title") }}{% endblock %}
+{% block workspace_styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_devices.css') }}">
+{% endblock %}
+{% macro token(action, device=none) %}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="{{ action }}">
+{% if device %}<input type="hidden" name="device_id" value="{{ device.id }}">{% endif %}
+{% endmacro %}
+{% macro choices(selected=[]) %}
+<fieldset class="screen-options">
+    <legend>{{ t("screens.assigned") }}</legend>
+    {% for device in devices %}
+    <label><input type="checkbox" name="device" value="{{ device.id }}"{% if device.id in selected %} checked{% endif %}>
+        <span>{{ device.name }} · {{ t("editor." ~ device.mode) }}</span></label>
+    {% endfor %}
+</fieldset>
+{% endmacro %}
+{% block workspace %}
+<section class="workspace-panel screen-directory">
+    <header>
+        <div>
+            <h1>{{ t("screens.title") }}</h1>
+            {% if event %}
+            <a href="{{ url_for('admin.edit_event', event_id=event.id) }}">{{ event.title }}</a>
+            <p>{{ t("screens.applied_help") }}</p>
+            {% endif %}
+        </div>
+        <a class="workspace-button" href="{{ url_for('admin.screen_status',event=event.id if event else none) }}">{{ t("screens.refresh") }}</a>
+    </header>
+    {% if error %}<p role="alert" class="form-error">{{ t(error) }}</p>{% endif %}
+    {% if not devices %}<p>{{ t("screens.empty") }}</p>{% endif %}
+    {% for device in devices %}
+    <article data-screen>
+        <header>
+            <h2 dir="auto">{{ device.name }}</h2>
+            <strong class="connection" data-online="{{ 'yes' if device.online else 'no' }}">{{ t("screens.online" if device.online else "screens.offline") }}</strong>
+        </header>
+        <p>{{ device.platform|capitalize }} · {{ t('editor.' ~ device.mode) }}</p>
+        {% if event %}<strong>{{ t("screens.applied" if device.applied_at is not none else "screens.pending") }}</strong>{% endif %}
+        <dl>
+            <div><dt>{{ t("screens.last") }}</dt><dd>{% if device.contact %}<time data-epoch="{{ device.contact }}">{{ device.contact }}</time>{% else %}—{% endif %}</dd></div>
+            <div><dt>{{ t("screens.current") }}</dt><dd>{{ device.post or "—" }}</dd></div>
+            <div><dt>{{ t("screens.generation") }}</dt><dd>{{ device.applied or "—" }}</dd></div>
+            <div><dt>{{ t("screens.free") }}</dt><dd>{% if device.free is defined %}{{ (device.free / 1048576)|int }} MiB{% else %}—{% endif %}</dd></div>
+        </dl>
+        {% if device.total and device.received < device.total %}
+        <label>{{ t("screens.transfer") }} <progress value="{{ device.received }}" max="{{ device.total }}"></progress>
+            {{ device.received|filesizeformat(true) }} / {{ device.total|filesizeformat(true) }}</label>
+        {% endif %}
+        {% if device.error %}<p role="status" class="form-error">{{ t("screens." ~ device.error) }}</p>{% endif %}
+        {% if not g.staff and not event %}
+        <details>
+            <summary>{{ t("screens.manage") }}</summary>
+            <form method="post" class="workspace-form">
+                {{ token("edit",device) }}
+                <label>{{ t("screens.name") }}<input required maxlength="120" type="text" name="name" value="{{ device.name }}"></label>
+                <label>{{ t("editor.mode") }}
+                    <select name="mode">
+                        {% for mode in ("tv", "kiosk") %}
+                        <option value="{{ mode }}"{% if device.mode == mode %} selected{% endif %}>{{ t("editor." ~ mode) }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <button class="workspace-button workspace-primary">{{ t("common.save") }}</button>
+            </form>
+            <form method="post">{{ token("retry",device) }}<button class="workspace-button">{{ t("screens.retry") }}</button></form>
+            <form method="post">
+                {{ token("revoke",device) }}
+                <label><input type="checkbox" name="confirm" required value="yes"> {{ t("screens.confirm") }}</label>
+                <button class="workspace-button workspace-danger">{{ t("screens.revoke") }}</button>
+            </form>
+        </details>
+        {% endif %}
+    </article>
+    {% endfor %}
+    {% if not g.staff and not event %}
+    <h2>{{ t("screens.access") }}</h2>
+    <details>
+        <summary>{{ t("screens.new_group") }}</summary>
+        <form method="post" class="workspace-form">
+            {{ token("group") }}
+            <label>{{ t("screens.group") }}<input type="text" name="name" required maxlength="120"></label>
+            {{ choices() }}
+            <button class="workspace-button workspace-primary">{{ t("common.save") }}</button>
+        </form>
+    </details>
+    <details>
+        <summary>{{ t("screens.new_staff") }}</summary>
+        <form method="post" class="workspace-form" autocomplete="off">
+            {{ token("create") }}
+            <label>{{ t("admin.username") }}<input type="text" name="username" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}"></label>
+            <label>{{ t("admin.password") }}<input type="password" name="password" required autocomplete="new-password" minlength="12" maxlength="128"></label>
+            <p class="workspace-field-help">{{ t("admin.password_length") }}</p>
+            {{ choices() }}
+            <button class="workspace-button workspace-primary">{{ t("common.save") }}</button>
+        </form>
+    </details>
+    {% for account in accounts %}
+    <details>
+        <summary>{{ account.username }}</summary>
+        <form method="post" class="workspace-form">
+            {{ token("grants") }}
+            <input type="hidden" name="user_id" value="{{ account.id }}">
+            {{ choices(account.devices) }}
+            <button class="workspace-button workspace-primary">{{ t("common.save") }}</button>
+        </form>
+    </details>
+    {% endfor %}
+    {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static',filename='js/admin_devices.js') }}"></script>
+{% endblock %}

@@ -45,6 +45,7 @@ function setupStoryEditor(form) {
     let localWrites = Promise.resolve();
     let localRevision = 0;
     const recovery = setupEditorRecovery(form, labels);
+    const recipients = find("[data-recipients]") ? setupRecipients(find("[data-recipients]"), () => state, markChanged) : null;
 
     function currentCopy() {
         return { format: 1, state, pending, dirty, unknown, editSequence };
@@ -78,6 +79,7 @@ function setupStoryEditor(form) {
 
     function syncActions() {
         for (const button of actions.querySelectorAll("button")) button.disabled = frozen || busy || conflict || Boolean(unknown || pending.length);
+        if (recipients && !recipients.valid()) publish.disabled = true;
         save.disabled = frozen || busy || conflict || Boolean(unknown || pending.length);
         retry.hidden = !(unknown || (!conflict && (pending.length || (error && dirty))));
         retry.disabled = frozen || busy;
@@ -411,6 +413,7 @@ function setupStoryEditor(form) {
     });
 
     function fillForm() {
+        recipients?.render();
         form.elements.mode.value = state.mode;
         form.elements.screens.value = state.screens;
         form.elements.short_description.value = state.text;
@@ -466,7 +469,10 @@ function setupStoryEditor(form) {
                     : state.frames[selected].duration);
                 return;
             }
-            case "screens": state.screens = event.target.value; break;
+            case "screens":
+                state.screens = event.target.value;
+                recipients?.filter();
+                break;
             case "sort_order": state.sort = event.target.valueAsNumber || 0; break;
             case "tag_ids": updateTags(); break;
             default: return;
@@ -503,6 +509,7 @@ function setupStoryEditor(form) {
     form.addEventListener("submit", (event) => {
         event.preventDefault();
         if (busy || conflict || frozen || unknown || pending.length) return;
+        if (recipients && !recipients.valid()) return;
         runAction(async () => {
             const result = await trackedRequest(form.dataset.publish, revisionData(), "publish");
             dirty = false;

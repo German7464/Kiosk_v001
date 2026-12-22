@@ -69,7 +69,9 @@ def screen_statuses(database, *, staff=None, event=None):
            FROM devices d
            LEFT JOIN settings s ON s.key='device_status.' || d.id
            LEFT JOIN post_access a ON a.event_id=?
-           LEFT JOIN post_recipients r ON r.device_id=d.id AND r.event_id=a.event_id AND r.version=a.version
+           LEFT JOIN post_presentation p ON p.event_id=a.event_id
+           LEFT JOIN post_recipients r ON r.device_id=d.id AND r.event_id=a.event_id AND r.version=a.version AND
+              ((d.mode='kiosk' AND COALESCE(p.screens,3) & 1) OR (d.mode='tv' AND COALESCE(p.screens,3) & 2))
            LEFT JOIN delivery_receipts receipt ON receipt.event_id=r.event_id AND receipt.version=r.version
                AND receipt.device_id=r.device_id
            WHERE d.mode IN ('kiosk','tv') AND d.revoked_at IS NULL AND (? IS NULL OR r.event_id IS NOT NULL)

@@ -101,7 +101,8 @@ def local_admin_status(app):
     return "setup", None
 
 
-def change_admin_credentials(database, user, username, current_password, new_password, confirmation, *, require_new_password=False):
+def change_admin_credentials(database, user, username, current_password, new_password, confirmation, *,
+                             require_new_password=False, personal=False):
     if not admin_password_matches(user, current_password):
         raise AccountError("current_password", "Current password is incorrect.")
     if username != user["username"] and not USERNAME_PATTERN.fullmatch(username):
@@ -119,7 +120,10 @@ def change_admin_credentials(database, user, username, current_password, new_pas
     password_hash = generate_password_hash(new_password or current_password)
     updated_at = datetime.now(timezone.utc).isoformat()
     with credential_write(database):
-        admin = local_admin(database)
+        admin = database.execute(
+            """SELECT id, username, password_hash, role FROM users JOIN user_roles ON user_id=id WHERE id=?""",
+            (user["id"],),
+        ).fetchone() if personal else local_admin(database)
         if admin is None or tuple(admin) != tuple(user):
             raise AccountError("stale", "Credentials changed elsewhere. Sign in again and retry.")
         if database.execute(
@@ -130,7 +134,8 @@ def change_admin_credentials(database, user, username, current_password, new_pas
             "UPDATE users SET username = ?, password_hash = ?, updated_at = ? WHERE id = ?",
             (username, password_hash, updated_at, user["id"]),
         )
-        remember_admin(database, user["id"], updated_at)
+        if not personal:
+            remember_admin(database, user["id"], updated_at)
         database.execute("DELETE FROM admin_sessions WHERE user_id = ?", (user["id"],))
 
 

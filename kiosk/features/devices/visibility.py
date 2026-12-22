@@ -1,6 +1,7 @@
 from flask import abort, request
 
 from kiosk.database import get_database
+from kiosk.features.devices.management import management_request
 
 
 DISPLAY_ENDPOINTS = frozenset({
@@ -18,7 +19,10 @@ def access_mode(database):
 def restrict_browser():
     if request.endpoint in DISPLAY_ENDPOINTS:
         return
-    if access_mode(get_database()) not in ("legacy", "targeted"):
+    mode = access_mode(get_database())
+    if management_request(mode):
+        return
+    if mode not in ("legacy", "targeted"):
         abort(404)
 
 

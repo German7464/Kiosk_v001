@@ -43,6 +43,7 @@ class Access:
     content_version: int
     mode: str
     posts: tuple
+    retry: int
 
 
 def access(database, device_id):
@@ -69,7 +70,9 @@ def access(database, device_id):
              AND (? OR r.device_id IS NOT NULL) ORDER BY e.id""",
         (device_id, DISPLAY_SCREENS[screen], mode == "legacy"),
     )
-    return Access(device["server_id"], screen, content_version(database), mode, tuple(map(tuple, posts)))
+    retry = database.execute("SELECT value FROM settings WHERE key=?", ("device_retry." + device_id,)).fetchone()
+    return Access(device["server_id"], screen, content_version(database), mode, tuple(map(tuple, posts)),
+                  int(retry[0]) if retry else 0)
 
 
 def display_for(database, scope):
@@ -246,7 +249,10 @@ class DeviceSync:
                 resources[item.sha256] = item
                 media[url] = item.describe()
             manifest = {**binding, "display": display, "web_version": version, "pages": pages.describe(), "media": media}
-            checksum = hashlib.sha256(canonical([manifest, scope.mode, scope.posts])).hexdigest()
+            identity = [manifest, scope.mode, scope.posts]
+            if scope.retry:
+                identity.append(scope.retry)
+            checksum = hashlib.sha256(canonical(identity)).hexdigest()
             manifest["generation"] = MAX_GENERATION
             sizes = check_manifest(manifest, binding)
             require(sum(sizes.values()) <= MAX_SET and len(canonical(manifest)) <= MAX_MANIFEST, "set_too_large")

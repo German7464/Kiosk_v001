@@ -1,0 +1,128 @@
+.screen-directory,
+.screen-directory article,
+.screen-directory details[open] {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.screen-directory article {
+    border-block-start: 1px solid var(--workspace-line);
+    padding-block-start: 1rem;
+    gap: .55rem;
+}
+
+.screen-directory header,
+.screen-directory form:not(.workspace-form) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem;
+}
+
+.screen-directory :is(h1, h2, p, dl, dd) {
+    margin: 0;
+}
+
+.screen-directory h2 {
+    font-size: 1.15rem;
+}
+
+.screen-directory .connection {
+    background: var(--soft);
+    border-radius: 2rem;
+    padding: .35rem .7rem;
+}
+
+.screen-directory .connection[data-online=yes] {
+    background: var(--workspace-tint);
+    color: var(--theme-link);
+}
+
+.screen-directory dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: .8rem;
+    padding-block: .6rem;
+}
+
+.screen-directory dt {
+    color: var(--muted);
+    font-size: .88rem;
+}
+
+.screen-directory dd {
+    margin-top: .25rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.screen-directory :is(details, form) {
+    min-width: 0;
+    max-width: 36rem;
+}
+
+.screen-directory details[open] > form {
+    margin-block: .75rem;
+}
+
+.screen-directory summary {
+    cursor: pointer;
+    padding: .65rem;
+    background: var(--soft);
+    border-radius: .6rem;
+    font-weight: 600;
+}
+
+.screen-options {
+    min-width: 0;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+}
+
+.screen-options legend {
+    font-weight: 600;
+}
+
+.screen-directory input[type=checkbox],
+.screen-options input[type=checkbox] {
+    flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
+    accent-color: var(--theme-accent);
+}
+
+.screen-directory .screen-options label,
+.publication-form .screen-options label {
+    display: flex;
+    gap: .65rem;
+    align-items: center;
+    min-height: 44px;
+    cursor: pointer;
+    font-weight: normal;
+}
+
+.screen-options select {
+    width: 100%;
+    min-height: 44px;
+    max-width: 100%;
+    margin-block: .5rem;
+}
+
+.screen-options [data-screen-list] {
+    max-height: 14rem;
+    overflow: auto;
+}
+
+.screen-options [hidden] {
+    display: none !important;
+}
+
+.publication-toolbar > .publication-actions button {
+    flex: 1 1 auto;
+    padding-inline: .7rem;
+    font-size: clamp(.85rem, 3.8vw, 1rem);
+}

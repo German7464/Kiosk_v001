@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CASES = Path(__file__).resolve().parent
 SCENARIOS = {"smoke": "smoke", "story": "demo", "photo": "demo", "tv": "demo",
              "playback": "playback", "tv-cycles": "tv-cycles", "appearance": "appearance", "admin": "admin",
-             "feed-repeat": "feed-repeat", "offline": "offline", "public-access": "public-access"}
+             "feed-repeat": "feed-repeat", "offline": "offline", "public-access": "public-access",
+             "recipients": "recipients", "management": "management"}
 LOCAL_OPENER = build_opener(ProxyHandler({}))
 
 
