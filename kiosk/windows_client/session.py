@@ -112,11 +112,18 @@ class DisplaySession:
             current = self.snapshot
             generation = current.generation if current and current.applied else None
             manifest = self._heartbeat(generation)
-            if not manifest.get("unchanged"):
-                server = self.client.profile["server_version"]
-                if self.profile["server_version"] != server:
-                    self.profile = self.client.profile
-                    self.cache = self._cache(self.profile["mode"])
+            preferences = self.client.profile
+            restart = any(preferences[key] != self.profile[key] for key in ("mode", "language", "volume"))
+            if restart:
+                self._select(None)
+                self.notify("reopen", None)
+            if preferences != self.profile:
+                self.profile = preferences
+                self.cache = self._cache(self.profile["mode"])
+            if manifest.get("unchanged"):
+                if restart:
+                    self._select(self.cache.current())
+            else:
                 updated = self.cache.apply(
                     manifest, lambda *args: self._fetch(manifest["generation"], *args),
                     cancelled=self.stopped.is_set, progress=self._progress, withdrawn=self._withdrawn,

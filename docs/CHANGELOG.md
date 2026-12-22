@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added an isolated Windows setup and paired Android playback with signed local pages, offline restart, caption-only synchronization and removal of withdrawn content.
+
 - Open the existing editor through an approved Windows management profile with personal login. Add scoped accounts, recipients and application status on isolated restricted sites.
 
 - Discover nearby SCREEN AXIS servers without trusting their names and expose the rendered generation to a saved Android page without a JavaScript bridge.

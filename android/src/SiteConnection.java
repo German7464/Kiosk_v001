@@ -1,0 +1,199 @@
+package org.screenaxis.client.lab;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.Socket;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
+import java.util.Base64;
+
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
+
+final class SiteConnection {
+    static final class Failure extends IOException {
+        final String reason;
+        final int retry;
+        final int status;
+
+        Failure(int status, String reason, int retry) {
+            this.status = status;
+            this.reason = reason;
+            this.retry = retry;
+        }
+    }
+
+    private static final class Candidate implements X509TrustManager {
+        X509Certificate proposed;
+
+        public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+
+        public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            throw new CertificateException();
+        }
+
+        public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            if (chain.length == 2) proposed = chain[1];
+            throw new CertificateException("Certificate requires confirmation");
+        }
+    }
+
+    private static final int TIMEOUT = 5000;
+    private static final String HOST = "screenaxis.local";
+    final ServerCandidate endpoint;
+    final String verification;
+    final String authority;
+    final String serverId;
+    final String name;
+    private final SSLSocketFactory sockets;
+    private final DeviceKey key;
+    private String nonce;
+
+    private static X509Certificate propose(ServerCandidate endpoint) throws Exception {
+        Candidate candidate = new Candidate();
+        SSLContext probe = SSLContext.getInstance("TLS");
+        probe.init(null, new TrustManager[]{candidate}, null);
+        try (Socket tcp = new Socket(Proxy.NO_PROXY)) {
+            tcp.connect(new InetSocketAddress(endpoint.host, endpoint.port), TIMEOUT);
+            tcp.setSoTimeout(TIMEOUT);
+            try (SSLSocket tls = (SSLSocket) probe.getSocketFactory().createSocket(tcp, HOST, endpoint.port, true)) {
+                tls.startHandshake();
+                throw new SecurityException();
+            } catch (SSLException error) {
+                if (candidate.proposed == null) throw error;
+            }
+        }
+        X509Certificate ca = candidate.proposed;
+        Data.require(ca.getBasicConstraints() >= 0);
+        ca.verify(ca.getPublicKey());
+        return ca;
+    }
+
+    static String verification(byte[] root, DeviceKey device) throws Exception {
+        MessageDigest check = MessageDigest.getInstance("SHA-256");
+        check.update(root);
+        return Data.hex(check.digest(device.publicKey)).substring(0, 24);
+    }
+
+    SiteConnection(ServerCandidate address, JSONObject approved) throws Exception {
+        endpoint = address;
+        X509Certificate ca = approved == null ? propose(endpoint)
+            : (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(
+                new ByteArrayInputStream(Base64.getDecoder().decode(approved.getString("ca"))));
+        ca.checkValidity();
+        authority = Base64.getEncoder().encodeToString(ca.getEncoded());
+        KeyStore anchors = KeyStore.getInstance(KeyStore.getDefaultType());
+        anchors.load(null, null);
+        anchors.setCertificateEntry("installation", ca);
+        TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        factory.init(anchors);
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(null, factory.getTrustManagers(), null);
+        sockets = context.getSocketFactory();
+        key = new DeviceKey(approved == null);
+        verification = verification(ca.getEncoded(), key);
+        JSONObject site = identify();
+        serverId = site.getString("server_id");
+        Data.require(serverId.matches("[0-9a-f]{32}"));
+        if (approved != null) {
+            Data.require(serverId.equals(approved.getString("server_id")) && verification.equals(approved.getString("verification")));
+        }
+        name = site.getString("name");
+        Data.require(name.length() <= 160 && !name.matches("(?s).*\\p{C}.*"));
+    }
+
+    private JSONObject identify() throws Exception {
+        JSONObject site = Data.json(request("identity", null, 4096));
+        nonce = site.getString("nonce");
+        return site;
+    }
+
+    private byte[] request(String action, byte[] body, int limit) throws Exception {
+        URL url = endpoint.httpsOrigin().resolve("/v1/" + action).toURL();
+        HttpsURLConnection http = (HttpsURLConnection) url.openConnection(Proxy.NO_PROXY);
+        try {
+            http.setConnectTimeout(TIMEOUT);
+            http.setReadTimeout(TIMEOUT);
+            http.setInstanceFollowRedirects(false);
+            http.setSSLSocketFactory(sockets);
+            http.setHostnameVerifier((host, session) -> HttpsURLConnection.getDefaultHostnameVerifier().verify(HOST, session));
+            http.setUseCaches(false);
+            http.setRequestProperty("Accept-Encoding", "identity");
+            if (body != null) {
+                Data.require(nonce != null && nonce.matches("[0-9a-f]{64}"));
+                String header = "screenaxis-v1\n" + serverId + "\n" + action + "\n" + nonce + "\n";
+                http.setRequestMethod("POST");
+                http.setRequestProperty("Content-Type", "application/json");
+                http.setRequestProperty("X-Axis-Key", Base64.getEncoder().encodeToString(key.publicKey));
+                http.setRequestProperty("X-Axis-Nonce", nonce);
+                http.setRequestProperty("X-Axis-Signature", key.sign(header.getBytes(StandardCharsets.US_ASCII), body));
+                nonce = null;
+                http.setDoOutput(true);
+                http.setFixedLengthStreamingMode(body.length);
+                try (OutputStream out = http.getOutputStream()) {
+                    out.write(body);
+                }
+            }
+            int status = http.getResponseCode();
+            nonce = http.getHeaderField("X-Axis-Nonce");
+            if (status != 200) {
+                int after = http.getHeaderFieldInt("Retry-After", 0);
+                String reason = "";
+                try (InputStream stream = http.getErrorStream()) {
+                    if (stream != null) reason = Data.json(Data.read(stream, 4096)).optString("error");
+                }
+                throw new Failure(status, reason, Math.max(0, after));
+            }
+            boolean binary = action.equals("fetch");
+            String type = http.getContentType();
+            Data.require(type != null && type.split(";")[0].equals(binary ? "application/octet-stream" : "application/json"));
+            if (binary) Data.require(http.getContentLengthLong() == limit);
+            try (InputStream in = http.getInputStream()) {
+                byte[] result = Data.read(in, limit);
+                if (binary) Data.require(result.length == limit);
+                return result;
+            }
+        } finally {
+            http.disconnect();
+        }
+    }
+
+    private byte[] post(String action, JSONObject payload, int limit) throws Exception {
+        byte[] content = payload.toString().getBytes(StandardCharsets.UTF_8);
+        if (nonce != null) {
+            try {
+                return request(action, content, limit);
+            } catch (Failure error) {
+                if (error.status != 401 || !error.reason.equals("invalid_nonce")) throw error;
+            }
+        }
+        Data.require(serverId.equals(identify().getString("server_id")));
+        return request(action, content, limit);
+    }
+
+    JSONObject invoke(String action, JSONObject payload) throws Exception {
+        return Data.json(post(action, payload, action.equals("heartbeat") ? 8 * 1024 * 1024 : 8192));
+    }
+
+    byte[] fetch(long generation, String digest, long offset, int size) throws Exception {
+        return post("fetch", new JSONObject().put("generation", generation).put("sha256", digest)
+            .put("offset", offset).put("length", size), size);
+    }
+}

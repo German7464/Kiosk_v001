@@ -33,6 +33,8 @@ public final class SetupActivity extends Activity {
     private TextView result;
     private boolean denied;
     private boolean notificationsDenied;
+    private Discovery discovery;
+    private Enrollment enrollment;
 
     @Override
     public void onCreate(Bundle state) {
@@ -63,11 +65,15 @@ public final class SetupActivity extends Activity {
         updateLevel();
         observeEdits();
         findViewById(R.id.save).setOnClickListener(view -> save());
+        findViewById(R.id.discover).setOnClickListener(view -> search());
+        findViewById(R.id.connect).setOnClickListener(view -> connect());
+        findViewById(R.id.play).setOnClickListener(view -> play());
         findViewById(R.id.access).setOnClickListener(view -> askNetworkAccess());
         denied = state != null && state.getBoolean("denied");
         notificationsDenied = state != null && state.getBoolean("notificationsDenied");
         findViewById(R.id.remind).setOnClickListener(view -> toggleReminder(((Switch) view).isChecked()));
         findViewById(R.id.notification_settings).setOnClickListener(view -> openAppSettings());
+        if (state == null && settings.paired() && !settings.revoked()) play();
     }
 
     private void updateLevel() {
@@ -97,7 +103,7 @@ public final class SetupActivity extends Activity {
         });
     }
 
-    private void save() {
+    private ServerCandidate input() {
         String host = address.getText().toString().trim();
         ServerCandidate candidate = ServerCandidate.parse(host, port.getText().toString().trim());
         if (candidate == null) {
@@ -105,13 +111,68 @@ public final class SetupActivity extends Activity {
             EditText field = valid ? port : address;
             field.requestFocus();
             field.setError(getText(valid ? R.string.bad_port : R.string.bad_address));
-            return;
+            return null;
         }
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(address.getWindowToken(), 0);
         address.setText(candidate.host);
+        return candidate;
+    }
+
+    private void save() {
+        ServerCandidate candidate = input();
+        if (candidate == null) return;
         boolean saved = settings.save(candidate, mode.getSelectedItemPosition(), volume.getProgress());
         result.setText(saved ? R.string.saved : R.string.failure);
         result.post(() -> result.requestRectangleOnScreen(new android.graphics.Rect(0, 0, result.getWidth(), result.getHeight())));
+    }
+
+    private boolean network() {
+        if (Build.VERSION.SDK_INT < 37 || checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) return true;
+        askNetworkAccess();
+        return false;
+    }
+
+    private void search() {
+        if (!network()) return;
+        discovery = new Discovery(this, candidate -> {
+            address.setText(candidate.host);
+            port.setText(Integer.toString(candidate.port));
+            findViewById(R.id.connect).requestFocus();
+        }, this::search);
+        discovery.start();
+    }
+
+    private void connect() {
+        ServerCandidate candidate = input();
+        if (candidate == null || !network()) return;
+        if (mode.getSelectedItemPosition() == 2 && !settings.paired()) {
+            result.setText(R.string.display_only);
+            return;
+        }
+        enrollment = new Enrollment(this, settings, candidate, this::play);
+        enrollment.start();
+    }
+
+    private void play() {
+        startActivity(new Intent(this, DisplayActivity.class));
+    }
+
+    private void paired() {
+        ((TextView) findViewById(R.id.state)).setText(R.string.paired);
+        findViewById(R.id.play).setVisibility(View.VISIBLE);
+        findViewById(R.id.save).setVisibility(View.GONE);
+        mode.setSelection(settings.mode());
+        mode.setEnabled(false);
+        volume.setProgress(settings.volume());
+        volume.setEnabled(false);
+        ((Button) findViewById(R.id.connect)).setText(R.string.reconnect);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (discovery != null) discovery.close();
+        if (enrollment != null) enrollment.close();
+        super.onDestroy();
     }
 
     @Override
@@ -127,6 +188,13 @@ public final class SetupActivity extends Activity {
         updateNetworkAccess();
         updateReminder();
         RestartReminder.dismiss(this);
+        if (settings.paired()) paired();
+        if (settings.revoked()) {
+            ((TextView) findViewById(R.id.state)).setText(R.string.revoked);
+            findViewById(R.id.connect).setEnabled(false);
+            findViewById(R.id.play).setVisibility(View.GONE);
+            findViewById(R.id.save).setVisibility(View.GONE);
+        }
     }
 
     private void updateReminder() {

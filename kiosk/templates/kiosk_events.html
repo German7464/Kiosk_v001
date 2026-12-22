@@ -66,7 +66,7 @@
         {% endif %}
         <div class="post-feed-settings" id="feed-settings" data-settings-panel hidden>
             <a class="feed-action" href="{{ url_for('kiosk_home') }}">{{ feed_icon("home") }}<span>{{ t('common.back_to_home') }}</span></a>
-            {% if not public_display %}
+            {% if not public_display and not portable_display %}
             {{ fullscreen_button("feed-action", menu=true) }}
             <button type="button" class="feed-action" data-open-admin aria-haspopup="dialog">{{ feed_icon("sign-in") }}<span>{{ t('kiosk.admin_sign_in') }}</span></button>
             {% endif %}
@@ -139,7 +139,7 @@
         </div>
         <div class="tags-modal-body" data-all-tags></div>
     </dialog>
-    {% if not appearance_sample and not public_display %}
+    {% if not appearance_sample and not public_display and not portable_display %}
     {{ credential_dialog() }}
     {% endif %}
 </section>
@@ -151,7 +151,7 @@
 <script src="{{ url_for('static', filename='js/photo_frame.js') }}"></script>
 <script src="{{ url_for('static', filename='js/story_player.js') }}"></script>
 <script src="{{ url_for('static', filename='js/post_timing.js') }}"></script>
-{% if not appearance_sample and not public_display %}
+{% if not appearance_sample and not public_display and not portable_display %}
 <script src="{{ url_for('static', filename='js/kiosk_controls.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='js/feed_information.js') }}"></script>

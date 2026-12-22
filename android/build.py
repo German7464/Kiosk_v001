@@ -1,4 +1,7 @@
 import argparse
+import base64
+import hashlib
+import json
 import os
 from pathlib import Path
 import secrets
@@ -34,7 +37,20 @@ def sign(tools, unsigned, output):
     run("java", "-jar", signer, "verify", "--verbose", output)
 
 
-def build(sdk):
+def page_keys(source):
+    keys = json.loads(source.read_text(encoding="utf-8"))
+    if not isinstance(keys, dict) or not 1 <= len(keys) <= 8:
+        raise ValueError("Invalid page trust store")
+    for identifier, key in keys.items():
+        if set(key) != {"modulus", "exponent"} or key["exponent"] != "AQAB":
+            raise ValueError("Invalid page verification key")
+        modulus = base64.b64decode(key["modulus"], validate=True)
+        if len(modulus) not in (384, 512) or hashlib.sha256(modulus).hexdigest() != identifier:
+            raise ValueError("Invalid page verification key")
+    return json.dumps(keys, sort_keys=True).encode("ascii")
+
+
+def build(sdk, trust=None):
     platform = sdk / "platforms/android-37.0/android.jar"
     tools = sdk / "build-tools/36.0.0"
     aapt = tools / "aapt2.exe"
@@ -66,6 +82,8 @@ def build(sdk):
             "--lib", platform, "--output", work, work / "classes.jar")
         with ZipFile(archive, "a") as apk:
             apk.write(work / "classes.dex", "classes.dex")
+            if trust:
+                apk.writestr("assets/pages.json", page_keys(trust))
         aligned = work / "aligned.apk"
         run(tools / "zipalign.exe", "-f", "4", archive, aligned)
         signed = work / "signed.apk"
@@ -80,4 +98,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     default = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk"
     parser.add_argument("--sdk", default=default, type=Path)
-    build(parser.parse_args().sdk.resolve())
+    parser.add_argument("--page-trust", type=Path)
+    options = parser.parse_args()
+    build(options.sdk.resolve(), options.page_trust)

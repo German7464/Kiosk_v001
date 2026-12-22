@@ -2,15 +2,17 @@
 
 ## Purpose
 
-This is the unpaired setup screen for [check 11](../PLANS.md#d-publish-from-an-approved-computer-or-phone). One offline-built test APK serves phone, tablet and TV launchers. It stores a proposed server, HTTPS port, startup mode and playback volume locally. The system locale selects English, Russian or German. A saved address has no authority. The app does not open a WebView, resolve the host, contact a server or register a device.
+One offline-built lab APK provides setup, discovery, display approval and saved playback for phones, tablets and TV launchers. The system locale selects English, Russian or German setup controls. The administrator assigns the mode, display language and volume. A saved or discovered address has no authority. This is a development build. Physical Android TV and manual pilot acceptance are still open.
 
 ## Files and integration
 
 - `AndroidManifest.xml` declares phone and Leanback launchers, optional touchscreen and Leanback features, no cleartext traffic and no Android backup.
-- `src/SetupActivity.java`, `res/layout/setup.xml` and the three string resource sets implement the form, input feedback, focus and permission flow.
+- `src/SetupActivity.java`, `res/layout/setup.xml` and the three string resource sets implement the form, input feedback, focus and permission flow. [Discovery](src/Discovery.java) uses [Android Network Service Discovery](https://developer.android.com/develop/connectivity/wifi/use-nsd) for up to seven seconds per search. Choose a result by name and address or enter the server manually.
 - `src/RestartReminder.java` handles an optional notification after boot and user unlock. It uses a direct, immutable activity intent. It does not open a window over another application. On Leanback devices use the launcher icon. [Android background activity restrictions](https://developer.android.com/guide/components/activities/background-starts) apply.
-- `src/DeviceSettings.java` stores private preferences. `pendingServer()` returns an untrusted `ServerCandidate` or null. Use its HTTPS origin only as input to a future verified enrollment transport. A saved mode or server name never grants a role. Never place passwords, trusted identity or session credentials in these preferences.
-- `src/ServerCandidate.java` and `tests/ServerCandidateTest.java` cover ASCII hostnames, IPv4 and decimal ports 1–65535. HTTPS defaults to 5443. Validation is syntactic. A future client must verify the server independently before sending credentials or accepting pages.
+- [ServerCandidate](src/ServerCandidate.java) and [input tests](tests/ServerCandidateTest.java) cover ASCII hostnames, IPv4 and decimal ports 1–65535. HTTPS defaults to 5443. [DeviceSettings](src/DeviceSettings.java) keeps the proposed address separate from the approved CA, device ID and display preferences.
+- [DeviceKey](src/DeviceKey.java) holds a non-exported P-256 key in [Android Keystore](https://developer.android.com/privacy-and-security/keystore). [SiteConnection](src/SiteConnection.java) aborts the initial certificate probe, then uses [TLS validation](https://developer.android.com/privacy-and-security/security-ssl) against the proposed installation CA and the fixed name `screenaxis.local`. Each signed request uses a fresh nonce. [Enrollment](src/Enrollment.java) displays the short code and a separate verification string binding the CA and device key. The server and screen both require explicit confirmation. An approved screen accepts address changes only after checking its stored trust and server identity.
+- [DisplayStore](src/DisplayStore.java) stages 1 MiB or smaller ranges, resumes partial files and verifies SHA-256 before switching a private atomic selection. [Pages](src/Pages.java) checks the embedded release key, signed pages-only package, dependency, ZIP inventory and inner file hashes. The selection holds the previous set for cold recovery. A withdrawal discards old sets containing removed posts before further downloads. No older content remains on screen while the replacement is being verified.
+- [DisplayActivity](src/DisplayActivity.java) and [SavedDisplay](src/SavedDisplay.java) serve only the authorized pages, media, local version and snapshot from a [WebView origin](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content). WebView network, file and content access are blocked. The native app alone handles HTTPS. The page has no JavaScript bridge. A signed page can report its current revision after rendering. The client verifies generation, page version, display digest and post before sending the report on the next heartbeat.
 - `build.py` invokes local SDK tools. `tools/TvBanner.java` lays out the invariant SCREEN AXIS name and the existing project icon at 320 by 180 pixels. The banner is shared across languages because it contains only the product name.
 
 ## Build and test
@@ -18,14 +20,14 @@ This is the unpaired setup screen for [check 11](../PLANS.md#d-publish-from-an-a
 Use Windows, Python 3, a JDK with Java 17 compilation support, Android SDK Platform 37.0, Build Tools 36.0.0 and ADB. Run from the repository root. Supply `--sdk` when the SDK is outside ANDROID_HOME, ANDROID_SDK_ROOT and the standard per-user Windows location.
 
 ```powershell
-python -B android/build.py
+python -B android/build.py --page-trust build/android-client/trust.json
 Get-FileHash android/build/ScreenAxis-lab.apk
 adb -d get-state
 adb -d shell getprop ro.product.model
 adb -d shell am get-current-user
 ```
 
-The build does not download tools or dependencies. It compiles resources, runs the server candidate tests, creates DEX, aligns and signs the APK, then verifies its alignment and signature. The initial local lab identity is generated under ignored `android/.lab/`. Keep its key and password private to retain the test upgrade path. This is not a release signer. APKs and test output belong under ignored `android/build/`.
+Pass an independently verified public `update-trust.json` in the same format as the [Windows installer](../kiosk/updates/README.md). The path above is an example for an isolated test signer. Omitting `--page-trust` produces a setup build that cannot accept any pages. Never acquire release keys through pairing or discovery. The build downloads nothing. It compiles resources, runs input tests, creates DEX, aligns and signs the APK, then verifies alignment and signature. The initial local lab identity is generated under ignored `android/.lab/`. Keep its key and password private to retain the test upgrade path. APKs and output belong under ignored `android/build/`.
 
 After confirming the assigned phone and current user, install for that user only. For an update of the same lab package and signer use `install -r`. Do not replace the legacy `org.kiosk.harness.mvpfeed` client.
 
@@ -35,12 +37,14 @@ adb -d install --user $profileId android/build/ScreenAxis-lab.apk
 adb -d shell am start -W -n org.screenaxis.client.lab/.SetupActivity
 ```
 
-Enter a test address, change the mode with direction keys, adjust the level and save. Force-stop only this test client. Confirm that a cold start with no network shows the saved choices and still reports an unpaired device. Return the phone to its previous network state. On Android 17 or later check that denial preserves the settings and that permission can be restored via app settings. The system permission is separate from application trust. On Android TV verify focus, remote navigation, manual launch and wake on the device.
+Find the test server or enter its address. Confirm that cancelling a request closes it on the server. Request a fresh code and have the administrator compare all six verification groups before approving. Confirm on the phone only if they match. Start the selected display. After the first successful transfer, stop the test server and force-stop only this test app. Confirm that cold playback shows the same items. Change a caption while offline and verify catch-up without image retransfers. Check withdrawal and revocation separately. Return the phone to its previous network state. On Android 17 or later check that denial preserves settings and permission can be restored in app settings. On Android TV verify focus, remote navigation, manual launch and wake on the device.
 
 On a test phone enable the optional reminder, grant notification permission where required, reboot and unlock. Wait for the system to deliver the notification, then tap it and confirm the saved form opens. With notifications disabled, launch from the app list. See [the lab record](../docs/PROGRESS.md) for what has actually been observed. Unattended launch and playback remain pending.
 
 ## Data, routes and display behavior
 
-There are no related database tables, server routes or API requests in this build. Saving preferences does not change content or web versions. Kiosk and TV are startup choices only. Playback volume is saved as a preference and never changes system volume. Management is a requested mode with no administrative access. The admin panel cannot manage an unpaired installation. Enrolled delivery, playback, login and approval depend on the trusted server and client protocol.
+The [HTTPS service](../kiosk/device_transport/README.md) provides `GET /v1/identity` and signed `POST /v1/status`, `begin`, `cancel`, `heartbeat` and `fetch`. See [device registration and sync](../kiosk/features/devices/README.md) for `site_identity`, `pairing_requests`, `devices`, settings, events and receipts. Android keeps no copy of the account database. The administrator approves the screen locally and manages publications through the existing admin panel. Pairing grants no editorial access.
+
+The kiosk uses `/kiosk` and `/kiosk/feed`. TV opens `/tv`. Both reuse the localized signed pages, `/api/saved-display`, `/api/version`, versioned resources and the authorized media map. The heartbeat runs every 30 seconds after initial synchronization, with backoff and jitter after failure. The app stops playback on authenticated revocation. Preferences, downloads and receipts never change the content version. Author text remains unchanged. Volume applies to the shared web player and leaves system volume alone. This build still permits Back to setup. It provides no protected kiosk exit or personal login yet.
 
 [Android network permissions](https://developer.android.com/privacy-and-security/local-network-permission) cover LAN access for API 37 targets. [Android TV entry points](https://developer.android.com/training/tv/get-started/create) describe launcher requirements. [APK signing](https://developer.android.com/tools/apksigner) requires alignment before signing.

@@ -1,0 +1,384 @@
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk
+
+from kiosk.device_transport.discovery import discover
+from kiosk.launcher.settings import BROWSERS, available_browsers
+from kiosk.launcher.windows import local_ipv4_addresses, set_startup, startup_enabled
+from kiosk.updates.storage import write
+
+from .desktop import Desktop, ROLES
+from .labels import LANGUAGES, label
+
+
+def groups(value):
+    return " ".join(value[index:index + 4] for index in range(0, len(value), 4))
+
+
+class SetupWindow:
+    def __init__(self, root, resources, folder, identity):
+        self.root = root
+        self.identity = identity
+        self.inbox = queue.SimpleQueue()
+        self.desktop = Desktop(resources, folder, self.notify)
+        self.language = self.desktop.options.get("language", "ru")
+        self.role = self.desktop.options.get("role", "combined")
+        self.working = False
+        self.closing = False
+        self.startup = tk.BooleanVar(value=startup_enabled(identity))
+        self.buttons = []
+        self.message = tk.StringVar()
+        root.title("SCREEN AXIS")
+        root.resizable(True, True)
+        root.minsize(580, 500)
+        root.configure(background="#f5f7fb")
+        style = ttk.Style(root)
+        style.theme_use("clam")
+        style.configure(".", font=("Segoe UI", 10), background="#f5f7fb", foreground="#17273c")
+        style.configure("TEntry", padding=6, fieldbackground="white")
+        style.configure("TCombobox", padding=6, fieldbackground="white")
+        style.configure("TButton", padding=(12, 8), background="#e5ebf5", borderwidth=0)
+        style.map("TButton", background=[("pressed", "#bfd0e9"), ("active", "#d5e0f3")])
+        style.configure("Action.TButton", background="#1451a1", foreground="white")
+        style.map("Action.TButton", foreground=[("disabled", "#495363")],
+                  background=[("disabled", "#dae0ea"), ("pressed", "#0b3875"), ("active", "#2061bc")])
+        style.configure("Title.TLabel", font=("Segoe UI Semibold", 16))
+        style.configure("Code.TLabel", font=("Consolas", 19), foreground="#12488e")
+        style.configure("Hint.TLabel", foreground="#40536c")
+        top = ttk.Frame(root, padding=(24, 16, 24, 12))
+        top.pack(fill="x")
+        ttk.Label(top, text="SCREEN AXIS", style="Title.TLabel").pack(side="left")
+        self.locale = ttk.Combobox(top, state="readonly", values=list(LANGUAGES.values()), width=12)
+        self.locale.set(LANGUAGES[self.language])
+        self.locale.pack(side="right")
+        self.locale.bind("<<ComboboxSelected>>", self.localize)
+        self.footer = ttk.Frame(root, padding=(24, 6, 24, 16))
+        self.footer.pack(side="bottom", fill="x")
+        self.progress = ttk.Progressbar(self.footer)
+        self.progress.pack(fill="x", pady=(0, 8))
+        ttk.Label(self.footer, textvariable=self.message, wraplength=545, style="Hint.TLabel").pack(anchor="w")
+        self.body = ttk.Frame(root, padding=(24, 2, 24, 10))
+        self.body.pack(fill="both", expand=True)
+        self.body.columnconfigure(1, weight=1)
+        self.root.protocol("WM_DELETE_WINDOW", self.exit)
+        self.root.after(70, self.pump)
+        if self.desktop.options:
+            self.resume()
+        else:
+            self.setup()
+
+    def t(self, key):
+        return label(self.language, key)
+
+    def notify(self, kind, value):
+        self.inbox.put((kind, value))
+
+    def localize(self, _event):
+        self.language = list(LANGUAGES)[self.locale.current()]
+        if self.desktop.options:
+            self.desktop.options["language"] = self.language
+            write(self.desktop.settings, self.desktop.options)
+            self.dashboard()
+        else:
+            self.setup()
+
+    def reset(self):
+        for widget in self.body.winfo_children():
+            widget.destroy()
+        self.buttons.clear()
+        self.message.set("")
+        self.row = 0
+
+    def text(self, value, style="Hint.TLabel"):
+        widget = ttk.Label(self.body, text=value, wraplength=555, style=style)
+        widget.grid(row=self.row, column=0, columnspan=2, sticky="w", pady=5)
+        self.row += 1
+        return widget
+
+    def field(self, key, value="", choices=None, *, editable=False):
+        ttk.Label(self.body, text=self.t(key)).grid(row=self.row, column=0, sticky="w", padx=(0, 18))
+        if choices is not None:
+            widget = ttk.Combobox(self.body, values=choices, state="normal" if editable else "readonly")
+            widget.set(value)
+        else:
+            widget = ttk.Entry(self.body, show="•" if key == "password" else "")
+            widget.insert(0, str(value))
+        widget.grid(row=self.row, column=1, sticky="ew", pady=3)
+        self.row += 1
+        return widget
+
+    def actions(self, *commands):
+        group = ttk.Frame(self.body)
+        group.grid(row=self.row, column=0, columnspan=2, sticky="w", pady=7)
+        self.row += 1
+        for index, (key, command) in enumerate(commands):
+            button = ttk.Button(group, text=self.t(key), command=command, style="TButton" if index else "Action.TButton")
+            button.pack(side="left", padx=(0, 8))
+            self.buttons.append(button)
+
+    def preferences(self):
+        self.mode = self.field("screen", self.t("tv"), [self.t("tv"), self.t("kiosk")])
+        self.volume = self.field("volume", "75%", [f"{i}%" for i in range(101)], editable=True)
+
+    def credentials(self):
+        self.user = self.field("username", "admin")
+        self.password = self.field("password")
+
+    def get_credentials(self):
+        value = self.password.get()
+        self.password.delete(0, "end")
+        return {"username": self.user.get().strip(), "password": value}
+
+    def selection(self):
+        return {"mode": ("tv", "kiosk")[self.mode.current()],
+                "volume": int(self.volume.get().strip().removesuffix("%"))}
+
+    def setup(self):
+        self.reset()
+        role = self.field("mode", self.t(self.role), [self.t(item) for item in ROLES])
+
+        def switch(_event):
+            self.role = ROLES[role.current()]
+            self.setup()
+
+        role.bind("<<ComboboxSelected>>", switch)
+        local = self.role in ("combined", "server")
+        if local:
+            self.name = self.field("name", self.desktop.options.get("name", ""))
+            self.text(self.t("local"))
+        addresses = ["127.0.0.1", *local_ipv4_addresses()] if local else []
+        self.host = self.field("host", "127.0.0.1" if local else "", addresses, editable=not local)
+        self.port = self.field("port", 5443)
+        self.browsers = list(available_browsers())
+        names = [BROWSERS[key] for key in self.browsers]
+        self.browser = self.field("browser", names[0] if names else "", names)
+        if local:
+            self.credentials()
+            self.text(self.t("new"))
+            if self.role == "combined":
+                self.preferences()
+            self.actions(("start", self.create))
+        else:
+            self.actions(("connect", self.create), ("search", lambda: self.task(discover, self.found)))
+        if not names:
+            self.message.set(self.t("browser_unavailable"))
+
+    def found(self, results):
+        if not results:
+            self.message.set(self.t("none"))
+            return
+        items = [f"{item.name} · {item.host} · {item.port}" for item in results]
+        self.host.configure(values=items)
+
+        def choose(_event):
+            item = results[self.host.current()]
+            self.host.set(item.host)
+            self.port.delete(0, "end")
+            self.port.insert(0, str(item.port))
+
+        self.host.bind("<<ComboboxSelected>>", choose)
+        self.host.focus_set()
+        self.host.event_generate("<Down>")
+
+    def create(self):
+        try:
+            options = {"role": self.role, "language": self.language, "host": self.host.get().strip(),
+                       "port": int(self.port.get()), "browser": self.browsers[self.browser.current()]}
+            if self.role in ("combined", "server"):
+                options.update(name=self.name.get().strip(), **self.get_credentials())
+            if self.role == "combined":
+                options.update(self.selection())
+        except (ValueError, IndexError):
+            self.message.set(self.t("error"))
+            return
+        self.task(lambda: self.desktop.configure(**options), self.resume)
+
+    def resume(self, _result=None):
+        def start():
+            self.desktop.resume_display()
+            self.desktop.resume_server()
+
+        self.task(start, self.dashboard)
+
+    def dashboard(self, _result=None):
+        self.reset()
+        app = self.desktop
+        client = app.client
+        self.text(self.t(self.role), "Title.TLabel")
+        if client and client.pending:
+            ticket = client.pending
+            self.text(ticket.name + " · " + app.options["host"])
+            clock = self.text(ticket.code + "   " + groups(ticket.verification), "Code.TLabel")
+            self.text(self.t("sent") + " " + self.t("verify"))
+
+            def tick():
+                if not clock.winfo_exists():
+                    return
+                left = max(0, ticket.expires_at - int(time.time()))
+                timer.configure(text=f"{left // 60}:{left % 60:02}" if left else self.t("expired"))
+                if left:
+                    self.root.after(1000, tick)
+
+            timer = self.text("")
+            tick()
+            self.actions(("confirm", lambda: self.task(lambda: client.confirm(ticket.verification), self.resume)),
+                         ("cancel", lambda: self.task(client.cancel, self.setup)))
+            return
+        if client and not client.profile:
+            self.text(self.t("reset"))
+            self.actions(("reset", self.register_again))
+        if app.display and client and client.profile:
+            profile = app.display.profile
+            self.text(f"{profile['name']}   ·   {self.t(profile['mode'])}   ·   {profile['language'].upper()}   ·   {profile['volume']}%")
+            self.actions(("open", lambda: self.task(app.open)))
+        if app.site and app.site.address:
+            self.text(f"{app.site.server.name}   ·   {app.site.address[0]}   ·   {app.site.address[1]}")
+            self.actions(("manage", lambda: self.task(lambda: app.open(manager=True))),
+                         ("pending", self.requests), ("announce", lambda: self.task(app.site.announce)))
+        if self.role != "portable" and getattr(sys, "frozen", False):
+            ttk.Checkbutton(self.body, variable=self.startup, text=self.t("autostart"),
+                            command=self.toggle_startup).grid(row=self.row, column=0, columnspan=2, sticky="w", pady=12)
+            self.row += 1
+        self.actions(("exit", self.exit))
+
+    def toggle_startup(self):
+        try:
+            set_startup(self.identity, self.startup.get())
+        except (OSError, ValueError):
+            self.message.set(self.t("error"))
+        self.startup.set(startup_enabled(self.identity))
+
+    def register_again(self):
+        if self.desktop.display:
+            self.desktop.display.stop()
+            self.desktop.display = None
+        self.desktop.client = self.desktop.device(new=True)
+        self.setup()
+
+    def requests(self):
+        self.reset()
+        self.credentials()
+        self.actions(("list", self.read_requests), ("cancel", self.dashboard))
+        self.password.focus_set()
+
+    def read_requests(self):
+        credentials = self.get_credentials()
+        self.task(lambda: self.desktop.site.server.pending(**credentials), self.choose)
+
+    def choose(self, entries):
+        self.requests()
+        if not entries:
+            self.message.set(self.t("none"))
+            return
+        self.text(self.t("verify"))
+        self.entries = entries
+        names = [item["platform"] + " · " + groups(item["verification"]) for item in entries]
+        self.request = self.field("pending", names[0], names)
+        self.code = self.field("code")
+        self.device = self.field("device")
+        self.preferences()
+        self.screen_language = self.field("language", LANGUAGES[self.language], list(LANGUAGES.values()))
+        self.actions(("approve", self.approve))
+        self.code.focus_set()
+
+    def approve(self):
+        entry = self.entries[self.request.current()]
+        code = self.code.get().strip()
+        try:
+            options = dict(name=self.device.get().strip(), verification=entry["verification"],
+                           language=list(LANGUAGES)[self.screen_language.current()], **self.selection(), **self.get_credentials())
+        except ValueError:
+            self.message.set(self.t("error"))
+            return
+
+        def done(_device):
+            self.dashboard()
+            self.message.set(self.t("approved"))
+
+        self.task(lambda: self.desktop.site.server.approve(entry["id"], code, **options), done)
+
+    def task(self, action, then=None):
+        if self.working:
+            return
+        self.working = True
+        self.locale.configure(state="disabled")
+        for button in self.buttons:
+            button.configure(state="disabled")
+        self.progress.configure(mode="indeterminate")
+        self.progress.start(15)
+        self.message.set(self.t("busy"))
+
+        def worker():
+            try:
+                result = action()
+            except Exception as error:
+                self.notify("failed", str(error))
+            else:
+                self.notify("done", (then, result))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def pump(self):
+        while not self.inbox.empty():
+            kind, value = self.inbox.get()
+            if kind in ("done", "failed"):
+                self.working = False
+                self.locale.configure(state="readonly")
+                self.progress.stop()
+                self.progress.configure(mode="determinate", value=0)
+                for button in self.buttons:
+                    button.configure(state="normal")
+                if self.closing:
+                    self.root.destroy()
+                    return
+                if kind == "failed":
+                    if not self.buttons and self.desktop.options:
+                        self.dashboard()
+                    if value == "request_closed":
+                        self.setup()
+                    self.message.set(self.t(value))
+                else:
+                    then, result = value
+                    self.message.set(self.t("ready"))
+                    if then:
+                        then(result)
+            elif kind in ("ready", "revoked", "reopen"):
+                if self.working:
+                    self.notify(kind, value)
+                    break
+                if kind == "revoked":
+                    self.dashboard()
+                    self.message.set(self.t(kind))
+                elif kind == "reopen":
+                    self.task(self.desktop.close_playback, self.dashboard)
+                else:
+                    self.task(self.desktop.open)
+            elif kind == "error" and not self.working:
+                self.message.set(self.t(value))
+            elif kind == "current" and not self.working:
+                self.message.set(self.t("ready"))
+                self.progress.configure(value=100)
+            elif kind == "transfer" and not self.working:
+                done, total = value
+                if total:
+                    percentage = int(100 * done / total)
+                    self.progress.configure(value=percentage)
+                    self.message.set(f"{self.t('loading')}  {percentage}%")
+        self.root.after(80, self.pump)
+
+    def show(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def exit(self):
+        if self.working:
+            return
+        if self.desktop.activate("editor"):
+            self.message.set(self.t("close_editor"))
+            return
+        self.closing = True
+        self.task(self.desktop.stop)

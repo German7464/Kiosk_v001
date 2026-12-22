@@ -13,6 +13,9 @@
             android:layout_marginTop="22dp" android:textSize="26sp" android:textStyle="bold" />
         <TextView android:id="@+id/state" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:textSize="16sp" android:textColor="#43536B" android:text="@string/unpaired" />
+        <Button android:id="@+id/play" style="@style/Action" android:text="@string/play" android:visibility="gone" />
+        <Button android:id="@+id/discover" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="8dp" android:textAllCaps="false" android:text="@string/discover" />
         <TextView style="@style/Section" android:labelFor="@+id/address" android:text="@string/address" />
         <EditText android:id="@id/address" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"
             android:hint="screen.local" android:inputType="textUri|textNoSuggestions" android:imeOptions="actionNext" android:singleLine="true"
@@ -28,13 +31,15 @@
         <TextView android:id="@+id/level" style="@style/Section" android:labelFor="@id/volume" />
         <SeekBar android:id="@id/volume" android:layout_width="match_parent" android:layout_height="48dp" android:max="100"
             android:contentDescription="@string/volume" android:nextFocusUp="@id/mode" android:nextFocusDown="@+id/save" />
-        <Button android:id="@id/save" style="@style/Action" android:text="@string/save" android:nextFocusUp="@id/volume" />
+        <Button android:id="@id/save" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:textAllCaps="false" android:text="@string/save" android:nextFocusUp="@id/volume" />
+        <Button android:id="@+id/connect" style="@style/Action" android:text="@string/connect" />
         <TextView android:id="@+id/result" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="10dp" android:textSize="16sp" android:textColor="#223E70" android:accessibilityLiveRegion="polite" />
         <TextView android:id="@+id/access_description" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:textSize="16sp" android:textColor="#43536B" android:layout_marginTop="8dp" android:visibility="gone" />
         <Button android:id="@+id/access" style="@style/Action" android:text="@string/network" android:visibility="gone"
-            android:nextFocusUp="@id/save" />
+            android:nextFocusUp="@id/connect" />
         <Switch android:id="@+id/remind" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="52dp" android:layout_marginTop="8dp" android:switchPadding="12dp" android:saveEnabled="false"
             android:text="@string/remind" android:textSize="16sp" android:textColor="#243754" />

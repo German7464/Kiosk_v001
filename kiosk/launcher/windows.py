@@ -193,7 +193,7 @@ class NotifyIcon(ctypes.Structure):
 
 
 class Tray:
-    def __init__(self, identity, open_window, exit_window):
+    def __init__(self, identity, open_window, exit_window, *, tooltip=None):
         self.open_window = open_window
         self.exit_window = exit_window
         self.class_name = "KioskLauncher_" + identity
@@ -217,7 +217,7 @@ class Tray:
         icon = self.icon or load_icon(self.instance, 1) or load_icon(None, 32512)
         self.notification = NotifyIcon(
             size=ctypes.sizeof(NotifyIcon), window=self.hwnd, id=1, flags=7, callback=TRAY_MESSAGE,
-            icon=icon, tip=f"{PRODUCT_NAME} · управление сервером",
+            icon=icon, tip=tooltip or f"{PRODUCT_NAME} · управление сервером",
         )
         self.notify = api(shell, "Shell_NotifyIconW", wt.BOOL, wt.DWORD, ctypes.POINTER(NotifyIcon))
         self.available = bool(self.notify(0, ctypes.byref(self.notification)))

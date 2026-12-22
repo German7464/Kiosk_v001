@@ -1,0 +1,75 @@
+import argparse
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from kiosk.app import create_app
+from kiosk.core.branding import WINDOWS_ICON
+from kiosk.features.api.pages import BUNDLED_WEB_VERSION, build_pages
+from kiosk.updates.storage import canonical, digest, write
+from kiosk.windows_client.site import LAB_VERSION
+from tests.test_update_bundle import BundleTests
+from tools import build_bundle
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CONTROLS = b":root{--display-controls-ready:1}[data-tv-fullscreen],[data-repeat-post]{border-radius:17px!important}"
+
+
+def prepare(directory, build):
+    assets = directory / "resources"
+    assets.mkdir()
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        app = create_app({
+            "BASE_DIR": root, "INSTANCE_DIR": root / "instance", "DATABASE_PATH": root / "instance/kiosk.sqlite",
+            "PUBLIC_UPLOAD_DIR": root / "static/uploads", "PRIVATE_UPLOAD_DIR": root / "instance/uploads",
+            "STATIC_FOLDER": root / "static",
+        })
+        try:
+            BundleTests.setUpClass()
+            write(assets / "update-trust.json", BundleTests.keys)
+            write(assets / "lab.json", {"version": LAB_VERSION, "build": build})
+            for version, controls, output in (
+                (BUNDLED_WEB_VERSION, None, assets / "baseline.kiosk-update"),
+                (LAB_VERSION, CONTROLS, directory / "controls.kiosk-update"),
+            ):
+                pages = root / (version + ".zip")
+                build_pages(app, pages, version, controls)
+                spec = {"pages": {"path": pages, "version": version, "requires": {"server": BUNDLED_WEB_VERSION}}}
+                manifest = build_bundle.prepare(spec, BundleTests.key)
+                signature = BundleTests.sign(canonical(manifest))
+                build_bundle.pack(spec, manifest, signature, BundleTests.keys, output)
+                print(output.name, digest(output), flush=True)
+        finally:
+            BundleTests.doClassCleanups()
+    return assets
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Build disposable Windows display clients with temporary lab trust.")
+    parser.add_argument("name")
+    options = parser.parse_args()
+    if os.name != "nt" or not options.name.isalnum():
+        parser.error("Use an unused alphanumeric lab name on Windows.")
+    directory = ROOT / "build" / "display-lab" / options.name
+    directory.mkdir(parents=True)
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    print("Source base", revision, flush=True)
+    assets = prepare(directory, revision)
+    args = [
+        sys.executable, "-B", "-m", "PyInstaller", "--onedir", "--windowed", "--noupx", "--name", "ScreenAxis",
+        "--distpath", str(directory), "--specpath", str(directory), "--workpath", str(directory / "work"),
+        "--icon", str(ROOT / "kiosk/static" / WINDOWS_ICON), "--paths", str(ROOT),
+        "--add-data", f"{assets}:display-lab", "--collect-all", "zeroconf",
+    ]
+    for item in ("templates", "translations", "static/css", "static/img", "static/js"):
+        args.extend(["--add-data", f"{ROOT / 'kiosk' / item}:kiosk/{item}"])
+    subprocess.run([*args, str(ROOT / "screen_axis.py")], check=True, cwd=ROOT, timeout=360)
+    print("ScreenAxis.exe", digest(directory / "ScreenAxis/ScreenAxis.exe"))
+
+
+if __name__ == "__main__":
+    main()

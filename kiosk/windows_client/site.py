@@ -1,0 +1,122 @@
+import os
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+from kiosk.app import create_app
+from kiosk.device_transport import DeviceClient, DeviceServer
+from kiosk.device_transport.discovery import advertise
+from kiosk.features.api.pages import BUNDLED_WEB_VERSION
+from kiosk.features.devices.sync import DeviceSync
+from kiosk.updates.bundle import inspect_update
+from kiosk.updates.data import database_path
+from kiosk.updates.package import validate_keys
+from kiosk.updates.page_install import install_pages, read_payload, validate_payload
+from kiosk.updates.platform import private_directory
+from kiosk.updates.storage import BUILD, TRUST_ENV, Installation, canonical, load, require, safe_node, valid_id, write
+
+
+LAB_VERSION = "1.0.0-light.16"
+
+
+def private_folder(path):
+    path = Path(path).absolute()
+    require(path.resolve() == path, "invalid_profile_path")
+    try:
+        private_directory(path)
+    except FileExistsError:
+        safe_node(path)
+        require(path.is_dir(), "invalid_profile_path")
+    return path
+
+
+def open_device(folder):
+    return DeviceClient(folder, create=not (folder / "client.dpapi").exists())
+
+
+class ScreenSite:
+    def __init__(self, directory, resources):
+        self.home = private_folder(directory)
+        self.installation = site = Installation(self.home)
+        keys = validate_keys(load(resources / "update-trust.json"))
+        if getattr(sys, "frozen", False):
+            os.environ[TRUST_ENV] = canonical(keys).decode("ascii")
+        release = load(resources / "lab.json")
+        require(valid_id(release.get("build"), BUILD) and release.get("version") == LAB_VERSION, "wrong_release")
+        stamp = self.home / "display-site.json"
+        if not stamp.exists():
+            require(not site.state.exists(), "existing_installation")
+            write(stamp, {"version": LAB_VERSION, "schema": 2, "build": release["build"], "slot": uuid4().hex})
+        settings = load(stamp)
+        require(settings["version"] == LAB_VERSION and settings["schema"] == 2, "wrong_release")
+        site.initialize()
+        if not getattr(sys, "frozen", False):
+            store = self.home / "update-trust.json"
+            if not store.exists():
+                write(store, keys)
+            require(load(store) == keys, "wrong_release")
+        if not site.active_path.exists():
+            require(not any((site.state / "slots").iterdir()), "recovery_required")
+            site.commit(settings)
+        active = site.active()
+        require(active == settings, "wrong_release")
+        data = site.data(active["slot"])
+        database = database_path(data)
+        static = data / "kiosk" / "static"
+        identity = site.state / "identity"
+        fresh = not (identity / "server.dpapi").exists()
+        require(fresh or database.exists(), "recovery_required")
+        self.app = create_app({
+            "DEVICE_STORAGE": True, "DATA_SCHEMA": 2, "INSTALL_DIR": site.root, "BASE_DIR": data,
+            "INSTANCE_DIR": database.parent, "DATABASE_PATH": database,
+            "STATIC_FOLDER": static, "PRIVATE_UPLOAD_DIR": database.parent / "uploads",
+            "PUBLIC_UPLOAD_DIR": static / "uploads",
+        })
+        package = resources / "baseline.kiosk-update"
+        version, _ = validate_payload(read_payload(package), site, active, app=self.app, minimum="0.0.0-light.0")
+        require(version == BUNDLED_WEB_VERSION, "wrong_release")
+        self.sync = DeviceSync(site, package)
+        self.server = DeviceServer(self.app, self.sync, identity, create=fresh)
+        self.broadcast = None
+        self.manager = None
+        self.address = None
+
+    def start(self, host, port):
+        self.server.start(host, port)
+        self.address = host, self.server.port
+
+    def announce(self):
+        if self.broadcast is None and self.address:
+            self.broadcast = advertise(*self.address, self.server.server_id, self.server.name)
+
+    def stop(self):
+        try:
+            if self.broadcast:
+                self.broadcast.close()
+                self.broadcast = None
+        finally:
+            self.server.stop()
+            self.address = None
+
+    def setup(self, name, username, password, language, host, port):
+        credentials = dict(username=username, password=password)
+        self.server.configure(name=name, **credentials)
+        if not self.address:
+            self.start(host, port)
+        manager = open_device(self.home / "manager")
+        if not manager.profile:
+            self.server.approve_local(manager, name=name, language=language, **credentials)
+        if (manager.profile["host"], manager.profile["port"]) != self.address:
+            manager.relocate(*self.address)
+        self.manager = manager
+
+    def pair_local(self, client, username, password, mode, language, volume):
+        request = client.pending or client.begin(*self.address)
+        self.server.approve(request.request_id, request.code, name=self.server.name, verification=request.verification,
+                            mode=mode, language=language, volume=volume, username=username, password=password)
+        return client.confirm(request.verification)
+
+    def update_pages(self, file, username, password):
+        inspection = inspect_update(self.installation, file)
+        require(inspection.order == ("pages",), "unsupported_component")
+        return install_pages(self.installation, file, inspection, username, password)

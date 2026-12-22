@@ -28,22 +28,23 @@ class KioskBrowser:
     def __init__(self):
         self.sessions = {}
 
-    def open(self, browser, url, exit_token=None, *, fullscreen=True, replace_display=False):
+    def open(self, browser, url, exit_token=None, *, fullscreen=True, replace_display=False, private_profile=None):
         path = available_browsers().get(browser)
         name = BROWSERS.get(browser, "Браузер")
         if path is None:
             raise BrowserLaunchError(f"{name} недоступен. Выберите установленный браузер в настройках.", "browser_unavailable")
 
-        previous = self.sessions.get((browser, url))
+        session = (browser, private_profile or url)
+        previous = self.sessions.get(session)
         if previous:
             profile, pid = previous
             hwnd = browser_window(pid, fullscreen) if browser_profile_pid(profile, path) == pid else None
             if hwnd and foreground(hwnd):
                 return
 
-        persistent = browser == "chrome"
+        persistent = browser == "chrome" or private_profile is not None
         if persistent:
-            profile = chrome_profile(Config.INSTANCE_DIR, urlsplit(url).port or 80)
+            profile = private_profile or chrome_profile(Config.INSTANCE_DIR, urlsplit(url).port or 80)
             profile.mkdir(parents=True, exist_ok=True)
             if replace_display:
                 self.release_display(profile, path, name)
@@ -54,6 +55,10 @@ class KioskBrowser:
             f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
             "--disable-background-mode",
         ]
+        if private_profile is not None:
+            arguments.extend(["--disable-sync", "--disable-session-crashed-bubble"])
+            if fullscreen:
+                arguments.append("--autoplay-policy=no-user-gesture-required")
         if fullscreen:
             arguments.append("--kiosk")
         if browser == "edge" and fullscreen:
@@ -73,7 +78,7 @@ class KioskBrowser:
             exit_code = process.poll()
             pid = browser_profile_pid(profile, path) or (process.pid if exit_code is None else 0)
             if pid and browser_window(pid, fullscreen):
-                self.sessions[browser, url] = (profile, pid)
+                self.sessions[session] = (profile, pid)
                 if not persistent:
                     self.cleanup_after_exit(profile, pid)
                 return
