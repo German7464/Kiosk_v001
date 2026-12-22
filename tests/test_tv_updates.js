@@ -271,6 +271,59 @@ async function independentVersions() {
     console.log("Legacy, unchanged, web, content and simultaneous changes share one staggered poll.");
 }
 
+async function localNotifications() {
+    for (const reason of ["revoked", "gone"]) {
+        const listeners = {};
+        const timers = new Map();
+        const log = [];
+        let version = 1;
+        let nextTimer = 0;
+        const context = vm.createContext({
+            AbortController, portableSettings() {},
+            document: {
+                documentElement: { hasAttribute: () => true },
+                querySelectorAll: () => [{ pause() { log.push("pause"); } }],
+                body: { replaceChildren() { log.push("clear"); } },
+            },
+            window: {
+                setTimeout(callback, delay) { timers.set(++nextTimer, { callback, delay }); return nextTimer; },
+                clearTimeout(key) { timers.delete(key); },
+                location: { replace(path) { log.push(path); } },
+                EventSource: class {
+                    constructor(url) { log.push(url); }
+                    addEventListener(name, callback) { listeners[name] = callback; }
+                    close() { log.push("close"); }
+                },
+            },
+            async fetch(url) {
+                log.push(url);
+                if (version === 3) return { ok: false, status: 410 };
+                return { ok: true, json: async () => ({ local_events: true, content_version: version, events: [], tags: [] }) };
+            },
+        });
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js/display_poll.js"), "utf8"), context);
+        const settle = () => new Promise(resolve => setImmediate(resolve));
+        context.watchDisplay({ versionPollInterval: 10000, updateDelayMax: 10000, displayScreen: "tv" }, {
+            snapshot: true, apply(data) { log.push(data.content_version); },
+        });
+        await settle();
+        version = 2;
+        listeners.changed();
+        await settle();
+        assert.deepEqual(log, ["/api/saved-display?screen=tv", "/api/local-events", 1,
+            "/api/version", "/api/saved-display?screen=tv", 2]);
+        assert.equal(timers.size, 1);
+        version = 3;
+        if (reason === "gone") listeners.changed();
+        else listeners.revoked();
+        await settle();
+        listeners.changed();
+        assert.deepEqual(log.slice(-4), ["close", "pause", "clear", "/disconnected"]);
+        assert.equal(timers.size, 0);
+    }
+    console.log("A loopback change wakes one poll. Revocation and HTTP 410 clear saved playback.");
+}
+
 function stagedControls() {
     const root = { dataset: { webVersion: "1.0.0-light.15" } };
     const active = { remove() { this.removed = true; } };
@@ -321,7 +374,7 @@ function stagedControls() {
     console.log("Interrupted, superseded and sleeping page changes keep the last rendered version.");
 }
 
-run().then(otherDisplays).then(independentVersions).then(stagedControls).catch(error => {
+run().then(otherDisplays).then(independentVersions).then(localNotifications).then(stagedControls).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

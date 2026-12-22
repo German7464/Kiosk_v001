@@ -63,6 +63,8 @@ TV mode loads `/api/display?screen=tv` initially, then polls `/api/version` at 1
 
 TV switches compatible page styles after both media and caption completion or while empty. Hidden tabs defer activation. A single completed photo can accept the switch without a new timer.
 
+Saved displays can opt into loopback notifications with `local_events: true`. The client host sends a local `changed` or `revoked` event on `/api/local-events`. A change wakes the same poll without a second timer or network heartbeat. Revocation or HTTP 410 closes the stream, clears playback and opens the disconnected screen. Ordinary server pages never open this stream.
+
 ## How the Feature Is Shown in Preview Mode
 
 Preview mode uses `/api/version` every 5 seconds to show the current content version with the same random 0 to 10 second staggered update delay.

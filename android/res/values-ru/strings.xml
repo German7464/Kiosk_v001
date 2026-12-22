@@ -17,6 +17,11 @@
     <string name="permission_off">Нет доступа к локальной сети. Разрешите доступ к устройствам поблизости в настройках приложения. Настройки доступны без сети.</string>
     <string name="permission_ok">Доступ к локальной сети разрешён. Устройство не подключено.</string>
     <string name="app_settings">Открыть настройки приложения</string>
+    <string name="remind">Напоминать после перезагрузки</string>
+    <string name="manual">После перезагрузки откройте SCREEN AXIS из списка приложений.</string>
+    <string name="reminder_on">После разблокировки нажмите на напоминание или откройте SCREEN AXIS по значку.</string>
+    <string name="notification">Нажмите, чтобы открыть после перезагрузки.</string>
+    <string name="blocked">Уведомления отключены. Откройте приложение по значку или разрешите уведомления в настройках.</string>
     <string-array name="modes">
         <item>Киоск</item>
         <item>ТВ</item>

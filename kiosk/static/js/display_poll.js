@@ -4,12 +4,43 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
     const maxDelay = Number(settings.updateDelayMax);
     let version = initialVersion;
     const saved = document.documentElement?.hasAttribute?.("data-portable-display");
+    let changes;
+    let timer;
+    let running = false;
+    let pending = false;
+    let stopped = false;
+
+    function disconnect() {
+        if (stopped) return;
+        stopped = true;
+        changes?.close();
+        window.clearTimeout(timer);
+        for (const media of document.querySelectorAll("audio, video")) media.pause();
+        document.body.replaceChildren();
+        window.location.replace("/disconnected");
+    }
+
+    function listen(data) {
+        if (!saved || stopped || changes || !data.local_events || !window.EventSource) return;
+        changes = new window.EventSource("/api/local-events");
+        changes.addEventListener("revoked", disconnect);
+        changes.addEventListener("changed", () => {
+            if (stopped) return;
+            if (running) {
+                pending = true;
+            } else {
+                window.clearTimeout(timer);
+                poll();
+            }
+        });
+    }
 
     async function read(url) {
         const request = new AbortController();
         const timeout = window.setTimeout(() => request.abort(), 5000);
         try {
             const response = await fetch(url, { cache: "no-store", signal: request.signal });
+            if (saved && response.status === 410) disconnect();
             if (!response.ok) {
                 throw new Error("Display request failed");
             }
@@ -17,6 +48,8 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
             if (!data || !Number.isSafeInteger(data.content_version) || data.content_version < 1) {
                 throw new Error("Invalid display version");
             }
+            if (stopped) throw new Error("Inactive display");
+            listen(data);
             return data;
         } finally {
             window.clearTimeout(timeout);
@@ -24,6 +57,9 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
     }
 
     async function poll() {
+        if (stopped || running) return;
+        running = true;
+        pending = false;
         try {
             const next = version === null && snapshot ? null : await read("/api/version");
             const webChanged = next && pages?.changed(next);
@@ -32,12 +68,13 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
                 onSuccess();
                 return;
             }
-            if (version !== null) {
+            if (version !== null && !next?.local_events) {
                 const delay = Math.floor(Math.random() * (maxDelay + 1));
                 if (delay > 0) {
                     await new Promise(resolve => window.setTimeout(resolve, delay));
                 }
             }
+            if (stopped) return;
             if (webChanged) pages.prepare(next);
             if (unchanged) {
                 onSuccess();
@@ -55,14 +92,16 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
                 await apply(data);
                 version = data.content_version;
             }
-            onSuccess();
+            if (!stopped) onSuccess();
         } catch (_error) {
+            if (stopped) return;
             onFailure();
             if (version === null) {
                 onError();
             }
         } finally {
-            window.setTimeout(poll, interval);
+            running = false;
+            if (!stopped) timer = window.setTimeout(poll, pending ? 0 : interval);
         }
     }
 

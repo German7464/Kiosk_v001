@@ -35,5 +35,12 @@
             android:textSize="16sp" android:textColor="#43536B" android:layout_marginTop="8dp" android:visibility="gone" />
         <Button android:id="@+id/access" style="@style/Action" android:text="@string/network" android:visibility="gone"
             android:nextFocusUp="@id/save" />
+        <Switch android:id="@+id/remind" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="52dp" android:layout_marginTop="8dp" android:switchPadding="12dp" android:saveEnabled="false"
+            android:text="@string/remind" android:textSize="16sp" android:textColor="#243754" />
+        <TextView android:id="@+id/manual" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/manual" android:textSize="15sp" android:textColor="#43536B" android:accessibilityLiveRegion="polite" />
+        <Button android:id="@+id/notification_settings" style="@style/Action" android:text="@string/app_settings"
+            android:visibility="gone" android:nextFocusUp="@id/remind" />
     </LinearLayout>
 </ScrollView>

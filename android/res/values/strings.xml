@@ -17,6 +17,11 @@
     <string name="permission_off">Access denied. Allow nearby devices in app settings. Your settings are still available offline.</string>
     <string name="permission_ok">Local network permission granted. Device not paired.</string>
     <string name="app_settings">Open app settings</string>
+    <string name="remind">Remind me after restart</string>
+    <string name="manual">Open SCREEN AXIS from the app list after restarting.</string>
+    <string name="reminder_on">After unlocking, tap the reminder to open SCREEN AXIS, or use the app icon.</string>
+    <string name="notification">Tap to open after restarting.</string>
+    <string name="blocked">Notifications are off. Use the app icon or allow notifications in settings.</string>
     <string-array name="modes">
         <item>Kiosk</item>
         <item>TV</item>

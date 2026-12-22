@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify the lab .14 → .15 → .16 Windows chain and restore. Add the signed display cache, scoped synchronization service and a disconnected Windows player prototype pending integration tests.
+- Preserve Android setup across an update and offer an optional post-restart reminder with a manual launch fallback.
+
 - Add an offline-built Android lab app with localized setup, TV navigation and saved device preferences. Pairing and playback remain pending.
 
 - Prepare the schema-1 installer for the verified device storage transition. Separate data integrity from public display checks and add owner setup and one-time registration rules without switching legacy access.

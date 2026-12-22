@@ -35,3 +35,11 @@ Each public key can receive at most five requests in five minutes, even across a
 On a clean site, `configure` creates the first owner using the existing username and password rules. On an established site it checks the current owner's credentials and verifies the same account again under the write lock. Repeating the same setup is safe. Changing the server key through setup is rejected. Use `approve_local` for the local Windows management device without requiring a previously paired screen.
 
 The owner reviews the requested platform and public key fingerprint from `pending`, selects that request and confirms its code, name, mode, language and volume with `approve`. The client cannot request management through this operation. `revoke` records the withdrawal and disables management. An existing revoked key cannot be approved again. The owner operations are for explicit actions and share a bounded credential check budget. Avoid polling them with a password.
+
+## Display synchronization
+
+[sync.py](sync.py) projects settings, appearance, the current posts, tags and authorized media into the [cache contract](../../display_cache/README.md). [Tests](../../../tests/test_device_sync.py) call the service in a Flask application context. No HTTP route or identity transport is enabled. Never take a device ID directly from unverified client input.
+
+Construct `DeviceSync(installation, bundled_pages)` with a signed baseline pages-only package matching the running resources. `heartbeat(device_id, generation)` returns the complete authorized manifest or a short unchanged response. A generation in `settings` is separate from the publication version. The service uses current `devices`, `post_access` and `post_recipients` records to narrow the legacy projection when an access map or a restricted mode is present. It does not enable public targeting or write application receipts.
+
+`fetch(device_id, generation, sha256, offset, length)` reads only a granted resource under the current selection. Each call checks revocation, generation, resource identity and bounds. Defaults allow four concurrent operations, an aggregate 8 MiB/s token budget and 1 MiB per range. Honor retry delays on 429. Refresh a stale generation after 409. Stop the player on authenticated revocation. Test both actions through verified HTTPS before integration.

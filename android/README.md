@@ -8,6 +8,7 @@ This is the unpaired setup screen for [check 11](../PLANS.md#d-publish-from-an-a
 
 - `AndroidManifest.xml` declares phone and Leanback launchers, optional touchscreen and Leanback features, no cleartext traffic and no Android backup.
 - `src/SetupActivity.java`, `res/layout/setup.xml` and the three string resource sets implement the form, input feedback, focus and permission flow.
+- `src/RestartReminder.java` handles an optional notification after boot and user unlock. It uses a direct, immutable activity intent. It does not open a window over another application. On Leanback devices use the launcher icon. [Android background activity restrictions](https://developer.android.com/guide/components/activities/background-starts) apply.
 - `src/DeviceSettings.java` stores private preferences. `pendingServer()` returns an untrusted `ServerCandidate` or null. Use its HTTPS origin only as input to a future verified enrollment transport. A saved mode or server name never grants a role. Never place passwords, trusted identity or session credentials in these preferences.
 - `src/ServerCandidate.java` and `tests/ServerCandidateTest.java` cover ASCII hostnames, IPv4 and decimal ports 1–65535. HTTPS defaults to 5443. Validation is syntactic. A future client must verify the server independently before sending credentials or accepting pages.
 - `build.py` invokes local SDK tools. `tools/TvBanner.java` lays out the invariant SCREEN AXIS name and the existing project icon at 320 by 180 pixels. The banner is shared across languages because it contains only the product name.
@@ -34,7 +35,9 @@ adb -d install --user $profileId android/build/ScreenAxis-lab.apk
 adb -d shell am start -W -n org.screenaxis.client.lab/.SetupActivity
 ```
 
-Enter a test address, change the mode with direction keys, adjust the level and save. Force-stop only this test client. Confirm that a cold start with no network shows the saved choices and still reports an unpaired device. Return the phone to its previous network state. On Android 17 or later check that denial preserves the settings and that permission can be restored via app settings. The system permission is separate from application trust. On Android TV verify focus, remote navigation, manual launch and wake on the device. Boot launch and playback are pending.
+Enter a test address, change the mode with direction keys, adjust the level and save. Force-stop only this test client. Confirm that a cold start with no network shows the saved choices and still reports an unpaired device. Return the phone to its previous network state. On Android 17 or later check that denial preserves the settings and that permission can be restored via app settings. The system permission is separate from application trust. On Android TV verify focus, remote navigation, manual launch and wake on the device.
+
+On a test phone enable the optional reminder, grant notification permission where required, reboot and unlock. Wait for the system to deliver the notification, then tap it and confirm the saved form opens. With notifications disabled, launch from the app list. See [the lab record](../docs/PROGRESS.md) for what has actually been observed. Unattended launch and playback remain pending.
 
 ## Data, routes and display behavior
 

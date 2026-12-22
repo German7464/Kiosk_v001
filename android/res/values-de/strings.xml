@@ -17,6 +17,11 @@
     <string name="permission_off">Zugriff abgelehnt. In den App-Einstellungen Geräte in der Nähe erlauben. Einstellungen sind offline verfügbar.</string>
     <string name="permission_ok">Lokales Netzwerk erlaubt. Gerät nicht gekoppelt.</string>
     <string name="app_settings">App-Einstellungen öffnen</string>
+    <string name="remind">Nach Neustart erinnern</string>
+    <string name="manual">Nach dem Neustart SCREEN AXIS in der App-Liste öffnen.</string>
+    <string name="reminder_on">Nach dem Entsperren auf die Erinnerung oder das App-Symbol tippen.</string>
+    <string name="notification">Zum Öffnen nach dem Neustart tippen.</string>
+    <string name="blocked">Benachrichtigungen sind deaktiviert. App-Symbol verwenden oder Benachrichtigungen in den Einstellungen erlauben.</string>
     <string-array name="modes">
         <item>Kiosk</item>
         <item>TV</item>
