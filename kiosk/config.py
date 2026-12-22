@@ -2,6 +2,7 @@ import os
 import sys
 from pathlib import Path
 
+from kiosk.updates.migrations import program_fixture
 from kiosk.updates.storage import ROOT_ENV, SLOT_ENV, Installation
 from kiosk.updates.storage import load
 
@@ -27,6 +28,7 @@ class Config:
     BASE_DIR = runtime_directory()
     RESOURCE_DIR = resource_directory()
     DATA_SCHEMA = load(RESOURCE_DIR / "update-release.json")["schema"] if INSTALL_DIR else None
+    DEVICE_STORAGE = bool(INSTALL_DIR and DATA_SCHEMA == 2 and not program_fixture(RESOURCE_DIR.parent, DATA_SCHEMA))
     RESOURCE_STATIC_DIR = RESOURCE_DIR / "kiosk" / "static"
     STATIC_DIR = BASE_DIR / "kiosk" / "static"
     INSTANCE_DIR = BASE_DIR / "instance"

@@ -49,7 +49,7 @@ def render_reference(version, controls):
         app = create_app({
             "BASE_DIR": root, "INSTANCE_DIR": root / "instance", "DATABASE_PATH": root / "instance/kiosk.sqlite",
             "PUBLIC_UPLOAD_DIR": root / "static/uploads", "PRIVATE_UPLOAD_DIR": root / "instance/uploads",
-            "STATIC_FOLDER": root / "static", "INSTALL_DIR": None, "DATA_SCHEMA": None,
+            "STATIC_FOLDER": root / "static", "INSTALL_DIR": None, "DATA_SCHEMA": None, "DEVICE_STORAGE": False,
         })
         return build_pages(app, BytesIO(), version, controls)
 

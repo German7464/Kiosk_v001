@@ -6,6 +6,7 @@ import re
 from PyInstaller.utils.hooks.tcl_tk import tcltk_info
 
 from kiosk.core.branding import WINDOWS_ICON
+from kiosk.updates.migrations import DEVICE_MARKER, DEVICE_FORMAT
 from tools.windows_version import version_resource
 
 
@@ -25,7 +26,13 @@ if release:
     if not re.fullmatch(r"[a-f0-9]{40}", revision) or not re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,6}){2}-light\.[0-9]{1,6}", release):
         raise SystemExit("Set a valid release version and Git build ID.")
     schema = int(os.environ.get("KIOSK_RELEASE_SCHEMA", "1"))
-    if schema != 1 and not (schema in (2, 3) and os.environ.get("KIOSK_TEST_MIGRATIONS") == "1"):
+    if os.environ.get("KIOSK_DEVICE_SCHEMA") == "1":
+        if schema != 2 or os.environ.get("KIOSK_TEST_MIGRATIONS") == "1":
+            raise SystemExit("Device storage requires a dedicated schema 2 build.")
+        marker = identity_file.with_name(Path(DEVICE_MARKER).name)
+        marker.write_bytes(DEVICE_FORMAT)
+        build_data.append((str(marker), "."))
+    elif schema != 1 and not (schema in (2, 3) and os.environ.get("KIOSK_TEST_MIGRATIONS") == "1"):
         raise SystemExit("Fixture schemas require the isolated test build option.")
     release_file = identity_file.with_name("update-release.json")
     release_file.write_text(json.dumps({"version": release, "build": revision, "schema": schema}), encoding="ascii")

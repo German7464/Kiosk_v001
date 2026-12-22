@@ -6,7 +6,7 @@ from zipfile import ZIP_STORED
 
 from kiosk.features.api.pages import verify_pages
 from kiosk.updates.data import roomy_copy_bytes
-from kiosk.updates.migrations import validate_schema
+from kiosk.updates.migrations import manifest_fixture, validate_schema
 from kiosk.updates.package import FORMAT, MAX_PAYLOAD, PRODUCT, Package, compatible, ensure_space, open_package, trust_keys
 from kiosk.updates.paths import project_paths
 from kiosk.updates.platform import file_lock
@@ -90,7 +90,7 @@ class Inspection:
 def server_space(installation, active, package):
     compatible(package.manifest, active)
     data = installation.data(active["slot"])
-    validate_schema(data, active["schema"])
+    validate_schema(data, active["schema"], fixture=manifest_fixture(package.manifest))
     project_paths(installation, active, package.manifest["files"])
     return package.bytes + roomy_copy_bytes(data, installation.program(active["slot"]))
 

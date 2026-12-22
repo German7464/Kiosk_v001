@@ -1,0 +1,37 @@
+# Device registration
+
+## Purpose
+
+Set up the local site identity, authorize local management and approve display devices on verified schema 2. This module contains the registration rules only. The schema-1 server keeps its existing access rules. The transport, secure key store, device proof of possession, client setup screens and deployment checks are separate work.
+
+## Related files
+
+- [registration.py](registration.py) checks the owner, issues pairing requests, records approval and revokes devices.
+- [Device schema](../../updates/device_schema.py) defines the reviewed structure. [Credentials](../../core/credentials.py) resolves the local owner and checks existing passwords.
+- [Registration tests](../../../tests/test_device_registration.py) and [migration tests](../../../tests/test_device_schema.py) use disposable databases. Run `python -B -m unittest tests.test_device_registration tests.test_device_schema`.
+
+## Related database tables
+
+`site_identity` holds one server ID, name and public key. `users`, `settings` and `user_roles` identify the existing owner. `pairing_requests` stores the requesting public key, platform, keyed code digest, request lifetime, attempt count and terminal result. `devices` records the approval, mode, language, volume and revocation. Registration creates no publication rights or group memberships.
+
+## Related routes and API endpoints
+
+No routes or HTTP endpoints are registered. Use one `Registration` instance per installation and a separate SQLite connection per request. Set `row_factory = sqlite3.Row`, enable foreign keys and finish any earlier transaction before calling the service. It verifies the schema fingerprint and owns the transaction for each change.
+
+Supply a stable, private, per-installation pairing key of at least 32 random bytes, kept separately from the database. Losing it invalidates pending codes and cancellation tokens. Never log or retain the supplied owner password, plaintext pairing code or cancellation token. The transport must authenticate the server, verify possession of each submitted device key and supply the trusted request source. Restrict `configure` and `approve_local` to the local setup interface. Key bytes in this module are opaque. Their format, cryptographic verification and safe storage belong to the trusted caller.
+
+## Content version
+
+Setup, requests, approval and revocation leave `content_version` unchanged. The synchronization service must recheck device status independently of content changes and stop serving revoked devices.
+
+## Kiosk and TV
+
+The client passes the selected server ID, platform and verified public key to `begin`. A mismatched server or previously registered key is rejected. Show the returned code in the form `XXX-XXX` and keep the cancellation token private to the initiating client. The code expires at 300 seconds. A caller can cancel an open request with its ID and cancellation token. The device retains its assigned kiosk or TV mode, language and volume in its registration record. Both display modes start without management access.
+
+Each public key can receive at most five requests in five minutes, even across a service restart. The in-memory limiter also caps attempts at five per source and key and thirty per source in five minutes. Five incorrect code entries lock that request persistently. Only an unexpired pending request can be approved. The approval and request closure commit together.
+
+## Administration
+
+On a clean site, `configure` creates the first owner using the existing username and password rules. On an established site it checks the current owner's credentials and verifies the same account again under the write lock. Repeating the same setup is safe. Changing the server key through setup is rejected. Use `approve_local` for the local Windows management device without requiring a previously paired screen.
+
+The owner reviews the requested platform and public key fingerprint from `pending`, selects that request and confirms its code, name, mode, language and volume with `approve`. The client cannot request management through this operation. `revoke` records the withdrawal and disables management. An existing revoked key cannot be approved again. The owner operations are for explicit actions and share a bounded credential check budget. Avoid polling them with a password.

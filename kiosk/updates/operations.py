@@ -15,7 +15,7 @@ from kiosk.updates.data import (
     verify_legacy,
 )
 from kiosk.updates.health import probe, probe_launcher
-from kiosk.updates.migrations import migrate, validate_schema
+from kiosk.updates.migrations import manifest_fixture, migrate, program_fixture, validate_schema
 from kiosk.updates.package import compatible, ensure_space, open_package, trust_keys
 from kiosk.updates.paths import path_error, project_paths
 from kiosk.updates.platform import Busy, file_lock, launcher_process, read_control_byte, running_programs
@@ -214,7 +214,8 @@ class Update:
             external = Path(plan["external"]) if plan.get("external") else None
             project_paths(installation, self.active, package.manifest["files"], external,
                           use_candidate_program=self.same_release_repair)
-            validate_schema(data, self.active["schema"])
+            self.fixture = manifest_fixture(package.manifest)
+            validate_schema(data, self.active["schema"], fixture=self.fixture)
             needed = (data_size(data) * 3 + package.bytes + 64 * 1024**2
                       if self.same_release_repair else roomy_copy_bytes(data, program))
             ensure_space(installation.state, package.bytes + needed)
@@ -223,6 +224,7 @@ class Update:
             slot.mkdir()
             package.transfer(slot / "program", verify)
             package.check_release(slot / "program")
+            require(program_fixture(slot / "program", self.target["schema"]) == self.fixture, "candidate_schema_mismatch")
             for name, value in zip(PROOF, (package.raw, package.signature), strict=True):
                 path = slot / name
                 path.write_bytes(value)
@@ -293,7 +295,7 @@ class Update:
         self.show("processing", phase="validate")
         probe(installation, self.target, self.cancelled)
         probe_launcher(installation, self.target, self.cancelled)
-        validate_schema(destination, self.target["schema"])
+        validate_schema(destination, self.target["schema"], fixture=self.fixture)
         compare_data(source, destination)
         if plan["running"]:
             configured_listener(destination)
@@ -405,6 +407,7 @@ def import_legacy(installation, source):
         compare_data(source, slot / "data")
         snapshot_program(installation.program(active["slot"]), slot / "program", lambda: None)
         migrate_target(installation, 0, release, lambda **_progress: None, lambda: None)
+        validate_schema(slot / "data", release["schema"], fixture=program_fixture(slot / "program", release["schema"]))
         compare_data(source, slot / "data")
         inspect_media(slot / "data")
         probe(installation, release, lambda: None)
@@ -429,7 +432,8 @@ def dispatch_update(arguments):
             require(release["schema"] == int(args[1]), "candidate_schema_mismatch")
             progress = installation.slot(slot) / "migration.json"
             try:
-                migrate(installation.data(slot), int(args[0]), int(args[1]), progress, fixture=release["schema"] in (2, 3))
+                fixture = program_fixture(installation.program(slot), release["schema"])
+                migrate(installation.data(slot), int(args[0]), int(args[1]), progress, fixture=fixture)
             except Exception as error:
                 status = load(progress) if progress.exists() else {}
                 write(progress, {**status, "migration_error": reason(error)})

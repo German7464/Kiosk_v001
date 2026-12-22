@@ -28,15 +28,24 @@ def initialize_database(app):
     with app.app_context():
         database = get_database()
         managed_schema = app.config.get("DATA_SCHEMA")
+        devices = app.config.get("DEVICE_STORAGE", False)
+        if devices and managed_schema != 2:
+            raise RuntimeError("Device storage requires a matching release.")
         if managed_schema is not None:
             empty = database.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone() is None
             actual = database.execute("PRAGMA user_version").fetchone()[0]
             if not empty and actual != managed_schema:
                 raise RuntimeError("The installed data schema does not match the running release.")
-            if empty and managed_schema != 1:
+            if empty and (actual or (managed_schema != 1 and not devices)):
                 raise RuntimeError("Only the initial release can create an empty data store.")
+            if not empty and managed_schema >= 2:
+                from kiosk.updates.migrations import validate_schema
+
+                validate_schema(app.config["BASE_DIR"], managed_schema, fixture=not devices)
+                return
         database.executescript(
             """
+            BEGIN IMMEDIATE;
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE,
@@ -146,6 +155,11 @@ def initialize_database(app):
         seed_settings(database)
         if managed_schema is not None and empty:
             database.execute("PRAGMA user_version=1")
+            if devices:
+                from kiosk.updates.device_schema import create_device_tables
+
+                database.row_factory = None
+                create_device_tables(database)
         database.commit()
 
 

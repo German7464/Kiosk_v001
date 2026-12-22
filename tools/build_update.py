@@ -40,19 +40,21 @@ def pack(program, manifest_path, signature_path, trust_path, output):
         candidate.transfer()
 
 
-def build(version, identity, schema, runtime_out, work, home=None, trust=None):
+def build(version, identity, schema, runtime_out, work, home=None, trust=None, *, devices=False):
     if (runtime_out / "Kiosk_v001").exists() or home is not None and home.exists():
         raise ValueError("Choose new build destinations.")
     env = {**os.environ, "KIOSK_BUILD_ID": identity, "KIOSK_RELEASE_VERSION": version,
            "KIOSK_RELEASE_SCHEMA": str(schema)}
-    if schema != 1:
-        env["KIOSK_TEST_MIGRATIONS"] = "1"
+    if devices and schema != 2:
+        raise ValueError("Device storage requires schema 2.")
+    env["KIOSK_DEVICE_SCHEMA"] = "1" if devices else "0"
+    env["KIOSK_TEST_MIGRATIONS"] = "1" if schema != 1 and not devices else "0"
     command = [sys.executable, "-m", "PyInstaller", "--noconfirm"]
     subprocess.run([*command, "--distpath", str(runtime_out), "--workpath", str(work / "runtime"), "Kiosk_v001.spec"],
                    check=True, env=env)
     if home is not None:
-        if schema != 1 or trust is None or not load(trust):
-            raise ValueError("Initial installations require schema 1 and a nonempty public trust store.")
+        if (schema != 1 and not devices) or trust is None or not load(trust):
+            raise ValueError("Initial installations require a supported schema and a nonempty public trust store.")
         anchor = work / "trust" / "update-trust.json"
         anchor.parent.mkdir(parents=True, exist_ok=True)
         anchor.write_bytes(canonical(validate_keys(load(trust))))
@@ -78,7 +80,9 @@ def main():
     compile_command = commands.add_parser("build")
     compile_command.add_argument("--version", required=True)
     compile_command.add_argument("--build-id", required=True)
-    compile_command.add_argument("--test-schema", type=int, choices=(1, 2, 3), default=1)
+    storage = compile_command.add_mutually_exclusive_group()
+    storage.add_argument("--test-schema", type=int, choices=(1, 2, 3), default=1)
+    storage.add_argument("--device-schema", action="store_true")
     compile_command.add_argument("--runtime-out", required=True, type=Path)
     compile_command.add_argument("--work", required=True, type=Path)
     compile_command.add_argument("--installation", type=Path)
@@ -93,7 +97,8 @@ def main():
         package.add_argument(argument, type=Path)
     args = parser.parse_args()
     if args.command == "build":
-        build(args.version, args.build_id, args.test_schema, args.runtime_out, args.work, args.installation, args.trust)
+        build(args.version, args.build_id, 2 if args.device_schema else args.test_schema, args.runtime_out, args.work,
+              args.installation, args.trust, devices=args.device_schema)
     elif args.command == "manifest":
         args.output.write_bytes(canonical(prepare(args.program, args.key, args.sources)))
     else:

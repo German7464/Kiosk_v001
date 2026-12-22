@@ -89,7 +89,7 @@ def external_copy(point, parent, installation, cancelled):
 
 def restore_copy(installation, point):
     from kiosk.updates.data import inspect_media
-    from kiosk.updates.migrations import validate_schema
+    from kiosk.updates.migrations import program_fixture, validate_schema
 
     known = verify_point(point, installation)
     ensure_space(installation.state, sum(path.stat().st_size for path in files(point)) + 64 * 1024**2)
@@ -104,7 +104,7 @@ def restore_copy(installation, point):
     copy_data(point / "data", target / "data")
     compare_data(point / "data", target / "data")
     inspect_media(target / "data")
-    validate_schema(target / "data", known["schema"])
+    validate_schema(target / "data", known["schema"], fixture=program_fixture(target / "program", known["schema"]))
     return {**known, "slot": identifier}
 
 

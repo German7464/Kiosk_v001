@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prepare the schema-1 installer for the verified device storage transition. Separate data integrity from public display checks and add owner setup and one-time registration rules without switching legacy access.
+
 - Allow an authenticated administrator to install and restore a signed, compatible controls package without changing server data or interrupting playback.
 
 - Package localized TV and kiosk pages independently of venue data. Switch compatible control styles through the existing display poll and retain playback on failure.
