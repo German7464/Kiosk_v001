@@ -475,7 +475,18 @@ function selectTag(tagId) {
 }
 
 function applyEventsData(data) {
-    if (playbackPaused()) {
+    if (contentVersion === undefined && Number.isInteger(data.local_volume)
+            && data.local_volume >= 0 && data.local_volume <= 100) {
+        sound = { volume: data.local_volume, muted: false };
+        updateSoundControls();
+    }
+    const allowed = data.local_revision && new Set(data.events.map(event => event.id));
+    const withdrawn = allowed && allEvents.some(event => !allowed.has(event.id));
+    if (withdrawn) {
+        pendingSnapshot = null;
+        if (informationModal?.open) informationModal.close();
+    }
+    if (!withdrawn && playbackPaused()) {
         pendingSnapshot = data;
         return;
     }

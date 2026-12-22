@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CASES = Path(__file__).resolve().parent
 SCENARIOS = {"smoke": "smoke", "story": "demo", "photo": "demo", "tv": "demo",
              "playback": "playback", "tv-cycles": "tv-cycles", "appearance": "appearance", "admin": "admin",
-             "feed-repeat": "feed-repeat"}
+             "feed-repeat": "feed-repeat", "offline": "offline"}
 LOCAL_OPENER = build_opener(ProxyHandler({}))
 
 
@@ -155,7 +155,7 @@ class Run:
             "--disable-background-mode", "--do-not-de-elevate", "--noerrdialogs",
             "--enable-logging=stderr", "--window-size=1280,950",
         ]
-        if self.args.scenario in {"playback", "tv-cycles", "appearance"} or self.args.autoplay:
+        if self.args.scenario in {"playback", "tv-cycles", "appearance", "offline"} or self.args.autoplay:
             arguments.append("--autoplay-policy=no-user-gesture-required")
         if not self.args.visible:
             arguments.append("--headless=new")

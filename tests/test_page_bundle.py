@@ -42,11 +42,12 @@ class PageInstallTests(unittest.TestCase):
         self.credentials = ("admin", "isolated-page-update-fixture")
         save_admin_password(self.app, self.credentials[1], setup=True)
 
-    def candidate(self, number, change=None):
+    def candidate(self, number, change=None, *, controls=None):
         version = f"1.0.0-light.{number}"
         pages = self.root / f"{number}.zip"
         path = self.root / f"{number}.kiosk-update"
-        controls = b":root{--display-controls-ready:1}" + f"button{{border-radius:{number}px}}".encode("ascii")
+        if controls is None:
+            controls = b":root{--display-controls-ready:1}" + f"button{{border-radius:{number}px}}".encode("ascii")
         manifest = build_pages(self.app, pages, version, controls)
         if change:
             with ZipFile(pages) as archive:

@@ -35,6 +35,7 @@ class Snapshot:
         self.generation = manifest["generation"]
         self._identity = identity if display is manifest["display"] else None
         self._display = display
+        self.display_revision = hashlib.sha256(canonical(display)).hexdigest()
         self._paths = {url: paths[manifest["media"][url]["sha256"]] for url in media_urls(display)}
         self._files_on_disk = {path: file_identity(path) for path in set(self._paths.values())}
         self._guard = guard

@@ -86,6 +86,10 @@ def saved_pages(app, directory):
 
 def main():
     directory = Path(os.environ["KIOSK_BROWSER_RUN_DIR"])
+    if os.environ["KIOSK_BROWSER_FIXTURE"] == "offline":
+        from .offline import run
+
+        return run(directory, prepare_tv_cycles)
     instance = directory / "instance"
     static = directory / "kiosk" / "static"
     app = create_app({
@@ -142,14 +146,17 @@ def main():
         app.extensions["maintenance"] = maintenance
         app.wsgi_app = maintenance.wrap(app.wsgi_app)
 
+    if kind == "tv-cycles" and mode == "pages":
+        saved_pages(app, directory)
+    serve_fixture(app, directory, maintenance)
+
+
+def serve_fixture(app, directory, maintenance=None):
     identity = {"run_id": os.environ["KIOSK_BROWSER_RUN_ID"], "pid": os.getpid()}
 
     @app.get("/_browser-test/ready")
     def ready():
         return identity
-
-    if kind == "tv-cycles" and mode == "pages":
-        saved_pages(app, directory)
 
     channels = {}
     server = create_server(app, map=channels, host="127.0.0.1", port=0,

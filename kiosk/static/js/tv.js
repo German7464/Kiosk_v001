@@ -14,6 +14,7 @@ const tvDiagnostics = tvPreview || document.documentElement?.hasAttribute?.("dat
     ? { update() {}, clear() {}, failure() {} } : createDisplayDiagnostics("tv");
 
 let tvEvents = [];
+let tvSound;
 let tvPlayback = null;
 let tvResumeId;
 let slideTimer = null;
@@ -155,6 +156,7 @@ function startTvMedia(event, playlist, playback) {
         tvStory = mountStory(tvImage, playlist, labels, {
             fill: true,
             showSoundButton: false,
+            externalSound: tvSound,
             onSlide(index, count) {
                 tvSlide = index;
                 tvSlideCount = count;
@@ -209,6 +211,9 @@ function advanceTvWhenReady(playback) {
 }
 
 function applyTvData(data) {
+    if (Number.isInteger(data.local_volume) && data.local_volume >= 0 && data.local_volume <= 100) {
+        tvSound = { level: data.local_volume / 100, muted: false, onState() {} };
+    }
     const activeId = tvPlayback?.id;
     const previousIndex = tvEvents.findIndex((event) => event.id === activeId);
     const previousOrder = previousIndex < 0 ? [] : tvEvents.slice(previousIndex + 1).concat(tvEvents.slice(0, previousIndex));

@@ -43,7 +43,9 @@ def protect(response):
 
 
 class OfflinePlayer:
-    def __init__(self, snapshot, *, screen, language):
+    def __init__(self, snapshot, *, screen, language, volume=100):
+        require(type(volume) is int and 0 <= volume <= 100, "invalid_player_preferences")
+        self._volume = volume
         require(screen in DOCUMENTS and language in SUPPORTED_LANGUAGES, "invalid_player_preferences")
         require(isinstance(snapshot, Snapshot) and snapshot.binding["screen"] == screen, "wrong_cache_binding")
         self._screen = screen
@@ -193,13 +195,16 @@ class OfflinePlayer:
 
         @app.get("/api/version")
         def version():
-            return {**self._active().version, "local_events": True}
+            snapshot = self._active()
+            return {**snapshot.version, "local_events": True, "local_revision": snapshot.display_revision}
 
         @app.get("/api/saved-display")
         def saved():
             if request.args.getlist("screen") not in ([], [self._screen]):
                 abort(404)
-            return {**self._active().display, "local_events": True}
+            snapshot = self._active()
+            return {**snapshot.display, "local_events": True, "local_revision": snapshot.display_revision,
+                    "local_volume": self._volume}
 
         @app.get("/api/local-events")
         def events():

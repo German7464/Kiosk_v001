@@ -50,7 +50,7 @@ cache.apply(manifest, fetch)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows CNG verifies the signed page fixtures")
-class DisplayCacheTests(unittest.TestCase):
+class DisplayCacheFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         pages = test_page_bundle.PageInstallTests()
@@ -116,6 +116,8 @@ class DisplayCacheTests(unittest.TestCase):
         self.ranges.append((key, start, length))
         return self.payload[key][start:start + length]
 
+
+class DisplayCacheTests(DisplayCacheFixture):
     def test_signed_pages_cold_replay_and_independent_changes(self):
         self.assertIsNone(self.cache.current())
         initial = self.cache.apply(self.first, self.fetch)

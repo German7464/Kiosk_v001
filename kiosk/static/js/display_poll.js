@@ -3,6 +3,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
     const interval = Number(settings.versionPollInterval);
     const maxDelay = Number(settings.updateDelayMax);
     let version = initialVersion;
+    let localRevision;
     const saved = document.documentElement?.hasAttribute?.("data-portable-display");
     let changes;
     let timer;
@@ -63,7 +64,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
         try {
             const next = version === null && snapshot ? null : await read("/api/version");
             const webChanged = next && pages?.changed(next);
-            const unchanged = next && next.content_version === version;
+            const unchanged = next && next.content_version === version && (!saved || localRevision === next.local_revision);
             if (unchanged && !webChanged) {
                 onSuccess();
                 return;
@@ -86,11 +87,12 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
             if (snapshot && (!Array.isArray(data.events) || !Array.isArray(data.tags))) {
                 throw new Error("Invalid display snapshot");
             }
-            if (data.content_version !== version) {
+            if (data.content_version !== version || (saved && localRevision !== data.local_revision)) {
                 if (data.appearance) applyAppearance(data.appearance);
                 if (saved) portableSettings(data);
                 await apply(data);
                 version = data.content_version;
+                localRevision = data.local_revision;
             }
             if (!stopped) onSuccess();
         } catch (_error) {
