@@ -324,6 +324,33 @@ async function localNotifications() {
     console.log("A loopback change wakes one poll. Revocation and HTTP 410 clear saved playback.");
 }
 
+async function nativeReceipt() {
+    const frames = [];
+    const traffic = [];
+    const context = vm.createContext({
+        AbortController, portableSettings() {},
+        document: { documentElement: { hasAttribute: () => true, dataset: { webVersion: "1.0.0-light.17" } } },
+        window: { requestAnimationFrame(fn) { frames.push(fn); }, setTimeout() {}, clearTimeout() {} },
+        async fetch(url) {
+            traffic.push(url);
+            return { ok: true, json: async () => ({
+                content_version: 3, events: [], tags: [], local_generation: 4, local_revision: "new", local_report: true,
+            }) };
+        },
+    });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js/display_poll.js"), "utf8"), context);
+    context.watchDisplay({ versionPollInterval: 10000, displayScreen: "kiosk" }, {
+        snapshot: true, apply() {}, playback: () => ({ revision: "new", post: null }),
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    frames.shift()();
+    assert.equal(context.window.screenAxisDisplayReport, undefined);
+    await frames.shift()();
+    assert.deepEqual(JSON.parse(context.window.screenAxisDisplayReport),
+        { generation: 4, revision: "new", pages: "1.0.0-light.17", post: null });
+    assert.deepEqual(traffic, ["/api/saved-display?screen=kiosk"]);
+}
+
 function stagedControls() {
     const root = { dataset: { webVersion: "1.0.0-light.15" } };
     const active = { remove() { this.removed = true; } };
@@ -374,7 +401,7 @@ function stagedControls() {
     console.log("Interrupted, superseded and sleeping page changes keep the last rendered version.");
 }
 
-run().then(otherDisplays).then(independentVersions).then(localNotifications).then(stagedControls).catch(error => {
+run().then(otherDisplays).then(independentVersions).then(localNotifications).then(nativeReceipt).then(stagedControls).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Discover nearby SCREEN AXIS servers without trusting their names and expose the rendered generation to a saved Android page without a JavaScript bridge.
+
 - Pair a Windows display over HTTPS, protect device profiles on Windows, restore verified playback before reconnecting and report applied publication versions separately from downloads.
 
 - Limit public event lists, tags, previews and files to their permitted scope in isolated device-mode installations. Keep the existing login on legacy sites.

@@ -39,3 +39,9 @@ Require TLS 1.2 or newer. Initial enrollment obtains a proposed CA from the TLS 
 Both use the same signed page verification and cache. Use `profile` on cold start before opening a matching kiosk or TV snapshot. Keep the last authorized playback if the network is down or the certificate is unknown. Refuse changes, management and downloads until trust is verified. For `403 revoked_device`, stop playback and revoke all caches for that profile. For `409 stale_generation` obtain a new manifest. Respect `429 Retry-After`.
 
 Run [live HTTPS tests](../../tests/test_device_transport.py) with `python -B -m unittest tests.test_device_transport` on Windows with the pinned dependencies. They use ephemeral signing fixtures and a disposable installation. A simulated machine binding change does not establish a physical portable copy result.
+
+## Discovery
+
+[discovery.py](discovery.py) uses [python-zeroconf](https://python-zeroconf.readthedocs.io/en/latest/api.html) for optional DNS-SD on IPv4. Call `advertise(host, port, server_id, name)` on the selected interface after starting HTTPS. Close the returned object before stopping or changing the server. Instance and host names use the site ID. The service type is `_screenaxis._tcp.local.`. TXT fields carry the ID and a UTF-8 display name limited to 250 bytes. These fields are visible to nearby listeners. Do not include private details.
+
+Call `discover(timeout=5, interface=None)` off the UI thread, supplying the test interface when isolation matters. Results include name, server ID, address and port. Keep same-name results distinct and show their addresses. A result is an untrusted suggestion. Use verified HTTPS and the stored server ID and CA before changing an approved address. Manual entry remains available without multicast. Run `python -B -m unittest tests.test_device_discovery` for duplicate names, empty results, address changes and malformed fields.

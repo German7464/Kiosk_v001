@@ -1,6 +1,7 @@
 function watchDisplay(settings, { apply, snapshot = false, initialVersion = null, onError = () => {}, onFailure = () => {},
     onSuccess = () => {}, pages = null, playback = null }) {
     let localGeneration;
+    let nativeReport = false;
     let sending = false;
     let lastReport = "";
     let sentAt = 0;
@@ -16,6 +17,12 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
         window.requestAnimationFrame(() => window.requestAnimationFrame(async () => {
             try {
                 if (stopped || document.hidden || playback()?.revision !== current.revision) return;
+                if (nativeReport) {
+                    window.screenAxisDisplayReport = body;
+                    lastReport = body;
+                    sentAt = Date.now();
+                    return;
+                }
                 const result = await fetch("/api/local-applied", { method: "POST", cache: "no-store",
                     headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(4000) });
                 if (result.status === 410) disconnect();
@@ -42,6 +49,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
     function disconnect() {
         if (stopped) return;
         stopped = true;
+        if (nativeReport) window.screenAxisDisplayReport = null;
         changes?.close();
         window.clearTimeout(timer);
         for (const media of document.querySelectorAll("audio, video")) media.pause();
@@ -93,7 +101,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
             const next = version === null && snapshot ? null : await read("/api/version");
             const webChanged = next && pages?.changed(next);
             const unchanged = next && next.content_version === version && (!saved || localRevision === next.local_revision);
-            if (unchanged && next.local_events) localGeneration = next.local_generation;
+            if (unchanged && (next.local_events || nativeReport)) localGeneration = next.local_generation;
             if (unchanged && !webChanged) {
                 onSuccess();
                 return;
@@ -122,7 +130,8 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
                 await apply(data);
                 version = data.content_version;
                 localRevision = data.local_revision;
-                if (data.local_events) localGeneration = data.local_generation;
+                nativeReport = data.local_report === true;
+                if (data.local_events || nativeReport) localGeneration = data.local_generation;
             }
             if (!stopped) onSuccess();
         } catch (_error) {
