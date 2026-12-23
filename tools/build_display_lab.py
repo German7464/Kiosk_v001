@@ -18,7 +18,9 @@ from tools import build_bundle
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTROLS = b":root{--display-controls-ready:1}[data-tv-fullscreen],[data-repeat-post]{border-radius:17px!important}"
+CONTROLS = (ROOT / "kiosk/static/css/display_controls.css").read_bytes() + (
+    b"[data-tv-fullscreen],[data-repeat-post]{border-radius:17px!important}"
+)
 
 
 class LabSigner:

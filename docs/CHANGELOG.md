@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Kept venue names visible while hiding browser controls and version details on dedicated TV players. Verified the PC4 lab upgrade after power loss and recovery of a later publication.
+
 - Restricted new display sites to approved management, added a review for legacy audiences and local access recovery, and delivered signed screen updates in stages with Windows launch checks, Android system approval, resume and rollback protection. Added a test-site observation and recovery procedure.
 
 - Added Android server changes with a separate display key, approval by both administrators, a final confirmation and retirement of the old access after successful storage.

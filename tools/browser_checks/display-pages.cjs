@@ -69,6 +69,11 @@ async function openDisplay(tab, name, saved) {
     const documentId = await tab.run("performance.timeOrigin");
     await tab.run("pagesProbe.original = " + (name === "tv" ? "tvStory" : "kioskStory") + "; void 0");
     assert.equal(await tab.run("document.documentElement.hasAttribute('data-portable-display')"), saved);
+    if (name === "tv") {
+        assert.deepEqual(await tab.run(`[".tv-status", "[data-tv-fullscreen]", ".tv-system-name"].map(selector =>
+            !!document.querySelector(selector).getClientRects().length)`), [!saved, !saved, true]);
+        assert.ok(await tab.run("document.querySelector('.tv-system-name').innerText.trim()"));
+    }
     if (saved) {
         assert.ok(await tab.run(`performance.getEntriesByType('resource').some(entry =>
             entry.name.includes('/api/saved-display?screen=${name === "tv" ? "tv" : "kiosk"}'))`));

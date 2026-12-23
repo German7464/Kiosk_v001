@@ -159,12 +159,10 @@ def main():
         app.extensions["maintenance"] = maintenance
         app.wsgi_app = maintenance.wrap(app.wsgi_app)
 
-    if kind == "tv-cycles" and mode == "pages":
-        saved_pages(app, directory)
-    serve_fixture(app, directory, maintenance)
+    serve_fixture(app, directory, maintenance, saved=kind == "tv-cycles" and mode == "pages")
 
 
-def serve_fixture(app, directory, maintenance=None):
+def serve_fixture(app, directory, maintenance=None, *, saved=False):
     identity = {"run_id": os.environ["KIOSK_BROWSER_RUN_ID"], "pid": os.getpid()}
 
     @app.get("/_browser-test/ready")
@@ -174,6 +172,9 @@ def serve_fixture(app, directory, maintenance=None):
 
             prepare_restricted_site(directory)
         return identity
+
+    if saved:
+        saved_pages(app, directory)
 
     channels = {}
     server = create_server(app, map=channels, host="127.0.0.1", port=0,

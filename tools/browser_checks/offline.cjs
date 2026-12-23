@@ -45,6 +45,11 @@ async function display(tab, mode) {
     assert.ok(await tab.run(`window.firstStory === ${story}`));
     const style = await tab.run(`getComputedStyle(document.querySelector('${button}')).borderTopLeftRadius`);
     assert.equal(style, "17px");
+    if (tv) {
+        assert.ok(await tab.run(`[".tv-status", "[data-tv-fullscreen]"].every(selector =>
+            !document.querySelector(selector).getClientRects().length) && !!document.querySelector(".tv-system-name").innerText`));
+        await tab.saveImage("tv-offline-updated");
+    }
     await wait(() => applied(2), 12);
     if (!tv) {
         await tab.run("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))");

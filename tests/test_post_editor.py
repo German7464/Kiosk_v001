@@ -59,7 +59,9 @@ class PostEditorTests(unittest.TestCase):
         fields = {"state": json.dumps(state), "revision": state["revision"], "baseVersion": state["baseVersion"]}
         if media:
             fields.update(media=(io.BytesIO(media), "test.mp3" if target == "audio" else "test.png"), target=target)
-        return self.client.post(f"/admin/posts/{post_id}/draft", data=fields)
+        response = self.client.post(f"/admin/posts/{post_id}/draft", data=fields)
+        response.request.input_stream.close()
+        return response
 
     def add_photo(self, state, post_id=0, media=None):
         state["frames"].append({**DEFAULT_FRAME, "source": "upload"})

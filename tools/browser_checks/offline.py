@@ -9,6 +9,7 @@ from kiosk.display_cache import DisplayCache, media_urls, signed_pages
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, metadata
 from kiosk.windows_client.player import OfflinePlayer
 from tests.test_page_bundle import PageInstallTests
+from tools.build_display_lab import CONTROLS
 from tools.seed_story_timeline import seed
 
 from .server import serve_fixture
@@ -27,8 +28,7 @@ def run(directory, prepare):
         with pages.app.app_context():
             prepare("pages")
 
-        controls = b":root{--display-controls-ready:1}[data-tv-fullscreen],[data-repeat-post]{border-radius:17px!important}"
-        packages = {16: pages.candidate(16).read_bytes(), 17: pages.candidate(17, controls=controls).read_bytes()}
+        packages = {16: pages.candidate(16).read_bytes(), 17: pages.candidate(17, controls=CONTROLS).read_bytes()}
         verify = signed_pages(pages.fixture.keys, {"server": BUNDLED_WEB_VERSION})
         players = {}
         for mode, label in (("tv", "a"), ("kiosk", "b")):

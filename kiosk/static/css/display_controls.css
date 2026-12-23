@@ -1,3 +1,12 @@
 :root {
     --display-controls-ready: 1;
 }
+
+html[data-portable-display] .tv-status,
+html[data-portable-display] .tv-fullscreen-button {
+    display: none;
+}
+
+html[data-portable-display] .tv-system-name {
+    grid-column: 1 / -1;
+}

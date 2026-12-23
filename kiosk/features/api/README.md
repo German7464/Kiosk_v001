@@ -47,7 +47,7 @@ The [visibility rules](../devices/visibility.py) preserve legacy access on unmap
 
 The list, detail, tags, TV empty state and [public media](../../core/media.py) check permission in the same [SQLite read transaction](https://www.sqlite.org/lang_transaction.html) as the corresponding lookup. Apply the same rule to every frame, thumbnail and soundtrack, including HEAD and byte-range requests. Application assets are separate from uploaded files. A shared file remains public while any active shared post still references it. These checks follow [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html).
 
-On a schema-2 test database `preview_legacy_access(database)` proposes only proven active screen assignments and flags uncertain rows for review. It does not write or expand the map. The isolated `restricted` fixture denies the old admin, kiosk authentication, diagnostics and preview paths before form or session handling. The public kiosk omits password controls. Neither the server nor the updater activates this transition. Do not enable private publishing or retire legacy login on a live installation before the management, recovery and delivery gates.
+On a schema-2 test database `preview_legacy_access(database)` proposes only proven active screen assignments and flags uncertain rows for review. It does not write or expand the map. In `restricted` mode the server denies the old admin, kiosk authentication, diagnostics and preview paths before form or session handling. The public kiosk omits password controls. New empty Windows display sites start restricted. Existing sites require the [local owner review and transition](../devices/README.md#restricting-browser-access). Installing an update alone leaves their access policy unchanged.
 
 Run `python -B -m unittest tests.test_public_access tests.test_device_health` for direct requests and a live [installer probe](../../updates/health.py). On Windows run `python -B -m tools.browser_checks --scenario public-access` for the TV, feed, tag filter, private links and screenshots. Both use isolated records, including a hidden post, a draft, an assigned story and a row without an assignment.
 
@@ -72,6 +72,8 @@ The live home reload applies only to content changes. A page-only switch waits f
 ## How the Feature Is Shown in TV Mode
 
 TV mode loads `/api/display?screen=tv` initially, then polls `/api/version` at 10-second intervals. A version change triggers a staggered snapshot refresh and retains the current card while it remains available on TV. Display requests have a five-second timeout and run one at a time. A failed initial load is retried and a later request failure preserves the last applied cards for the current page lifetime.
+
+Dedicated Windows and Android TV players show the venue across the header. The shared `display_controls.css` hides version and post diagnostics and the redundant fullscreen button on saved pages. Ordinary browser TV pages retain the button where fullscreen is supported.
 
 TV switches compatible page styles after both media and caption completion or while empty. Hidden tabs defer activation. A single completed photo can accept the switch without a new timer.
 
