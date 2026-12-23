@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from kiosk.app import create_app
+from kiosk.database import get_database
 from kiosk.device_transport import DeviceClient, DeviceServer
 from kiosk.device_transport.discovery import advertise
 from kiosk.device_transport.schedule import BackupSchedule
@@ -14,7 +15,7 @@ from kiosk.updates.data import database_path
 from kiosk.updates.package import validate_keys
 from kiosk.updates.page_install import install_pages, read_payload, validate_payload
 from kiosk.updates.platform import private_directory
-from kiosk.updates.storage import BUILD, TRUST_ENV, Installation, canonical, load, require, safe_node, valid_id, write
+from kiosk.updates.storage import BUILD, HEX, TRUST_ENV, Installation, canonical, load, require, safe_node, valid_id, write
 
 
 LAB_VERSION = "1.0.0-light.16"
@@ -67,12 +68,16 @@ class ScreenSite:
         identity = site.state / "identity"
         fresh = not (identity / "server.dpapi").exists()
         require(fresh or database.exists(), "recovery_required")
+        new_database = fresh and not database.exists()
         self.app = create_app({
             "DEVICE_STORAGE": True, "DATA_SCHEMA": 2, "INSTALL_DIR": site.root, "BASE_DIR": data,
             "INSTANCE_DIR": database.parent, "DATABASE_PATH": database,
             "STATIC_FOLDER": static, "PRIVATE_UPLOAD_DIR": database.parent / "uploads",
             "PUBLIC_UPLOAD_DIR": static / "uploads",
         })
+        if new_database:
+            with self.app.app_context(), get_database() as db:
+                db.execute("INSERT INTO settings VALUES ('access_mode','restricted',datetime('now'))")
         package = resources / "baseline.kiosk-update"
         version, _ = validate_payload(read_payload(package), site, active, app=self.app, minimum="0.0.0-light.0")
         require(version == BUNDLED_WEB_VERSION, "wrong_release")
@@ -104,12 +109,28 @@ class ScreenSite:
                 self.server.stop()
                 self.address = None
 
+    def local_manager(self):
+        if self.manager:
+            return self.manager
+        with self.app.app_context():
+            row = get_database().execute("SELECT value FROM settings WHERE key='local_manager_folder'").fetchone()
+        require(row is None or valid_id(row[0], HEX), "invalid_profile_path")
+        return open_device(self.home / ("manager-" + row[0] if row else "manager"))
+
+    def recover_manager(self, username, password, language):
+        def create(identifier):
+            return DeviceClient(self.home / ("manager-" + identifier), create=True)
+
+        self.manager = self.server.replace_local(create, username=username, password=password, language=language)
+        if (self.manager.profile["host"], self.manager.profile["port"]) != self.address:
+            self.manager.relocate(*self.address)
+
     def setup(self, name, username, password, language, host, port):
         credentials = dict(username=username, password=password)
         self.server.configure(name=name, **credentials)
         if not self.address:
             self.start(host, port)
-        manager = open_device(self.home / "manager")
+        manager = self.local_manager()
         if not manager.profile:
             self.server.approve_local(manager, name=name, language=language, **credentials)
         if (manager.profile["host"], manager.profile["port"]) != self.address:
@@ -121,6 +142,19 @@ class ScreenSite:
         self.server.approve(request.request_id, request.code, name=self.server.name, verification=request.verification,
                             mode=mode, language=language, volume=volume, username=username, password=password)
         return client.confirm(request.verification)
+
+    def browser_access(self, username, password, expected=None):
+        from kiosk.features.devices.transition import access_review, restrict_access
+
+        client = self.local_manager()
+        require(client.profile is not None, "management_denied")
+        client.status()
+        with self.app.app_context():
+            database, _ = self.server._checked_database()
+            with self.server.registration._owner(database, username, password) as (_, owner):
+                if expected is None:
+                    return access_review(database, client)
+                restrict_access(database, client, owner, expected)
 
     def update_pages(self, file, username, password):
         inspection = inspect_update(self.installation, file)

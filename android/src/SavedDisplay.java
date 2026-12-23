@@ -34,10 +34,12 @@ final class SavedDisplay extends WebViewClient {
     private final Map<String, File> media;
     final Set<Long> posts;
     final long generation;
+    final String pagesVersion;
     private final String revision;
 
     SavedDisplay(JSONObject profile, JSONObject manifest, Pages pages, Map<String, File> media, Set<Long> ids) throws Exception {
         this.pages = pages;
+        pagesVersion = pages.version;
         this.media = media;
         posts = ids;
         mode = profile.getString("mode");

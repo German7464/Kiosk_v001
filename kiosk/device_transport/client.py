@@ -81,6 +81,7 @@ class DeviceClient:
         self._timeout = timeout
         self._candidate = self._identity.record.get("connection")
         self._requests = threading.RLock()
+        self.software_available = False
 
     @property
     def profile(self):
@@ -157,6 +158,7 @@ class DeviceClient:
                     return payload
                 result = document(payload)
                 if action == "heartbeat":
+                    self.software_available = response.getheader("X-Axis-Software") == "1"
                     version = response.getheader("X-Axis-Version")
                     check(valid_id(version, VERSION))
                     encoded = response.getheader("X-Axis-Profile")
@@ -399,6 +401,15 @@ class DeviceClient:
         if result.get("unchanged"):
             check(generation is not None and result.get("generation") == generation)
         return result
+
+    def software(self, version, pages, *, report=None):
+        check(self.profile, "not_registered")
+        return self._post("software", {"version": version, "pages": pages, "report": report})
+
+    def software_chunk(self, operation, offset, length):
+        check(self.profile, "not_registered")
+        check(type(length) is int and 0 < length <= MAX_CHUNK, "invalid_range")
+        return self._post("software-chunk", {"id": operation, "offset": offset, "length": length}, length)
 
     def fetch(self, generation, sha256, offset, length):
         check(not self.revoked, "revoked_device", 403)

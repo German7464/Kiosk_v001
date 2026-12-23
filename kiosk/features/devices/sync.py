@@ -24,7 +24,7 @@ from kiosk.features.api.pages import BUNDLED_WEB_VERSION, system_settings
 from kiosk.features.api.routes import DISPLAY_SCREENS, active_events, all_tags, content_version
 from kiosk.features.devices.receipts import record_report, valid_report
 from kiosk.updates.package import SUFFIX, trust_keys
-from kiosk.updates.page_install import page_state, read_payload, refresh_pages, validate_payload
+from kiosk.updates.page_install import compatible_pages, page_state, read_payload, refresh_pages, validate_payload
 from kiosk.updates.storage import HEX, SHA, UpdateError, canonical, digest, require, safe_node, valid_id
 
 
@@ -224,6 +224,7 @@ class DeviceSync:
                     display = display_for(database, scope)
             with self._verification:
                 version, pages = self._pages()
+            compatible_pages(database, version, device_id)
             unchanged = {"server_id": scope.server_id, "device_id": device_id, "generation": generation, "unchanged": True}
             if known:
                 if (version == grant.version and pages == grant.resources.get(pages.sha256)
@@ -280,6 +281,14 @@ class DeviceSync:
                 if len(self._grants) > 128:
                     self._grants.popitem(last=False)
             return unchanged if generation == number else manifest
+
+    @contextmanager
+    def software_transfer(self, device_id, length):
+        if type(length) is not int or not 0 < length <= MAX_CHUNK:
+            raise SyncError("invalid_range", 416)
+        with self._request(device_id) as (database, _):
+            self._charge(length)
+            yield database
 
     def fetch(self, device_id, generation, sha256, offset, length):
         if not positive(generation):

@@ -216,7 +216,7 @@ final class DisplayStore {
         return new SavedDisplay(profile, manifest, pages, paths, ids);
     }
 
-    private static boolean verified(File file, int size, String expected) throws Exception {
+    static boolean verified(File file, long size, String expected) throws Exception {
         if (!file.isFile() || file.length() != size) return false;
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try (FileInputStream input = new FileInputStream(file)) {

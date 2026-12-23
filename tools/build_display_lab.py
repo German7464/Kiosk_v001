@@ -1,4 +1,6 @@
 import argparse
+import base64
+import hashlib
 import os
 import subprocess
 import sys
@@ -8,7 +10,7 @@ from pathlib import Path
 from kiosk.app import create_app
 from kiosk.core.branding import WINDOWS_ICON
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, build_pages
-from kiosk.updates.storage import canonical, digest, write
+from kiosk.updates.storage import canonical, digest, require, version_order, write
 from kiosk.windows_client.installation import package
 from kiosk.windows_client.site import LAB_VERSION
 from tests.test_update_bundle import BundleTests
@@ -19,7 +21,23 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTROLS = b":root{--display-controls-ready:1}[data-tv-fullscreen],[data-repeat-post]{border-radius:17px!important}"
 
 
-def prepare(directory, build):
+class LabSigner:
+    def __init__(self):
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        self._private = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+        modulus = self._private.public_key().public_numbers().n.to_bytes(384, "big")
+        self.key = hashlib.sha256(modulus).hexdigest()
+        self.keys = {self.key: {"modulus": base64.b64encode(modulus).decode("ascii"), "exponent": "AQAB"}}
+
+    def sign(self, raw):
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import padding
+
+        return self._private.sign(raw, padding.PKCS1v15(), hashes.SHA256())
+
+
+def prepare(directory, build, *, windows=None, issuer=None):
     assets = directory / "resources"
     assets.mkdir()
     with tempfile.TemporaryDirectory() as temp:
@@ -30,9 +48,14 @@ def prepare(directory, build):
             "STATIC_FOLDER": root / "static",
         })
         try:
-            BundleTests.setUpClass()
-            write(assets / "update-trust.json", BundleTests.keys)
-            write(assets / "lab.json", {"version": LAB_VERSION, "build": build})
+            signer = issuer or BundleTests
+            if issuer is None:
+                signer.setUpClass()
+            write(assets / "update-trust.json", signer.keys)
+            release = {"version": LAB_VERSION, "build": build}
+            if windows:
+                release["windows"] = windows
+            write(assets / "lab.json", release)
             for version, controls, output in (
                 (BUNDLED_WEB_VERSION, None, assets / "baseline.kiosk-update"),
                 (LAB_VERSION, CONTROLS, directory / "controls.kiosk-update"),
@@ -40,12 +63,13 @@ def prepare(directory, build):
                 pages = root / (version + ".zip")
                 build_pages(app, pages, version, controls)
                 spec = {"pages": {"path": pages, "version": version, "requires": {"server": BUNDLED_WEB_VERSION}}}
-                manifest = build_bundle.prepare(spec, BundleTests.key)
-                signature = BundleTests.sign(canonical(manifest))
-                build_bundle.pack(spec, manifest, signature, BundleTests.keys, output)
+                manifest = build_bundle.prepare(spec, signer.key)
+                signature = signer.sign(canonical(manifest))
+                build_bundle.pack(spec, manifest, signature, signer.keys, output)
                 print(output.name, digest(output), flush=True)
         finally:
-            BundleTests.doClassCleanups()
+            if issuer is None:
+                signer.doClassCleanups()
     return assets
 
 
@@ -54,6 +78,7 @@ def main():
     parser.add_argument("name")
     parser.add_argument("--with-recovery", action="store_true")
     parser.add_argument("--with-installer", action="store_true")
+    parser.add_argument("--with-client-update", metavar="VERSION")
     options = parser.parse_args()
     if os.name != "nt" or not options.name.isalnum():
         parser.error("Use an unused alphanumeric lab name on Windows.")
@@ -61,12 +86,32 @@ def main():
     directory.mkdir(parents=True)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     print("Source base", revision, flush=True)
-    assets = prepare(directory, revision)
+    issuer = LabSigner() if options.with_client_update else None
+    assets = prepare(directory, revision, issuer=issuer)
     build(directory, assets, "ScreenAxis", ROOT / "screen_axis.py", "--windowed")
     if options.with_installer:
         installer(directory)
     if options.with_recovery:
         build(directory, assets, "ScreenAxisRecovery", ROOT / "tools/site_recovery.py", "--console")
+    if issuer:
+        client_update(directory, revision, options.with_client_update, issuer)
+
+
+def client_update(directory, revision, version, issuer, *, entry=None):
+    require(version_order(version) > version_order(LAB_VERSION), "downgrade_or_same_version")
+    candidate = directory / "candidate"
+    candidate.mkdir()
+    assets = prepare(candidate, revision, windows=version, issuer=issuer)
+    build(candidate, assets, "ScreenAxis", entry or ROOT / "screen_axis.py", "--windowed")
+    payload = candidate / "payload"
+    package(candidate / "ScreenAxis", payload)
+    spec = {"windows": {"path": payload / "runtime.zip", "version": version,
+                        "requires": {"server": LAB_VERSION, "pages": BUNDLED_WEB_VERSION}}}
+    manifest = build_bundle.prepare(spec, issuer.key)
+    output = directory / "windows.kiosk-update"
+    build_bundle.pack(spec, manifest, issuer.sign(canonical(manifest)), issuer.keys, output)
+    print(output.name, digest(output), flush=True)
+    return output
 
 
 def installer(directory):
@@ -92,6 +137,10 @@ def build(directory, assets, name, entry, mode):
     for item in ("templates", "translations", "static/css", "static/img", "static/js"):
         args.extend(["--add-data", f"{ROOT / 'kiosk' / item}:kiosk/{item}"])
     subprocess.run([*args, str(entry)], check=True, cwd=ROOT, timeout=360)
+    if mode == "--windowed":
+        internal = directory / name / "_internal"
+        require((internal / "_tkinter.pyd").is_file() and (internal / "_tk_data/tk.tcl").is_file()
+                and (internal / "_tcl_data/init.tcl").is_file(), "missing_tk_runtime")
     print(name + ".exe", digest(directory / name / (name + ".exe")))
 
 

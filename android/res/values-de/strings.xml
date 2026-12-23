@@ -1,4 +1,15 @@
 <resources>
+    <string name="update_denied">Installation nicht erlaubt. Wiedergabe starten und die Administration um Fortsetzung bitten.</string>
+    <string name="update_paused">Update pausiert. Die Wiedergabe kann fortgesetzt werden.</string>
+    <string name="update_loading">%1$d%% geladen. Zum Fortsetzen Wiedergabe starten.</string>
+    <string name="update_install">Update %1$s installieren</string>
+    <string name="update_check">Update wird geprüft…</string>
+    <string name="update_error">Update fehlgeschlagen. Wiedergabe fortsetzen und Paket von der Administration prüfen lassen.</string>
+    <string name="update_space">Speicherplatz schaffen und die Administration um Fortsetzung bitten.</string>
+    <string name="update_access">Updates zulassen</string>
+    <string name="update_explain">SCREEN AXIS das Anfordern von Installationen in Android erlauben. Zurückkehren und erneut auf „Installieren“ tippen. Android fragt nach einer Bestätigung.</string>
+    <string name="update_retry">Installation nicht gestartet. Verbindung und Berechtigungen prüfen. Die Wiedergabe bleibt verfügbar.</string>
+    <string name="update_cancelled">Installation abgebrochen. Die Wiedergabe bleibt verfügbar.</string>
     <string name="transfer">Serverwechsel anfordern</string>
     <string name="same_server">Dies ist der aktuelle Server. Bei geänderter Adresse die neue Adresse prüfen.</string>
     <string name="transfer_request">Die Administration von %1$s muss den Wechsel zu %2$s freigeben. Vorher alle sechs Gruppen vergleichen.\n\n%3$s</string>

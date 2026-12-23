@@ -148,7 +148,8 @@ def restore_site(archive, password, destination, resources, *, approval=None, ne
         with open_backup(archive, installation.state, password=password) as (source, metadata, keys):
             active = metadata["release"]
             require(active["schema"] == 2 and valid_id(active["slot"], HEX)
-                    and release == {"version": active["version"], "build": active["build"]}
+                    and release.keys() <= {"version", "build", "windows"}
+                    and release.get("version") == active["version"] and release.get("build") == active["build"]
                     and sorted(trust) == metadata["release_keys"], "matching_runtime_required")
             installation.commit(active)
             write(root / "display-site.json", active)

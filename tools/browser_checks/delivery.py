@@ -31,7 +31,8 @@ def run(directory):
         seed(site.app)
         with site.app.app_context(), get_database() as db:
             db.execute("UPDATE settings SET value='ru' WHERE key='interface_language'")
-            db.execute("INSERT INTO settings VALUES ('access_mode','restricted','now')")
+            if db.execute("SELECT value FROM settings WHERE key='access_mode'").fetchone()[0] != "restricted":
+                raise RuntimeError("Restricted site required")
             db.execute("INSERT INTO post_access SELECT id,1,0,1 FROM events")
         host = ManagementHost(site.manager)
         host.start()

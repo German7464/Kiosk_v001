@@ -21,6 +21,7 @@ from .identity import Identity
 from .management import MANAGEMENT_UPLOAD, dispatch
 from .permissions import ManagementPermissions
 from .protocol import MAX_REQUEST, Challenges, TransportError, binary, check, document, encode, matches, verification
+from .rollout import SoftwareRollout
 from .transfers import Transfers
 
 
@@ -32,6 +33,8 @@ FIELDS = {
     "heartbeat": {"generation"},
     "fetch": {"generation", "sha256", "offset", "length"},
     "manage": set(),
+    "software": {"version", "pages", "report"},
+    "software-chunk": {"id", "offset", "length"},
     "request-management": {"public_key", "proof"},
     "cancel-management": {"request_id"},
     "request-switch": {"destination_id", "name", "verification", "request_id"},
@@ -52,6 +55,7 @@ class DeviceServer:
         self.app = app
         self.sync = sync
         self.installation = Installation(app.config["INSTALL_DIR"])
+        self.software = SoftwareRollout(self.installation, sync)
         self._site = Identity(root, "server", create)
         self.lease = self._site.path.parent / "service.lock"
         self.public_key = self._site.public_key
@@ -108,6 +112,24 @@ class DeviceServer:
             profile = self._status(database, client.public_key, site["server_id"])
             client.bind_local(self._ca, self.port, profile)
             return device_id
+
+    def replace_local(self, create, *, username, password, language):
+        check(self.port is not None, "server_not_running")
+        with self.app.app_context():
+            database, site = self._checked_database()
+
+            def prepare(identifier):
+                client = create(identifier)
+                client.require_unpaired()
+
+                def bind():
+                    profile = self._status(database, client.public_key, site["server_id"])
+                    client.bind_local(self._ca, self.port, profile)
+
+                return client, bind
+
+            return self.registration.replace_local(database, username=username, password=password, language=language,
+                                                   prepare=prepare)
 
     def revoke(self, device_id, *, username, password):
         with self.app.app_context():
@@ -171,6 +193,10 @@ class DeviceServer:
             return self.transfers.begin(database, row["id"], source, **data)
         if action in ("cancel-switch", "confirm-switch", "retire-switch"):
             return self.transfers.finish(database, row["id"], action=action, **data)
+        if action == "software":
+            return self.software.offer(database, row["id"], **data)
+        if action == "software-chunk":
+            return self.software.chunk(row["id"], data["id"], data["offset"], data["length"])
         if action == "heartbeat":
             return self.sync.heartbeat(row["id"], **data)
         return self.sync.fetch(row["id"], **data)
@@ -214,6 +240,8 @@ class DeviceServer:
             if action == "heartbeat":
                 profile = self._status(database, key, self.server_id)
                 check(result.get("screen", profile["mode"]) == profile["mode"], "stale_generation", 409)
+                if self.software.available:
+                    headers["X-Axis-Software"] = "1"
                 headers["X-Axis-Version"] = profile["server_version"]
                 headers["X-Axis-Profile"] = encode(canonical(profile))
                 if profile["mode"] == "kiosk":

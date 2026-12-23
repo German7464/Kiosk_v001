@@ -41,7 +41,7 @@ def describe_contents(inspection):
     lines.append(f"\nНужно на диске установки — {mib} МиБ")
     if inspection.pages_only:
         lines.append("\nСтраницы обновятся без остановки сервера. Предыдущую версию можно вернуть.")
-    elif not inspection.server_package:
+    elif not inspection.server_only:
         lines.append("\n" + BUNDLE_NOTICE)
     return "\n".join(lines)
 
@@ -129,7 +129,8 @@ class UpdatePanel(ttk.Frame):
                 self.rollback_button.pack(side="right", padx=(0, 6))
             else:
                 self.rollback_button.pack_forget()
-            suffix = f"  →  {self.prepared.manifest['version']}" if self.prepared and self.prepared.server_package else ""
+            server = (self.prepared.nested_server or self.prepared.manifest) if self.prepared else None
+            suffix = f"  →  {server['version']}" if self.prepared and self.prepared.server_only else ""
             self.version.set(f"Установлена версия {active['version']}{suffix}")
             if self.process_report_exists and not self.status.get():
                 self.status.set(describe(load(self.installation.history)))
@@ -157,7 +158,7 @@ class UpdatePanel(ttk.Frame):
 
     def toggle(self):
         idle = self.installation is not None and not self.busy and not self.checking
-        server = self.prepared is None or self.prepared.server_package
+        server = self.prepared is None or self.prepared.server_only
         supported = server or self.prepared.pages_only
         self.backup_note.set("При обновлении сервера создаётся локальная точка восстановления."
                              if server else "Внешняя копия нужна только при переносе данных сервера.")
@@ -198,11 +199,11 @@ class UpdatePanel(ttk.Frame):
             self.checking = False
             self.prepared = inspection
             self.status.set("Подпись и содержимое проверены. Введите учётные данные и нажмите «Установить»."
-                            if inspection.server_package or inspection.pages_only else BUNDLE_NOTICE)
+                            if inspection.server_only or inspection.pages_only else BUNDLE_NOTICE)
             self.refresh()
             if not inspection.server_package:
                 self.show_contents()
-                if not inspection.pages_only:
+                if not (inspection.pages_only or inspection.server_only):
                     return
             self.password_entry.focus_set()
             self.check_external()
@@ -228,12 +229,12 @@ class UpdatePanel(ttk.Frame):
             self.external.set("")
 
     def check_external(self):
-        if not self.prepared or not self.prepared.server_package or not self.external.get():
+        if not self.prepared or not self.prepared.server_only or not self.external.get():
             return
         self.checking = True
         self.toggle()
         destination = Path(self.external.get())
-        manifest = self.prepared.manifest
+        manifest = self.prepared.nested_server or self.prepared.manifest
 
         def verify():
             project_paths(self.installation, self.installation.active(), manifest["files"], destination)
@@ -258,7 +259,7 @@ class UpdatePanel(ttk.Frame):
         if self.prepared.pages_only:
             self.change_pages()
             return
-        if not self.prepared.server_package:
+        if not self.prepared.server_only:
             return
         if not self.password.get() or not self.username.get().strip():
             self.status.set(f"Введите логин и пароль администратора {PRODUCT_NAME}.")
@@ -274,7 +275,8 @@ class UpdatePanel(ttk.Frame):
         self.stopped_once = False
         self.preparation_deadline = None
         plan = {"username": self.username.get(), "password": self.password.get(), "package": self.selected.get(),
-                "external": self.external.get(), "running": self.running_before, "maintenance": True}
+                "external": self.external.get(), "running": self.running_before, "maintenance": True,
+                "review_id": self.prepared.review_id}
         self.password.set("")
         try:
             self.job = launcher_process([str(installation.program(active["slot"]) / ENTRY),

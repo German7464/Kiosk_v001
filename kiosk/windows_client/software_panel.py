@@ -1,0 +1,94 @@
+from kiosk.updates.storage import UpdateError, require
+
+from .relocation import available
+from .runtime_launch import RESTART
+from .software import failure
+
+
+def update_button(window, button, updates):
+    if button.winfo_exists():
+        key = "software_ready" if updates.phase == "software_approval" else "software"
+        button.configure(text=window.t(key))
+        window.root.after(1000, update_button, window, button, updates)
+
+
+def show_software(window):
+    desktop = window.desktop
+    display = desktop.display
+    updates = display.software
+    window.reset()
+    window.text(window.t("software"), "Title.TLabel")
+    window.text(window.t("current_pages").format(version=updates.version))
+    status = window.text("")
+    details = window.text("")
+    selected = None
+
+    def restart(_):
+        window.outcome = RESTART
+        window.exit()
+
+    def install():
+        available(desktop)
+        require(not desktop.transfer and desktop.display is display, "switch_in_progress")
+        try:
+            updates.approve(display, selected)
+        except (ValueError, OSError, UpdateError) as error:
+            if str(error) == "software_paused":
+                raise
+            raise UpdateError(failure(error)) from None
+
+    def toggle():
+        if updates.paused.is_set():
+            updates.paused.clear()
+            updates.check(display)
+        else:
+            updates.paused.set()
+
+    window.actions(("software_install", lambda: window.task(install, restart)), ("software_pause", toggle),
+                   ("back", window.dashboard))
+    approve, pause, back = window.buttons
+
+    def refresh():
+        nonlocal selected
+        if not status.winfo_exists():
+            return
+        window.root.after(600, refresh)
+        if window.working:
+            return
+        phase = updates.phase or "software_idle"
+        message = ""
+        if updates.paused.is_set():
+            phase = "software_stopped"
+        try:
+            item = updates.runtime.state()["pending"]
+        except (OSError, ValueError, UpdateError):
+            item = None
+            phase = "software_storage"
+        if phase == "software_approval" and item and item["phase"] == "approval":
+            if selected and selected != item:
+                window.dashboard()
+                return
+            selected = item
+            labels = {"server": "connection", "pages": "software_pages"}
+            needs = " · ".join(window.t(labels[key]) + " ≥ " + value for key, value in item["requires"].items()) or "—"
+            message = window.t("software_info").format(
+                version=item["version"], size=round(item["size"] / 1024**2, 1), needs=needs)
+            approve.state(["!disabled"])
+        else:
+            approve.state(["disabled"])
+        if phase in ("software_stopped", "downloading", "software_verifying"):
+            pause.configure(text=window.t("software_resume" if updates.paused.is_set() else "software_pause"))
+            if not pause.winfo_manager():
+                pause.pack(side="left", before=back, padx=(0, 8))
+            if phase == "downloading" and updates.total:
+                message = f"{100 * updates.received / updates.total:.0f}%"
+                phase = "loading"
+        else:
+            pause.pack_forget()
+        if phase in ("launch_failed", "launch_interrupted", "damaged_runtime"):
+            phase = "software_rollback"
+        status.configure(text=window.t(phase))
+        details.configure(text=message)
+
+    refresh()
+    back.focus_set()

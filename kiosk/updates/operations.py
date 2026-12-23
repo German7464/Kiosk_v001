@@ -16,7 +16,8 @@ from kiosk.updates.data import (
 )
 from kiosk.updates.health import probe, probe_launcher
 from kiosk.updates.migrations import manifest_fixture, migrate, program_fixture, validate_schema
-from kiosk.updates.package import compatible, ensure_space, open_package, trust_keys
+from kiosk.updates.bundle import server_delivery
+from kiosk.updates.package import compatible, ensure_space
 from kiosk.updates.paths import path_error, project_paths
 from kiosk.updates.platform import Busy, file_lock, launcher_process, read_control_byte, running_programs
 from kiosk.updates.storage import (
@@ -204,7 +205,7 @@ class Update:
         data = installation.data(source)
         program = installation.program(source)
         verify = self.cancelled
-        with open_package(Path(plan["package"]), trust_keys(installation)) as package:
+        with server_delivery(installation, Path(plan["package"]), plan.get("review_id"), verify) as package:
             same_release = all(package.manifest[key] == self.active[key] for key in ("version", "build", "schema"))
             self.same_release_repair = repair and same_release
             if not self.same_release_repair:

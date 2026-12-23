@@ -1,4 +1,15 @@
 <resources>
+    <string name="update_denied">Installation permission denied. Start playback and ask the administrator to resume the update.</string>
+    <string name="update_paused">Update paused. Keep playing until it resumes.</string>
+    <string name="update_loading">Downloaded %1$d%%. Resume playback to continue.</string>
+    <string name="update_install">Install update %1$s</string>
+    <string name="update_check">Checking update…</string>
+    <string name="update_error">Update failed. Keep playing and ask the administrator to check the package.</string>
+    <string name="update_space">Free up storage, then ask the administrator to resume the update.</string>
+    <string name="update_access">Allow app updates</string>
+    <string name="update_explain">Allow SCREEN AXIS to request installs in Android settings. Return here and tap Install again. Android will ask for confirmation.</string>
+    <string name="update_retry">Installation could not start. Check the connection and permissions. Playback remains available.</string>
+    <string name="update_cancelled">Installation cancelled. Playback remains available.</string>
     <string name="transfer">Request server change</string>
     <string name="same_server">This is the current server. Use Check new address if its address has changed.</string>
     <string name="transfer_request">Ask the administrator of %1$s to approve the move to %2$s. Compare all six groups first.\n\n%3$s</string>

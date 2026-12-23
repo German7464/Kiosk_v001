@@ -220,3 +220,28 @@ On a dedicated Windows VM, transfer the exact legacy onedir build into an empty 
 Preserve a verified copy outside of the VM before injecting failures. After a failed authentication, altered package, incompatible source, unknown schema, insufficient disk space or file lock, compare the active record and content. For a failed migration, candidate-process failure or cancellation, verify the old server mode and inspect the report even with the server stopped. On a dedicated VM, interrupt migration and power off during switching. On the next boot compare the active pointer, schema, post IDs, media and story presentation, retry and then write a new post after success. Confirm later boots retain it. Test restoring an external copy into a separate empty installation.
 
 Use the incoming Windows launcher to test a feature release. Publish the fixture through its editor routes and save both a new draft and an edit draft. Record the relational projection, media hashes, active theme, account ID, settings and server mode before installing. Compare the records before editing anything in the new version. Finish the two drafts, edit an existing story and create new posts. Restart and check that all edits remain visible on their assigned displays. Repeat from the same source build with the server stopped. Keep migration-failure injection and alternative signing keys in a separate lab installation.
+
+## SCREEN AXIS readiness and observation
+
+This is a test-site procedure for [check 22](../PLANS.md#f-update-a-site-and-recover-from-failure). Keep the [published pilot](PILOT_OPERATOR.md) separate. See [current evidence](PROGRESS.md#resume-here) for the actual builds, trial identities and unresolved dependencies. Do not deploy the disposable signing keys or use the isolated test database for real posts.
+
+| Test surface | What the evidence supports | Limits |
+| --- | --- | --- |
+| Windows 11 build 26300, ordinary and elevated sessions | Server and desktop roles, full-screen Chrome, approved editor, signed delivery, receipt verification, local recovery | Isolated profiles. A simulated registry check cannot prove an actual sign-in. |
+| PC4, Windows 10 Pro build 19045 in VirtualBox | Separate guest, cold offline pair with Windows 11, installer and interrupted upgrade trials | Guest clock pauses affected offline setup timings. Lab trust differs from the release chain. |
+| Samsung SM-A307FN, Android 11, WebView 159 | Touch, enrollment, protected exit, native editor and offline file recovery | USB forwarding does not prove direct LAN discovery or unattended startup. |
+| Android API 37 phone emulator | Permission denial and recovery, boot reminder, update prompts and recovery after a lost response | ADB replacement is separate from completing the system approval dialog. |
+| TV and human use | Keep a separate row for each actual model and observer run | Chrome, phone TV mode and remote key injection cannot establish physical TV acceptance or unaided usability. |
+
+### Unaided publication
+
+1. Set up synthetic content, two named recipients, a third unassigned screen, a limited staff account and a verified recovery point. Check the approved Windows and phone applications. Disconnect one intended recipient before the task. Record application version, device models, number of connected screens, starting publication version and whether audio was audible.
+2. Give the participant a photo, short caption and the intended screen names. Ask them to publish once from the computer, determine who received it, then repeat with different content from the phone. Do not indicate which controls to use. Record errors, hesitations, assistance, unexpected access, abandoned actions and elapsed time separately for each run. Keep passwords and private material out of observations.
+3. Restore the disconnected screen. Ask the participant to determine whether the post is current. Check the original operation, a single stored post, progress from one to two matching receipts, and no content at the unassigned display or public browser. Record the time until visible playback independently of receipt time. Observe recovery of an interrupted edit and verify no repeated upload or duplicate post.
+4. Stop the exercise on unintended disclosure, data loss, conflicting recipients, failed verification or a request for help. Record where help became necessary. A coached run cannot count as unaided. Preserve the affected data and logs. Start a fresh observation only after the relevant failure is understood.
+
+### Stop and recovery
+
+Pause an affected [screen update](../kiosk/windows_client/README.md#screen-updates). Confirm any protected kiosk exit with the administrator. Save current work before using **Quit** on the test server. Confirm the listener remains down and check each cached screen. An unconfirmed Windows application launch returns to the last verified installation. For server interruption, reopen the permanent entry point and verify its selected release, records, account access, grants and subsequent writes before resuming. Keep the failed slot for diagnosis. Use a new destination for [encrypted recovery](../kiosk/device_transport/README.md), verify the original is stopped, and reconcile revocations before admitting clients. Never replace a newer database with an old recovery copy.
+
+The release decision remains with the owner after physical device coverage, unaided use and an exact predecessor-to-candidate rehearsal with release trust. Record the approved package hashes and rollback point before any separate deployment decision.

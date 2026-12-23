@@ -54,17 +54,21 @@ def public_tv_has_posts(database):
 def preview_legacy_access(database):
     with database:
         database.execute("BEGIN")
-        mapped = bool(shared_filter(database))
-        rows = database.execute(
-            """SELECT e.id, e.title, e.status, COALESCE(p.screens, 3) AS screens, a.shared
-               FROM events e LEFT JOIN post_presentation p ON p.event_id=e.id
-               LEFT JOIN post_access a ON a.event_id=e.id ORDER BY e.id"""
-        )
-        proposals = []
-        for event_id, title, status, mask, shared in rows:
-            proven = status == "active" and mask in (1, 2, 3)
-            review = shared is None and (mapped or not proven)
-            screens = [name for name, flag in (("kiosk", 1), ("tv", 2)) if mask & flag] if proven else []
-            proposals.append({"id": event_id, "title": title, "review": review,
-                              "public_screens": screens if shared or shared is None and not review else []})
-        return proposals
+        return proposed_access(database)
+
+
+def proposed_access(database):
+    mapped = bool(shared_filter(database))
+    rows = database.execute(
+        """SELECT e.id, e.title, e.status, COALESCE(p.screens, 3) AS screens, a.shared
+           FROM events e LEFT JOIN post_presentation p ON p.event_id=e.id
+           LEFT JOIN post_access a ON a.event_id=e.id ORDER BY e.id"""
+    )
+    proposals = []
+    for event_id, title, status, mask, shared in rows:
+        proven = status == "active" and mask in (1, 2, 3)
+        review = shared is None and (mapped or not proven)
+        screens = [name for name, flag in (("kiosk", 1), ("tv", 2)) if mask & flag] if proven else []
+        proposals.append({"id": event_id, "title": title, "review": review,
+                          "public_screens": screens if shared or shared is None and not review else []})
+    return proposals

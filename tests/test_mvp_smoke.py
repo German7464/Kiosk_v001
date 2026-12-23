@@ -127,12 +127,12 @@ class MvpSmokeTests(unittest.TestCase):
             writer.execute("PRAGMA journal_mode = WAL")
             active_events = api_routes.active_events
 
-            def commit_concurrent_update(reader):
+            def commit_concurrent_update(reader, mask, *, visibility):
                 writer.execute("UPDATE events SET title = ? WHERE id = ?", ("New snapshot", event_id))
                 writer.execute("UPDATE tags SET name = ? WHERE id = ?", ("New tag", tag_id))
                 increase_content_version(writer)
                 writer.commit()
-                return active_events(reader)
+                return active_events(reader, mask, visibility=visibility)
 
             writer.row_factory = sqlite3.Row
             with patch.object(api_routes, "active_events", side_effect=commit_concurrent_update):

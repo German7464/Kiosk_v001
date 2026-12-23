@@ -7,6 +7,7 @@ from kiosk.core.branding import WINDOWS_ICON
 from kiosk.launcher.windows import Tray, close_handle, installation_id, lock_instance
 from kiosk.windows_client.desktop import installation_folder
 from kiosk.windows_client.setup import SetupWindow
+from kiosk.windows_client.runtime_launch import TRIAL, TrialWatch
 from kiosk.windows_client.supervision import SESSION, ServiceWatch, launch
 
 
@@ -26,9 +27,14 @@ def main():
         app = SetupWindow(root, Config.RESOURCE_DIR / "display-lab", directory / "ScreenAxisData", identity)
         tray = Tray(identity, app.show, app.exit, tooltip="SCREEN AXIS")
         ServiceWatch(app).poll()
+        if TRIAL in sys.argv[1:]:
+            TrialWatch(app, sys.argv[sys.argv.index(TRIAL) + 1]).poll()
         root.deiconify()
         root.mainloop()
+        return app.outcome
     except Exception as error:
+        if TRIAL in sys.argv[1:]:
+            return 1
         messagebox.showerror("SCREEN AXIS", f"Could not open the display profile. Check the installation. ({type(error).__name__})")
         raise
     finally:

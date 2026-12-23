@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
@@ -69,7 +70,7 @@ def qr_dependency(download):
     return jar
 
 
-def build(sdk, trust=None, prepare_qr=False):
+def build(sdk, trust=None, prepare_qr=False, lab_build=None):
     qr = qr_dependency(prepare_qr)
     platform = sdk / "platforms/android-37.0/android.jar"
     tools = sdk / "build-tools/36.0.0"
@@ -89,8 +90,18 @@ def build(sdk, trust=None, prepare_qr=False):
         run("java", "-Djava.awt.headless=true", ROOT / "tools/TvBanner.java", icon, banner)
         compiled = work / "compiled.zip"
         archive = work / "resources.apk"
+        manifest = ROOT / "AndroidManifest.xml"
+        if lab_build is not None:
+            if not 1 <= lab_build <= 999999:
+                raise ValueError("Invalid Android build number")
+            source = manifest.read_text(encoding="utf-8")
+            manifest = work / "AndroidManifest.xml"
+            source, count = re.subn(r'android:versionCode="[0-9]+"', f'android:versionCode="{lab_build}"', source)
+            if count != 1:
+                raise ValueError("Missing or duplicate version code")
+            manifest.write_text(source, encoding="utf-8")
         run(aapt, "compile", "--dir", res, "-o", compiled)
-        run(aapt, "link", "-I", platform, "--manifest", ROOT / "AndroidManifest.xml",
+        run(aapt, "link", "-I", platform, "--manifest", manifest,
             "-o", archive, "--java", work / "java", compiled)
         classes = work / "classes"
         sources = [*sorted((ROOT / "src").glob("*.java")), *sorted((work / "java").rglob("*.java"))]
@@ -124,5 +135,6 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", default=default, type=Path)
     parser.add_argument("--page-trust", type=Path)
     parser.add_argument("--prepare-qr", action="store_true", help="Download and verify the pinned QR library if missing.")
+    parser.add_argument("--lab-build", type=int, help="Override versionCode for a signed update trial.")
     options = parser.parse_args()
-    build(options.sdk.resolve(), options.page_trust, options.prepare_qr)
+    build(options.sdk.resolve(), options.page_trust, options.prepare_qr, options.lab_build)

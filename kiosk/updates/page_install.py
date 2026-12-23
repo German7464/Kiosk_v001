@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, STYLE, build_pages, verify_pages
 from kiosk.updates.bundle import BUNDLE_FORMAT, Delivery, dependency_order
+from kiosk.updates.data import database_path, read_database
 from kiosk.updates.package import SUFFIX, ensure_space, open_package, trust_keys
 from kiosk.updates.platform import file_lock, replace_durable
 from kiosk.updates.storage import SHA, TRIAL_ENV, UpdateError, decode, require, safe_node, valid_id, version_order, write
@@ -129,25 +130,38 @@ def install_pages(installation, path, inspection, username, password):
     with file_lock(installation.gate):
         active, selected = authorized_selection(installation, inspection.source, username, password)
         payload = read_payload(path)
-        version, _ = validate_payload(payload, installation, active, expected=inspection.manifest, minimum=selected["highest"])
-        ensure_space(installation.state, len(payload) + 4096)
-        root = installation.state / "pages"
-        root.mkdir(exist_ok=True)
-        safe_node(root)
-        identity = hashlib.sha256(payload).hexdigest()
-        pending = root / (uuid.uuid4().hex + ".tmp")
-        try:
-            with pending.open("xb") as target:
-                target.write(payload)
-                target.flush()
-                os.fsync(target.fileno())
-            require(read_payload(pending) == payload, "payload_hash_mismatch")
-            replace_durable(pending, root / (identity + SUFFIX))
-        finally:
-            pending.unlink(missing_ok=True)
-        _, previous = verified_selection(installation, active, selected)
-        write(root / "current.json", {"current": identity, "previous": previous, "highest": version})
-        return version
+        return activate_pages(installation, active, selected, payload, inspection.manifest)
+
+
+def activate_pages(installation, active, selected, payload, manifest):
+    version, _ = validate_payload(payload, installation, active, expected=manifest, minimum=selected["highest"])
+    ensure_space(installation.state, len(payload) + 4096)
+    root = installation.state / "pages"
+    root.mkdir(exist_ok=True)
+    safe_node(root)
+    identity = hashlib.sha256(payload).hexdigest()
+    pending = root / (uuid.uuid4().hex + ".tmp")
+    try:
+        with pending.open("xb") as target:
+            target.write(payload)
+            target.flush()
+            os.fsync(target.fileno())
+        require(read_payload(pending) == payload, "payload_hash_mismatch")
+        replace_durable(pending, root / (identity + SUFFIX))
+    finally:
+        pending.unlink(missing_ok=True)
+    _, previous = verified_selection(installation, active, selected)
+    write(root / "current.json", {"current": identity, "previous": previous, "highest": version})
+    return version
+
+
+def compatible_pages(database, version, device=None):
+    rows = database.execute(
+        """SELECT s.value FROM settings s JOIN devices d ON s.key='software_pages.' || d.id
+           WHERE d.revoked_at IS NULL AND d.mode IN ('kiosk','tv') AND (? IS NULL OR d.id=?)""",
+        (device, device),
+    )
+    require(all(version_order(version) >= version_order(row[0]) for row in rows), "pages_required_by_client")
 
 
 def rollback_pages(installation, expected, username, password):
@@ -155,6 +169,10 @@ def rollback_pages(installation, expected, username, password):
         active, selected = authorized_selection(installation, expected, username, password)
         require(selected["current"] is not None, "no_previous_pages")
         version, _ = read_release(installation, active, selected["previous"])
+        if active["schema"] >= 2:
+            with read_database(database_path(installation.data(active["slot"]))) as db:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='devices'").fetchone():
+                    compatible_pages(db, version)
         write(installation.state / "pages/current.json",
               {**selected, "current": selected["previous"], "previous": None})
         return version

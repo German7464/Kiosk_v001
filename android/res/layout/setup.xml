@@ -14,6 +14,9 @@
         <TextView android:id="@+id/state" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:textSize="16sp" android:textColor="#43536B" android:text="@string/unpaired" />
         <Button android:id="@+id/play" style="@style/Action" android:text="@string/play" android:visibility="gone" />
+        <Button android:id="@+id/software" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="8dp" android:textAllCaps="false"
+            android:visibility="gone" android:accessibilityLiveRegion="polite" />
         <Button android:id="@+id/manage" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:layout_marginTop="8dp" android:textAllCaps="false" android:visibility="gone" />
         <Button android:id="@+id/discover" android:layout_width="match_parent" android:layout_height="wrap_content"

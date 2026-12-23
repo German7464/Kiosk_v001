@@ -18,8 +18,10 @@ from .site import ScreenSite, open_device, private_folder
 
 
 def installation_folder():
+    from .runtime_launch import original_folder
+
     location = Path(sys.executable).parent if getattr(sys, "frozen", False) else Config.RESOURCE_DIR
-    return location.resolve()
+    return original_folder(location)
 
 
 class Desktop:
@@ -80,12 +82,18 @@ class Desktop:
                 if self.options["role"] in ("display", "portable"):
                     self.options.update(host=self.client.profile["host"], port=self.client.profile["port"])
                 self.display = DisplaySession(self.client, self.folder / "screens", self.keys, notify=self.notify)
+                if self.options["role"] in ("display", "portable") and getattr(sys, "frozen", False):
+                    from .software import SoftwareUpdates
+
+                    self.display.software = SoftwareUpdates(self.folder.parent, self.resources)
                 self.display.start()
 
     def resume_server(self):
         if self.options["role"] in ("combined", "server") and not self.site:
             self.site = ScreenSite(self.folder / "site", self.resources)
             self.site.start(self.options["host"], self.options["port"])
+        if self.options["role"] == "combined" and self.client and self.client.profile:
+            self.site.server.software.local_device = self.client.profile["device_id"]
 
     def profile(self, kind, device):
         path = private_folder(self.folder / (kind + "-" + device))
@@ -127,7 +135,7 @@ class Desktop:
                 self.management = None
             if not self.management:
                 if self.site:
-                    client = self.site.manager or open_device(self.site.home / "manager")
+                    client = self.site.local_manager()
                 else:
                     client = companion(self)
                     require(client.profile and client.profile["mode"] == "management", "management_denied")

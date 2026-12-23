@@ -35,6 +35,9 @@ public final class SetupActivity extends Activity {
     private boolean notificationsDenied;
     private Discovery discovery;
     private Enrollment enrollment;
+    private SoftwareUpdate software;
+    private boolean installing;
+    private boolean awaitingInstallAccess;
 
     @Override
     public void onCreate(Bundle state) {
@@ -52,6 +55,8 @@ public final class SetupActivity extends Activity {
             if (r - l != oldR - oldL) view.requestApplyInsets();
         });
         settings = new DeviceSettings(this);
+        software = new SoftwareUpdate(this);
+        findViewById(R.id.software).setOnClickListener(view -> install());
         address = findViewById(R.id.address);
         port = findViewById(R.id.port);
         mode = findViewById(R.id.mode);
@@ -72,10 +77,48 @@ public final class SetupActivity extends Activity {
         findViewById(R.id.manage).setOnClickListener(view -> manage());
         findViewById(R.id.access).setOnClickListener(view -> askNetworkAccess());
         denied = state != null && state.getBoolean("denied");
+        awaitingInstallAccess = state != null && state.getBoolean("awaitingInstallAccess");
         notificationsDenied = state != null && state.getBoolean("notificationsDenied");
         findViewById(R.id.remind).setOnClickListener(view -> toggleReminder(((Switch) view).isChecked()));
         findViewById(R.id.notification_settings).setOnClickListener(view -> openAppSettings());
         if (state == null && settings.paired() && !settings.revoked()) play();
+    }
+
+    private void showSoftware() {
+        Button action = findViewById(R.id.software);
+        String label = software.label(settings);
+        action.setVisibility(label == null || settings.revoked() ? View.GONE : View.VISIBLE);
+        action.setEnabled(!installing && software.canInstall());
+        action.setText(installing ? getString(R.string.update_check) : label);
+    }
+
+    private void install() {
+        if (installing || !software.canInstall() || !network()) return;
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            new android.app.AlertDialog.Builder(this).setTitle(R.string.update_access)
+                .setMessage(R.string.update_explain).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.app_settings, (dialog, button) -> {
+                    try {
+                        awaitingInstallAccess = true;
+                        startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                    } catch (RuntimeException error) {
+                        awaitingInstallAccess = false;
+                        software.permissionDenied();
+                        installResult(false);
+                    }
+                }).show();
+            return;
+        }
+        installing = true;
+        showSoftware();
+        software.install(settings, () -> runOnUiThread(() -> installResult(false)));
+    }
+
+    void installResult(boolean cancelled) {
+        if (isDestroyed() || isFinishing()) return;
+        installing = false;
+        showSoftware();
+        android.widget.Toast.makeText(this, cancelled ? R.string.update_cancelled : R.string.update_retry, android.widget.Toast.LENGTH_LONG).show();
     }
 
     private void updateLevel() {
@@ -189,12 +232,20 @@ public final class SetupActivity extends Activity {
     protected void onDestroy() {
         if (discovery != null) discovery.close();
         if (enrollment != null) enrollment.close();
+        software.close();
         super.onDestroy();
+    }
+
+    @Override
+    protected void onPause() {
+        InstallResult.detach(this);
+        super.onPause();
     }
 
     @Override
     public void onSaveInstanceState(Bundle state) {
         state.putBoolean("denied", denied);
+        state.putBoolean("awaitingInstallAccess", awaitingInstallAccess);
         state.putBoolean("notificationsDenied", notificationsDenied);
         super.onSaveInstanceState(state);
     }
@@ -202,6 +253,11 @@ public final class SetupActivity extends Activity {
     @Override
     public void onResume() {
         super.onResume();
+        InstallResult.attach(this);
+        installing = false;
+        if (awaitingInstallAccess && !getPackageManager().canRequestPackageInstalls()) software.permissionDenied();
+        awaitingInstallAccess = false;
+        showSoftware();
         updateNetworkAccess();
         updateReminder();
         RestartReminder.dismiss(this);

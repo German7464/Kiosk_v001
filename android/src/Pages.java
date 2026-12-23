@@ -52,7 +52,7 @@ final class Pages {
         return entries;
     }
 
-    private static void needs(String available, String minimum) {
+    static void needs(String available, String minimum) {
         String pattern = "[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}-light\\.[0-9]{1,6}";
         Data.require(available.matches(pattern) && minimum.matches(pattern));
         String[] parts = available.replace("-light", "").split("\\.");
@@ -71,12 +71,8 @@ final class Pages {
         return digest;
     }
 
-    Pages(Context context, File bundle, String version, String server) throws Exception {
-        this.version = version;
-        needs(version, BASE);
-        Map<String, byte[]> outer = unpack(new FileInputStream(bundle), true);
-        Data.require(outer.size() == 3);
-        byte[] raw = outer.get("manifest.json");
+    static JSONObject verifiedParts(Context context, byte[] raw, byte[] signature) throws Exception {
+        Data.require(raw.length <= 65536 && signature.length <= 512);
         JSONObject manifest = Data.json(raw);
         JSONObject key;
         try (InputStream trust = context.getAssets().open("pages.json")) {
@@ -87,9 +83,17 @@ final class Pages {
         Signature verify = Signature.getInstance("SHA256withRSA");
         verify.initVerify(KeyFactory.getInstance("RSA").generatePublic(spec));
         verify.update(raw);
-        Data.require(verify.verify(outer.get("manifest.sig")));
+        Data.require(verify.verify(signature));
         Data.require(manifest.length() == 4 && manifest.getInt("format") == 2 && "kiosk-light".equals(manifest.getString("product")));
-        JSONObject parts = manifest.getJSONObject("parts");
+        return manifest.getJSONObject("parts");
+    }
+
+    Pages(Context context, File bundle, String version, String server) throws Exception {
+        this.version = version;
+        needs(version, BASE);
+        Map<String, byte[]> outer = unpack(new FileInputStream(bundle), true);
+        Data.require(outer.size() == 3);
+        JSONObject parts = verifiedParts(context, outer.get("manifest.json"), outer.get("manifest.sig"));
         JSONObject pages = parts.getJSONObject("pages");
         JSONObject dependencies = pages.getJSONObject("requires");
         Data.require(parts.length() == 1 && pages.length() == 4 && version.equals(pages.getString("version")) && dependencies.length() == 1);

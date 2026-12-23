@@ -49,6 +49,8 @@ class BackupTests(unittest.TestCase):
                 """INSERT INTO events(title,status,image_tv,created_at,updated_at)
                    VALUES ('Private lab post','active',?,'now','now')""", (self.photo,),
             )
+            db.execute("INSERT INTO post_access SELECT id,1,0,1 FROM events")
+            db.execute("INSERT INTO post_recipients SELECT id,1,? FROM events", (self.client.profile["device_id"],))
             increase_content_version(db)
 
     def open(self, path):

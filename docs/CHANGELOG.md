@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restricted new display sites to approved management, added a review for legacy audiences and local access recovery, and delivered signed screen updates in stages with Windows launch checks, Android system approval, resume and rollback protection. Added a test-site observation and recovery procedure.
+
 - Added Android server changes with a separate display key, approval by both administrators, a final confirmation and retirement of the old access after successful storage.
 
 - Added offline Windows role setup and server crash supervision, approved server changes, Android invitation QR and protected exit, and a packaged restricted-restore probe. Documented how to finish old browser drafts before retiring access.

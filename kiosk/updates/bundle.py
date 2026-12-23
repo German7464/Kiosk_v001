@@ -1,8 +1,10 @@
+import hashlib
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
-from zipfile import ZIP_STORED
+from zipfile import ZIP_STORED, ZipFile
 
 from kiosk.features.api.pages import verify_pages
 from kiosk.updates.data import roomy_copy_bytes
@@ -10,7 +12,7 @@ from kiosk.updates.migrations import manifest_fixture, validate_schema
 from kiosk.updates.package import FORMAT, MAX_PAYLOAD, PRODUCT, Package, compatible, ensure_space, open_package, trust_keys
 from kiosk.updates.paths import project_paths
 from kiosk.updates.platform import file_lock
-from kiosk.updates.storage import SHA, UpdateError, decode, require, valid_id, version_order
+from kiosk.updates.storage import SHA, UpdateError, canonical, decode, require, valid_id, version_order
 
 
 BUNDLE_FORMAT = 2
@@ -77,6 +79,16 @@ class Inspection:
     required_bytes: int
     order: tuple
     source: tuple | None = None
+    nested_server: dict | None = None
+    page_enclosed: bool = False
+
+    @property
+    def server_only(self):
+        return self.order == ("server",)
+
+    @property
+    def review_id(self):
+        return hashlib.sha256(canonical(self.manifest)).hexdigest()
 
     @property
     def server_package(self):
@@ -87,12 +99,48 @@ class Inspection:
         return self.order == ("pages",)
 
 
+@contextmanager
+def server_delivery(installation, path, review_id, cancelled):
+    from kiosk.updates.page_install import page_state, verified_selection
+
+    keys = trust_keys(installation)
+    with open_package(path, keys, reader=Delivery) as delivery:
+        if review_id is not None:
+            require(hashlib.sha256(canonical(delivery.manifest)).hexdigest() == review_id, "page_selection_changed")
+        if delivery.manifest["format"] == FORMAT:
+            yield delivery
+            return
+        require(set(delivery.members) == {"server"} and review_id is not None, "invalid_bundle_parts")
+        active = installation.active()
+        pages, _ = verified_selection(installation, active, page_state(installation))
+        dependency_order(delivery.members, {"server": active["version"], "pages": pages})
+        delivery.transfer(cancelled=cancelled)
+        with delivery.archive.open("parts/server") as stream, open_package(stream, keys) as server:
+            require(server.manifest["version"] == delivery.members["server"]["version"], "payload_identity_mismatch")
+            yield server
+
+
 def server_space(installation, active, package):
     compatible(package.manifest, active)
     data = installation.data(active["slot"])
     validate_schema(data, active["schema"], fixture=manifest_fixture(package.manifest))
     project_paths(installation, active, package.manifest["files"])
     return package.bytes + roomy_copy_bytes(data, installation.program(active["slot"]))
+
+
+def page_envelope(stream, part, keys):
+    from kiosk.updates.page_install import MAX_PAGE_PACKAGE, checked_controls
+
+    require(part["size"] <= MAX_PAGE_PACKAGE, "package_too_large")
+    with open_package(stream, keys, reader=Delivery) as pages:
+        require(pages.manifest["format"] == BUNDLE_FORMAT and set(pages.members) == {"pages"},
+                "invalid_bundle_parts")
+        require(all(pages.members["pages"][key] == part[key] for key in ("version", "requires")),
+                "payload_identity_mismatch")
+        pages.transfer()
+        with pages.archive.open("parts/pages") as content:
+            checked_controls(content, part["version"])
+        return pages.manifest
 
 
 def inspect_bundle(installation, active, delivery, keys, installed, archive_size):
@@ -110,9 +158,13 @@ def inspect_bundle(installation, active, delivery, keys, installed, archive_size
         needed = archive_size + 4096
     ensure_space(installation.state, needed)
     delivery.transfer()
+    nested = None
+    signed_pages = False
     if "server" in parts:
         with delivery.archive.open("parts/server") as stream, open_package(stream, keys) as server:
             require(server.manifest["version"] == parts["server"]["version"], "payload_identity_mismatch")
+            if order == ("server",):
+                nested = server.manifest
             needed += server_space(installation, active, server)
             server.transfer()
             release = decode(server.short_entry("program/_internal/update-release.json", 4096))
@@ -125,10 +177,17 @@ def inspect_bundle(installation, active, delivery, keys, installed, archive_size
             if order == ("pages",):
                 checked_controls(stream, version)
             else:
-                pages = verify_pages(stream, version)
-                needed += sum(item["size"] for item in pages["files"].values())
+                with ZipFile(stream) as archive:
+                    signed_pages = "manifest.sig" in archive.namelist()
+                stream.seek(0)
+                if signed_pages:
+                    page_envelope(stream, parts["pages"], keys)
+                    needed += parts["pages"]["size"] + 4096
+                else:
+                    pages = verify_pages(stream, version)
+                    needed += sum(item["size"] for item in pages["files"].values())
     ensure_space(installation.state, needed)
-    return Inspection(delivery.manifest, needed, order, selection_id(active, selected))
+    return Inspection(delivery.manifest, needed, order, selection_id(active, selected), nested, signed_pages)
 
 
 def inspect_update(installation, path, *, installed=None):

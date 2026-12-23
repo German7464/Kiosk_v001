@@ -1,6 +1,7 @@
 from pathlib import Path
 from tkinter import filedialog
 
+from kiosk.database import get_database
 from kiosk.updates.bundle import inspect_update
 from kiosk.updates.page_install import install_pages, page_state, read_release, rollback_pages, selection_id, verified_selection
 from kiosk.updates.platform import file_lock
@@ -21,21 +22,29 @@ def summary(installation):
         return current, previous, selection_id(active, selected)
 
 
-def inspect_pages(installation, path):
+def inspect_package(installation, path):
     try:
         inspection = inspect_update(installation, path)
     except UpdateError as error:
-        if str(error) in ("downgrade_or_same_version", "insufficient_disk_space"):
+        if str(error) in ("downgrade_or_same_version", "insufficient_disk_space", "missing_bundle_dependency"):
             raise
         raise UpdateError("page_check_failed") from error
     except (OSError, ValueError) as error:
         raise UpdateError("page_check_failed") from error
+    return inspection
+
+
+def inspect_pages(installation, path):
+    inspection = inspect_package(installation, path)
     require(inspection.pages_only, "pages_only")
     return inspection
 
 
 def show_updates(window):
-    installation = window.desktop.site.installation
+    from .rollout_panel import recipients, review_clients, show_status
+
+    site = window.desktop.site
+    installation = site.installation
 
     def success(version):
         window.dashboard()
@@ -62,7 +71,15 @@ def show_updates(window):
             return
         path = Path(filename)
 
-        def review(inspection):
+        def inspect():
+            inspection = inspect_package(installation, path)
+            return inspection, recipients(site, inspection)
+
+        def review(result):
+            inspection, rows = result
+            if rows:
+                review_clients(window, path, inspection, rows)
+                return
             part = inspection.manifest["parts"]["pages"]
             requires = ", ".join(f"{key} ≥ {value}" for key, value in part["requires"].items()) or "—"
             description = window.t("pages_checked").format(
@@ -70,15 +87,19 @@ def show_updates(window):
             )
             confirm(description, lambda **owner: install_pages(installation, path, inspection, **owner))
 
-        window.task(lambda: inspect_pages(installation, path), review)
+        window.task(inspect, review)
 
     def options(state):
-        current, previous, expected = state
+        (current, previous, expected), plan = state
         window.reset()
         window.text(window.t("pages_update"), "Title.TLabel")
         window.text(window.t("current_pages").format(version=current))
-        window.actions(("choose_pages", choose))
-        if previous:
+        if plan:
+            window.actions(("rollout_title", lambda: show_status(window, plan)))
+        available = not plan or plan["closed"]
+        if available:
+            window.actions(("choose_pages", choose))
+        if previous and available:
             def rollback():
                 confirm(window.t("restore_pages").format(version=previous),
                         lambda **owner: rollback_pages(installation, expected, **owner))
@@ -86,4 +107,8 @@ def show_updates(window):
             window.actions(("restore_previous", rollback))
         window.actions(("back", window.dashboard))
 
-    window.task(lambda: summary(installation), options)
+    def overview():
+        with site.app.app_context():
+            return summary(installation), site.server.software.status(get_database())
+
+    window.task(overview, options)

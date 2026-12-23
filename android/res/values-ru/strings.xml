@@ -1,4 +1,15 @@
 <resources>
+    <string name="update_denied">Нет разрешения на установку. Запустите показ и попросите администратора возобновить обновление.</string>
+    <string name="update_paused">Обновление на паузе. Продолжайте показ до возобновления.</string>
+    <string name="update_loading">Загружено %1$d%%. Запустите показ для продолжения.</string>
+    <string name="update_install">Установить обновление %1$s</string>
+    <string name="update_check">Проверяем обновление…</string>
+    <string name="update_error">Обновление не удалось. Продолжайте показ и попросите администратора проверить пакет.</string>
+    <string name="update_space">Освободите место и попросите администратора возобновить обновление.</string>
+    <string name="update_access">Разрешение на обновление</string>
+    <string name="update_explain">Разрешите SCREEN AXIS запрашивать установку в настройках Android. Вернитесь сюда и снова нажмите «Установить». Android запросит подтверждение.</string>
+    <string name="update_retry">Не удалось начать установку. Проверьте подключение и разрешения. Показ доступен.</string>
+    <string name="update_cancelled">Установка отменена. Показ доступен.</string>
     <string name="transfer">Запросить смену сервера</string>
     <string name="same_server">Это текущий сервер. Если изменился его адрес, нажмите «Проверить новый адрес».</string>
     <string name="transfer_request">Попросите администратора сервера «%1$s» одобрить перенос на «%2$s». Сначала сверьте все шесть групп символов.\n\n%3$s</string>

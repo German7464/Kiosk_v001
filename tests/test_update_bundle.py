@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 from kiosk.app import create_app
 from kiosk.launcher.update_panel import BUNDLE_NOTICE, UpdatePanel, describe_contents
-from kiosk.updates.bundle import BRIDGE, COMPONENTS, inspect_update
+from kiosk.updates.bundle import BRIDGE, COMPONENTS, inspect_update, server_delivery
 from kiosk.updates.package import open_package
 from kiosk.updates.storage import CLI, ENTRY, Installation, UpdateError, canonical, digest, write
 from tools import build_bundle, build_update
@@ -120,6 +120,9 @@ class BundleTests(unittest.TestCase):
                     if names == ("pages",):
                         self.assertTrue(result.pages_only)
                         self.assertIn("без остановки", text)
+                    elif names == ("server",):
+                        self.assertTrue(result.server_only)
+                        self.assertNotIn(BUNDLE_NOTICE, text)
                     else:
                         self.assertIn(BUNDLE_NOTICE, text)
                     if names != ("server",):
@@ -127,6 +130,23 @@ class BundleTests(unittest.TestCase):
         self.assertEqual((digest(self.site.active_path), digest(self.database)), before)
         self.assertFalse(self.site.intent.exists())
         self.assertFalse(self.site.history.exists())
+
+    def test_reviewed_server_envelope_and_worker_reject_replacement(self):
+        path = self.bundle(self.specification(["server"]))
+        review = inspect_update(self.site, path)
+        self.assertTrue(review.server_only)
+        with server_delivery(self.site, path, review.review_id, lambda: None) as package:
+            self.assertEqual(package.manifest, review.nested_server)
+            destination = self.root / "staged-server"
+            package.transfer(destination)
+            package.check_release(destination)
+        with self.assertRaisesRegex(UpdateError, "page_selection_changed"):
+            with server_delivery(self.site, self.paths["server"], review.review_id, lambda: None):
+                self.fail("A different valid file must be reviewed again.")
+        mixed = self.bundle(self.specification(["server", "android"]))
+        with self.assertRaisesRegex(UpdateError, "invalid_bundle_parts"):
+            with server_delivery(self.site, mixed, inspect_update(self.site, mixed).review_id, lambda: None):
+                self.fail("The server worker must never discard part of a mixed update.")
 
     def test_incompatible_dependency_cycle_and_low_disk(self):
         spec = self.specification(["pages"])

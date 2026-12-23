@@ -29,6 +29,7 @@ public final class DisplayActivity extends Activity {
     private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1);
     private final ExecutorService codes = Executors.newSingleThreadExecutor();
     private KioskExit exit;
+    private SoftwareUpdate software;
     private AlertDialog prompt;
     private DeviceSettings settings;
     private DisplayStore store;
@@ -54,6 +55,7 @@ public final class DisplayActivity extends Activity {
         setContentView(R.layout.display);
         frame = findViewById(R.id.screen);
         exit = new KioskExit(this);
+        software = new SoftwareUpdate(this);
         findViewById(R.id.exit).setOnClickListener(view -> requestExit());
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -204,6 +206,10 @@ public final class DisplayActivity extends Activity {
                 SavedDisplay latest = store.update(response, connection, this::withdraw, this::progress);
                 display(latest);
             }
+            if (selected != null) {
+                software.heartbeat(profile, selected.pagesVersion,
+                    request.getJSONObject("report").optLong("applied", -1) == selected.generation, connection.software);
+            }
             retry = 5;
             schedule(30);
         } catch (Exception error) {
@@ -316,6 +322,7 @@ public final class DisplayActivity extends Activity {
         closed = true;
         if (prompt != null) prompt.dismiss();
         codes.shutdownNow();
+        if (software != null) software.close();
         worker.shutdownNow();
         dispose();
         super.onDestroy();

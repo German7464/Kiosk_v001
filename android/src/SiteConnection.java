@@ -68,6 +68,7 @@ final class SiteConnection {
     private String nonce;
     JSONObject assigned;
     JSONObject exitGrant;
+    boolean software;
 
     private static X509Certificate propose(ServerCandidate endpoint) throws Exception {
         Candidate candidate = new Candidate();
@@ -180,7 +181,7 @@ final class SiteConnection {
                 }
                 throw new Failure(status, reason, Math.max(0, after));
             }
-            boolean binary = action.equals("fetch");
+            boolean binary = action.equals("fetch") || action.equals("software-chunk");
             String type = http.getContentType();
             Data.require(type != null && type.split(";")[0].equals(binary || management ? "application/octet-stream" : "application/json"));
             if (action.equals("heartbeat")) {
@@ -188,6 +189,7 @@ final class SiteConnection {
                 assigned = profile == null ? null : Data.json(Base64.getDecoder().decode(profile));
                 String exit = http.getHeaderField("X-Axis-Kiosk-Exit");
                 exitGrant = exit == null ? null : Data.json(Base64.getDecoder().decode(exit));
+                software = "1".equals(http.getHeaderField("X-Axis-Software"));
             }
             if (binary) Data.require(http.getContentLengthLong() == limit);
             try (InputStream in = http.getInputStream()) {
@@ -222,7 +224,12 @@ final class SiteConnection {
     }
 
     JSONObject invoke(String action, JSONObject payload) throws Exception {
-        return Data.json(post(action, payload, action.equals("heartbeat") ? 8 * 1024 * 1024 : 8192));
+        int limit = action.equals("heartbeat") ? 8 * 1024 * 1024 : action.equals("software") ? 96 * 1024 : 8192;
+        return Data.json(post(action, payload, limit));
+    }
+
+    byte[] softwareChunk(String operation, long offset, int size) throws Exception {
+        return post("software-chunk", new JSONObject().put("id", operation).put("offset", offset).put("length", size), size);
     }
 
     byte[] fetch(long generation, String digest, long offset, int size) throws Exception {

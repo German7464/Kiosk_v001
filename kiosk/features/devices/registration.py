@@ -188,6 +188,26 @@ class Registration:
                              (public_key,))
             return device
 
+    def replace_local(self, database, *, username, password, language, prepare):
+        with self._owner(database, username, password) as (site, owner):
+            now = int(self._clock())
+            previous = database.execute(
+                """SELECT id FROM devices WHERE mode='management' AND revoked_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM settings WHERE key='management_parent.' || devices.id)"""
+            ).fetchall()
+            identifier = uuid4().hex
+            client, bind = prepare(identifier)
+            check_key(client.public_key)
+            require(site["public_key"] != client.public_key, "invalid_public_key")
+            _register_device(database, owner, site["name"], "windows", client.public_key, "management", language,
+                             100, now, local=True)
+            bind()
+            for row in previous:
+                require(revoke_device(database, row["id"], now), "unknown_device")
+            database.execute("INSERT OR REPLACE INTO settings VALUES ('local_manager_folder',?,datetime('now'))",
+                             (identifier,))
+            return client
+
     def begin(self, database, *, server_id, source, platform, public_key):
         require(not database.in_transaction, "transaction_in_progress")
         check_key(public_key)

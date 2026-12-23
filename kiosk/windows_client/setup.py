@@ -31,7 +31,9 @@ class SetupWindow:
         self.role = defaults.get("role", "combined")
         self.working = False
         self.closing = False
-        self.startup = tk.BooleanVar(value=startup_enabled(identity))
+        self.outcome = 0
+        self.starter = self.desktop.folder.parent / "ScreenAxis.exe"
+        self.startup = tk.BooleanVar(value=startup_enabled(identity, executable=self.starter))
         self.buttons = []
         self.message = tk.StringVar()
         root.title("SCREEN AXIS")
@@ -216,6 +218,7 @@ class SetupWindow:
         from .pairing import enter_invitation, issue_invitation, show_qr
         from .rotation import rotate_key
         from .server_choice import choose_server
+        from .software_panel import show_software, update_button
 
         self.reset()
         app = self.desktop
@@ -252,6 +255,9 @@ class SetupWindow:
                 actions.append(("manage", lambda: manage(self, lambda: remote_access(self))))
                 actions.append(("connection", lambda: manage(self, lambda: choose_server(self))))
             self.actions(*actions)
+            if getattr(app.display, "software", None):
+                self.actions(("software", lambda: manage(self, lambda: show_software(self))))
+                update_button(self, self.buttons[-1], app.display.software)
             if client.retirement_pending:
                 self.text(self.t("old_access"))
         if app.site and app.site.address:
@@ -270,10 +276,10 @@ class SetupWindow:
 
     def toggle_startup(self):
         try:
-            set_startup(self.identity, self.startup.get())
+            set_startup(self.identity, self.startup.get(), executable=self.starter)
         except (OSError, ValueError):
             self.message.set(self.t("error"))
-        self.startup.set(startup_enabled(self.identity))
+        self.startup.set(startup_enabled(self.identity, executable=self.starter))
 
     def register_again(self):
         if self.desktop.display:
@@ -285,12 +291,15 @@ class SetupWindow:
     def requests(self):
         from .management import review_access
         from .server_choice import review_transfers
+        from .browser_access import recover_management, review_browser_access
 
         self.reset()
         self.credentials()
         self.actions(("list", self.read_requests), ("publish_access", lambda: review_access(self)),
                      ("cancel", self.dashboard))
-        self.actions(("review_switch", lambda: review_transfers(self)))
+        self.actions(("review_switch", lambda: review_transfers(self)),
+                     ("browser_access", lambda: review_browser_access(self)))
+        self.actions(("restore_management", lambda: recover_management(self)))
         self.password.focus_set()
 
     def read_requests(self):

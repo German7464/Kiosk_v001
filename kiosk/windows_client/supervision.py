@@ -1,10 +1,9 @@
 import os
 import subprocess
-import sys
 import time
 from tkinter import messagebox
 
-from kiosk.updates.platform import launcher_process
+from kiosk.updates.platform import Busy, file_lock, launcher_process
 from kiosk.updates.storage import UpdateError, load
 
 
@@ -61,13 +60,29 @@ def supervise(start, configuration, report, *, sleep=time.sleep, clock=time.mono
 
 
 def launch(folder):
+    from kiosk.launcher.windows import SHOW_MESSAGE, find_window, installation_id, post_message
+
+    from .runtime import ClientRuntime
+    from .runtime_launch import run_client
+
+    runtime = ClientRuntime(folder)
+
     def start():
+        if not configured_server(folder):
+            return run_client(runtime, SESSION)
         env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
-        with launcher_process([sys.executable, SESSION], env=env, stdin=subprocess.DEVNULL,
+        with launcher_process([str(runtime.original.path), SESSION], env=env, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
             return process.wait()
 
-    return supervise(start, lambda: configured_server(folder), lambda text: messagebox.showerror("SCREEN AXIS", text))
+    try:
+        with file_lock(runtime.home / "supervisor.lock"):
+            return supervise(start, lambda: configured_server(folder), lambda text: messagebox.showerror("SCREEN AXIS", text))
+    except Busy:
+        hwnd = find_window("KioskLauncher_Display_" + installation_id(folder), None)
+        if hwnd:
+            post_message(hwnd, SHOW_MESSAGE, 0, 0)
+        return 0
 
 
 class ServiceWatch:

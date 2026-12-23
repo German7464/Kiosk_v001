@@ -40,6 +40,8 @@ class DisplaySession:
         self.stopped = threading.Event()
         self.thread = None
         self.deadline = 0
+        self.software = None
+        self.selection_lock = threading.Lock()
 
     def _cache(self, mode):
         return DisplayCache(self.directory / mode, server_id=self.profile["server_id"],
@@ -47,6 +49,10 @@ class DisplaySession:
                             verify_pages=signed_pages(self.keys, {"server": self.profile["server_version"]}))
 
     def _select(self, snapshot):
+        with self.selection_lock:
+            self._select_locked(snapshot)
+
+    def _select_locked(self, snapshot):
         if self.stopped.is_set():
             return
         if snapshot is None:
@@ -69,13 +75,18 @@ class DisplaySession:
         require(not self.player and not self.stopped.is_set(), "invalid_player_state")
         self._select(self.cache.current())
 
-    def _revoke(self):
-        self.stopped.set()
-        if self.player:
-            self.player.revoke()
-        self.snapshot = None
-        self.notify("revoked", None)
-        self.revoke_cache()
+    def revoke(self):
+        with self.selection_lock:
+            if self.stopped.is_set():
+                return
+            self.stopped.set()
+            if self.software:
+                self.software.stopped.set()
+            if self.player:
+                self.player.revoke()
+            self.snapshot = None
+            self.notify("revoked", None)
+            self.revoke_cache()
 
     def revoke_cache(self):
         self.cache.revoke()
@@ -117,6 +128,7 @@ class DisplaySession:
             generation = current.generation if current and current.applied else None
             manifest = self._heartbeat(generation)
             preferences = self.client.profile
+            require(preferences and not self.stopped.is_set(), "session_closed")
             restart = any(preferences[key] != self.profile[key] for key in ("mode", "language", "volume"))
             if restart:
                 self._select(None)
@@ -133,11 +145,16 @@ class DisplaySession:
                     cancelled=self.stopped.is_set, progress=self._progress, withdrawn=self._withdrawn,
                 )
                 self._select(updated)
+            require(not self.stopped.is_set(), "session_closed")
             self.error = None
             self.notify("current", manifest["generation"])
+            if self.software:
+                self.software.check(self)
         except (TransportError, UpdateError, OSError) as exc:
             if isinstance(exc, TransportError) and exc.code == "revoked_device" and exc.status == 403:
-                self._revoke()
+                self.revoke()
+                raise
+            if self.stopped.is_set():
                 raise
             if self.snapshot:
                 try:
@@ -173,6 +190,8 @@ class DisplaySession:
 
     def stop(self):
         self.stopped.set()
+        if self.software:
+            self.software.stop()
         if self.thread:
             self.thread.join(15)
             require(not self.thread.is_alive(), "session_shutdown_timeout")
