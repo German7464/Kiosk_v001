@@ -88,11 +88,12 @@ def executable(path, embedded=None):
     require(not expected, "missing_setup_assets")
 
 
-def check_android(path, keys):
+def check_android(path, keys, *, unsigned=False):
     assets = {"assets/management.js", "assets/LICENSE-ZXing.txt"}
     expected = assets | {"AndroidManifest.xml", "assets/pages.json", "classes.dex", "resources.arsc",
-                         "res/drawable-xhdpi-v4/banner.png", "res/drawable-nodpi-v4/axis.png",
-                         "META-INF/LAB.SF", "META-INF/LAB.RSA", "META-INF/MANIFEST.MF"}
+                         "res/drawable-xhdpi-v4/banner.png", "res/drawable-nodpi-v4/axis.png"}
+    if not unsigned:
+        expected.update(("META-INF/LAB.SF", "META-INF/LAB.RSA", "META-INF/MANIFEST.MF"))
     expected.update("res/" + name for name in android.LAYOUTS)
     with ZipFile(path) as apk:
         require(set(apk.namelist()) == expected and len(apk.namelist()) == len(expected), "unexpected_android_data")
@@ -105,18 +106,24 @@ def check_android(path, keys):
     return len(expected)
 
 
-def check_runtime(program, keys, release):
+def check_runtime(program, keys, release, *, pending_pages=None):
     version(release)
     internal = program / "_internal"
     assets = internal / "display-lab"
     require(load(assets / "lab.json") == release, "wrong_release")
     require(load(assets / "update-trust.json") == keys, "wrong_windows_trust")
     pages = assets / "baseline.kiosk-update"
-    raw = signed_pages(keys, {"server": release["version"]})(pages.read_bytes(), BUNDLED_WEB_VERSION)
+    if pending_pages is None:
+        raw = signed_pages(keys, {"server": release["version"]})(pages.read_bytes(), BUNDLED_WEB_VERSION)
+    else:
+        require(not pages.exists(), "unexpected_signed_baseline")
+        raw = pending_pages.read_bytes()
     controls = checked_controls(BytesIO(raw), BUNDLED_WEB_VERSION)
     require(controls == (ROOT / "kiosk/static/css/display_controls.css").read_bytes(), "wrong_baseline")
     expected = {internal / name: ROOT / name for name in web_resources()}
-    metadata = {assets / name for name in ("update-trust.json", "lab.json", "baseline.kiosk-update")}
+    metadata = {assets / name for name in ("update-trust.json", "lab.json")}
+    if pending_pages is None:
+        metadata.add(pages)
     hashes = {}
     for path in files(program):
         hashes[path.relative_to(program)] = digest(path)

@@ -12,6 +12,10 @@ def main():
     parser.add_argument("--version", default=BUNDLED_WEB_VERSION)
     parser.add_argument("--controls", type=Path)
     args = parser.parse_args()
+    render(args.output, args.version, args.controls.read_bytes() if args.controls else None)
+
+
+def render(output, version, controls=None):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         app = create_app({
@@ -19,7 +23,7 @@ def main():
             "PUBLIC_UPLOAD_DIR": root / "static" / "uploads", "PRIVATE_UPLOAD_DIR": root / "instance" / "uploads",
             "STATIC_FOLDER": root / "static",
         })
-        build_pages(app, args.output, args.version, args.controls.read_bytes() if args.controls else None)
+        return build_pages(app, output, version, controls)
 
 
 if __name__ == "__main__":

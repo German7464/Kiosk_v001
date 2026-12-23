@@ -1,8 +1,8 @@
-# SCREEN AXIS Android lab client
+# SCREEN AXIS Android client
 
 ## Purpose
 
-One offline-built lab APK provides setup, discovery, display approval and saved playback for phones, tablets and TV launchers. The system locale selects English, Russian or German setup controls. The administrator assigns the mode, display language and volume. A saved or discovered address has no authority. This is a development build. For [check 11](../PLANS.md#d-publish-from-an-approved-computer-or-phone), the owner accepts the Android TV emulator together with the designated physical Samsung. Real televisions remain a future compatibility test.
+One APK per build variant provides setup, discovery, display approval and saved playback for phones, tablets and TV launchers. The system locale selects English, Russian or German setup controls. The administrator assigns the mode, display language and volume. A saved or discovered address has no authority. Production preparation stops at an unsigned APK. For [check 11](../PLANS.md#d-publish-from-an-approved-computer-or-phone), the owner accepts the Android TV emulator together with the designated physical Samsung. Real televisions remain a future compatibility test.
 
 ## Files and integration
 
@@ -16,13 +16,13 @@ One offline-built lab APK provides setup, discovery, display approval and saved 
 - [DisplayStore](src/DisplayStore.java) stages 1 MiB or smaller ranges, resumes partial files and verifies SHA-256 before switching a private atomic selection. [Pages](src/Pages.java) checks the embedded release key, signed pages-only package, dependency, ZIP inventory and inner file hashes. The selection holds the previous set for cold recovery. A withdrawal discards old sets containing removed posts before further downloads. No older content remains on screen while the replacement is being verified.
 - [DisplayActivity](src/DisplayActivity.java) and [SavedDisplay](src/SavedDisplay.java) serve only the authorized pages, media, local version and snapshot from a [WebView origin](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content). WebView network, file and content access are blocked. The native app alone handles HTTPS. The page has no JavaScript bridge. A signed page can report its current revision after rendering. The client verifies generation, page version, display digest and post before sending the report on the next heartbeat.
 - [ManagementActivity](src/ManagementActivity.java), [ManagementSession](src/ManagementSession.java) and the [form adapter](assets/management.js) open a separate admin WebView scoped to the approved site. A [message channel](https://developer.android.com/reference/android/webkit/WebMessagePort) transfers local POST data in 64 KiB pieces. Only the native client can contact the server. It signs each request and keeps the session cookie in memory. The file picker accepts up to 20 JPEG, PNG, WebP or MP3 inputs. A form including its headers and multipart overhead must fit the transport limit.
-- `build.py` invokes local SDK tools. `tools/TvBanner.java` lays out the invariant SCREEN AXIS name and the existing project icon at 320 by 180 pixels. The banner is shared across languages because it contains only the product name.
+- [build.py](build.py) invokes local SDK tools. [variants.py](variants.py) checks identities, resources, versions, signing state and the Java namespace. [TvBanner.java](tools/TvBanner.java) renders the variant label and icon at 320 by 180 pixels.
 
 ## Build and test
 
-Use Windows, Python 3, a JDK with Java 17 compilation support, Android SDK Platform 37.0, Build Tools 36.0.0 and ADB. Run from the repository root. Supply `--sdk` when the SDK is outside ANDROID_HOME, ANDROID_SDK_ROOT and the standard per-user Windows location.
+Use Windows, Git, Python 3, a JDK with Java 17 compilation support, Android SDK Platform 37.0, Build Tools 36.0.0 and ADB. Run from the repository root. Supply `--sdk` to the standalone command when the SDK is outside ANDROID_HOME, ANDROID_SDK_ROOT and the standard per-user Windows location.
 
-Use the [clean lab builder](../tools/build_clean_lab.py) to verify a matching Windows installer and APK in isolated output folders. The APK includes only the approved XML, binary resources, application code, ZXing license and optional public page keys.
+Start with the [build and release guide](../docs/BUILD_AND_RELEASE.md). `Build_Lab.bat` creates a signed test APK with matching Windows page trust. `Build_Release.bat` prepares an unsigned APK with the pinned release update key. `Build_Update.bat` uses the selected mode and target component versions. The APK requires Android 11 (API 30) or newer, a working Android System WebView and compatible media decoders. It targets API 37. No separate APK is required for Android TV or Google TV.
 
 Provision [ZXing Core 3.6.0](https://central.sonatype.com/artifact/com.google.zxing/core/3.6.0) once by adding `--prepare-qr` to the build command with internet access, or supply `android/.lab/core-3.6.0.jar` offline. Each build checks SHA-256 `79f35eddfe9d72b3a0c84324a712d6fd4c14263e34cff15cb2ab1f3fad6e5392` and includes its [Apache 2.0 license](assets/LICENSE-ZXing.txt) in the APK.
 
@@ -34,7 +34,28 @@ adb -d shell getprop ro.product.model
 adb -d shell am get-current-user
 ```
 
-Pass an independently verified public `update-trust.json` in the same format as the [Windows installer](../kiosk/updates/README.md). The path above is an example for an isolated test signer. Omitting `--page-trust` produces a setup build that cannot accept any pages. Never acquire release keys through pairing or discovery. The normal build runs offline. It compiles resources, runs input, QR round-trip and exit-code tests, creates DEX, aligns and signs the APK, then verifies alignment and signature. The initial local lab identity is generated under ignored `android/.lab/`. Keep its key and password private to retain the test upgrade path. APKs and output belong under ignored `android/build/`.
+The standalone command above preserves the historical lab ID, label, version naming and output path. It can replace an earlier standalone lab APK. Pass an independently verified lab public `update-trust.json` in the same format as the [Windows installer](../kiosk/updates/README.md). Omitting `--page-trust` in this standalone mode produces a setup build that cannot accept any pages. Never acquire release keys through pairing or discovery. The offline build compiles resources, runs input, QR round-trip and exit-code tests, creates DEX, aligns the APK and checks its contents. Lab builds additionally sign the APK and verify the certificate. The initial local lab identity is generated under ignored `android/.lab/`. Keep its key and password private to retain the test upgrade path.
+
+## Application identities
+
+| Mode | Application ID | Label | versionName | APK |
+| --- | --- | --- | --- | --- |
+| LAB | `org.screenaxis.client.lab` | SCREEN AXIS LAB | `1.0.0-light.N-lab` | Signed `ScreenAxis-lab.apk` |
+| RELEASE PREPARE | `org.screenaxis.client` (proposed) | SCREEN AXIS | `1.0.0-light.N` | Aligned `ScreenAxis-unsigned.apk` |
+| Internal isolated test | `org.screenaxis.client.trial` | SCREEN AXIS TEST | `1.0.0-light.N-trial` | Signed `ScreenAxis-trial.apk` |
+
+The [version plan](../tools/build_versions.py) sets the Android component version. Its final numeric segment N is the [versionCode](https://developer.android.com/studio/publish/versioning), restricted to 1–999999 by the current update client. A higher code is required for an update. The checked-in lab manifest still supplies defaults for legacy standalone builds. Each variant builds its own manifest, resource IDs and Java package declarations from tracked sources. The build compares both launcher entries and the five activity and receiver names with DEX descriptors. Notifications, installation result actions and update checks use the running package. Private preferences, media, WebView data and Android Keystore identities stay with the installation. Register a new variant separately.
+
+Use `android.build.build(sdk, lab_trust, mode="trial", version_code=N, output_dir=fresh_directory)` for a disposable variant beside LAB on a test emulator. Its separate lab key under ignored `android/build/.trial` must stay the same between test builds. Replace the ADB package argument below with `org.screenaxis.client.trial` and target only the designated emulator by its ADB selector. Use separate output folders. Never install a lab signature under the proposed production ID.
+
+### Production signing after separate approval
+
+1. Confirm the [application ID](https://developer.android.com/build/configure-app-module) and any existing published signing identity with the owner. For an existing keystore use `keytool -list -v -keystore $keystore -alias $alias` privately with the local password prompt. Check the entry type, public SHA-256 certificate fingerprint, validity and algorithm against a verified previous APK. A public certificate alone cannot prove signing capability. The Android identity is separate from the embedded SCREEN AXIS package trust and Windows publisher signature.
+2. Only if the owner confirms this is the first production identity and explicitly authorizes creation, use [Android Studio's key creation dialog](https://developer.android.com/studio/publish/app-signing) on a controlled workstation. Choose a new private keystore outside this checkout, a dedicated RSA key with at least 3072 bits and validity covering at least 25 years. Keep the password in an independent secure location. Back up the encrypted keystore offline and verify recovery on an isolated workstation before release. Losing this key can prevent in-place updates and force a new application ID and re-enrollment.
+3. After specific signing authorization, compare the unsigned SHA-256 with the approved report. Check the aligned input with `zipalign -c 4 $unsigned`. In a **fresh** output folder use the SDK [apksigner](https://developer.android.com/tools/apksigner) command `apksigner sign --ks $keystore --ks-key-alias $alias --v4-signing-enabled false --out $signed $unsigned` with local password prompts and the new name `ScreenAxis.apk`. Keep passwords out of scripts, command lines and reports. The BAT tools never perform this production step.
+4. Require `apksigner verify --verbose --print-certs $signed` to pass with exactly the independently approved signing certificate. The helper `android.variants.verify_signature(build_tools, apk_path, expected_sha256)` compares a lowercase, unseparated fingerprint. Recheck alignment, final package ID, both launcher categories, SDK levels, version, application contents and embedded trust. Record the new size and SHA-256 before building and signing the enclosing format 2 manifest. Changing signed bytes invalidates the APK. Test clean installation and upgrade on isolated devices before any distribution decision.
+
+## Lab installation
 
 After confirming the assigned phone and current user, install for that user only. For an update of the same lab package and signer use `install -r`. Do not replace the legacy `org.kiosk.harness.mvpfeed` client.
 

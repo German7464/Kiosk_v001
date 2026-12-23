@@ -1,0 +1,2 @@
+Build_*.bat text eol=crlf
+tools/start_build.cmd text eol=crlf

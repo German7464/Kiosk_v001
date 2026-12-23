@@ -17,7 +17,7 @@ public final class TvBanner {
         canvas.drawImage(ImageIO.read(new File(args[0])), 123, 27, 74, 74, null);
         canvas.setColor(Color.WHITE);
         canvas.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 24));
-        String title = "SCREEN AXIS";
+        String title = args[2];
         canvas.drawString(title, (320 - canvas.getFontMetrics().stringWidth(title)) / 2, 139);
         canvas.dispose();
         ImageIO.write(banner, "png", new File(args[1]));

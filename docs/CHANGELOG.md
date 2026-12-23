@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add Windows build launchers for clean LAB installations, unsigned release inputs and matching format 2 updates. Separate Android identities and verify the actual signing boundary. See [Build and release](BUILD_AND_RELEASE.md).
+
+- Prepare verified historical .15 and .16 migration inputs without signing, with the original .14 hashes and trust pinned.
+
 - Confirm the post-reboot Samsung reminder and offline playback for laboratory check 11. Verify .14 signing readiness against the original Windows launcher with diagnostic messages only.
 
 - Keep Chrome startup checks bounded during observation, clean up failed launches and verify the clean Android client, recovered PC4 site and three-screen participant station.

@@ -144,6 +144,8 @@ Stop the server and starter, close the editor and run `python -B -m tools.refres
 
 ## Clean laboratory build
 
+For coordinated builds use [Build_Lab and Build_Update](../../docs/BUILD_AND_RELEASE.md). The new entry saves protected test signing material in a private work directory for later matching updates. The original disposable builder below remains available for standalone test stations. The runtime keeps its original metadata paths for update compatibility. RELEASE PREPARE verifies an incomplete program against unsigned Web input and cannot create an installer until the baseline has a valid approved signature.
+
 Use the assigned Git checkout on Windows x64, the [pinned Python environment](../../requirements.txt), Chrome or Edge, and the [offline Android SDK, JDK and verified ZXing input](../../android/README.md#build-and-test). Run in an interactive Windows session with loopback discovery available. These commands create disposable installations and briefly open the Windows setup windows.
 
 ```powershell

@@ -33,7 +33,7 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
-- **Next action** — Obtain the owner's decision on preparing production candidates. The .14 update key passed the signing audit. Do not sign release manifests, deploy or publish on the strength of the diagnostic check.
+- **Next action** — Finish the [build and release preparation](#build-and-release-preparation) assigned on 2026-12-23. Only unsigned production preparation and signed LAB checks are authorized. Do not sign a release, tag, distribute or install the candidates.
 - **Last verified implementation** — `38904b4b557811ad17c99139d936fd02bad25536` matched GitHub. Samsung build 10 passed the pending boot follow-up. The release key audit used the original .14 CLI and project signing helper.
 - **Partial work** — For 21 the laboratory chain passed. The staged release test must start from the actual installed .14 with its embedded trust. For 22 use `build/axis-observation/Trial22Desk` with `dist/axis-clean/Verified17`. Enroll the assigned phone separately and check foreground playback before the participant starts. Do not repeat the rehearsal.
 - **Lab at the preceding restart** — The Samsung displayed the authorized offline post and the original reminder setting is off again. The app left the foreground. PC4 was left disconnected. Both emulator trials and the observation stand are stopped.
@@ -49,6 +49,15 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 - **Open issues** — The actual release-signed upgrade from the installed .14 predecessor and the independent participant remain external gates. Keep test trust separate and use matching transition media for older .16 installations. Do not transfer protected profiles. Physical TV and remote tests are future compatibility work.
 
 </details>
+
+## Build and release preparation
+
+This engineering work adds no acceptance checks. Keep 21/23 until the signed upgrade and separate unaided participant tests supply their own evidence.
+
+- Started at `c3ce30ba141f65ba0d0782c9d8c4df6e3c2308fc` with an empty index and matching GitHub tip. Retain the unrelated changelog edit and two owner directories.
+- Verified the original .14 and staged the exact .15 and .16 inventories from `2204fc56496941bddb08a2107bce1187e9bd6b3b`. [Bridge procedure](../kiosk/updates/README.md#prepare-the-verified-14-to-16-transition). Local receipt `build/bridge-candidates/d2895ef1114c471a94661900169727a9/report.json`. The two unsigned format 1 manifests cover 1,129 and 1,130 files. Five targeted tests and the independent readback passed. No installation took place.
+- Android inventory found only LAB identity in the project locations. Production keystore, public certificate, private key access and signing remain unconfirmed. Keep APK signing distinct from the known .14 update key.
+- First BAT probe exposed LF parsing errors in cmd.exe. CRLF attributes and conversion corrected this. A real Web-only RELEASE PREPARE run returned 0 and wrote an unsigned manifest with no package.
 
 ## Evidence history
 
@@ -401,3 +410,10 @@ Checked the local .14 ZIP and update against the original release receipt for `b
 The initial diagnostic file still had an open writer and the helper could not read it. Used a new evidence directory, closed the writer and held a read lock. The unchanged `tools/sign_update.ps1` signed a random diagnostic JSON message with no release payload. Both manifest validators rejected that message as intended. A separate fresh challenge passed the original .14 launcher's `--verify-release-proof` check with exit 0. Both 384-byte signatures passed the project verifier against the committed trust. The input hashes remained unchanged. The helper always writes its public trust output. Use a fresh, separate output path and compare it with the approved trust before use.
 
 No production key was generated, no key backup was opened or exported and no new release manifest, installer or APK was signed. Production packaging requires separate Windows and Android build inputs. The clean lab builder still selects its own lab issuer. Check 21 remains open for the verified .14 schema 1 → .15 schema 1 → .16 device schema 2 candidates on the actual predecessor, including the agreed recovery checks.
+
+### 2026-12-23 · build infrastructure · preparation on c3ce30b plus the changes in this checkpoint
+
+- Real BAT runs on Windows 11 build 26300, CPython 3.14.5, PyInstaller 6.22.3, JDK 25, SDK 37.0 and Build Tools 36.0.0. LAB `20261223-195848-3efb29da` checked 1,180 program files, 15 APK entries, installer and nested hashes. Server and display first launch passed, followed by isolated setup, discovery, approval, restart, retained registration and a signed empty display. Setup SHA-256 `57e953832a7a7e6f490f81bb9f6b600b107fd88923ff5dd882de98971ac9d63e`.
+- RELEASE PREPARE `20261223-195927-69d64b80` staged 1,179 Windows entries pending signed Web, a baseline manifest and the unsigned 12-entry Android .17 APK. LAB update `20261223-200135-55388851`, SHA-256 `f3169845373b932f4e08c53f430da021d81b71dcacef2964379d546aa95b5eac`, passed the actual .16 site inspector with a nested signed Web envelope and 196,821,824 required bytes. It targets server, Web and Windows .17 and Android .18. No new installation trial of that update is implied. RELEASE update preparation `20261223-200139-c8d0052f` retained inputs and dependency plan only. These initial runs include local source changes.
+- In the Android project and known lab build folders the audit covered 25 APKs including duplicate copies (21 unique hashes). All were `org.screenaxis.client.lab` with version codes from 7 to 17 and a single LAB certificate. [Identity checks and key procedure](../android/README.md#application-identities). An AOSP API 36 emulator ran LAB and a separate trial identity side by side, with distinct UIDs. Trial 17 → 18 kept the saved test address and UID, cold startup 924 → 766 ms. The original LAB hash was unchanged. No production app was installed.
+- The first targeted test run leaked a mocked class across tests through a lazy import. Patched the consuming module instead. Both affected tests then passed together. Full regression, PC4 and independent review remain to be recorded.

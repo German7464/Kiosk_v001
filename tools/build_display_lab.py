@@ -23,10 +23,10 @@ CONTROLS = (ROOT / "kiosk/static/css/display_controls.css").read_bytes() + (
 
 
 class LabSigner:
-    def __init__(self):
+    def __init__(self, *, lab_key=None):
         from cryptography.hazmat.primitives.asymmetric import rsa
 
-        self._private = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+        self._private = lab_key or rsa.generate_private_key(public_exponent=65537, key_size=3072)
         modulus = self._private.public_key().public_numbers().n.to_bytes(384, "big")
         self.key = hashlib.sha256(modulus).hexdigest()
         self.keys = {self.key: {"modulus": base64.b64encode(modulus).decode("ascii"), "exponent": "AQAB"}}
@@ -109,16 +109,28 @@ def client_update(directory, revision, version, issuer, *, entry=None):
     return output
 
 
-def installer(directory):
+def installer(directory, *, release=False):
     assets = directory / "setup-assets"
+    if release:
+        from tools.build_policy import require_trust
+        from tools.clean_inventory import check_runtime
+        from kiosk.updates.storage import load
+        from kiosk.windows_client.runtime_package import RELEASE, TRUST
+
+        program = directory / "ScreenAxis"
+        check_runtime(program, require_trust(program / TRUST, "release"), load(program / RELEASE))
     package(directory / "ScreenAxis", assets)
     args = [
-        sys.executable, "-B", "-m", "PyInstaller", "--onefile", "--windowed", "--noupx", "--name", "ScreenAxisSetup",
+        sys.executable, "-B", "-m", "PyInstaller", "--log-level", "ERROR", "--onefile", "--windowed", "--noupx", "--name", "ScreenAxisSetup",
         "--distpath", str(directory), "--specpath", str(directory), "--workpath", str(directory / "work"),
         "--icon", str(ROOT / "kiosk/static" / WINDOWS_ICON), "--paths", str(ROOT),
         "--add-data", f"{assets / 'runtime.zip'}:setup-assets",
         "--add-data", f"{assets / 'runtime.sha256'}:setup-assets", str(ROOT / "tools/display_setup.py"),
     ]
+    if release:
+        marker = assets / "release"
+        marker.write_bytes(b"ScreenAxis")
+        args[-1:-1] = ["--add-data", f"{marker}:setup-assets"]
     subprocess.run(args, check=True, cwd=ROOT, timeout=360)
     print("ScreenAxisSetup.exe", digest(directory / "ScreenAxisSetup.exe"))
 
@@ -138,14 +150,14 @@ def web_resources():
         yield path
 
 
-def build(directory, assets, name, entry, mode):
+def build(directory, assets, name, entry, mode, *, pending_pages=False):
     args = [
-        sys.executable, "-B", "-m", "PyInstaller", "--onedir", mode, "--noupx", "--name", name,
+        sys.executable, "-B", "-m", "PyInstaller", "--log-level", "ERROR", "--onedir", mode, "--noupx", "--name", name,
         "--distpath", str(directory), "--specpath", str(directory), "--workpath", str(directory / "work"),
         "--icon", str(ROOT / "kiosk/static" / WINDOWS_ICON), "--paths", str(ROOT),
         "--collect-submodules", "zeroconf", "--copy-metadata", "zeroconf",
     ]
-    for item in ("baseline.kiosk-update", "lab.json", "update-trust.json"):
+    for item in ("lab.json", "update-trust.json") + (() if pending_pages else ("baseline.kiosk-update",)):
         args.extend(["--add-data", f"{assets / item}:display-lab"])
     for path in web_resources():
         args.extend(["--add-data", f"{ROOT / path}:{path.parent.as_posix()}"])

@@ -1,15 +1,21 @@
 import argparse
-import base64
 import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 from zipfile import ZipFile
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from android import variants
+from android.variants import inspect_apk, version_name
+from tools.build_policy import require_trust
 
 
 ROOT = Path(__file__).resolve().parent
@@ -21,14 +27,20 @@ ZXING = "core-3.6.0.jar"
 ZXING_SHA256 = "79f35eddfe9d72b3a0c84324a712d6fd4c14263e34cff15cb2ab1f3fad6e5392"
 
 
-def run(*arguments, env=None):
-    subprocess.run([str(value) for value in arguments], check=True, timeout=120, env=env)
+def run(*arguments, cwd=None):
+    subprocess.run([str(value) for value in arguments], check=True, timeout=120, cwd=cwd)
 
 
-def sign(tools, unsigned, output):
-    IDENTITY.mkdir(exist_ok=True)
-    key = IDENTITY / "debug.jks"
-    password = IDENTITY / "signing.txt"
+def sign(tools, unsigned, output, mode):
+    identity = variants.lab_identity(mode)
+    badging = variants.output(tools / "aapt2.exe", "dump", "badging", unsigned.name, cwd=unsigned.parent)
+    if not badging.startswith(f"package: name='{variants.PACKAGES[mode]}' "):
+        raise ValueError("Only a matching test APK may use a lab signer")
+    if identity.resolve() != identity:
+        raise ValueError("Unexpected signing directory link")
+    identity.mkdir(parents=True, exist_ok=True)
+    key = identity / "debug.jks"
+    password = identity / "signing.txt"
     if key.exists() != password.exists():
         raise RuntimeError("Restore the lab signing files as a pair before upgrading the test app.")
     if not key.exists():
@@ -36,22 +48,14 @@ def sign(tools, unsigned, output):
             stream.write(secrets.token_hex(24))
         run("keytool", "-genkeypair", "-alias", "lab", "-keystore", key, "-keyalg", "RSA", "-keysize", 3072,
             "-storepass:file", password, "-keypass:file", password, "-validity", "3650", "-dname", "CN=SCREEN AXIS Lab")
+    variants.lab_certificate(identity)
     signer = tools / "lib/apksigner.jar"
-    run("java", "-jar", signer, "sign", "--ks", key, "--ks-pass", "file:" + str(password),
+    run("java", "-jar", signer, "sign", "--ks", key, "--ks-key-alias", "lab", "--ks-pass", "file:" + str(password),
         "--v4-signing-enabled", "false", "--out", output, unsigned)
-    run("java", "-jar", signer, "verify", "--verbose", output)
 
 
-def page_keys(source):
-    keys = json.loads(source.read_text(encoding="utf-8"))
-    if not isinstance(keys, dict) or not 1 <= len(keys) <= 8:
-        raise ValueError("Invalid page trust store")
-    for identifier, key in keys.items():
-        if set(key) != {"modulus", "exponent"} or key["exponent"] != "AQAB":
-            raise ValueError("Invalid page verification key")
-        modulus = base64.b64decode(key["modulus"], validate=True)
-        if len(modulus) not in (384, 512) or hashlib.sha256(modulus).hexdigest() != identifier:
-            raise ValueError("Invalid page verification key")
+def page_keys(source, mode="lab"):
+    keys = require_trust(source, "lab" if mode == "trial" else mode)
     return json.dumps(keys, sort_keys=True).encode("ascii")
 
 
@@ -68,19 +72,33 @@ def qr_dependency(download):
         with jar.open("xb") as target:
             target.write(data)
     if not jar.is_file() or hashlib.sha256(jar.read_bytes()).hexdigest() != ZXING_SHA256:
-        raise SystemExit(f"Provide verified android/.lab/{ZXING} or run once with --prepare-qr.")
+        raise RuntimeError(f"Provide verified android/.lab/{ZXING} or run once with --prepare-qr.")
     return jar
 
 
-def build(sdk, trust=None, prepare_qr=False, lab_build=None, *, output_dir=None):
+def preflight(sdk, mode):
+    versions = variants.preflight(sdk, mode)
+    versions["zxing"] = qr_dependency(False).name
+    return versions
+
+
+def build(sdk, trust=None, prepare_qr=False, lab_build=None, *, output_dir=None, mode="lab", version_code=None):
+    legacy = mode == "lab" and version_code is None
+    if not legacy:
+        version_name(mode, version_code)
+        if lab_build is not None or not trust or not output_dir or prepare_qr:
+            raise ValueError("Specify separate output, versionCode and verified trust for an offline Android build")
+    pages = page_keys(trust, mode) if trust else None
+    variants.preflight(sdk, mode)
     qr = qr_dependency(prepare_qr)
-    platform = sdk / "platforms/android-37.0/android.jar"
-    tools = sdk / "build-tools/36.0.0"
+    platform = sdk / variants.PLATFORM
+    tools = sdk / variants.TOOLS
     aapt = tools / "aapt2.exe"
-    if not platform.is_file() or not aapt.is_file():
-        raise SystemExit("Install Android SDK Platform 37.0 and Build Tools 36.0.0.")
-    directory = output_dir or BUILD
-    directory.mkdir(exist_ok=True)
+    directory = (output_dir or BUILD).absolute()
+    target = directory / variants.OUTPUTS[mode]
+    if directory.resolve() != directory or not legacy and target.exists():
+        raise ValueError("Use a fresh output directory for this Android build")
+    directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as task:
         work = Path(task)
         res = work / "res"
@@ -89,35 +107,36 @@ def build(sdk, trust=None, prepare_qr=False, lab_build=None, *, output_dir=None)
             if source.resolve() != source:
                 raise ValueError("Unexpected resource link")
             (res / resource).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, res / resource)
+            if not legacy and resource.endswith("strings.xml"):
+                text = source.read_text(encoding="utf-8")
+                (res / resource).write_text(text.replace('name="app_name">SCREEN AXIS<',
+                                                          f'name="app_name">{variants.LABELS[mode]}<'), encoding="utf-8")
+            else:
+                shutil.copyfile(source, res / resource)
         icon = ROOT.parent / "kiosk/static/img/screen-axis.png"
         (res / "drawable-nodpi").mkdir()
         shutil.copyfile(icon, res / "drawable-nodpi/axis.png")
         banner = res / "drawable-xhdpi/banner.png"
         banner.parent.mkdir()
-        run("java", "-Djava.awt.headless=true", ROOT / "tools/TvBanner.java", icon, banner)
+        run("java", "-Djava.awt.headless=true", ROOT / "tools/TvBanner.java", icon, banner,
+            "SCREEN AXIS" if legacy else variants.LABELS[mode])
         compiled = work / "compiled.zip"
         archive = work / "resources.apk"
-        manifest = ROOT / "AndroidManifest.xml"
-        if lab_build is not None:
-            if not 1 <= lab_build <= 999999:
-                raise ValueError("Invalid Android build number")
-            source = manifest.read_text(encoding="utf-8")
-            manifest = work / "AndroidManifest.xml"
-            source, count = re.subn(r'android:versionCode="[0-9]+"', f'android:versionCode="{lab_build}"', source)
-            if count != 1:
-                raise ValueError("Missing or duplicate version code")
-            manifest.write_text(source, encoding="utf-8")
-        run(aapt, "compile", "--dir", res, "-o", compiled)
-        run(aapt, "link", "-I", platform, "--manifest", manifest,
-            "-o", archive, "--java", work / "java", compiled)
+        manifest, code, name = variants.manifest(work, mode, lab_build if legacy else version_code, legacy)
+        android_jar = platform
+        if not str(platform).isascii():
+            android_jar = "android.jar"
+            shutil.copyfile(platform, work / android_jar)
+        run(aapt, "compile", "--dir", res.name, "-o", compiled.name, cwd=work)
+        run(aapt, "link", "-I", android_jar, "--manifest", manifest.name,
+            "-o", archive.name, "--java", "java", compiled.name, cwd=work)
         classes = work / "classes"
-        sources = [*sorted((ROOT / "src").glob("*.java")), *sorted((work / "java").rglob("*.java"))]
+        sources = [*variants.sources(work, "src", mode), *sorted((work / "java").rglob("*.java"))]
         run("javac", "--release", "17", "-encoding", "UTF-8", "-classpath", os.pathsep.join(map(str, [platform, qr])), "-d", classes, *sources)
-        tests = sorted((ROOT / "tests").glob("*Test.java"))
+        tests = variants.sources(work, "tests", mode)
         run("javac", "--release", "17", "-encoding", "UTF-8", "-classpath", os.pathsep.join(map(str, [classes, qr])), "-d", work / "tests", *tests)
         for test in tests:
-            run("java", "-classpath", os.pathsep.join(map(str, [classes, qr, work / "tests"])), "org.screenaxis.client.lab." + test.stem)
+            run("java", "-classpath", os.pathsep.join(map(str, [classes, qr, work / "tests"])), variants.PACKAGES[mode] + "." + test.stem)
         run("jar", "cf", work / "classes.jar", "-C", classes, ".")
         run("java", "-classpath", tools / "lib/d8.jar", "com.android.tools.r8.D8", "--min-api", "30",
             "--lib", platform, "--output", work, work / "classes.jar", qr)
@@ -125,15 +144,19 @@ def build(sdk, trust=None, prepare_qr=False, lab_build=None, *, output_dir=None)
             apk.write(work / "classes.dex", "classes.dex")
             apk.write(ROOT / "assets/management.js", "assets/management.js")
             apk.write(ROOT / "assets/LICENSE-ZXing.txt", "assets/LICENSE-ZXing.txt")
-            if trust:
-                apk.writestr("assets/pages.json", page_keys(trust))
+            if pages:
+                apk.writestr("assets/pages.json", pages)
         aligned = work / "aligned.apk"
-        run(tools / "zipalign.exe", "-f", "4", archive, aligned)
-        signed = work / "signed.apk"
-        sign(tools, aligned, signed)
-        run(tools / "zipalign.exe", "-c", "4", signed)
-        target = directory / "ScreenAxis-lab.apk"
-        signed.replace(target)
+        run(tools / "zipalign.exe", "-f", "4", archive.name, aligned.name, cwd=work)
+        candidate = aligned
+        if mode in ("lab", "trial"):
+            candidate = work / "signed.apk"
+            sign(tools, aligned, candidate, mode)
+        inspect_apk(sdk, candidate, mode, code, legacy_name=name if legacy else None)
+        if legacy:
+            candidate.replace(target)
+        else:
+            candidate.rename(target)
         print(target)
         return target
 

@@ -54,7 +54,8 @@ def setup(root, assets, language, role):
     selection.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(4, 14))
     location = ttk.Label(body)
     location.grid(row=4, column=0, sticky="w")
-    path = tk.StringVar(value=str(Path(os.environ["LOCALAPPDATA"]) / "ScreenAxisLab"))
+    folder_name = "ScreenAxis" if (assets / "release").is_file() else "ScreenAxisLab"
+    path = tk.StringVar(value=str(Path(os.environ["LOCALAPPDATA"]) / folder_name))
     destination = ttk.Entry(body, textvariable=path, width=52)
     destination.grid(row=5, column=0, sticky="ew", pady=6, padx=(0, 8))
     choose = ttk.Button(body)
@@ -86,7 +87,7 @@ def setup(root, assets, language, role):
     def browse():
         parent = filedialog.askdirectory(parent=root, mustexist=True)
         if parent:
-            path.set(str(Path(parent) / "ScreenAxisLab"))
+            path.set(str(Path(parent) / folder_name))
 
     events = queue.SimpleQueue()
 

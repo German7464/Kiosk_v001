@@ -60,6 +60,8 @@ Save local evidence under an ignored run directory. Record the tested identity, 
 
 ## Running checks
 
+For [build automation](BUILD_AND_RELEASE.md), run `python -B -m unittest tests.test_build_runner tests.test_clean_delivery tests.test_android_build tests.test_prepare_bridge`. Use Windows for CNG, DPAPI, actual BAT exit codes and desktop checks. In a separate fresh run inspect the LAB installer on both Windows versions, verify the signed update against that same installation and keep RELEASE PREPARE inputs off devices. Read each run's `report.json` and compare every listed digest before approval.
+
 For admin layout, password controls, logo cropping and kiosk home fit, run the managed Chrome case twice.
 
 ```powershell
