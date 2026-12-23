@@ -2,6 +2,20 @@
 
 [Acceptance plan](../PLANS.md) · [Resume and retry rules](CODEX_WORKFLOW.md#autonomous-development) · [Tests](TESTING.md#development-baseline) · [Devices](LAB.md#development-devices)
 
+**Verified 21/23 checks. Completed 5/6 stages.** Stages A through E are complete. Check 21 requires the exact release-signed upgrade. Check 22 requires an independent participant. See [release evidence](TESTING.md#release-evidence) and the [participant procedure](TESTING.md#unaided-publication).
+
+| Stage | Checks | Status | Verified | Passed IDs |
+| --- | --- | --- | --- | --- |
+| [A. Baseline](../PLANS.md#a-protect-existing-behavior) | 00–01 | Complete | 2/2 | 00, 01 |
+| [B. Shared pages](../PLANS.md#b-change-the-interface-during-playback) | 02–04 | Complete | 3/3 | 02, 03, 04 |
+| [C. Windows pair](../PLANS.md#c-keep-two-windows-screens-playing-offline) | 05–10 | Complete | 6/6 | 05, 06, 07, 08, 09, 10 |
+| [D. Android and publishing](../PLANS.md#d-publish-from-an-approved-computer-or-phone) | 11–13 | Complete | 3/3 | 11, 12, 13 |
+| [E. Access and delivery](../PLANS.md#e-deliver-to-selected-screens-and-protect-management) | 14–18 | Complete | 5/5 | 14, 15, 16, 17, 18 |
+| [F. Updates and recovery](../PLANS.md#f-update-a-site-and-recover-from-failure) | 19–22 | Blocked | 2/4 | 19, 20 |
+
+<details>
+<summary>Previous checkpoint before the Samsung post-reboot test</summary>
+
 **Verified 20/23 checks. Completed 4/6 stages.** Remaining checks are 11, 21 and 22. The isolated lab results do not authorize a release. Historical .14 results remain in [release evidence](TESTING.md#release-evidence).
 
 Read the current summary first. Start only the work assigned by the owner. Each table link opens the relevant acceptance criteria.
@@ -15,13 +29,26 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 | [E. Access and delivery](../PLANS.md#e-deliver-to-selected-screens-and-protect-management) | 14–18 | Complete | 5/5 | 14, 15, 16, 17, 18 |
 | [F. Updates and recovery](../PLANS.md#f-update-a-site-and-recover-from-failure) | 19–22 | In progress | 2/4 | 19, 20 |
 
+</details>
+
 ## Resume here
+
+- **Next action** — Obtain the owner's decision on preparing production candidates. The .14 update key passed the signing audit. Do not sign release manifests, deploy or publish on the strength of the diagnostic check.
+- **Last verified implementation** — `38904b4b557811ad17c99139d936fd02bad25536` matched GitHub. Samsung build 10 passed the pending boot follow-up. The release key audit used the original .14 CLI and project signing helper.
+- **Partial work** — For 21 the laboratory chain passed. The staged release test must start from the actual installed .14 with its embedded trust. For 22 use `build/axis-observation/Trial22Desk` with `dist/axis-clean/Verified17`. Enroll the assigned phone separately and check foreground playback before the participant starts. Do not repeat the rehearsal.
+- **Lab at the preceding restart** — The Samsung displayed the authorized offline post and the original reminder setting is off again. The app left the foreground. PC4 was left disconnected. Both emulator trials and the observation stand are stopped.
+- **Open issues** — Only 21 and 22 remain. Keep the laboratory signer, APK identity and test trust separate from the production build. Physical TV and remote tests remain future compatibility work.
+
+<details>
+<summary>Superseded continuation before the phone was unlocked</summary>
 
 - **Next action** — 11 requires the owner's post-reboot unlock of the Samsung. With the verified USB target on lab ADB port 5041 run `python -B build/android-client/resume_boot.py resume` to check the reminder and offline frame, then `python -B build/android-client/resume.py disable` to restore the prior option. If the reminder is absent, record it and check manual launch. Do not reboot again.
 - **Last verified implementation** — `bc24508734b3bd4a2dbcace8cebc7e7f1fe58a1e` matched GitHub and supplied the clean Verified17 pair. The subsequent observation runner correction and evidence are recorded below. Preserve the unrelated changelog edit and two untracked folders.
 - **Partial work** — 21 passed the additional PC4 laboratory continuation from recovered managed .16 to server and Web .17. The release-trusted predecessor chain remains open. For 22 use [the participant protocol](TESTING.md#unaided-publication), `build/axis-observation/Trial22Desk` and `dist/axis-clean/Verified17`. Start the approved Samsung setup for that stand only after finishing 11. Never rehearse over it.
 - **Lab at the preceding restart** — PC4 is running with both network cables disconnected and temporary forwarding removed. TV and AOSP trials are stopped. Samsung is waiting for its first unlock after restart with the temporary reminder enabled. Trial22Desk is stopped with three verified screens and two test publications. Check fresh foreground playback before the unaided participant begins.
 - **Open issues** — The actual release-signed upgrade from the installed .14 predecessor and the independent participant remain external gates. Keep test trust separate and use matching transition media for older .16 installations. Do not transfer protected profiles. Physical TV and remote tests are future compatibility work.
+
+</details>
 
 ## Evidence history
 
@@ -360,3 +387,17 @@ One Windows server and three installed displays, two accounts, two grants and tw
 The corrected rehearsal used the installed server and three registered client sessions in separate headless Chrome profiles. Control post 1 stayed at 1/1 while post 2 moved from 1/2 to 2/2 as the second recipient connected. The isolated encrypted restore verified counts, grants, screens and receipts. Checked ordinary-account access, recovery digest and closed listener. Removed the failed attempt's temporary Chrome workspace and all one-time observer tasks. See `desk-build.log`, `desk2-rehearse.log` and `desk2-verify.log` in `build/axis-observation`. No human task or Samsung enrollment on this stand yet. Check foreground playback and fresh contact before the participant starts. Do not repeat the rehearsal.
 
 Independent review of the clean Android screen, Windows delivery, PC4 continuation, Chrome fix and final observation evidence retained 20/23. At the final phone check Android user 0 was still RUNNING_LOCKED after reboot. Notification 11 was absent in that state. Leave the phone registration intact until unlock.
+
+### 2026-12-23 · D / 11 · Samsung after the first unlock following reboot
+
+The assigned SM-A307FN on Android 11 ran lab APK 10, SHA-256 `d0e75a6a7405926583c3f0acf9a0fb042701442c467048a8cf491115dcc625f6`. The user unlocked the phone. Reminder 11 appeared with the app outside the foreground. The first header tap left the alert active. A later UI sample lost the system shade. Verified the foreground shade and tapped the reminder body in the row with the matching application name. DisplayActivity returned without registration, a reverse mapping or the PC4 server. The 720 × 1560 image matched six samples and the pre-sleep SHA-256 `695c2097e626ba459f1d9095207d429305ac549ea6104465982a529815e14b6d`. The alert cleared. Restored the original unchecked setting in Setup and verified it on screen. The app left the foreground. See `build/android-client/acceptance-11.md`.
+
+Independent review accepted 11 together with the existing TV emulator trials. Phone playback required a tap. The TV emulator used Apps after boot. No unattended playback after boot or physical TV result is claimed. Stage D is complete. The total is 21/23.
+
+### 2026-12-23 · F / 21 · production update signing readiness
+
+Checked the local .14 ZIP and update against the original release receipt for `b1694562338215c04d64066fb1a81f3998b39b0b`. Both permanent executables and the public trust copy matched the ZIP. Verified the original update signature and 1,127 payload entries. The current public key and signing helper matched the .14 source. Exactly one personal Windows certificate matched the RSA-3072 public parameters. No private parameters were exported.
+
+The initial diagnostic file still had an open writer and the helper could not read it. Used a new evidence directory, closed the writer and held a read lock. The unchanged `tools/sign_update.ps1` signed a random diagnostic JSON message with no release payload. Both manifest validators rejected that message as intended. A separate fresh challenge passed the original .14 launcher's `--verify-release-proof` check with exit 0. Both 384-byte signatures passed the project verifier against the committed trust. The input hashes remained unchanged. The helper always writes its public trust output. Use a fresh, separate output path and compare it with the approved trust before use.
+
+No production key was generated, no key backup was opened or exported and no new release manifest, installer or APK was signed. Production packaging requires separate Windows and Android build inputs. The clean lab builder still selects its own lab issuer. Check 21 remains open for the verified .14 schema 1 → .15 schema 1 → .16 device schema 2 candidates on the actual predecessor, including the agreed recovery checks.

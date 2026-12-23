@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Confirm the post-reboot Samsung reminder and offline playback for laboratory check 11. Verify .14 signing readiness against the original Windows launcher with diagnostic messages only.
+
 - Keep Chrome startup checks bounded during observation, clean up failed launches and verify the clean Android client, recovered PC4 site and three-screen participant station.
 
 - Verify dependent Web assets against the signed incoming server and provide an interrupted-upgrade recovery path for configured experimental .16 starters. Check Portable playback after a program update and LAN discovery after a clean restart.
