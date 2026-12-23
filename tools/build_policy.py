@@ -21,7 +21,7 @@ def require_trust(path, mode):
     return keys
 
 
-ANDROID_CERTIFICATE = None
+ANDROID_CERTIFICATE = "240cebf144d97c5cdcb83515657def5315ed71a7f9fb710bddf226687e8bf22b"
 TEST_CERTIFICATES = frozenset({
     "8eabf46341b04241c3daf035bad09d608a419d6dea0c360a48b717690844945a",
     "da8765c61736bfb134202eab1c0bcc29b479cd7346ffa9d1a975c7d2fb2e27c4",

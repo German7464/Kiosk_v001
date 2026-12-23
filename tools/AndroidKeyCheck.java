@@ -88,7 +88,7 @@ class AndroidKeyCheck {
             var first = field();
             var repeat = field();
             form.add(new JLabel(create ? "Создание ключа Android для SCREEN AXIS" : "Проверка ключа Android для SCREEN AXIS"));
-            form.add(new JLabel(create ? "От 16 символов. Латинские буквы, цифры и знаки без пробелов." : "Введите пароль хранилища PKCS12."));
+            form.add(new JLabel(create ? "16–128 символов. Латинские буквы, цифры и знаки без пробелов." : "Введите пароль хранилища PKCS12."));
             form.add(first);
             if (create) {
                 form.add(new JLabel("Повторите пароль"));

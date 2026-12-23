@@ -5,7 +5,7 @@ import secrets
 import shutil
 import sys
 
-from kiosk.updates.storage import canonical, digest, load, require
+from kiosk.updates.storage import SHA, canonical, digest, require, valid_id
 from tools import build_checkpoint as checkpoint
 from tools.build_policy import ANDROID_CERTIFICATE, TEST_CERTIFICATES
 from tools.build_steps import OUTER, Steps
@@ -81,6 +81,7 @@ def validate(work, prepared):
     if prepared["mode"] == "release":
         require(prepared["result"] == "unsigned_preparation_only"
                 and prepared.get("expected_certificate") == (ANDROID_CERTIFICATE if "apk" in prepared else None)
+                and (ANDROID_CERTIFICATE is None or valid_id(ANDROID_CERTIFICATE, SHA))
                 and ANDROID_CERTIFICATE not in TEST_CERTIFICATES, "wrong_release_trust")
     else:
         require(prepared["mode"] == "lab" and prepared["result"] == "lab_prepared", "invalid_mode")

@@ -133,6 +133,32 @@ class Completion(unittest.TestCase):
             key.assert_not_called()
         self.assertFalse(self.output.exists())
 
+    def test_android_pin_is_permanent_and_not_a_test_identity(self):
+        from android import variants
+        from tools import build_policy
+
+        pin = build_policy.ANDROID_CERTIFICATE
+        self.assertRegex(pin, r"^[0-9a-f]{64}$")
+        self.assertNotIn(pin, build_policy.TEST_CERTIFICATES)
+        self.assertEqual(variants.PACKAGES["release"], "org.screenaxis.client")
+        with self.assertRaises(ValueError):
+            variants.test_fingerprint(pin)
+        from tools.android_key import initialize
+
+        with patch("tools.android_key.inspect") as unused:
+            with self.assertRaisesRegex(UpdateError, "exists"):
+                initialize(self.home / "absent", self.home, "test", pin, True)
+            unused.assert_not_called()
+        record = {"mode": "release", "phase": "prepared", "verification": "passed",
+                  "parts": {"android": {}}, "result": "unsigned_preparation_only",
+                  "apk": {"package": variants.PACKAGES["release"]},
+                  "artifacts": {"ScreenAxis-unsigned.apk": {}, "update-plan.UNSIGNED.json": {}}}
+        for substitute in (*build_policy.TEST_CERTIFICATES, "wrong", None):
+            with self.subTest(substitute=substitute):
+                record["expected_certificate"] = substitute
+                with self.assertRaisesRegex(UpdateError, "wrong_release_trust"):
+                    build_finish.validate(self.home, record)
+
     def test_variant_selection_and_missing_base(self):
         for suffix, variant in [("a", "lab"), ("b", "trial")]:
             folder = runner.DIST / "lab" / ("20261224-123456-" + suffix * 8)
