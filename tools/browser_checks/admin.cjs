@@ -370,11 +370,22 @@ async function checkLogo(tab) {
     assert.ok(selection[2] < 1000 && selection[3] < 1000, JSON.stringify(selection));
     assert.ok(await tab.run(`${element(preview)}.src.startsWith('data:image/png')`));
     const kioskLogo = () => tab.run("fetch('/kiosk').then(response => response.text()).then(html => new DOMParser().parseFromString(html, 'text/html').querySelector('.system-icon-image').getAttribute('src'))");
-    assert.equal(await kioskLogo(), previous);
+    const beforeSave = await kioskLogo();
+    const version = await tab.run("fetch('/api/version').then(response => response.json()).then(data => data.web_version)");
+    assert.ok(version);
+    assert.equal(beforeSave, previous.startsWith("/static/uploads/icons/") ? previous : `/web/${version}${previous}`);
+    const sameLogo = await tab.run(`(async () => {
+        const responses = await Promise.all(${JSON.stringify([previous, beforeSave])}.map(path => fetch(path)));
+        if (!responses.every(response => response.status === 200 && response.headers.get("Content-Type") === "image/png")) return false;
+        const [preview, kiosk] = await Promise.all(responses.map(async response => new Uint8Array(await response.arrayBuffer())));
+        return preview.length > 0 && preview.length === kiosk.length && preview.every((byte, index) => kiosk[index] === byte);
+    })()`);
+    assert.ok(sameLogo);
     await form(tab, "[data-logo-form]", { site_title: "Kiosk Light" });
     await wait(() => tab.run("document.querySelector('[data-logo-preview]')?.getAttribute('src').startsWith('/static/uploads/icons/')"));
     const saved = await kioskLogo();
-    assert.notEqual(saved, previous);
+    assert.notEqual(saved, beforeSave);
+    assert.equal(saved, await tab.run(`${element(preview)}.getAttribute('src')`));
     const statusInView = selector => tab.run(`(() => {
         const node = ${element(selector)};
         const rect = node?.getBoundingClientRect();

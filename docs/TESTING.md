@@ -60,7 +60,9 @@ Save local evidence under an ignored run directory. Record the tested identity, 
 
 ## Running checks
 
-For [build automation](BUILD_AND_RELEASE.md), run `python -B -m unittest tests.test_build_runner tests.test_clean_delivery tests.test_android_build tests.test_prepare_bridge`. Use Windows for CNG, DPAPI, actual BAT exit codes and desktop checks. In a separate fresh run inspect the LAB installer on both Windows versions, verify the signed update against that same installation and keep RELEASE PREPARE inputs off devices. Read each run's `report.json` and compare every listed digest before approval.
+For [build automation](BUILD_AND_RELEASE.md), run `python -B -m unittest tests.test_build_runner tests.test_clean_delivery tests.test_android_build tests.test_prepare_bridge`. Use Windows for CNG, DPAPI, actual BAT exit codes and desktop checks. In a separate fresh run inspect the LAB installer on both Windows versions, verify the signed update against that same installation and keep RELEASE PREPARE inputs off devices. Read each run's `report.json` and compare every listed digest before approval. See [the build receipts](PROGRESS.md#current-preparation-outputs) for the exact tested inputs.
+
+For the negative BAT check, pass `--batch --parts web --mode lab --base <release-id>` to `Build_Update.bat`, then use `--mode release` and the LAB ID instead. Require exit 1, a failed report with the required base type and no new delivery in either case. For a live LAB check, publish to an approved display before staging the all-component package. Confirm that the installed server and Web versions advance after restart and the display receives only its own client bytes. Add a second targeted post and restart again. Verify both posts, the original approvals and any pending system confirmation. Record component activation separately from download.
 
 For admin layout, password controls, logo cropping and kiosk home fit, run the managed Chrome case twice.
 
