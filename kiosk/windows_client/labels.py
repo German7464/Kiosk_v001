@@ -331,9 +331,12 @@ LABELS = {
     "missing_bundle_dependency": ("Сначала установите совместимые версии сервера и страниц.",
                                   "Install compatible server and page versions first.",
                                   "Zuerst passende Server- und Seitenversionen installieren."),
-    "unsupported_component": ("Для сервера используйте установщик сервера. Выберите пакет страниц или приложений.",
-                              "Use the server installer for server files. Select pages or apps here.",
-                              "Serverdateien mit dem Server-Setup installieren. Hier Seiten oder Apps wählen."),
+    "unsupported_component": ("В файле есть сервер. Выберите пакет только со страницами или приложениями. "
+                              "Сервер обновляется отдельно через его установщик.",
+                              "This file includes a server. Select a package with only pages or apps. "
+                              "Update the server separately using its installer.",
+                              "Die Datei enthält einen Server. Wählen Sie ein Paket nur mit Seiten oder Apps. "
+                              "Aktualisieren Sie den Server separat mit dem Server-Setup."),
     "package_changed": ("Файл изменился. Выберите его заново.",
                         "The file changed. Select it again.",
                         "Datei geändert. Erneut auswählen."),

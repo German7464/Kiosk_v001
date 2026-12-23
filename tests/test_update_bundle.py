@@ -15,6 +15,7 @@ from kiosk.launcher.update_panel import BUNDLE_NOTICE, UpdatePanel, describe_con
 from kiosk.updates.bundle import BRIDGE, COMPONENTS, inspect_update, server_delivery
 from kiosk.updates.package import open_package
 from kiosk.updates.storage import CLI, ENTRY, Installation, UpdateError, canonical, digest, write
+from kiosk.windows_client.page_update import inspect_package
 from tools import build_bundle, build_update
 from tools.build_pages import build_pages
 
@@ -148,6 +149,16 @@ class BundleTests(unittest.TestCase):
             with server_delivery(self.site, mixed, inspect_update(self.site, mixed).review_id, lambda: None):
                 self.fail("The server worker must never discard part of a mixed update.")
 
+    def test_screen_panel_identifies_server_files_before_checking_managed_slots(self):
+        mixed = self.bundle(self.specification(["server", "android"]))
+        server = self.bundle(self.specification(["server"]))
+        with patch("kiosk.updates.bundle.server_space", side_effect=FileNotFoundError) as lookup:
+            for path in (self.paths["server"], server, mixed):
+                with self.subTest(path=path.name), self.assertRaisesRegex(UpdateError, "unsupported_component"):
+                    inspect_package(self.site, path)
+            lookup.assert_not_called()
+        self.assertFalse(self.site.intent.exists())
+
     def test_incompatible_dependency_cycle_and_low_disk(self):
         spec = self.specification(["pages"])
         spec["pages"]["requires"]["server"] = "1.0.0-light.16"
@@ -200,6 +211,8 @@ class BundleTests(unittest.TestCase):
             for name in source.namelist():
                 if name != "manifest.sig":
                     target.writestr(name, source.read(name))
+        with self.assertRaisesRegex(UpdateError, "page_check_failed"):
+            inspect_package(self.site, broken)
         spec = self.specification(["server"])
         spec["server"]["path"] = broken
         with self.assertRaisesRegex(UpdateError, "missing_or_large_signature_metadata"):

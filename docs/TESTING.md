@@ -228,8 +228,9 @@ This is a test-site procedure for [check 22](../PLANS.md#f-update-a-site-and-rec
 | Test surface | What the evidence supports | Limits |
 | --- | --- | --- |
 | Windows 11 build 26300, ordinary and elevated sessions | Server and desktop roles, full-screen Chrome, approved editor, signed delivery, receipt verification, local recovery | Isolated profiles. A simulated registry check cannot prove an actual sign-in. |
-| PC4, Windows 10 Pro build 19045 in VirtualBox | Separate guest, real sign-in, cold offline pair with Windows 11, role setup and recovery of a post written after a lab upgrade | Guest clock pauses affected offline setup timings. Lab trust differs from the release chain. |
-| Samsung SM-A307FN, Android 11, WebView 159 | Touch, protected exit, native editor, offline file recovery and direct Wi-Fi discovery, pairing and two applied versions from PC4 | The USB-only trials are separate. A reboot requiring an owner unlock remains open. |
+| PC4, Windows 10 Pro build 19045 in VirtualBox | Separate guest, real sign-in, cold offline pair with Windows 11, role setup and recovery of a post written after a lab upgrade | Guest clock pauses affected early timings. The remaining two roles passed under guest-local monitoring. Lab trust differs from the release chain. |
+| Samsung SM-A307FN, Android 11, WebView 159 | Touch, protected exit, native editor, offline file recovery and direct Wi-Fi discovery, pairing and two applied versions from PC4 | The offline frame returned after stopping PC4. The lock screen prevented verification after wake. A reboot also needs an owner unlock. |
+| Android 16 AOSP API 36 phone emulator, WebView 133 | HTTPS download, system installer confirmation, installed APK hash and confirmed launch | AOSP approval does not establish acceptance on devices using Play Protect. |
 | Android API 37 phone emulator | Permission denial and recovery, boot reminder, update prompts and recovery after a lost response | ADB replacement is separate from completing the system approval dialog. |
 | Android TV 16 API 36 emulator, 1920 × 1080, WebView 143 | Launcher entry, remote focus, pairing, playback, sleep, wake and manual cold start after reboot | Remote key injection and cached images cannot establish hardware remote behavior, physical TV sound or unaided usability. |
 

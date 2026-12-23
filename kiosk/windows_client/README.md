@@ -98,7 +98,11 @@ Implementation references include Python's [ZIP handling](https://docs.python.or
 
 ## Screen updates
 
-Use **Updates → Choose update file** on the server to inspect a signed file on local media. Review the versions, dependencies, storage requirement and matching Windows and Android displays. The administrator must confirm the same file and audience. Standalone and portable displays receive client packages. A display sharing the server installation stays with that installation. For mixed delivery, the pages component must be a complete independently signed pages-only file with the same version and requirements as its entry in the outer manifest. The server activates those pages first. An unsigned inner page set is suitable only for inspection of old bundles.
+Use **Updates → Choose update file** on the server to inspect a signed file on local media. Review the versions, dependencies, storage requirement and matching Windows and Android displays. The administrator must confirm the same file and audience. Standalone and portable displays receive client packages. A display sharing the server installation stays with that installation.
+
+If the file contains a server, the panel recognizes it from the signed manifest and stops before checking managed server files. Use a separate server-only package with the [managed installer](../updates/README.md) and a pages or client package here. The two applications use separate installation roots.
+
+For mixed delivery, the pages component must be a complete independently signed pages-only file with the same version and requirements as its entry in the outer manifest. The server activates those pages first. An unsigned inner page set is suitable only for inspection of old bundles.
 
 Open **Screen updates** and use **Refresh** to see queue, dependency, download, offline, approval, launch and failure states. Confirm installation on each device when prompted. A failure pauses the rollout. Correct the reported problem before choosing **Resume**. If the staged files are damaged, choose **End delivery** and select a verified package again. Ending delivery stops new transfers and keeps installed versions. A pending system installation can finish after closure. A page rollback below a client requirement is refused. Deliver a newer compatible page version instead.
 

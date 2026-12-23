@@ -24,14 +24,14 @@ def summary(installation):
 
 def inspect_package(installation, path):
     try:
-        inspection = inspect_update(installation, path)
+        return inspect_update(installation, path, allow_server=False)
     except UpdateError as error:
-        if str(error) in ("downgrade_or_same_version", "insufficient_disk_space", "missing_bundle_dependency"):
+        if str(error) in ("downgrade_or_same_version", "insufficient_disk_space", "missing_bundle_dependency",
+                          "unsupported_component"):
             raise
         raise UpdateError("page_check_failed") from error
     except (OSError, ValueError) as error:
         raise UpdateError("page_check_failed") from error
-    return inspection
 
 
 def inspect_pages(installation, path):

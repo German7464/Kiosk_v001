@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The screen update panel now identifies a server package and explains how to select the right file. It leaves the active installation untouched and keeps the file picker available.
+
 - Kept venue names visible while hiding browser controls and version details on dedicated TV players. Verified the PC4 lab upgrade after power loss and recovery of a later publication.
 
 - Restricted new display sites to approved management, added a review for legacy audiences and local access recovery, and delivered signed screen updates in stages with Windows launch checks, Android system approval, resume and rollback protection. Added a test-site observation and recovery procedure.

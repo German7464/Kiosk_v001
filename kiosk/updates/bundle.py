@@ -190,12 +190,14 @@ def inspect_bundle(installation, active, delivery, keys, installed, archive_size
     return Inspection(delivery.manifest, needed, order, selection_id(active, selected), nested, signed_pages)
 
 
-def inspect_update(installation, path, *, installed=None):
+def inspect_update(installation, path, *, installed=None, allow_server=True):
     with file_lock(installation.gate):
         active = installation.active()
         keys = trust_keys(installation)
         with Path(path).open("rb") as stream, open_package(stream, keys, reader=Delivery) as delivery:
-            if delivery.manifest["format"] == BUNDLE_FORMAT:
+            bundle = delivery.manifest["format"] == BUNDLE_FORMAT
+            require(allow_server or (bundle and "server" not in delivery.members), "unsupported_component")
+            if bundle:
                 return inspect_bundle(installation, active, delivery, keys, installed or {}, os.fstat(stream.fileno()).st_size)
             needed = server_space(installation, active, delivery)
             ensure_space(installation.state, needed)
