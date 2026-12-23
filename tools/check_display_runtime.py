@@ -4,6 +4,7 @@ import os
 import secrets
 import subprocess
 import time
+from unittest.mock import patch
 import tkinter as tk
 from ctypes import wintypes as wt
 from pathlib import Path
@@ -61,11 +62,11 @@ def close_window(directory, job):
     require(len(handles) == 1 and post_message(handles[0], 0x0010, 0, 0), "ambiguous_trial_window")
 
 
-def approve(window, site, archive):
+def approve(window, site, archive, role):
     desktop = window.desktop
     credentials = {"username": "admin", "password": secrets.token_urlsafe(24)}
     site.setup("Local", **credentials, language="en", host="127.0.0.1", port=0)
-    desktop.configure("display", "en", *site.address, "chrome")
+    desktop.configure(role, "en", *site.address, "chrome")
     profile = site.pair_local(desktop.client, **credentials, mode="tv", language="en", volume=0)
     review = inspect_update(site.installation, archive)
     with site.app.app_context(), get_database() as database:
@@ -74,7 +75,7 @@ def approve(window, site, archive):
         database.commit()
         site.server.software.begin(database, archive, review, **credentials)
     desktop.display = display = DisplaySession(desktop.client, desktop.folder / "screens", desktop.keys)
-    display.software = updates = SoftwareUpdates(desktop.folder.parent, desktop.resources)
+    display.software = updates = SoftwareUpdates(desktop.program, desktop.resources)
     display.synchronize()
     wait(lambda: not updates.thread.is_alive(), "download_incomplete", 90)
     require(updates.phase == "software_approval", updates.phase or "missing_approval")
@@ -107,7 +108,7 @@ def approve(window, site, archive):
 def launch(site, exe, device, job):
     runtime = ClientRuntime(exe.parent)
     trial = runtime.state()["pending"]
-    profile = exe.parent / "ScreenAxisData" / ("playback-" + device)
+    profile = runtime.home.parent / ("playback-" + device)
     browser = available_browsers()["chrome"]
 
     def start(name):
@@ -158,7 +159,7 @@ def managed_pair(source):
     client_update(source, revision, "1.0.0-light.17", issuer, entry=ROOT / "tools/browser_checks/managed_trial.py")
 
 
-def exercise(name, *, managed=False):
+def exercise(name, *, managed=False, portable=False):
     require(name.isalnum(), "invalid_build")
     source = ROOT / "build" / "display-lab" / name
     require(source.resolve() == source, "invalid_build")
@@ -167,21 +168,34 @@ def exercise(name, *, managed=False):
     directory = ROOT / "build" / "browser-checks" / ("runtime-" + uuid4().hex[:12])
     directory.mkdir(parents=True)
     print(directory, flush=True)
+    if portable:
+        private = ROOT / "build" / ("p" + uuid4().hex[:8])
+        private.mkdir()
+        print("Isolated portable profile root", private.name, flush=True)
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(private)}):
+            check_trial(source, directory, "portable")
+    else:
+        check_trial(source, directory, "display")
+
+
+def check_trial(source, directory, role):
     archive = source / "windows.kiosk-update"
     print("Bundle", digest(archive), flush=True)
     require((source / "ScreenAxis/_internal/_tkinter.pyd").is_file(), "missing_tk_runtime")
     package(source / "ScreenAxis", directory / "baseline")
-    exe = install(directory / "baseline", directory / "pc", "display", "en")
+    exe = install(directory / "baseline", directory / "pc", role, "en")
     resources = exe.parent / "_internal/display-lab"
     site = ScreenSite(directory / "site", resources)
     root = tk.Tk()
     root.withdraw()
     window = SetupWindow(root, resources, exe.parent / "ScreenAxisData", "Check_" + uuid4().hex)
     try:
-        device = approve(window, site, archive)
+        device = approve(window, site, archive, role)
         window.desktop.profiles["playback"] = ("chrome", window.desktop.folder / ("playback-" + device))
         with Job() as job:
             launch(site, exe, device, job)
+        if role == "portable":
+            require(not (exe.parent / "ScreenAxisData").exists(), "unexpected_portable_profile")
     finally:
         try:
             window.desktop.stop()
@@ -195,5 +209,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Exercise signed Windows app delivery with isolated Chrome playback.")
     parser.add_argument("name")
     parser.add_argument("--build-managed", action="store_true")
+    parser.add_argument("--portable", action="store_true")
     options = parser.parse_args()
-    exercise(options.name, managed=options.build_managed)
+    exercise(options.name, managed=options.build_managed, portable=options.portable)

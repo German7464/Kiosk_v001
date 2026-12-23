@@ -8,7 +8,7 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
-from kiosk.features.api.pages import BUNDLED_WEB_VERSION, STYLE, build_pages, verify_pages
+from kiosk.features.api.pages import BUNDLED_WEB_VERSION, DOCUMENTS, STYLE, build_pages, metadata, verify_pages
 from kiosk.updates.bundle import BUNDLE_FORMAT, Delivery, dependency_order
 from kiosk.updates.data import database_path, read_database
 from kiosk.updates.package import SUFFIX, ensure_space, open_package, trust_keys
@@ -55,14 +55,28 @@ def render_reference(version, controls):
         return build_pages(app, BytesIO(), version, controls)
 
 
-def checked_controls(source, version, app=None):
+def candidate_reference(baseline, version, controls):
+    source = BytesIO(baseline)
+    files = verify_pages(source, BUNDLED_WEB_VERSION)["files"]
+    with ZipFile(source) as archive:
+        for name in DOCUMENTS:
+            markup = archive.read(name).replace(BUNDLED_WEB_VERSION.encode("ascii"), version.encode("ascii"))
+            files[name] = metadata(markup)
+    files[STYLE] = metadata(controls)
+    return {"version": version, "files": files}
+
+
+def checked_controls(source, version, app=None, *, baseline=None):
     manifest = verify_pages(source, version)
     with ZipFile(source) as archive:
         controls = archive.read(STYLE)
     require(0 < len(controls) <= 256 * 1024
             and re.search(rb":root\s*\{[^}]*--display-controls-ready\s*:\s*1\s*[;}]", controls),
             "incompatible_display_pages")
-    expected = build_pages(app, BytesIO(), version, controls) if app else render_reference(version, controls)
+    if baseline is not None:
+        expected = candidate_reference(baseline, version, controls)
+    else:
+        expected = build_pages(app, BytesIO(), version, controls) if app else render_reference(version, controls)
     require(manifest == expected, "incompatible_display_pages")
     return controls
 

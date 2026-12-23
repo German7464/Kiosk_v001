@@ -216,6 +216,61 @@ class SiteUpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(UpdateError, "payload_hash_mismatch"):
             self.runtime.launch()
 
+    def test_server_first_rejects_signed_pages_for_another_renderer(self):
+        from kiosk.features.api.pages import metadata
+        from kiosk.updates.storage import decode
+
+        with ZipFile(self.spec["pages"]["path"]) as archive:
+            content = self.root / "incoming.zip"
+            content.write_bytes(archive.read("parts/pages"))
+        with ZipFile(content) as archive:
+            files = {name: archive.read(name) for name in archive.namelist()}
+        manifest = decode(files["web.json"])
+        script = "static/js/display_pages.js"
+        files[script] += b"\n"
+        manifest["files"][script] = metadata(files[script])
+        files["web.json"] = canonical(manifest)
+        with ZipFile(content, "w") as archive:
+            for name, body in files.items():
+                archive.writestr(name, body)
+        spec = {"pages": {"path": content, "version": LAB_VERSION, "requires": {"server": NEXT}}}
+        signed = build_bundle.prepare(spec, self.issuer.key)
+        page = self.root / "foreign.kiosk-update"
+        build_bundle.pack(spec, signed, self.issuer.sign(canonical(signed)), self.issuer.keys, page)
+        self.spec["pages"].update(path=page, requires=spec["pages"]["requires"])
+        with self.assertRaisesRegex(UpdateError, "page_check_failed"):
+            self.bundle(("server", "pages"))
+        self.assertFalse(self.runtime.path.exists())
+
+    def test_server_first_checks_pages_against_signed_target_resources(self):
+        from kiosk.updates.page_install import render_reference
+
+        def prior_renderer(version, controls):
+            expected = render_reference(version, controls)
+            expected["files"]["static/js/display_pages.js"]["sha256"] = "0" * 64
+            return expected
+
+        package = self.spec["pages"]["path"]
+        content = self.root / "web.zip"
+        with ZipFile(package) as archive:
+            content.write_bytes(archive.read("parts/pages"))
+        requires = {"server": NEXT}
+        spec = {"pages": {"path": content, "version": LAB_VERSION, "requires": requires}}
+        manifest = build_bundle.prepare(spec, self.issuer.key)
+        page = self.root / "target.kiosk-update"
+        build_bundle.pack(spec, manifest, self.issuer.sign(canonical(manifest)), self.issuer.keys, page)
+        self.spec["pages"].update(path=page, requires=requires)
+        with patch("kiosk.updates.page_install.render_reference", side_effect=prior_renderer):
+            review = self.bundle(("server", "pages"))
+            self.assertEqual(review.order, ("server", "pages"))
+            self.stage(review)
+            self.site.stop()
+            launch = self.runtime.launch()
+            self.assertIsNone(page_state(self.installation)["current"])
+        site = self.start(launch.path.parent / Path(RELEASE).parent)
+        self.runtime.acknowledge(launch, site.server.software)
+        self.assertEqual(self.device.heartbeat()["web_version"], LAB_VERSION)
+
     def test_server_only_refuses_unintended_web_fallback(self):
         review = self.bundle(("pages",))
         install_pages(self.installation, self.spec["pages"]["path"], review, **self.owner)

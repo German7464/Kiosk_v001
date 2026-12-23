@@ -9,11 +9,15 @@ from zipfile import ZipFile
 
 from kiosk.device_transport.protocol import binary, encode
 from kiosk.device_transport.rollout import participants
+from kiosk.display_cache import signed_pages
+from kiosk.features.api.pages import BUNDLED_WEB_VERSION
 from kiosk.updates.bundle import Delivery, dependency_order, page_envelope
 from kiosk.updates.data import database_path, read_database
 from kiosk.updates.migrations import validate_schema
 from kiosk.updates.package import MAX_MANIFEST, PLATFORM, ensure_space, open_package
-from kiosk.updates.page_install import activate_pages, compatible_pages, page_state, read_payload, selection_id, verified_selection
+from kiosk.updates.page_install import (
+    MAX_PAGE_PACKAGE, activate_pages, compatible_pages, page_state, read_payload, selection_id, verified_selection,
+)
 from kiosk.updates.platform import file_lock
 from kiosk.updates.storage import (
     HEX, TRUST_ENV, Installation, UpdateError, canonical, decode, digest, load, require, safe_node, valid_id, version_order, write,
@@ -40,8 +44,14 @@ def inspect_server(installation, active, stream, parts, keys):
                 "invalid_bundle_dependencies")
         target = installation.root.parent / "runtime" / ("0" * 32) / "program"
         _, expanded = archive_files(archive, target, keys, parts["server"]["version"], component="server")
+        baseline = None
+        if "pages" in parts and version_order(parts["pages"]["requires"]["server"]) > version_order(active["version"]):
+            resource = "_internal/display-lab/baseline.kiosk-update"
+            require(archive.getinfo(resource).file_size <= MAX_PAGE_PACKAGE, "package_too_large")
+            verify = signed_pages(keys, {"server": parts["server"]["version"]})
+            baseline = verify(archive.read(resource), BUNDLED_WEB_VERSION)
     validate_schema(installation.data(active["slot"]), 2, fixture=False)
-    return expanded + 64 * BLOCK
+    return expanded + 64 * BLOCK, baseline
 
 
 def verify_files(root, parts):
@@ -96,7 +106,7 @@ class ServerRuntime(ClientRuntime):
                 order = dependency_order(parts, {"server": active["version"], "pages": current})
                 require(order == review.order, "page_selection_changed")
                 with delivery.archive.open("parts/server") as stream:
-                    expanded = inspect_server(site, active, stream, parts, self.keys)
+                    expanded, baseline = inspect_server(site, active, stream, parts, self.keys)
                 ensure_space(self.home, max(review.required_bytes, delivery.bytes + expanded) + 65536)
                 with tempfile.TemporaryDirectory(dir=self.home) as directory:
                     work = Path(directory)
@@ -104,7 +114,7 @@ class ServerRuntime(ClientRuntime):
                     delivery.transfer(target)
                     if "pages" in parts:
                         with (target / "pages").open("rb") as stream:
-                            page_envelope(stream, parts["pages"], self.keys)
+                            page_envelope(stream, parts["pages"], self.keys, baseline=baseline)
                     candidate = work / "candidate"
                     candidate.mkdir()
                     (target / "server").rename(candidate / "runtime.zip")

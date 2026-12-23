@@ -110,7 +110,14 @@ def enroll(server, display):
         local.password.insert(0, password)
         submit(local, port)
         require(site.manager.status()["mode"] == "management", "missing_management")
-        site.announce()
+        require(not site.discovery_allowed and not site.broadcast, "unexpected_discovery")
+        next(button for button in local.buttons if button["text"] == local.t("announce")).invoke()
+
+        def announced():
+            root.update()
+            return not local.working and site.discovery_allowed and site.broadcast
+
+        wait(announced, "discovery_consent_failed")
         found = discover(timeout=4, interface=host)
         require(any((item.server_id, item.host, item.port) == (site.server.server_id, host, port)
                     for item in found), "missing_discovery")
@@ -126,18 +133,21 @@ def enroll(server, display):
             require([row[0] for row in db.execute("SELECT username FROM users")] == [owner], "unexpected_accounts")
             require(db.execute("SELECT count(*) FROM devices").fetchone()[0] == 2, "unexpected_devices")
         print("Empty database, owner, local management, loopback discovery and manual pairing passed", flush=True)
-        return profile
+        return profile, site.server.server_id
     finally:
         remote.desktop.stop()
         local.desktop.stop()
         root.destroy()
 
 
-def reconnect(server, display, profile):
+def reconnect(server, display, profile, server_id):
     port = profile["port"]
     with Job() as job:
         process = launch(job, server)
         wait(lambda: listening_ports().get(port, set()) & job.pids(), "server_start_timeout")
+        found = discover(timeout=5, interface="127.0.0.1")
+        require(any((item.server_id, item.host, item.port) == (server_id, "127.0.0.1", port)
+                    for item in found), "discovery_not_restored")
         desktop = Desktop(resources(display), display / "ScreenAxisData", lambda *_: None)
         device = desktop.device()
         require(device.status()["device_id"] == profile["device_id"], "lost_registration")
@@ -152,7 +162,7 @@ def reconnect(server, display, profile):
             session.stop()
         close(job, server, process)
         require(port not in listening_ports(), "remaining_listener")
-        print("Packaged server resumed, saved registration verified, signed empty display received", flush=True)
+        print("Packaged server resumed, discovery and registration restored, signed empty display received", flush=True)
 
 
 def check_delivery(directory, apk, keys, revision):
@@ -162,7 +172,7 @@ def check_delivery(directory, apk, keys, revision):
     with tempfile.TemporaryDirectory(dir=directory) as temp:
         server = install(setup, Path(temp), "server", hashes)
         display = install(setup, Path(temp), "display", hashes)
-        profile = enroll(server, display)
-        reconnect(server, display, profile)
+        profile, server_id = enroll(server, display)
+        reconnect(server, display, profile, server_id)
     return {"windows_files": len(hashes), "android_files": count, "windows_setup_and_pairing": "passed",
             "web_version": BUNDLED_WEB_VERSION, "application": hashes[Path("ScreenAxis.exe")]}

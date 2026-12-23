@@ -6,12 +6,13 @@ from kiosk.launcher import browser
 from kiosk.launcher.windows import api, kernel, start_browser_process
 from kiosk.updates.storage import require
 from kiosk.windows_client.desktop import installation_folder
+from kiosk.windows_client.portable import profile_folder
 from screen_axis import main
 
 
 def managed_chrome(executable, arguments):
     profile, = [Path(item.partition("=")[2]).resolve() for item in arguments if item.startswith("--user-data-dir=")]
-    require(profile.parent == installation_folder() / "ScreenAxisData"
+    require(profile.parent == profile_folder(installation_folder())
             and profile.name.startswith("playback-") and executable.name.lower() == "chrome.exe", "invalid_lab_profile")
     return start_browser_process(executable, ["--do-not-de-elevate", *arguments])
 

@@ -128,7 +128,7 @@ def server_space(installation, active, package):
     return package.bytes + roomy_copy_bytes(data, installation.program(active["slot"]))
 
 
-def page_envelope(stream, part, keys):
+def page_envelope(stream, part, keys, *, baseline=None):
     from kiosk.updates.page_install import MAX_PAGE_PACKAGE, checked_controls
 
     require(part["size"] <= MAX_PAGE_PACKAGE, "package_too_large")
@@ -139,7 +139,7 @@ def page_envelope(stream, part, keys):
                 "payload_identity_mismatch")
         pages.transfer()
         with pages.archive.open("parts/pages") as content:
-            checked_controls(content, part["version"])
+            checked_controls(content, part["version"], baseline=baseline)
         return pages.manifest
 
 
@@ -149,9 +149,10 @@ def inspect_bundle(installation, active, delivery, keys, installed, archive_size
     parts = delivery.members
     selected = page_state(installation)
     site_bytes = 0
+    baseline = None
     if site_server and "server" in parts:
         with delivery.archive.open("parts/server") as stream:
-            site_bytes = site_server(installation, active, stream, parts, keys)
+            site_bytes, baseline = site_server(installation, active, stream, parts, keys)
     if "pages" in parts:
         require(version_order(parts["pages"]["version"]) > version_order(selected["highest"]), "downgrade_or_same_version")
     current, _ = verified_selection(installation, active, selected)
@@ -185,7 +186,7 @@ def inspect_bundle(installation, active, delivery, keys, installed, archive_size
                     signed_pages = "manifest.sig" in archive.namelist()
                 stream.seek(0)
                 if signed_pages:
-                    page_envelope(stream, parts["pages"], keys)
+                    page_envelope(stream, parts["pages"], keys, baseline=baseline)
                     needed += parts["pages"]["size"] + 4096
                 else:
                     pages = verify_pages(stream, version)

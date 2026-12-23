@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Verify dependent Web assets against the signed incoming server and provide an interrupted-upgrade recovery path for configured experimental .16 starters. Check Portable playback after a program update and LAN discovery after a clean restart.
+
 - Keep portable registrations on each PC, restore consented LAN discovery, preserve live WebView styles and coordinate one signed site, pages and client update across restart. Add an isolated station for the unaided publication trial.
 
 - Build Windows and Android laboratory deliveries from selected inputs, check both archives and rehearse isolated setup. Record the owner's Android TV laboratory scope and require all four components for combined update acceptance.
