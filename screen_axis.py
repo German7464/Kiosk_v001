@@ -1,3 +1,4 @@
+import sys
 import tkinter as tk
 from tkinter import messagebox
 
@@ -6,10 +7,13 @@ from kiosk.core.branding import WINDOWS_ICON
 from kiosk.launcher.windows import Tray, close_handle, installation_id, lock_instance
 from kiosk.windows_client.desktop import installation_folder
 from kiosk.windows_client.setup import SetupWindow
+from kiosk.windows_client.supervision import SESSION, ServiceWatch, launch
 
 
 def main():
     directory = installation_folder()
+    if getattr(sys, "frozen", False) and SESSION not in sys.argv[1:]:
+        return launch(directory)
     identity = "Display_" + installation_id(directory)
     handle = lock_instance(identity)
     if not handle:
@@ -21,6 +25,7 @@ def main():
         root.iconbitmap(str(Config.RESOURCE_STATIC_DIR / WINDOWS_ICON))
         app = SetupWindow(root, Config.RESOURCE_DIR / "display-lab", directory / "ScreenAxisData", identity)
         tray = Tray(identity, app.show, app.exit, tooltip="SCREEN AXIS")
+        ServiceWatch(app).poll()
         root.deiconify()
         root.mainloop()
     except Exception as error:
@@ -33,4 +38,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

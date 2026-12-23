@@ -66,6 +66,7 @@ final class SiteConnection {
     private final DeviceKey key;
     private String nonce;
     JSONObject assigned;
+    JSONObject exitGrant;
 
     private static X509Certificate propose(ServerCandidate endpoint) throws Exception {
         Candidate candidate = new Candidate();
@@ -175,6 +176,8 @@ final class SiteConnection {
             if (action.equals("heartbeat")) {
                 String profile = http.getHeaderField("X-Axis-Profile");
                 assigned = profile == null ? null : Data.json(Base64.getDecoder().decode(profile));
+                String exit = http.getHeaderField("X-Axis-Kiosk-Exit");
+                exitGrant = exit == null ? null : Data.json(Base64.getDecoder().decode(exit));
             }
             if (binary) Data.require(http.getContentLengthLong() == limit);
             try (InputStream in = http.getInputStream()) {

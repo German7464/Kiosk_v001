@@ -75,6 +75,9 @@ class DisplaySession:
             self.player.revoke()
         self.snapshot = None
         self.notify("revoked", None)
+        self.revoke_cache()
+
+    def revoke_cache(self):
         self.cache.revoke()
         for mode in ("tv", "kiosk"):
             if mode != self.profile["mode"] and (self.directory / mode).is_dir():

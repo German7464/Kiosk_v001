@@ -32,6 +32,10 @@ Require TLS 1.2 or newer. Initial enrollment obtains a proposed CA from the TLS 
 | --- | --- | --- |
 | `begin` | `platform` | `request_id`, `code`, `expires_at` in Unix seconds, `cancel_token` |
 | `invitation` | `request_id`, `invitation` | Approved display profile, same format as `status` |
+| `request-switch` | Destination `destination_id`, `name`, `request_id`, `verification` | `switch_id`, `expires_at` on the original site |
+| `confirm-switch` | `switch_id` | `approved`, `destination_id`, `request_id`, `verification` |
+| `cancel-switch` | `switch_id` | `cancelled` |
+| `retire-switch` | `switch_id` | `retired` after withdrawing the old device and linked management access |
 | `cancel` | `request_id`, `cancel_token` | `cancelled` |
 | `status` | Empty object | `pending` or the assigned profile with device and server IDs, name, mode, language, volume and server version |
 | `heartbeat` | `generation` or null, optional `report` | Manifest or `unchanged`, with `X-Axis-Version` and `X-Axis-Profile` |
@@ -51,6 +55,12 @@ To issue an invitation choose **Invitation** on the Windows server. Sign in as o
 The original request and invitation share a five-minute deadline and a persistent five-error limit. The service additionally rate-limits attempts and review lookups by source and device. An invitation is kept as a keyed digest in server memory. The management form uses a temporary review token tied to the administrator, device and launch session. After a lost approval reply check the status with the original keys before retrying. Never copy a code, review token or photo into a log.
 
 On Windows run `python -B -m unittest tests.test_device_enrollment`. For the managed Chrome checks use `python -B -m tools.browser_checks --scenario management --case-arg pair`, then repeat with `--mobile`. The latter changes the viewport. Both use a generated JPEG and two disposable display profiles.
+
+## Changing sites
+
+The [transfer service](transfers.py) accepts switch actions only from the registered display on the original server. Keep its credentials separate from the new pairing profile. Ask the original owner to approve the exact destination request and verification string. Allow at most one open request per source device. Retrying the identical request returns its existing ID and deadline. The server keeps this approval in memory for up to five minutes. A different owner password, expiry, denial, server restart or device revocation invalidates it.
+
+Confirm the transfer before and after preparing the new display. Verify all returned fields. A pending owner decision gives `403 switch_pending`. A declined or expired request gives `403 switch_closed`. The client must preserve its current selection until both sites approve and the new signed display is ready. Call `retire-switch` only after a durable selection change. Withdrawal on the original server requires a confirmed approval and the original display key. A lost retirement reply needs administrator review of the original site.
 
 ## Management app
 

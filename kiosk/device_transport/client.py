@@ -1,6 +1,7 @@
 import re
 import socket
 import ssl
+import threading
 from dataclasses import dataclass, field
 from http.client import HTTPException, HTTPSConnection
 
@@ -79,6 +80,7 @@ class DeviceClient:
         self._nonce = None
         self._timeout = timeout
         self._candidate = self._identity.record.get("connection")
+        self._requests = threading.RLock()
 
     @property
     def profile(self):
@@ -103,6 +105,8 @@ class DeviceClient:
             record["management_port"] = self.management_port
         if "profile" in changes and self._identity.record.get("exit_required"):
             record["exit_required"] = self._identity.record["exit_required"]
+        if "profile" in changes and self.retirement_pending:
+            record["retirement_pending"] = True
         self._identity.save(record)
         self._candidate = record.get("connection")
 
@@ -191,6 +195,10 @@ class DeviceClient:
         return remote
 
     def _post(self, action, data, length=None):
+        with self._requests:
+            return self._send(action, data, length)
+
+    def _send(self, action, data, length):
         check(not self._identity.record.get("revoked"), "revoked_device", 403)
         check(self._candidate, "not_registered")
         body = data if action == "manage" else canonical(data)
@@ -337,17 +345,48 @@ class DeviceClient:
         self._save()
 
     def relocate(self, host, port=5443):
-        check(self.profile, "not_registered")
-        original = self._candidate
-        self._candidate = {**original, **endpoint(host, port)}
-        try:
-            self._identify()
-            return self.status()
-        finally:
-            self._candidate = self._identity.record.get("connection")
+        with self._requests:
+            check(self.profile, "not_registered")
+            original = self._candidate
+            self._candidate = {**original, **endpoint(host, port)}
+            try:
+                self._identify()
+                return self.status()
+            finally:
+                self._candidate = self._identity.record.get("connection")
+
+    def request_switch(self, ticket):
+        check(self.profile and self.profile["mode"] in ("tv", "kiosk"), "display_registration_required")
+        check(ticket.server_id != self.profile["server_id"], "same_site")
+        result = self._post("request-switch", {"destination_id": ticket.server_id, "name": ticket.name,
+                                               "verification": ticket.verification, "request_id": ticket.request_id})
+        check(valid_id(result.get("switch_id"), HEX) and type(result.get("expires_at")) is int)
+        return result
+
+    def confirm_switch(self, switch_id, ticket):
+        result = self._post("confirm-switch", {"switch_id": switch_id})
+        check(result.get("approved") is True and result.get("destination_id") == ticket.server_id
+              and result.get("request_id") == ticket.request_id and result.get("verification") == ticket.verification,
+              "verification_mismatch")
+
+    def cancel_switch(self, switch_id):
+        check(self._post("cancel-switch", {"switch_id": switch_id}) == {"cancelled": True})
+
+    def retire_switch(self, switch_id):
+        check(self._post("retire-switch", {"switch_id": switch_id}) == {"retired": True})
+        self._save(revoked=True)
+
+    @property
+    def retirement_pending(self):
+        return bool(self._identity.record.get("retirement_pending"))
+
+    def mark_retirement(self, pending):
+        check(self.profile and self.profile["mode"] in ("tv", "kiosk"), "display_registration_required")
+        self._identity.save({**self._identity.record, "retirement_pending": bool(pending)})
 
     def heartbeat(self, generation=None, *, report=None):
-        check(self.profile, "revoked_device" if self._identity.record.get("revoked") else "not_registered")
+        check(not self.revoked, "revoked_device", 403)
+        check(self.profile, "not_registered")
         data = {"generation": generation}
         if report is not None:
             data["report"] = report
@@ -362,7 +401,8 @@ class DeviceClient:
         return result
 
     def fetch(self, generation, sha256, offset, length):
-        check(self.profile, "revoked_device" if self._identity.record.get("revoked") else "not_registered")
+        check(not self.revoked, "revoked_device", 403)
+        check(self.profile, "not_registered")
         check(type(length) is int and 0 < length <= MAX_CHUNK, "invalid_range")
         return self._post("fetch", {"generation": generation, "sha256": sha256, "offset": offset,
                                     "length": length}, length)

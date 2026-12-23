@@ -1,0 +1,136 @@
+import os
+import subprocess
+import sys
+import time
+from tkinter import messagebox
+
+from kiosk.updates.platform import launcher_process
+from kiosk.updates.storage import UpdateError, load
+
+
+DELAYS = (5, 15, 30)
+STABLE = 120
+SESSION = "--display-session"
+FAILURE = {
+    "ru": "Сервер остановлен после трёх попыток перезапуска. {reason}\nПроверьте доступ к папке и порту HTTPS, затем запустите SCREEN AXIS снова.",
+    "en": "The server stopped after three restart attempts. {reason}\nCheck the folder and HTTPS port, then start SCREEN AXIS again.",
+    "de": "Der Server wurde nach drei Neustartversuchen angehalten. {reason}\nOrdner und HTTPS-Port prüfen und SCREEN AXIS erneut starten.",
+}
+CAUSE = {
+    "ru": ("Код завершения процесса {code}.", "Служба HTTPS прервана ({code})."),
+    "en": ("Process exit code {code}.", "HTTPS service interrupted ({code})."),
+    "de": ("Prozessende mit Code {code}.", "HTTPS-Dienst unterbrochen ({code})."),
+}
+
+
+def failure(language, code, *, service=False):
+    language = language if language in FAILURE else "en"
+    return FAILURE[language].format(reason=CAUSE[language][int(service)].format(code=code))
+
+
+def configured_server(folder):
+    try:
+        settings = load(folder / "ScreenAxisData" / "screen.json")
+    except (OSError, ValueError, UpdateError):
+        return None
+    if isinstance(settings, dict) and settings.get("role") in ("server", "combined"):
+        return settings.get("language") or "en"
+    return None
+
+
+def supervise(start, configuration, report, *, sleep=time.sleep, clock=time.monotonic):
+    attempts = 0
+    while True:
+        began = clock()
+        try:
+            code = start()
+        except OSError as error:
+            code = getattr(error, "winerror", None) or error.errno or 1
+        if not code:
+            return 0
+        language = configuration()
+        if not language:
+            return code
+        if clock() - began >= STABLE:
+            attempts = 0
+        if attempts == len(DELAYS):
+            report(failure(language, code))
+            return code
+        sleep(DELAYS[attempts])
+        attempts += 1
+
+
+def launch(folder):
+    def start():
+        env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+        with launcher_process([sys.executable, SESSION], env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+            return process.wait()
+
+    return supervise(start, lambda: configured_server(folder), lambda text: messagebox.showerror("SCREEN AXIS", text))
+
+
+class ServiceWatch:
+    def __init__(self, window, *, clock=time.monotonic):
+        self.window = window
+        self.clock = clock
+        self.attempts = 0
+        self.address = None
+        self.restarted = None
+        self.site = None
+        self.due = None
+        self.reason = "HTTPS"
+        self.exhausted = False
+
+    def poll(self):
+        window = self.window
+        if window.closing or self.exhausted:
+            return
+        window.root.after(1000, self.poll)
+        if window.working:
+            return
+        site = window.desktop.site
+        if site is None:
+            return
+        if self.site is not None and site is not self.site:
+            self.__init__(window, clock=self.clock)
+        self.site = site
+        now = self.clock()
+        if self.due is None:
+            if not site.server.interrupted or not site.address:
+                if self.restarted is not None and now - self.restarted >= STABLE:
+                    self.attempts = 0
+                    self.restarted = None
+                return
+            self.address = site.address
+            self.schedule(now)
+        elif now >= self.due:
+            self.attempts += 1
+            self.due = None
+            window.task(self.restart, self.result)
+
+    def restart(self):
+        try:
+            self.site.server.stop()
+            self.site.server.start(*self.address)
+        except Exception as error:
+            return getattr(error, "winerror", None) or type(error).__name__
+        return None
+
+    def result(self, reason):
+        if reason is None:
+            self.restarted = self.clock()
+            self.reason = "HTTPS"
+            return
+        self.reason = reason
+        self.schedule(self.clock())
+
+    def schedule(self, now):
+        if self.attempts < len(DELAYS):
+            self.due = now + DELAYS[self.attempts]
+            return
+        self.exhausted = True
+        self.site.address = None
+        self.window.show()
+        messagebox.showerror("SCREEN AXIS", failure(self.window.language, self.reason, service=True),
+                             parent=self.window.root)

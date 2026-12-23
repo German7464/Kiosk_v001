@@ -1,4 +1,16 @@
 <resources>
+    <string name="exit_renew">This code is unavailable, expired or already used. Request a new one in Screens and reconnect.</string>
+    <string name="exit_wait">Too many attempts. Wait before trying again.</string>
+    <string name="exit_wrong">Incorrect exit code. Check the 16 digits.</string>
+    <string name="exit_title">Exit kiosk</string>
+    <string name="exit_intro">Enter the one-time administrator code to return to setup.</string>
+    <string name="exit_hint">16 digits</string>
+    <string name="exit_check">Checking code…</string>
+    <string name="invite">Invitation</string>
+    <string name="compare_invite">Compare all six groups with the administrator. Enter the invitation only if they match.\n\n%1$s</string>
+    <string name="invitation_hint">Invitation code</string>
+    <string name="bad_invitation">Check the code or ask for a new invitation.</string>
+    <string name="pending_qr">Show the QR or code to the administrator within five minutes.\n\n%1$s\n\nCompare all six groups before approval.\n%2$s</string>
     <string name="personal">Sign in to manage posts</string>
     <string name="request_management">Request access to manage posts</string>
     <string name="words_match">Words match</string>
@@ -28,7 +40,6 @@
     <string name="paired">Display approved. Only addresses of the same server are accepted.</string>
     <string name="pending">A request is already open. Wait for approval or try again in five minutes.</string>
     <string name="confirm">Codes match</string>
-    <string name="compare">Give the administrator this code within five minutes.\n\n%1$s\n\nCompare all six groups on the server before approval.\n\n%2$s</string>
     <string name="approved">The server reports approval. Check this code on the administrator’s screen before connecting.\n\n%1$s\n\nIf any character differs, cancel.</string>
     <string name="limited">Too many attempts. Wait five minutes and try again.</string>
     <string name="expired">The request has closed. Start again for a new code.</string>

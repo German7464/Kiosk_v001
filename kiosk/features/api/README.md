@@ -51,6 +51,8 @@ On a schema-2 test database `preview_legacy_access(database)` proposes only prov
 
 Run `python -B -m unittest tests.test_public_access tests.test_device_health` for direct requests and a live [installer probe](../../updates/health.py). On Windows run `python -B -m tools.browser_checks --scenario public-access` for the TV, feed, tag filter, private links and screenshots. Both use isolated records, including a hidden post, a draft, an assigned story and a row without an assignment.
 
+On Windows, run `python -B -m tools.check_packaged_access build/axis-e15/check/starter` with a clean schema-2 test starter produced by `tools.build_update build --device-schema` under `build`. Use a lab trust file and the local story fixtures. The [packaged check](../../../tools/check_packaged_access.py) creates two disposable installations and runs the packaged `--restore-copy` operation. It verifies rejection of an unknown access mode before activation, then restores restricted records and starts the installed worker on loopback. Requests cover an existing session, a private draft file, diagnostics, media ranges and display filters. Check `test.log` and `run.json` in the printed run folder for the build, trust and executable digests, HTTP results and cleanup. This covers the restore probe only. Verify each signed upgrade on its actual predecessor separately.
+
 ## How the Feature Updates Content Version
 
 This feature does not update content version. It only reads the current version from `settings`.

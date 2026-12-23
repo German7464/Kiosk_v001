@@ -1,4 +1,16 @@
 <resources>
+    <string name="exit_renew">Код недоступен, истёк или уже использован. Запросите новый в разделе «Экраны» и восстановите соединение.</string>
+    <string name="exit_wait">Слишком много попыток. Подождите и повторите.</string>
+    <string name="exit_wrong">Неверный код выхода. Проверьте все 16 цифр.</string>
+    <string name="exit_title">Выход из киоска</string>
+    <string name="exit_intro">Чтобы открыть настройки, введите одноразовый код администратора.</string>
+    <string name="exit_hint">16 цифр</string>
+    <string name="exit_check">Проверяем код…</string>
+    <string name="invite">Приглашение</string>
+    <string name="compare_invite">Сверьте с администратором все шесть групп символов. Введите приглашение, только если они совпадают.\n\n%1$s</string>
+    <string name="invitation_hint">Код приглашения</string>
+    <string name="bad_invitation">Проверьте код или попросите новое приглашение.</string>
+    <string name="pending_qr">Покажите администратору QR или код в течение пяти минут.\n\n%1$s\n\nПеред одобрением сверьте все шесть групп символов.\n%2$s</string>
     <string name="personal">Войти для работы с постами</string>
     <string name="request_management">Запросить доступ к управлению</string>
     <string name="words_match">Слова совпадают</string>
@@ -28,7 +40,6 @@
     <string name="paired">Экран подключён. Можно указать только новый адрес того же сервера.</string>
     <string name="pending">Заявка уже открыта. Дождитесь подтверждения или повторите через пять минут.</string>
     <string name="confirm">Коды совпадают</string>
-    <string name="compare">Передайте код администратору в течение пяти минут.\n\n%1$s\n\nДо подтверждения сверьте все шесть групп символов на сервере.\n\n%2$s</string>
     <string name="approved">Сервер подтвердил доступ. Перед подключением сверьте код с экраном администратора.\n\n%1$s\n\nЕсли отличается хотя бы один символ, нажмите «Отмена».</string>
     <string name="limited">Слишком много попыток. Повторите через пять минут.</string>
     <string name="expired">Заявка закрыта. Подключитесь снова, чтобы получить новый код.</string>

@@ -120,6 +120,13 @@ class Registration:
     def _digest(self, purpose, value):
         return hmac.digest(self._key, purpose + b"\x00" + value.encode("ascii"), "sha256")
 
+    def owner_stamp(self, database):
+        owner = owner_record(database)
+        require(owner and database.execute(
+            "SELECT 1 FROM user_roles WHERE user_id=? AND role='admin'", (owner["id"],),
+        ).fetchone(), "owner_required")
+        return self._digest(b"owner", str(owner["id"]) + ":" + owner["password_hash"])
+
     @contextmanager
     def _owner(self, database, username, password, *, setup=False):
         require(not database.in_transaction, "transaction_in_progress")

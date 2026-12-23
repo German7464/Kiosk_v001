@@ -1,7 +1,11 @@
 package org.screenaxis.client.lab;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.os.Build;
 import android.os.Bundle;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -9,17 +13,23 @@ import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import org.json.JSONObject;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 public final class DisplayActivity extends Activity {
     private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1);
+    private final ExecutorService codes = Executors.newSingleThreadExecutor();
+    private KioskExit exit;
+    private AlertDialog prompt;
     private DeviceSettings settings;
     private DisplayStore store;
     private SavedDisplay selected;
@@ -43,8 +53,68 @@ public final class DisplayActivity extends Activity {
         getWindow().setDecorFitsSystemWindows(false);
         setContentView(R.layout.display);
         frame = findViewById(R.id.screen);
-        findViewById(R.id.exit).setOnClickListener(view -> finish());
+        exit = new KioskExit(this);
+        findViewById(R.id.exit).setOnClickListener(view -> requestExit());
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::requestExit);
+        }
         worker.execute(this::start);
+    }
+
+    @Override
+    public void onBackPressed() {
+        requestExit();
+    }
+
+    private void requestExit() {
+        if (closed || isFinishing() || prompt != null) return;
+        if (settings.mode() != 0 || !exit.required()) {
+            finish();
+            return;
+        }
+        EditText code = new EditText(this);
+        code.setHint(R.string.exit_hint);
+        code.setSingleLine(true);
+        code.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(19)});
+        code.setSaveEnabled(false);
+        int inset = Math.round(24 * getResources().getDisplayMetrics().density);
+        AlertDialog form = new AlertDialog.Builder(this).setTitle(R.string.exit_title).setMessage(R.string.exit_intro)
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.to_setup, null)
+            .setOnDismissListener(dialog -> prompt = null).create();
+        prompt = form;
+        form.setView(code, inset, 0, inset, 0);
+        form.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        form.show();
+        code.requestFocus();
+        form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            char[] candidate = code.getText().toString().replace(" ", "").toCharArray();
+            code.setText("");
+            code.setEnabled(false);
+            button.setEnabled(false);
+            form.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            form.setCancelable(false);
+            form.setMessage(getText(R.string.exit_check));
+            codes.execute(() -> {
+                int result = exit.attempt(candidate);
+                runOnUiThread(() -> {
+                    if (closed || !form.isShowing()) return;
+                    if (result == 0) {
+                        form.dismiss();
+                        finish();
+                    } else {
+                        form.setMessage(getText(result));
+                        form.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                        form.setCancelable(true);
+                        code.setEnabled(true);
+                        button.setEnabled(true);
+                        code.requestFocus();
+                    }
+                });
+            });
+        });
     }
 
     private void start() {
@@ -97,6 +167,7 @@ public final class DisplayActivity extends Activity {
             if (connection == null) connection = new SiteConnection(settings.pendingServer(), profile);
             JSONObject request = new JSONObject().put("generation", selected == null ? JSONObject.NULL : selected.generation)
                 .put("report", report(value));
+            if (settings.mode() == 0) request.put("exit_code", exit.receipt());
             JSONObject response = connection.invoke("heartbeat", request);
             if (closed) return;
             Data.require(response.getString("device_id").equals(profile.getString("device_id"))
@@ -104,6 +175,11 @@ public final class DisplayActivity extends Activity {
             if (connection.assigned != null) {
                 JSONObject assigned = connection.assigned;
                 Data.require(assigned.getString("device_id").equals(profile.getString("device_id")));
+                if ("kiosk".equals(assigned.getString("mode"))) {
+                    if (connection.exitGrant != null) exit.receive(connection.exitGrant);
+                } else if ("tv".equals(assigned.getString("mode"))) {
+                    exit.reset();
+                }
                 boolean changed = !profile.getString("mode").equals(assigned.getString("mode"))
                     || !profile.getString("language").equals(assigned.getString("language"))
                     || profile.getInt("volume") != assigned.getInt("volume");
@@ -143,6 +219,7 @@ public final class DisplayActivity extends Activity {
                     withdraw();
                     store.revoke();
                     settings.revoke();
+                    exit.reset();
                     runOnUiThread(this::finish);
                     return;
                 }
@@ -237,6 +314,8 @@ public final class DisplayActivity extends Activity {
     @Override
     protected void onDestroy() {
         closed = true;
+        if (prompt != null) prompt.dismiss();
+        codes.shutdownNow();
         worker.shutdownNow();
         dispose();
         super.onDestroy();

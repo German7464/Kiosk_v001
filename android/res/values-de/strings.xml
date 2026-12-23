@@ -1,4 +1,16 @@
 <resources>
+    <string name="exit_renew">Der Code ist nicht verfügbar, abgelaufen oder verbraucht. Unter „Bildschirme“ neu anfordern und wieder verbinden.</string>
+    <string name="exit_wait">Zu viele Versuche. Bitte warten und erneut versuchen.</string>
+    <string name="exit_wrong">Falscher Code. Alle 16 Ziffern prüfen.</string>
+    <string name="exit_title">Kiosk verlassen</string>
+    <string name="exit_intro">Einmalcode der Administration eingeben, um zu den Einstellungen zu gelangen.</string>
+    <string name="exit_hint">16 Ziffern</string>
+    <string name="exit_check">Code wird geprüft…</string>
+    <string name="invite">Einladung</string>
+    <string name="compare_invite">Alle sechs Gruppen mit dem Administrator vergleichen. Einladung nur bei Übereinstimmung eingeben.\n\n%1$s</string>
+    <string name="invitation_hint">Einladungscode</string>
+    <string name="bad_invitation">Code prüfen oder neue Einladung anfordern.</string>
+    <string name="pending_qr">Innerhalb von fünf Minuten QR oder Code dem Administrator zeigen.\n\n%1$s\n\nVor der Freigabe alle sechs Gruppen vergleichen.\n%2$s</string>
     <string name="personal">Zur Beitragsverwaltung anmelden</string>
     <string name="request_management">Zugriff auf Verwaltung anfragen</string>
     <string name="words_match">Wörter stimmen überein</string>
@@ -28,7 +40,6 @@
     <string name="paired">Bildschirm gekoppelt. Nur Adressen desselben Servers sind zulässig.</string>
     <string name="pending">Anfrage läuft bereits. Freigabe abwarten oder in fünf Minuten erneut versuchen.</string>
     <string name="confirm">Codes stimmen überein</string>
-    <string name="compare">Diesen Code innerhalb von fünf Minuten an die Administration weitergeben.\n\n%1$s\n\nVor der Freigabe alle sechs Gruppen am Server vergleichen.\n\n%2$s</string>
     <string name="approved">Der Server meldet die Freigabe. Code vor dem Verbinden auf dem Adminbildschirm vergleichen.\n\n%1$s\n\nBei Abweichungen abbrechen.</string>
     <string name="limited">Zu viele Versuche. In fünf Minuten erneut versuchen.</string>
     <string name="expired">Die Anfrage wurde geschlossen. Erneut verbinden, um einen neuen Code zu erhalten.</string>

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added offline Windows role setup and server crash supervision, approved server changes, Android invitation QR and protected exit, and a packaged restricted-restore probe. Documented how to finish old browser drafts before retiring access.
+
 - Added approved pairing by typed code, invitation or QR photo and protected Windows kiosk exit using a one-time administrator code both online and offline.
 
 - Added Android management with personal login, automatic checks after lost editor replies, Windows page review and rollback, TLS renewal controls and administrator-issued kiosk exit codes. Verified two-machine offline playback with the server stopped.

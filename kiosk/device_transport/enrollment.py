@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from kiosk.core.request_security import AuthenticationLimiter
 from kiosk.features.devices.registration import (
-    LIFETIME, MAX_ATTEMPTS, RegistrationError, device_settings, new_code, normalize_code, owner_record, require,
+    LIFETIME, MAX_ATTEMPTS, RegistrationError, device_settings, new_code, normalize_code, require,
 )
 from kiosk.updates.storage import HEX, valid_id
 
@@ -56,7 +56,7 @@ class Enrollment:
                 self._invitations[request_id] = {
                     "token": token, "owner": owner, "settings": settings, "expires_at": row["expires_at"],
                     "digest": self._registration._digest(b"invitation", code),
-                    "credentials": self._registration._digest(b"owner", owner_record(database)["password_hash"]),
+                    "credentials": self._registration.owner_stamp(database),
                 }
                 return Invitation(request_id, row["expires_at"], code[:3] + "-" + code[3:], token)
 
@@ -78,15 +78,11 @@ class Enrollment:
                 self._expire()
                 item = self._invitations.get(request_id)
                 require(item, "invalid_code")
-                owner = owner_record(database)
-                require(owner and owner["id"] == item["owner"]
-                        and hmac.compare_digest(self._registration._digest(b"owner", owner["password_hash"]),
-                                                item["credentials"])
-                        and database.execute("SELECT 1 FROM user_roles WHERE user_id=? AND role='admin'",
-                                             (owner["id"],)).fetchone(), "invalid_code")
+                require(hmac.compare_digest(self._registration.owner_stamp(database), item["credentials"]),
+                        "invalid_code")
                 digest = self._registration._digest(b"invitation", normalize_code(invitation))
                 if hmac.compare_digest(item["digest"], digest):
-                    self._registration.finish_request(database, row, owner["id"], **item["settings"])
+                    self._registration.finish_request(database, row, item["owner"], **item["settings"])
                     del self._invitations[request_id]
                     return
                 self._registration.reject_code(database, request_id)

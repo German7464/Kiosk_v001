@@ -40,6 +40,16 @@ Start [ScreenAxis.exe](../../screen_axis.py). The [setup window](setup.py) offer
 
 On the second computer select a discovered site or enter its address. Match the request and verification words on both computers. The administrator assigns a name, mode, language and volume. Keep the setup window available until approval or cancel the request. The [desktop](desktop.py) selects a protected profile per Windows machine. A moved portable folder needs approval again. Only installed roles offer startup on sign-in in a frozen build. Changes to the operator's regular browser profile and the existing pilot installation are outside this trial.
 
+## Server address and site changes
+
+On a remote or portable display choose **Server**. Close the editor first and obtain an authorized exit on a protected kiosk. Use **Verify and save** for a new address of the same installation. A matching name alone cannot authorize a change. The app verifies the original site identity, certificate authority and display key.
+
+To move to a different site, enter its address, then choose **Change server**. Keep the existing server available. Its owner opens **Display requests → Server changes** and checks the destination. On the destination server follow the [display approval procedure](../device_transport/README.md#approving-a-new-display). Compare all six groups at both servers. On the display confirm the match and choose **Switch now**. Cancelling leaves the previous profile selected. If the destination already approved a cancelled request, have its owner revoke that unused display.
+
+The [server panel](server_choice.py) and [profile transition](relocation.py) use a separate key for the new site. The old player remains available while the new site is checked. The display verifies the new signed pages and downloads its selection before changing the profile pointer. On denial or a network failure before the switch, keep using the old connection. An interrupted application may need to wait up to five minutes for a pending request to expire. After the switch the display asks the old site to withdraw access, including linked management. A persistent warning means the old owner should check the previous site's Screens panel. New publishing access requires a separate approval.
+
+Run `python -B -m unittest tests.test_device_transfers` for two same-name HTTPS installations on loopback. The tests include owner denial, password change, destination outage, selection write failure and an unconfirmed retirement.
+
 ## Management from another screen
 
 Open Publications on an approved display and request access. In the server's display requests, open publication access. Check the requesting device and all five words with the operator before confirming. The operator confirms the matching request and signs in personally. [Management controls](management.py) use a separate key and the [device service](../device_transport/README.md). Requests expire after five minutes. Removing publication access keeps playback available. Revoking the display also revokes its associated management device.
@@ -57,3 +67,11 @@ Set up the [one-time exit code](../features/devices/README.md#protected-kiosk-ex
 The local player advertises `local_exit` only for a protected kiosk. A same-origin `POST /api/local-exit` with the playback session cookie requests the native prompt. It accepts no code or password. Closing a browser through Windows does not authorize management or application shutdown. Use operating system kiosk restrictions for system shortcuts, process termination and physical access. This feature protects application controls.
 
 On Windows, `python -B -m tools.browser_checks --scenario delivery --case-arg exit` checks the approved app, password change, uninterrupted playback, one-time use, cold disconnect and the prompt request. `python -B -m tools.browser_checks.window_exit` briefly opens a separate full-screen Chrome profile and exercises the Windows prompt online and offline. Like the managed browser runner it uses `--do-not-de-elevate` to retain browser ownership in a test job. The production launcher does not add that switch. Record startup in ordinary desktop sessions separately.
+
+## Offline installation
+
+Build a disposable Windows lab installer with `python -B -m tools.build_display_lab setup2 --with-installer`. Use a new run name for each build. Use `--with-recovery` when the recovery exercise requires it. The output under `build/display-lab/setup2` includes `ScreenAxisSetup.exe`, the runtime and a bundled signed page set. Lab keys grant no production trust. Install Chrome or Edge before using a browser role.
+
+Choose a language, a server, combined, display or portable role and a fresh writable local folder accessible only to the intended user. Each destination is independent. Keep existing installations and profiles in place. For an unattended trial pass `--destination <fresh-folder> --role combined --language en`, substituting `server`, `display` or `portable` and `ru` or `de` as appropriate. Start `ScreenAxis.exe` from that folder. The unattended installer exits without starting it. Moving a portable installation to a different machine requires fresh approval.
+
+The parent process watches server roles for unexpected termination. It waits 5, 15 and 30 seconds before successive restarts. A stable 120 seconds resets the budget. A deliberate close leaves the server stopped. The listener monitor also detects an unexpected HTTPS thread exit. After repeated failure, inspect the reported cause and correct it before starting the application again. Installation and supervision do not change the content version, database schema or public routes.

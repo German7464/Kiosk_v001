@@ -248,3 +248,7 @@ Event images and system icons share bounded stream copying and decode JPEG, PNG 
 These are owner-selected provisional image safety limits, not tested video profiles, total storage quotas, or a guarantee against aggregate memory exhaustion. Video remains unimplemented. No database schema or public API success format changes are introduced.
 
 For isolated credentials, media and browser checks, follow the [testing guide](../../../docs/TESTING.md). See the [request controls](../../core/request_security.py) for the shared request and credential checks.
+
+## Before retiring a browser profile
+
+Use the original browser, profile and site address for each incomplete edit. Keep its local data and original tab until the editor has checked any pending save. Sign in again when prompted. Restore local changes, check the text, frames, photos and sound, then finish the draft or publish to the intended recipients. If a reply was lost, let the editor look up the original operation before selecting Retry. Verify the saved post or server draft in the approved application with the same account. Keep any unsaved source files and the original profile if verification fails. Browser storage belongs to its original origin. An approved application cannot pick it up automatically. Retire access only after every author has accounted for their work.

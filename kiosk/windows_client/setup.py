@@ -8,7 +8,7 @@ from tkinter import ttk
 from kiosk.device_transport.discovery import discover
 from kiosk.launcher.settings import BROWSERS, available_browsers
 from kiosk.launcher.windows import local_ipv4_addresses, set_startup, startup_enabled
-from kiosk.updates.storage import write
+from kiosk.updates.storage import load, write
 
 from .desktop import Desktop, ROLES
 from .exit_prompt import exit_prompt, manage
@@ -25,8 +25,10 @@ class SetupWindow:
         self.identity = identity
         self.inbox = queue.SimpleQueue()
         self.desktop = Desktop(resources, folder, self.notify)
-        self.language = self.desktop.options.get("language", "ru")
-        self.role = self.desktop.options.get("role", "combined")
+        preset = self.desktop.folder.parent / "first-run.json"
+        defaults = self.desktop.options or (load(preset) if preset.exists() else {})
+        self.language = defaults.get("language", "ru")
+        self.role = defaults.get("role", "combined")
         self.working = False
         self.closing = False
         self.startup = tk.BooleanVar(value=startup_enabled(identity))
@@ -213,6 +215,7 @@ class SetupWindow:
         from .management import remote_access
         from .pairing import enter_invitation, issue_invitation, show_qr
         from .rotation import rotate_key
+        from .server_choice import choose_server
 
         self.reset()
         app = self.desktop
@@ -247,7 +250,10 @@ class SetupWindow:
             actions = [("open", lambda: self.task(app.open))]
             if not app.site:
                 actions.append(("manage", lambda: manage(self, lambda: remote_access(self))))
+                actions.append(("connection", lambda: manage(self, lambda: choose_server(self))))
             self.actions(*actions)
+            if client.retirement_pending:
+                self.text(self.t("old_access"))
         if app.site and app.site.address:
             self.text(f"{app.site.server.name}   ·   {app.site.address[0]}   ·   {app.site.address[1]}")
             self.actions(("manage", lambda: manage(self, lambda: self.task(lambda: app.open(manager=True)))),
@@ -278,11 +284,13 @@ class SetupWindow:
 
     def requests(self):
         from .management import review_access
+        from .server_choice import review_transfers
 
         self.reset()
         self.credentials()
         self.actions(("list", self.read_requests), ("publish_access", lambda: review_access(self)),
                      ("cancel", self.dashboard))
+        self.actions(("review_switch", lambda: review_transfers(self)))
         self.password.focus_set()
 
     def read_requests(self):
@@ -375,7 +383,7 @@ class SetupWindow:
                 if kind == "failed":
                     if not self.buttons and self.desktop.options:
                         self.dashboard()
-                    if value == "request_closed":
+                    if value == "request_closed" and not self.desktop.transfer:
                         if self.desktop.site:
                             self.dashboard()
                         else:

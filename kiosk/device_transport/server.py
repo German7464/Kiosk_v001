@@ -21,6 +21,7 @@ from .identity import Identity
 from .management import MANAGEMENT_UPLOAD, dispatch
 from .permissions import ManagementPermissions
 from .protocol import MAX_REQUEST, Challenges, TransportError, binary, check, document, encode, matches, verification
+from .transfers import Transfers
 
 
 FIELDS = {
@@ -33,6 +34,10 @@ FIELDS = {
     "manage": set(),
     "request-management": {"public_key", "proof"},
     "cancel-management": {"request_id"},
+    "request-switch": {"destination_id", "name", "verification", "request_id"},
+    "cancel-switch": {"switch_id"},
+    "confirm-switch": {"switch_id"},
+    "retire-switch": {"switch_id"},
 }
 
 
@@ -54,6 +59,7 @@ class DeviceServer:
         self.registration = Registration(self._site.pairing_key)
         self.management = ManagementPermissions(self)
         self.enrollment = Enrollment(self)
+        self.transfers = Transfers(self)
         self._attempts = AuthenticationLimiter(account_limit=120, source_limit=120)
         self._listener = None
         self.port = None
@@ -161,6 +167,10 @@ class DeviceServer:
             return self.management.begin(database, row["id"], source, **data)
         if action == "cancel-management":
             return self.management.cancel(row["id"], **data)
+        if action == "request-switch":
+            return self.transfers.begin(database, row["id"], source, **data)
+        if action in ("cancel-switch", "confirm-switch", "retire-switch"):
+            return self.transfers.finish(database, row["id"], action=action, **data)
         if action == "heartbeat":
             return self.sync.heartbeat(row["id"], **data)
         return self.sync.fetch(row["id"], **data)
@@ -237,6 +247,10 @@ class DeviceServer:
                             mimetype="application/octet-stream" if raw else "application/json")
         return response(environ, start_response)
 
+    @property
+    def interrupted(self):
+        return self._listener is not None and not self._stopping.is_set() and not self._thread.is_alive()
+
     def start(self, host="127.0.0.1", port=5443):
         check(self._listener is None, "server_running")
         with self.app.app_context():
@@ -309,4 +323,5 @@ class DeviceServer:
             self._listener = self.port = None
             self.management = ManagementPermissions(self)
             self.enrollment = Enrollment(self)
+            self.transfers = Transfers(self)
             self._running.__exit__(None, None, None)

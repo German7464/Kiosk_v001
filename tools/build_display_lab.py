@@ -9,6 +9,7 @@ from kiosk.app import create_app
 from kiosk.core.branding import WINDOWS_ICON
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, build_pages
 from kiosk.updates.storage import canonical, digest, write
+from kiosk.windows_client.installation import package
 from kiosk.windows_client.site import LAB_VERSION
 from tests.test_update_bundle import BundleTests
 from tools import build_bundle
@@ -52,6 +53,7 @@ def main():
     parser = argparse.ArgumentParser(description="Build disposable Windows display clients with temporary lab trust.")
     parser.add_argument("name")
     parser.add_argument("--with-recovery", action="store_true")
+    parser.add_argument("--with-installer", action="store_true")
     options = parser.parse_args()
     if os.name != "nt" or not options.name.isalnum():
         parser.error("Use an unused alphanumeric lab name on Windows.")
@@ -61,8 +63,23 @@ def main():
     print("Source base", revision, flush=True)
     assets = prepare(directory, revision)
     build(directory, assets, "ScreenAxis", ROOT / "screen_axis.py", "--windowed")
+    if options.with_installer:
+        installer(directory)
     if options.with_recovery:
         build(directory, assets, "ScreenAxisRecovery", ROOT / "tools/site_recovery.py", "--console")
+
+
+def installer(directory):
+    assets = directory / "setup-assets"
+    package(directory / "ScreenAxis", assets)
+    args = [
+        sys.executable, "-B", "-m", "PyInstaller", "--onefile", "--windowed", "--noupx", "--name", "ScreenAxisSetup",
+        "--distpath", str(directory), "--specpath", str(directory), "--workpath", str(directory / "work"),
+        "--icon", str(ROOT / "kiosk/static" / WINDOWS_ICON), "--paths", str(ROOT),
+        "--add-data", f"{assets}:setup-assets", str(ROOT / "tools/display_setup.py"),
+    ]
+    subprocess.run(args, check=True, cwd=ROOT, timeout=360)
+    print("ScreenAxisSetup.exe", digest(directory / "ScreenAxisSetup.exe"))
 
 
 def build(directory, assets, name, entry, mode):

@@ -2,14 +2,21 @@ package org.screenaxis.client.lab;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.View;
 import android.view.WindowManager;
+import android.widget.EditText;
+import android.widget.ImageView;
 
 import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.Locale;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -18,6 +25,8 @@ final class Enrollment {
     private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1);
     private final Activity host;
     private final AlertDialog dialog;
+    private final ImageView qr;
+    private AlertDialog invitation;
     private final DeviceSettings settings;
     private final ServerCandidate endpoint;
     private final Runnable connected;
@@ -35,9 +44,15 @@ final class Enrollment {
         this.endpoint = endpoint;
         this.connected = connected;
         worker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        qr = new ImageView(host);
+        qr.setVisibility(View.GONE);
+        qr.setContentDescription("QR");
+        qr.setAdjustViewBounds(true);
+        qr.setMaxHeight(Math.round(host.getResources().getDisplayMetrics().heightPixels * 0.34f));
         dialog = new AlertDialog.Builder(host)
             .setTitle(management ? R.string.personal : R.string.connect)
             .setMessage(R.string.connecting)
+            .setView(qr)
             .setCancelable(false)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(management ? R.string.words_match : R.string.confirm, null)
@@ -54,6 +69,7 @@ final class Enrollment {
     void close() {
         if (closed) return;
         closed = true;
+        if (invitation != null) invitation.dismiss();
         dialog.dismiss();
         ui.removeCallbacksAndMessages(null);
         worker.execute(() -> {
@@ -104,16 +120,83 @@ final class Enrollment {
             ticket = connection.invoke("begin", new JSONObject().put("platform", "android"));
             String code = ticket.getString("code");
             Data.require(code.matches("[A-Z0-9]{3}-[A-Z0-9]{3}"));
-            String message = host.getString(R.string.compare, code, grouped());
+            String message = host.getString(R.string.pending_qr, code, grouped());
+            int side = Math.max(256, Math.min(640, qr.getMaxHeight()));
+            int[] pixels = PairingQr.render(connection.serverId, ticket.getString("request_id"), code, connection.verification, side);
+            Bitmap bitmap = Bitmap.createBitmap(pixels, side, side, Bitmap.Config.ARGB_8888);
             ui.post(() -> {
                 if (!closed) {
                     dialog.setTitle(connection.name);
                     dialog.setMessage(message);
+                    qr.setImageBitmap(bitmap);
+                    qr.setVisibility(View.VISIBLE);
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(R.string.invite);
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> enterInvitation());
                 }
             });
             poll();
         } catch (Exception error) {
             failure(error);
+        }
+    }
+
+    private void enterInvitation() {
+        EditText code = new EditText(host);
+        code.setHint(R.string.invitation_hint);
+        code.setSingleLine(true);
+        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        code.setSaveEnabled(false);
+        code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(9)});
+        int inset = Math.round(24 * host.getResources().getDisplayMetrics().density);
+        invitation = new AlertDialog.Builder(host).setTitle(R.string.invite)
+            .setMessage(host.getString(R.string.compare_invite, grouped()))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.confirm, null).create();
+        invitation.setView(code, inset, 0, inset, 0);
+        invitation.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        invitation.show();
+        code.requestFocus();
+        AlertDialog form = invitation;
+        form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            String text = code.getText().toString().toUpperCase(Locale.ROOT).replace("-", "").replace(" ", "");
+            if (!text.matches("[A-HJ-NP-Z2-9]{6}")) {
+                code.setError(host.getString(R.string.bad_invitation));
+                return;
+            }
+            button.setEnabled(false);
+            code.setEnabled(false);
+            form.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            form.setCancelable(false);
+            form.setMessage(host.getString(R.string.connecting));
+            worker.execute(() -> redeem(form, code, text.substring(0, 3) + "-" + text.substring(3)));
+        });
+    }
+
+    private void redeem(AlertDialog form, EditText code, String value) {
+        if (closed || ticket == null) return;
+        try {
+            JSONObject profile = connection.invoke("invitation", new JSONObject()
+                .put("request_id", ticket.getString("request_id")).put("invitation", value));
+            ticket = null;
+            store(profile);
+        } catch (Exception error) {
+            if (error instanceof SiteConnection.Failure && ((SiteConnection.Failure) error).reason.equals("invalid_code")) {
+                ui.post(() -> {
+                    if (closed || !form.isShowing()) return;
+                    form.setMessage(host.getString(R.string.compare_invite, grouped()));
+                    form.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    form.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                    form.setCancelable(true);
+                    code.setEnabled(true);
+                    code.setText("");
+                    code.requestFocus();
+                    code.setError(host.getString(R.string.bad_invitation));
+                });
+            } else {
+                failure(error);
+            }
         }
     }
 
@@ -151,6 +234,7 @@ final class Enrollment {
 
     private void poll() {
         if (!closed) worker.schedule(() -> {
+            if (closed || ticket == null) return;
             try {
                 JSONObject status = (management ? manager : connection).invoke("status", new JSONObject());
                 if (status.optBoolean("pending")) {
@@ -168,8 +252,11 @@ final class Enrollment {
     private void confirm(JSONObject profile) {
         ui.post(() -> {
             if (closed) return;
+            if (invitation != null) invitation.dismiss();
+            qr.setVisibility(View.GONE);
             dialog.setTitle(connection.name);
             dialog.setMessage(management ? host.getString(R.string.accept_management, words) : host.getString(R.string.approved, grouped()));
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(management ? R.string.words_match : R.string.confirm);
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 view.setEnabled(false);
@@ -224,6 +311,8 @@ final class Enrollment {
     private void failure(int message) {
         ui.post(() -> {
             if (closed) return;
+            if (invitation != null) invitation.dismiss();
+            qr.setVisibility(View.GONE);
             dialog.setTitle(management ? R.string.personal : R.string.connect);
             dialog.setMessage(host.getText(message));
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);

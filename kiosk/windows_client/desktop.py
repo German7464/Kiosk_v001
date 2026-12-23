@@ -11,12 +11,10 @@ from kiosk.launcher.settings import available_browsers
 from kiosk.launcher.windows import browser_profile_pid, browser_uses_profile, browser_window, foreground
 from kiosk.updates.storage import HEX, load, require, valid_id, write
 
+from .installation import ROLES
 from .session import DisplaySession
 from .management import companion
 from .site import ScreenSite, open_device, private_folder
-
-
-ROLES = ("combined", "server", "display", "portable")
 
 
 def installation_folder():
@@ -36,6 +34,7 @@ class Desktop:
         self.browser = KioskBrowser()
         self.profiles = {}
         self.unlocked = None
+        self.transfer = None
 
     def configure(self, role, language, host, port, browser, name="", username="", password="", mode="tv", volume=75):
         require(role in ROLES and language in {"de", "ru", "en"}, "invalid_mode")
@@ -57,10 +56,14 @@ class Desktop:
         self.options = options
         write(self.settings, options)
 
-    def device(self, *, new=False):
+    def device_selection(self):
         machine = hashlib.sha256(machine_binding()).hexdigest()[:32]
         root = private_folder(self.folder / machine)
-        selection = root / "selected.json"
+        return root / "selected.json"
+
+    def device(self, *, new=False):
+        selection = self.device_selection()
+        root = selection.parent
         if not new and selection.exists():
             identifier = load(selection)
             require(valid_id(identifier, HEX), "invalid_profile_path")
@@ -74,6 +77,8 @@ class Desktop:
         if self.options["role"] != "server":
             self.client = self.client or self.device()
             if self.client.profile and self.client.profile["mode"] in ("kiosk", "tv"):
+                if self.options["role"] in ("display", "portable"):
+                    self.options.update(host=self.client.profile["host"], port=self.client.profile["port"])
                 self.display = DisplaySession(self.client, self.folder / "screens", self.keys, notify=self.notify)
                 self.display.start()
 
