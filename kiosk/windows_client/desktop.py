@@ -11,7 +11,8 @@ from kiosk.launcher.settings import available_browsers
 from kiosk.launcher.windows import browser_profile_pid, browser_uses_profile, browser_window, foreground
 from kiosk.updates.storage import HEX, load, require, valid_id, write
 
-from .installation import ROLES
+from .installation import ROLES, portable_preset
+from .portable import profile_folder
 from .session import DisplaySession
 from .management import companion
 from .site import ScreenSite, open_device, private_folder
@@ -28,7 +29,8 @@ class Desktop:
     def __init__(self, resources, folder, notify):
         self.resources = resources
         self.keys = load(resources / "update-trust.json")
-        self.folder = private_folder(folder)
+        self.program = folder.parent
+        self.folder = private_folder(profile_folder(self.program) if folder.name == "ScreenAxisData" else folder)
         self.settings = self.folder / "screen.json"
         self.options = load(self.settings) if self.settings.exists() else {}
         self.notify = notify
@@ -42,6 +44,12 @@ class Desktop:
         require(role in ROLES and language in {"de", "ru", "en"}, "invalid_mode")
         require(type(port) is int and 1 <= port <= 65535, "invalid_address")
         require(browser in available_browsers(), "browser_unavailable")
+        if self.folder.parent != self.program:
+            require(role == "portable", "invalid_mode")
+        elif role == "portable" and self.folder.name == "ScreenAxisData" and not self.settings.exists():
+            write(self.program / "first-run.json", portable_preset(language))
+            self.folder = private_folder(profile_folder(self.program))
+            self.settings = self.folder / "screen.json"
         options = dict(role=role, language=language, host=host, port=port, browser=browser, name=name)
         if role in ("server", "combined"):
             require(host not in ("0.0.0.0", "::", ""), "invalid_address")
@@ -85,7 +93,7 @@ class Desktop:
                 if self.options["role"] in ("display", "portable") and getattr(sys, "frozen", False):
                     from .software import SoftwareUpdates
 
-                    self.display.software = SoftwareUpdates(self.folder.parent, self.resources)
+                    self.display.software = SoftwareUpdates(self.program, self.resources)
                 self.display.start()
 
     def resume_server(self):
@@ -100,7 +108,10 @@ class Desktop:
         profile = private_folder(path / "Default")
         preferences = profile / "Preferences"
         if not preferences.exists():
-            write(preferences, {"credentials_enable_service": False, "profile": {"password_manager_enabled": False}})
+            defaults = {"credentials_enable_service": False, "profile": {"password_manager_enabled": False}}
+            if kind == "playback":
+                defaults["translate"] = {"enabled": False}
+            write(preferences, defaults)
         return path
 
     def exit_locked(self):

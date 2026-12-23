@@ -52,7 +52,8 @@ def load(path):
 
 
 def write(path, value):
-    pending = path.with_name(f".{path.name}.{uuid.uuid4().hex}")
+    name = path.name if len(path.name) <= 40 else "pending"
+    pending = path.with_name(f".{name}.{uuid.uuid4().hex}")
     try:
         with pending.open("xb") as stream:
             stream.write(canonical(value) + b"\n")

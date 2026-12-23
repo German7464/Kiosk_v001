@@ -353,7 +353,11 @@ async function nativeReceipt() {
 
 function stagedControls() {
     const root = { dataset: { webVersion: "1.0.0-light.15" } };
-    const active = { remove() { this.removed = true; } };
+    const active = {
+        sheet: { disabled: false },
+        set disabled(value) { if (value) this.sheet = null; },
+        remove() { this.removed = true; },
+    };
     const listeners = {};
     const links = [];
     const failures = [];
@@ -361,13 +365,17 @@ function stagedControls() {
         document: {
             documentElement: root, hidden: false,
             querySelector: name => name.startsWith("link") ? active : { getClientRects: () => [1] },
-            createElement: () => ({ dataset: {}, remove() { this.removed = true; } }),
+            createElement: () => ({
+                dataset: {}, sheet: { disabled: false, media: { mediaText: "not all" } },
+                remove() { this.removed = true; },
+            }),
             head: { append: link => links.push(link) },
             addEventListener(name, callback) { listeners[name] = callback; },
         },
         window: { addEventListener() {}, dispatchEvent(event) { failures.push(event.detail.version); } },
         CustomEvent: class { constructor(_name, options) { this.detail = options.detail; } },
-        getComputedStyle: () => ({ getPropertyValue: () => "1" }),
+        getComputedStyle: () => ({ getPropertyValue: () =>
+            active.sheet?.disabled && links.at(-1).sheet.media.mediaText === "all" ? "1" : "" }),
         setTimeout() {}, clearTimeout() {},
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js/display_pages.js"), "utf8"), context);
@@ -397,7 +405,17 @@ function stagedControls() {
     pages.boundary();
     assert.equal(root.dataset.webVersion, change(18).web_version);
     assert.equal(active.removed, true);
-    assert.equal(links[2].media, "all");
+    assert.equal(links[2].sheet.media.mediaText, "all");
+    pages.prepare(change(19));
+    links[3].onload();
+    context.getComputedStyle = () => ({ getPropertyValue: () => "" });
+    pages.boundary();
+    assert.equal(links[3].removed, true);
+    assert.equal(links[2].removed, undefined);
+    assert.equal(links[2].sheet.disabled, false);
+    assert.equal(links[2].sheet.media.mediaText, "all");
+    assert.equal(root.dataset.webVersion, change(18).web_version);
+    assert.deepEqual(failures, [change(16).web_version, change(19).web_version]);
     console.log("Interrupted, superseded and sleeping page changes keep the last rendered version.");
 }
 

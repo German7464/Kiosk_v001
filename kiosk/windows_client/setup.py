@@ -25,14 +25,14 @@ class SetupWindow:
         self.identity = identity
         self.inbox = queue.SimpleQueue()
         self.desktop = Desktop(resources, folder, self.notify)
-        preset = self.desktop.folder.parent / "first-run.json"
+        preset = self.desktop.program / "first-run.json"
         defaults = self.desktop.options or (load(preset) if preset.exists() else {})
         self.language = defaults.get("language", "ru")
         self.role = defaults.get("role", "combined")
         self.working = False
         self.closing = False
         self.outcome = 0
-        self.starter = self.desktop.folder.parent / "ScreenAxis.exe"
+        self.starter = self.desktop.program / "ScreenAxis.exe"
         self.startup = tk.BooleanVar(value=startup_enabled(identity, executable=self.starter))
         self.buttons = []
         self.message = tk.StringVar()
@@ -70,6 +70,8 @@ class SetupWindow:
         self.body.columnconfigure(1, weight=1)
         self.root.protocol("WM_DELETE_WINDOW", self.exit)
         self.root.after(70, self.pump)
+        if getattr(sys, "frozen", False):
+            self.root.after(2000, self.apply_software)
         if self.desktop.options:
             self.resume()
         else:
@@ -150,6 +152,8 @@ class SetupWindow:
             self.setup()
 
         role.bind("<<ComboboxSelected>>", switch)
+        if self.desktop.folder.parent != self.desktop.program:
+            role.state(["disabled"])
         local = self.role in ("combined", "server")
         if local:
             self.name = self.field("name", self.desktop.options.get("name", ""))
@@ -205,8 +209,23 @@ class SetupWindow:
         def start():
             self.desktop.resume_display()
             self.desktop.resume_server()
+            if self.desktop.site and getattr(sys, "frozen", False):
+                from .site_update import ServerRuntime
 
-        self.task(start, self.dashboard)
+                runtime = ServerRuntime(self.desktop.program)
+                runtime.continue_delivery(self.desktop.site.server.software)
+                return runtime.state()
+
+        def started(state):
+            if state and state["pending"]:
+                self.reset()
+                self.text(self.t("server_starting"), "Title.TLabel")
+            else:
+                self.dashboard()
+                if state and state["error"]:
+                    self.message.set(self.t(state["error"]))
+
+        self.task(start, started)
 
     def pages_update(self):
         from .page_update import show_updates
@@ -261,9 +280,22 @@ class SetupWindow:
             if client.retirement_pending:
                 self.text(self.t("old_access"))
         if app.site and app.site.address:
-            self.text(f"{app.site.server.name}   ·   {app.site.address[0]}   ·   {app.site.address[1]}")
-            self.actions(("manage", lambda: manage(self, lambda: self.task(lambda: app.open(manager=True)))),
-                         ("pending", self.requests), ("announce", lambda: self.task(app.site.announce)))
+            site = app.site
+            self.text(f"{site.server.name}   ·   {site.address[0]}   ·   {site.address[1]}")
+            actions = [("manage", lambda: manage(self, lambda: self.task(lambda: app.open(manager=True)))),
+                       ("pending", self.requests)]
+            if site.discovery_allowed or site.broadcast is not None:
+                actions.append(("disable_discovery", lambda: self.task(site.disable_discovery, self.dashboard)))
+                if site.discovery_error == "discovery_unavailable":
+                    actions.append(("retry_discovery", lambda: self.task(site.announce, self.dashboard)))
+            else:
+                actions.append(("announce", lambda: self.task(site.announce, self.dashboard)))
+            self.actions(*actions)
+            if site.discovery_error:
+                self.text(self.t(site.discovery_error))
+            elif site.broadcast is not None:
+                self.text(self.t("discovery_active"))
+            self.watch_discovery(site, self.buttons[-1])
             self.actions(("tls_key", lambda: rotate_key(self)), ("invitation", lambda: issue_invitation(self)),
                          ("pages_update", self.pages_update))
             if app.site.server.renewal_error:
@@ -273,6 +305,19 @@ class SetupWindow:
                             command=self.toggle_startup).grid(row=self.row, column=0, columnspan=2, sticky="w", pady=12)
             self.row += 1
         self.actions(("exit", self.exit))
+
+    def watch_discovery(self, site, button):
+        state = site.discovery_error, site.address, site.broadcast is not None
+
+        def refresh():
+            if self.closing or not button.winfo_exists():
+                return
+            if not self.working and state != (site.discovery_error, site.address, site.broadcast is not None):
+                self.dashboard()
+            else:
+                self.root.after(1000, refresh)
+
+        self.root.after(1000, refresh)
 
     def toggle_startup(self):
         try:
@@ -429,6 +474,14 @@ class SetupWindow:
                     self.progress.configure(value=percentage)
                     self.message.set(f"{self.t('loading')}  {percentage}%")
         self.root.after(80, self.pump)
+
+    def apply_software(self):
+        from .software_panel import automatic_install
+
+        if not self.closing:
+            self.root.after(2000, self.apply_software)
+            if not self.working:
+                automatic_install(self)
 
     def show(self):
         self.root.deiconify()

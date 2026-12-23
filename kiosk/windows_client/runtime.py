@@ -11,6 +11,7 @@ from kiosk.updates.platform import file_lock
 from kiosk.updates.storage import HEX, SHA, VERSION, UpdateError, files, load, require, safe_node, valid_id, version_order, write
 
 from .runtime_package import BLOCK, RELEASE, TRUST, checked_archive, signed_part, transfer, version
+from .portable import profile_folder
 from .site import private_folder
 
 
@@ -69,7 +70,7 @@ class ClientRuntime:
         self.root = Path(root).resolve()
         self.keys = validate_keys(keys if keys is not None else load(self.root / TRUST))
         self.original = Launch(self.root / "ScreenAxis.exe", version(load(self.root / RELEASE)))
-        self.home = private_folder(private_folder(self.root / "ScreenAxisData") / "runtime")
+        self.home = private_folder(private_folder(profile_folder(self.root)) / "runtime")
         self.path = self.home / "selection.json"
         self.gate = self.home / "update.lock"
 

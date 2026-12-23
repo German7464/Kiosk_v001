@@ -2,7 +2,7 @@
 
 ## Purpose
 
-One offline-built lab APK provides setup, discovery, display approval and saved playback for phones, tablets and TV launchers. The system locale selects English, Russian or German setup controls. The administrator assigns the mode, display language and volume. A saved or discovered address has no authority. This is a development build. Physical Android TV and manual pilot acceptance are still open.
+One offline-built lab APK provides setup, discovery, display approval and saved playback for phones, tablets and TV launchers. The system locale selects English, Russian or German setup controls. The administrator assigns the mode, display language and volume. A saved or discovered address has no authority. This is a development build. For [check 11](../PLANS.md#d-publish-from-an-approved-computer-or-phone), the owner accepts the Android TV emulator together with the designated physical Samsung. Real televisions remain a future compatibility test.
 
 ## Files and integration
 
@@ -21,6 +21,8 @@ One offline-built lab APK provides setup, discovery, display approval and saved 
 ## Build and test
 
 Use Windows, Python 3, a JDK with Java 17 compilation support, Android SDK Platform 37.0, Build Tools 36.0.0 and ADB. Run from the repository root. Supply `--sdk` when the SDK is outside ANDROID_HOME, ANDROID_SDK_ROOT and the standard per-user Windows location.
+
+Use the [clean lab builder](../tools/build_clean_lab.py) to verify a matching Windows installer and APK in isolated output folders. The APK includes only the approved XML, binary resources, application code, ZXing license and optional public page keys.
 
 Provision [ZXing Core 3.6.0](https://central.sonatype.com/artifact/com.google.zxing/core/3.6.0) once by adding `--prepare-qr` to the build command with internet access, or supply `android/.lab/core-3.6.0.jar` offline. Each build checks SHA-256 `79f35eddfe9d72b3a0c84324a712d6fd4c14263e34cff15cb2ab1f3fad6e5392` and includes its [Apache 2.0 license](assets/LICENSE-ZXing.txt) in the APK.
 
@@ -44,7 +46,9 @@ adb -d shell am start -W -n org.screenaxis.client.lab/.SetupActivity
 
 Find the test server or enter its address. Confirm that cancelling a request closes it on the server. Request a fresh code and have the administrator compare all six verification groups before approving. Confirm on the phone only if they match. Start the selected display. After the first successful transfer, stop the test server and force-stop only this test app. Confirm that cold playback shows the same items. Change a caption while offline and verify catch-up without image retransfers. Check withdrawal and revocation separately. Return the phone to its previous network state. On Android 17 or later check that denial preserves settings and permission can be restored in app settings. On Android TV verify focus, remote navigation, manual launch and wake on the device.
 
-On a test phone enable the optional reminder, grant notification permission where required, reboot and unlock. Wait for the system to deliver the notification, then tap it and confirm the saved form opens. With notifications disabled, launch from the app list. See [the lab record](../docs/PROGRESS.md) for what has actually been observed. Unattended launch and playback remain pending.
+On a test phone enable the optional reminder, grant notification permission where required, reboot and unlock. Wait for the system to deliver the notification, then tap it. Paired devices resume playback. Unpaired devices open setup. With notifications disabled, launch from the app list. On TV, use **Apps → SCREEN AXIS** after restart. The app does not force a foreground window at boot.
+
+For the [lab run](../docs/LAB.md#development-devices) use a signed two-frame story with an MP3 excerpt. On Android TV select the launcher card with the directional pad, enter the proposed address, compare approval details and confirm with Select. Check the full screen, focus, Back, frame changes, volume up and down, sleep, wake and an offline cold start. Disconnect only the test route, edit the caption and reconnect. Verify the updated caption without any repeat media transfer. Check both the signed page switch during playback and a confirmed APK update, then confirm the same registration after restarting. Record actual screen dimensions for each capture. Inspect the active audio track and advancing sample counter in `dumpsys media.audio_flinger`. Virtual keys, logical display overrides and mixer counters cannot establish hardware remote behavior, physical panel performance or audible output. See [the lab record](../docs/PROGRESS.md) for the observed results.
 
 ## Data, routes and display behavior
 

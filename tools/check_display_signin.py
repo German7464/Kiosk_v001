@@ -16,8 +16,9 @@ from kiosk.database import get_database
 from kiosk.launcher import windows
 from kiosk.launcher.settings import available_browsers
 from kiosk.updates.data import database_path, read_database
-from kiosk.updates.storage import digest, load, require
+from kiosk.updates.storage import HEX, digest, load, require, valid_id
 from kiosk.windows_client.desktop import Desktop
+from kiosk.windows_client.portable import profile_folder
 from tools.browser_checks.windows import Job, listening_ports
 from tools.check_display_runtime import ROOT, close_window, wait
 
@@ -80,7 +81,10 @@ def install(source, directory):
             process = job.start(command, cwd=directory, env=os.environ.copy(), log=directory / (role + "-install.log"))
             wait(lambda: process.poll() is not None, "installer_timeout", 50)
             require(process.poll() == 0 and not (path / "ScreenAxisData").exists(), "unexpected_setup_output")
-            require(load(path / "first-run.json") == {"role": role, "language": language}, "unexpected_preset")
+            preset = load(path / "first-run.json")
+            if role == "portable":
+                require(valid_id(preset.pop("portable_id", None), HEX), "missing_portable_id")
+            require(preset == {"role": role, "language": language}, "unexpected_preset")
             require(all(digest(path / file) == value for file, value in identities.items()), "runtime_changed")
             applications[role] = path / "ScreenAxis.exe"
             print("Installed", role, language, flush=True)
@@ -138,7 +142,7 @@ def playback(applications, devices, database, directory):
         active = {}
         for role, exe in applications.items():
             child = job.start([exe], cwd=exe.parent, env=os.environ.copy(), log=directory / (role + ".log"), visible=True)
-            profile = exe.parent / "ScreenAxisData" / ("playback-" + devices[role])
+            profile = profile_folder(exe.parent) / ("playback-" + devices[role])
 
             def visible():
                 require(child.poll() is None, "program_exited")
@@ -170,7 +174,8 @@ def exercise(name):
     print(directory, flush=True)
     temporary = directory / "temporary"
     temporary.mkdir()
-    with patch.dict(os.environ, {"TEMP": str(temporary), "TMP": str(temporary)}), patch.object(tempfile, "tempdir", str(temporary)):
+    environment = {"TEMP": str(temporary), "TMP": str(temporary), "LOCALAPPDATA": str(directory)}
+    with patch.dict(os.environ, environment), patch.object(tempfile, "tempdir", str(temporary)):
         applications = install(source, directory)
         registration(applications)
         devices, database = configure(applications)

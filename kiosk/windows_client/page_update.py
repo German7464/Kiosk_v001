@@ -24,10 +24,12 @@ def summary(installation):
 
 def inspect_package(installation, path):
     try:
-        return inspect_update(installation, path, allow_server=False)
+        from .site_update import inspect_server
+
+        return inspect_update(installation, path, site_server=inspect_server)
     except UpdateError as error:
         if str(error) in ("downgrade_or_same_version", "insufficient_disk_space", "missing_bundle_dependency",
-                          "unsupported_component"):
+                          "unsupported_component", "unsupported_source_release", "invalid_bundle_dependencies"):
             raise
         raise UpdateError("page_check_failed") from error
     except (OSError, ValueError) as error:
@@ -41,7 +43,7 @@ def inspect_pages(installation, path):
 
 
 def show_updates(window):
-    from .rollout_panel import recipients, review_clients, show_status
+    from .rollout_panel import recipients, review_clients, show_status, target_lines
 
     site = window.desktop.site
     installation = site.installation
@@ -73,12 +75,14 @@ def show_updates(window):
 
         def inspect():
             inspection = inspect_package(installation, path)
-            return inspection, recipients(site, inspection)
+            rows = recipients(site, inspection)
+            targets = list(target_lines(window, inspection, rows)) if rows else []
+            return inspection, rows, targets
 
         def review(result):
-            inspection, rows = result
-            if rows:
-                review_clients(window, path, inspection, rows)
+            inspection, rows, targets = result
+            if rows is not None:
+                review_clients(window, path, inspection, rows, targets)
                 return
             part = inspection.manifest["parts"]["pages"]
             requires = ", ".join(f"{key} ≥ {value}" for key, value in part["requires"].items()) or "—"

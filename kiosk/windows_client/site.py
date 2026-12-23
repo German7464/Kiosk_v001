@@ -15,7 +15,7 @@ from kiosk.updates.data import database_path
 from kiosk.updates.package import validate_keys
 from kiosk.updates.page_install import install_pages, read_payload, validate_payload
 from kiosk.updates.platform import private_directory
-from kiosk.updates.storage import BUILD, HEX, TRUST_ENV, Installation, canonical, load, require, safe_node, valid_id, write
+from kiosk.updates.storage import BUILD, HEX, TRUST_ENV, Installation, UpdateError, canonical, load, require, safe_node, valid_id, version_order, write
 
 
 LAB_VERSION = "1.0.0-light.16"
@@ -44,13 +44,13 @@ class ScreenSite:
         if getattr(sys, "frozen", False):
             os.environ[TRUST_ENV] = canonical(keys).decode("ascii")
         release = load(resources / "lab.json")
-        require(valid_id(release.get("build"), BUILD) and release.get("version") == LAB_VERSION, "wrong_release")
+        require(valid_id(release.get("build"), BUILD) and version_order(release.get("version")) >= version_order(LAB_VERSION), "wrong_release")
         stamp = self.home / "display-site.json"
         if not stamp.exists():
             require(not site.state.exists(), "existing_installation")
-            write(stamp, {"version": LAB_VERSION, "schema": 2, "build": release["build"], "slot": uuid4().hex})
+            write(stamp, {"version": release["version"], "schema": 2, "build": release["build"], "slot": uuid4().hex})
         settings = load(stamp)
-        require(settings["version"] == LAB_VERSION and settings["schema"] == 2, "wrong_release")
+        require(settings["version"] == release["version"] and settings["schema"] == 2, "wrong_release")
         site.initialize()
         if not getattr(sys, "frozen", False):
             store = self.home / "update-trust.json"
@@ -84,6 +84,9 @@ class ScreenSite:
         self.sync = DeviceSync(site, package)
         self.server = DeviceServer(self.app, self.sync, identity, create=fresh)
         self.backups = BackupSchedule(self)
+        self.discovery_path = self.home / "discovery.json"
+        self.discovery_allowed = False
+        self.discovery_error = None
         self.broadcast = None
         self.manager = None
         self.address = None
@@ -92,16 +95,75 @@ class ScreenSite:
         self.server.start(host, port)
         self.backups.start()
         self.address = host, self.server.port
+        self.restore_discovery()
+
+    def discovery_settings(self):
+        return {"server_id": self.server.server_id, "host": self.address[0], "port": self.address[1]}
+
+    def restore_discovery(self):
+        if self.broadcast is not None:
+            return
+        self.discovery_allowed = False
+        self.discovery_error = None
+        if not self.address:
+            return
+        try:
+            require(safe_node(self.discovery_path).st_size <= 1024, "invalid_discovery_settings")
+            saved = load(self.discovery_path)
+            if canonical(saved) != canonical(self.discovery_settings()):
+                self.discovery_path.unlink()
+                self.discovery_error = "discovery_changed"
+                return
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, RecursionError, UpdateError):
+            self.discovery_error = "discovery_storage"
+            return
+        self.discovery_allowed = True
+        self.announce()
 
     def announce(self):
-        if self.broadcast is None and self.address:
+        if self.broadcast is not None or not self.address:
+            return
+        if self.server.port != self.address[1] or self.server.interrupted:
+            self.discovery_error = "discovery_unavailable"
+            return
+        if not self.discovery_allowed:
+            try:
+                write(self.discovery_path, self.discovery_settings())
+            except OSError:
+                self.discovery_error = "discovery_storage"
+                return
+            self.discovery_allowed = True
+        try:
             self.broadcast = advertise(*self.address, self.server.server_id, self.server.name)
+        except Exception:
+            self.discovery_error = "discovery_unavailable"
+        else:
+            self.discovery_error = None
+
+    def stop_announcing(self):
+        if self.broadcast is not None:
+            try:
+                self.broadcast.close()
+            except Exception:
+                self.discovery_error = "discovery_stop_failed"
+            else:
+                self.broadcast = None
+
+    def disable_discovery(self):
+        try:
+            self.discovery_path.unlink(missing_ok=True)
+        except OSError:
+            self.discovery_error = "discovery_revoke_failed"
+        else:
+            self.discovery_allowed = False
+            self.discovery_error = None
+        self.stop_announcing()
 
     def stop(self):
         try:
-            if self.broadcast:
-                self.broadcast.close()
-                self.broadcast = None
+            self.stop_announcing()
         finally:
             try:
                 self.backups.stop()

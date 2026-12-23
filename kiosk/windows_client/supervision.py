@@ -1,9 +1,7 @@
-import os
-import subprocess
 import time
 from tkinter import messagebox
 
-from kiosk.updates.platform import Busy, file_lock, launcher_process
+from kiosk.updates.platform import Busy, file_lock
 from kiosk.updates.storage import UpdateError, load
 
 
@@ -14,6 +12,11 @@ FAILURE = {
     "ru": "Сервер остановлен после трёх попыток перезапуска. {reason}\nПроверьте доступ к папке и порту HTTPS, затем запустите SCREEN AXIS снова.",
     "en": "The server stopped after three restart attempts. {reason}\nCheck the folder and HTTPS port, then start SCREEN AXIS again.",
     "de": "Der Server wurde nach drei Neustartversuchen angehalten. {reason}\nOrdner und HTTPS-Port prüfen und SCREEN AXIS erneut starten.",
+}
+START_FAILED = {
+    "ru": "Не удалось проверить файлы программы. Восстановите подписанную версию, сохранив папку ScreenAxisData.",
+    "en": "Could not verify the program files. Restore the signed version and keep the ScreenAxisData folder.",
+    "de": "Programmdateien nicht verifiziert. Signierte Version wiederherstellen und ScreenAxisData behalten.",
 }
 CAUSE = {
     "ru": ("Код завершения процесса {code}.", "Служба HTTPS прервана ({code})."),
@@ -63,21 +66,25 @@ def launch(folder):
     from kiosk.launcher.windows import SHOW_MESSAGE, find_window, installation_id, post_message
 
     from .runtime import ClientRuntime
-    from .runtime_launch import run_client
+    from .runtime_launch import RESTART, run_client
+    from .site_update import ServerRuntime
 
     runtime = ClientRuntime(folder)
 
     def start():
         if not configured_server(folder):
-            return run_client(runtime, SESSION)
-        env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
-        with launcher_process([str(runtime.original.path), SESSION], env=env, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
-            return process.wait()
+            code = run_client(runtime, SESSION)
+            if code != RESTART or not configured_server(folder):
+                return code
+        return run_client(ServerRuntime(folder), SESSION)
 
     try:
         with file_lock(runtime.home / "supervisor.lock"):
             return supervise(start, lambda: configured_server(folder), lambda text: messagebox.showerror("SCREEN AXIS", text))
+    except (UpdateError, ValueError, KeyError, TypeError):
+        language = configured_server(folder)
+        messagebox.showerror("SCREEN AXIS", START_FAILED.get(language, START_FAILED["en"]))
+        return 1
     except Busy:
         hwnd = find_window("KioskLauncher_Display_" + installation_id(folder), None)
         if hwnd:
@@ -126,8 +133,12 @@ class ServiceWatch:
 
     def restart(self):
         try:
+            if hasattr(self.site, "stop_announcing"):
+                self.site.stop_announcing()
             self.site.server.stop()
             self.site.server.start(*self.address)
+            if hasattr(self.site, "restore_discovery"):
+                self.site.restore_discovery()
         except Exception as error:
             return getattr(error, "winerror", None) or type(error).__name__
         return None

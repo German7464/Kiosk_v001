@@ -4,6 +4,7 @@ import shutil
 import stat
 import tempfile
 from pathlib import Path
+from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from kiosk.updates.platform import private_directory
@@ -15,6 +16,10 @@ REQUIRED = {
     "ScreenAxis.exe", "_internal/display-lab/baseline.kiosk-update", "_internal/display-lab/update-trust.json",
     "_internal/display-lab/lab.json",
 }
+
+
+def portable_preset(language):
+    return {"role": "portable", "language": language, "portable_id": uuid4().hex}
 
 
 def package(runtime, assets):
@@ -67,6 +72,7 @@ def install(assets, destination, role, language, *, progress=lambda *_: None):
                         completed += len(chunk)
                         progress(completed, total)
             require(completed == total and not os.path.lexists(destination), "fresh_folder_required")
-            write(root / "first-run.json", {"role": role, "language": language})
+            preset = portable_preset(language) if role == "portable" else {"role": role, "language": language}
+            write(root / "first-run.json", preset)
             root.rename(destination)
     return destination / "ScreenAxis.exe"

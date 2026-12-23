@@ -1,0 +1,368 @@
+import itertools
+import os
+import secrets
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
+
+from kiosk.database import get_database
+from kiosk.updates.bundle import COMPONENTS
+from kiosk.updates.page_install import install_pages, page_state, verified_selection
+from kiosk.updates.storage import UpdateError, canonical, digest, load
+from kiosk.windows_client.page_update import inspect_package
+from kiosk.windows_client.rollout_panel import recipients, target_lines
+from kiosk.windows_client.runtime_package import RELEASE
+from kiosk.windows_client.site import LAB_VERSION, ScreenSite, open_device
+from kiosk.windows_client.site_update import ServerRuntime
+from kiosk.windows_client.software_panel import automatic_install
+from tools import build_bundle
+from tools.build_display_lab import LabSigner, prepare
+
+
+NEXT = "1.0.0-light.17"
+BASE = "1.0.0-light.15"
+
+
+@unittest.skipUnless(os.name == "nt", "Windows CNG and DPAPI")
+class SiteUpdateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.issuer = LabSigner()
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.pc = self.root / "pc"
+        self.pc.mkdir()
+        self.owner = dict(username="admin", password=secrets.token_urlsafe(24))
+        self.runtime_files(self.pc, LAB_VERSION)
+        self.runtime = ServerRuntime(self.pc)
+        self.resources = self.pc / Path(RELEASE).parent
+        self.site = self.start(self.resources)
+        self.installation = self.site.installation
+        self.service = self.site.server.software
+        self.device = open_device(self.root / "screen")
+        self.site.pair_local(self.device, **self.owner, mode="tv", language="de", volume=29)
+        self.remote = open_device(self.root / "phone")
+        post = self.remote._post
+        with patch.object(self.remote, "_post", lambda action, data: post(action, {**data, "platform": "android"})):
+            self.remote.begin(*self.site.address)
+        self.site.pair_local(self.remote, **self.owner, mode="tv", language="en", volume=55)
+        self.source = self.installation.active()
+        self.candidate = self.root / "candidate"
+        self.candidate.mkdir()
+        inventory = self.runtime_files(self.candidate, NEXT)
+        self.server = self.root / "server.zip"
+        build_bundle.pack_site(self.candidate, self.server, [LAB_VERSION], inventory)
+        self.path = self.root / "update.kiosk-update"
+        self.spec = {
+            "server": {"path": self.server, "version": NEXT, "requires": {}},
+            "pages": {"path": self.pc / "controls.kiosk-update", "version": LAB_VERSION, "requires": {"server": BASE}},
+        }
+        for name in ("windows", "android"):
+            file = self.root / name
+            file.write_bytes(name.encode() * 50)
+            self.spec[name] = {"path": file, "version": NEXT, "requires": {"server": LAB_VERSION}}
+
+    def runtime_files(self, root, version):
+        assets = prepare(root, version[-1] * 40, server=version, issuer=self.issuer)
+        (root / RELEASE).parent.parent.mkdir()
+        assets.rename((root / RELEASE).parent)
+        (root / "ScreenAxis.exe").write_bytes(b"fixture")
+        return {p.relative_to(root): digest(p) for p in [root / "ScreenAxis.exe", *(root / RELEASE).parent.iterdir()]}
+
+    def start(self, resources):
+        site = ScreenSite(self.runtime.site.root, resources)
+        self.addCleanup(site.stop)
+        site.setup("Local", **self.owner, language="en", host="127.0.0.1", port=getattr(self, "port", 0))
+        self.port = site.address[1]
+        return site
+
+    def bundle(self, names=COMPONENTS):
+        if names == ("pages",):
+            return inspect_package(self.installation, self.spec["pages"]["path"])
+        spec = {name: self.spec[name] for name in names}
+        manifest = build_bundle.prepare(spec, self.issuer.key)
+        self.path.unlink(missing_ok=True)
+        build_bundle.pack(spec, manifest, self.issuer.sign(canonical(manifest)), self.issuer.keys, self.path)
+        return inspect_package(self.installation, self.path)
+
+    def stage(self, review, **owner):
+        rows = recipients(self.site, review)
+        with self.site.app.app_context():
+            self.runtime.stage_site(self.service, get_database(), self.path, review, rows, **(owner or self.owner))
+
+    def test_every_subset_and_server_preflight(self):
+        for count in range(1, 5):
+            for names in itertools.combinations(COMPONENTS, count):
+                with self.subTest(names=names):
+                    review = self.bundle(names)
+                    self.assertEqual(set(review.order), set(names))
+                    self.assertEqual(len(recipients(self.site, review) or {}), len(set(names) & {"android", "windows"}))
+        self.spec["server"]["requires"] = {"pages": NEXT}
+        with self.assertRaisesRegex(UpdateError, "missing_bundle_dependency"):
+            self.bundle()
+        self.spec["server"]["requires"] = {}
+        with patch("kiosk.updates.package.shutil.disk_usage") as space:
+            space.return_value.free = 1
+            with self.assertRaisesRegex(UpdateError, "insufficient_disk_space"):
+                self.bundle()
+        review = self.bundle()
+        with self.assertRaisesRegex(UpdateError, "invalid_credentials"):
+            self.stage(review, username="admin", password="wrong")
+        self.bundle(("server",))
+        with self.assertRaisesRegex(UpdateError, "package_changed"):
+            self.stage(review)
+        with ZipFile(self.path) as archive:
+            parts = {name: archive.read(name) for name in archive.namelist()}
+        for name in ("manifest.sig", "parts/server"):
+            with ZipFile(self.path, "w") as archive:
+                for key, data in parts.items():
+                    archive.writestr(key, bytes(len(data)) if key == name else data)
+            with self.assertRaisesRegex(UpdateError, "page_check_failed"):
+                inspect_package(self.installation, self.path)
+        self.assertEqual(self.installation.active(), self.source)
+        self.assertFalse(self.runtime.path.exists())
+
+    def test_restart_after_commit_and_offline_platform_resume(self):
+        for name in ("windows", "android"):
+            self.spec[name]["requires"] = {"pages": LAB_VERSION, "server": NEXT}
+        review = self.bundle()
+        self.stage(review)
+        self.path.unlink()
+        self.assertFalse(self.service.available)
+        self.site.stop()
+        first = self.runtime.launch()
+        second = ServerRuntime(self.pc).launch()
+        self.assertNotEqual(first.challenge, second.challenge)
+        site = self.start(second.path.parent / Path(RELEASE).parent)
+        service = site.server.software
+        with self.assertRaisesRegex(UpdateError, "wrong_trial"):
+            self.runtime.acknowledge(first, service)
+        with patch.object(service, "save", side_effect=OSError("interruption")), self.assertRaises(OSError):
+            self.runtime.acknowledge(second, service)
+        self.assertEqual(self.runtime.state()["pending"]["phase"], "delivery")
+        self.assertFalse(service.available)
+        site.stop()
+        launch = self.runtime.launch()
+        self.assertFalse(launch.challenge)
+        site = self.start(launch.path.parent / Path(RELEASE).parent)
+        service = site.server.software
+        self.runtime.continue_delivery(service)
+        self.assertEqual(self.device.heartbeat()["web_version"], LAB_VERSION)
+        self.assertEqual(self.device.software(LAB_VERSION, BASE), {})
+        with site.app.app_context():
+            db = get_database()
+            operation = service.status(db)["id"]
+            self.assertEqual(self.device.software(LAB_VERSION, LAB_VERSION)["part"], "windows")
+            self.assertEqual(self.device.software_chunk(operation, 0, 7), b"windows")
+            report = {"id": operation, "state": "launched", "received": 350, "reason": ""}
+            self.device.software(NEXT, LAB_VERSION, report=report)
+            self.assertEqual(self.device.software(NEXT, LAB_VERSION), {})
+            self.assertFalse(service.status(db)["closed"])
+            self.runtime.continue_delivery(service)
+            self.assertEqual(self.remote.heartbeat()["web_version"], LAB_VERSION)
+            self.assertEqual(self.remote.software(LAB_VERSION, LAB_VERSION)["part"], "android")
+            self.assertEqual(self.remote.software_chunk(operation, 0, 7), b"android")
+            self.remote.software(NEXT, LAB_VERSION, report=report)
+            self.assertTrue(service.status(db)["closed"])
+        self.assertEqual(self.installation.active()["slot"], self.source["slot"])
+        self.assertEqual(self.runtime.launch(), launch)
+        with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
+            self.bundle(("server",))
+
+    def test_failed_launch_restores_prior_pages_without_rewinding_data(self):
+        self.spec["server"]["requires"] = {"pages": LAB_VERSION}
+        self.stage(self.bundle(("android", "server", "pages")))
+        self.site.stop()
+        launch = self.runtime.launch()
+        site = self.start(launch.path.parent / Path(RELEASE).parent)
+        self.assertEqual(self.device.heartbeat()["web_version"], LAB_VERSION)
+        with site.app.app_context(), get_database() as db:
+            db.execute("INSERT INTO events(title,status,created_at,updated_at) VALUES ('Later','active','now','now')")
+        site.stop()
+        self.assertTrue(self.runtime.failed_launch(launch))
+        self.assertEqual(self.runtime.launch(), self.runtime.original)
+        self.assertEqual(self.installation.active(), self.source)
+        site = self.start(self.resources)
+        self.assertEqual(verified_selection(self.installation, self.source, page_state(self.installation))[0], BASE)
+        with site.app.app_context():
+            self.assertEqual(get_database().execute("SELECT title FROM events").fetchone()[0], "Later")
+        self.assertEqual(self.device.status()["volume"], 29)
+        self.assertFalse(site.server.software.available)
+
+    def test_server_only_rejects_staging_damage_then_confirms(self):
+        review = self.bundle(("server",))
+        self.stage(review)
+        slot = self.runtime.state()["pending"]["slot"]
+        (self.runtime.home / slot / "program/ScreenAxis.exe").write_bytes(b"damaged")
+        self.assertEqual(self.runtime.launch(), self.runtime.original)
+        self.stage(review)
+        self.site.stop()
+        launch = self.runtime.launch()
+        site = self.start(launch.path.parent / Path(RELEASE).parent)
+        self.assertEqual(site.local_manager().status()["server_version"], NEXT)
+        self.runtime.acknowledge(launch, site.server.software)
+        self.assertTrue(load(site.server.software.path)["closed"])
+        self.assertEqual(self.device.heartbeat()["web_version"], BASE)
+        self.assertEqual(self.runtime.launch().slot, launch.slot)
+        site.stop()
+        launch.path.write_bytes(b"damaged")
+        self.assertEqual(self.runtime.launch().path.read_bytes(), b"fixture")
+        (launch.path.parent.parent / "runtime.zip").write_bytes(b"damaged")
+        with self.assertRaisesRegex(UpdateError, "payload_hash_mismatch"):
+            self.runtime.launch()
+
+    def test_server_only_refuses_unintended_web_fallback(self):
+        review = self.bundle(("pages",))
+        install_pages(self.installation, self.spec["pages"]["path"], review, **self.owner)
+        self.stage(self.bundle(("server",)))
+        self.site.stop()
+        launch = self.runtime.launch()
+        site = self.start(launch.path.parent / Path(RELEASE).parent)
+        with patch("kiosk.windows_client.site_update.verified_selection", return_value=(BASE, None)):
+            with self.assertRaisesRegex(UpdateError, "invalid_page_selection"):
+                self.runtime.acknowledge(launch, site.server.software)
+        site.stop()
+        self.assertTrue(self.runtime.failed_launch(launch))
+        self.assertEqual(verified_selection(self.installation, self.source, page_state(self.installation))[0], LAB_VERSION)
+
+    def interrupted_activation(self, after=False, damaged=False):
+        review = self.bundle(("android", "pages"))
+        if after:
+            original = self.service.save
+
+            def interrupt(plan):
+                if not plan["paused"]:
+                    raise SystemExit
+                original(plan)
+
+            failure = patch.object(self.service, "save", interrupt)
+        else:
+            failure = patch("kiosk.device_transport.rollout.activate_pages", side_effect=SystemExit)
+        with self.site.app.app_context(), failure, self.assertRaises(SystemExit):
+            self.service.begin(get_database(), self.path, review, **self.owner)
+        self.site.stop()
+        self.path.unlink()
+        plan = load(self.service.path)
+        self.assertTrue(plan["paused"])
+        if damaged:
+            (self.service.root / plan["id"] / "pages").write_bytes(b"broken")
+        site = self.start(self.resources)
+        service = site.server.software
+        with site.app.app_context():
+            status = service.status(get_database())
+            self.assertEqual(status["id"], plan["id"])
+            self.assertEqual(status["paused"], damaged)
+            if damaged:
+                self.assertEqual(next(iter(status["devices"].values()))["state"], "error")
+                self.assertEqual(self.remote.heartbeat()["web_version"], BASE)
+                self.assertEqual(self.remote.software(LAB_VERSION, BASE), {})
+                return
+            self.assertEqual(self.remote.heartbeat()["web_version"], LAB_VERSION)
+            self.assertEqual(self.remote.software(LAB_VERSION, LAB_VERSION)["part"], "android")
+            service.control(get_database(), plan["id"], "pause", **self.owner)
+        site.stop()
+        site = self.start(self.resources)
+        self.assertTrue(load(site.server.software.path)["paused"])
+        self.assertEqual(self.remote.software(LAB_VERSION, LAB_VERSION), {})
+
+    def test_review_marks_offline_and_previous_versions(self):
+        window = Mock()
+        window.desktop.site = self.site
+        window.t.side_effect = lambda value: value
+        review = self.bundle(("windows",))
+        rows = recipients(self.site, review)
+        with patch("kiosk.windows_client.rollout_panel.screen_statuses", return_value=[]):
+            self.assertIn("rollout_offline", next(target_lines(window, review, rows)))
+        with self.site.app.app_context():
+            self.service.begin(get_database(), self.path, review, **self.owner)
+        self.device.heartbeat()
+        self.assertEqual(self.device.software(NEXT, BASE), {})
+        line = next(target_lines(window, review, rows))
+        self.assertIn("rollout_current", line)
+        self.assertIn(NEXT, line)
+        self.assertNotIn("rollout_offline", line)
+
+    def test_recover_before_web_activation(self):
+        self.interrupted_activation()
+
+    def test_recover_after_web_activation(self):
+        self.interrupted_activation(after=True)
+
+    def test_recovery_refuses_damaged_web(self):
+        self.interrupted_activation(damaged=True)
+
+
+class MaintenanceTests(unittest.TestCase):
+    def test_signed_restart_preserves_exit_lock_and_defers_for_editor(self):
+        window = Mock()
+        desktop = window.desktop
+        desktop.options = {"role": "display"}
+        desktop.site = desktop.transfer = None
+        desktop.exit_locked.return_value = True
+        updates = desktop.display.software
+        updates.phase = "software_approval"
+        updates.interrupted.return_value = False
+        updates.thread = None
+        updates.runtime.state.side_effect = [{"pending": {"phase": phase}} for phase in ("approval", "restart")]
+        desktop.window.return_value = True
+        automatic_install(window)
+        window.task.assert_not_called()
+        desktop.window.return_value = False
+
+        def run(action, then=None):
+            result = action()
+            if then:
+                then(result)
+
+        window.task.side_effect = run
+        automatic_install(window)
+        updates.approve.assert_called_once()
+        desktop.stop.assert_called_once()
+        self.assertTrue(desktop.exit_locked())
+        desktop.leave_kiosk.assert_not_called()
+        window.exit.assert_not_called()
+
+def subset_trial(names):
+    def install(self):
+        review = self.bundle(names)
+        site = self.site
+        if review.pages_only:
+            install_pages(self.installation, self.spec["pages"]["path"], review, **self.owner)
+        elif "server" in names:
+            self.stage(review)
+            self.site.stop()
+            self.path.unlink()
+            launch = self.runtime.launch()
+            site = self.start(launch.path.parent / Path(RELEASE).parent)
+            self.assertEqual(site.local_manager().status()["server_version"], NEXT)
+            self.runtime.acknowledge(launch, site.server.software)
+        else:
+            with site.app.app_context():
+                self.service.begin(get_database(), self.path, review, **self.owner)
+        pages = LAB_VERSION if "pages" in names else BASE
+        self.assertEqual(self.installation.active()["version"], NEXT if "server" in names else LAB_VERSION)
+        for platform, client in (("android", self.remote), ("windows", self.device)):
+            self.assertEqual(client.heartbeat()["web_version"], pages)
+            offer = client.software(LAB_VERSION, pages)
+            if platform not in names:
+                self.assertEqual(offer, {})
+                continue
+            self.assertEqual(offer["part"], platform)
+            payload = self.spec[platform]["path"].read_bytes()
+            self.assertEqual(client.software_chunk(offer["id"], 0, len(payload)), payload)
+            report = {"id": offer["id"], "state": "launched", "received": len(payload), "reason": ""}
+            client.software(NEXT, pages, report=report)
+            self.assertEqual(client.software(NEXT, pages), {})
+        self.assertFalse(site.server.software.available)
+
+    return install
+
+
+for size in range(1, len(COMPONENTS) + 1):
+    for subset in itertools.combinations(COMPONENTS, size):
+        setattr(SiteUpdateTests, "test_apply_" + "_".join(subset), subset_trial(subset))

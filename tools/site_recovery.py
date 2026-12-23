@@ -53,6 +53,12 @@ def run(options):
         os.environ[TRUST_ENV] = canonical(validate_keys(load(resources / "update-trust.json"))).decode("ascii")
     require(resources is not None, "matching_resources_required")
     command = options.command
+    if command == "adopt-managed":
+        from kiosk.windows_client.bridge import adopt_managed
+
+        adopt_managed(options.source, options.site, resources, **owner())
+        print("Copied the verified site. Keep the old server stopped. Use the existing owner during setup.")
+        return
     if command in ("restore", "recover-isolated"):
         passphrase = hidden("Backup passphrase: ")
         if command == "recover-isolated":
@@ -101,6 +107,8 @@ def main():
     schedule.add_argument("--hours", type=int, default=24)
     commands.add_parser("disable")
     commands.add_parser("status")
+    bridge = commands.add_parser("adopt-managed", help="Import a stopped managed .16 installation before device setup.")
+    bridge.add_argument("source", type=Path)
     approve = commands.add_parser("approve")
     approve.add_argument("challenge")
     approve.add_argument("output", type=Path)
@@ -114,7 +122,7 @@ def main():
     except (EOFError, KeyboardInterrupt):
         print("Cancelled.", file=sys.stderr)
         return 1
-    except (OSError, sqlite3.Error, ValueError, RuntimeError, getpass.GetPassWarning) as error:
+    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, RuntimeError, getpass.GetPassWarning) as error:
         print("Check the installation, destination and recovery inputs.", type(error).__name__, file=sys.stderr)
         return 1
     return 0

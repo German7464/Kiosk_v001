@@ -143,16 +143,20 @@ def page_envelope(stream, part, keys):
         return pages.manifest
 
 
-def inspect_bundle(installation, active, delivery, keys, installed, archive_size):
+def inspect_bundle(installation, active, delivery, keys, installed, archive_size, site_server=None):
     from kiosk.updates.page_install import MAX_PAGE_PACKAGE, checked_controls, page_state, selection_id, verified_selection
 
     parts = delivery.members
     selected = page_state(installation)
+    site_bytes = 0
+    if site_server and "server" in parts:
+        with delivery.archive.open("parts/server") as stream:
+            site_bytes = site_server(installation, active, stream, parts, keys)
     if "pages" in parts:
         require(version_order(parts["pages"]["version"]) > version_order(selected["highest"]), "downgrade_or_same_version")
     current, _ = verified_selection(installation, active, selected)
     order = dependency_order(parts, {**installed, "pages": current, "server": active["version"]})
-    needed = delivery.bytes
+    needed = delivery.bytes + site_bytes
     if order == ("pages",):
         require(archive_size <= MAX_PAGE_PACKAGE, "package_too_large")
         needed = archive_size + 4096
@@ -160,7 +164,7 @@ def inspect_bundle(installation, active, delivery, keys, installed, archive_size
     delivery.transfer()
     nested = None
     signed_pages = False
-    if "server" in parts:
+    if "server" in parts and not site_server:
         with delivery.archive.open("parts/server") as stream, open_package(stream, keys) as server:
             require(server.manifest["version"] == parts["server"]["version"], "payload_identity_mismatch")
             if order == ("server",):
@@ -190,15 +194,17 @@ def inspect_bundle(installation, active, delivery, keys, installed, archive_size
     return Inspection(delivery.manifest, needed, order, selection_id(active, selected), nested, signed_pages)
 
 
-def inspect_update(installation, path, *, installed=None, allow_server=True):
+def inspect_update(installation, path, *, installed=None, allow_server=True, site_server=None):
     with file_lock(installation.gate):
         active = installation.active()
         keys = trust_keys(installation)
         with Path(path).open("rb") as stream, open_package(stream, keys, reader=Delivery) as delivery:
             bundle = delivery.manifest["format"] == BUNDLE_FORMAT
-            require(allow_server or (bundle and "server" not in delivery.members), "unsupported_component")
+            require(bundle or (allow_server and not site_server), "unsupported_component")
+            require(allow_server or "server" not in delivery.members, "unsupported_component")
             if bundle:
-                return inspect_bundle(installation, active, delivery, keys, installed or {}, os.fstat(stream.fileno()).st_size)
+                return inspect_bundle(installation, active, delivery, keys, installed or {}, os.fstat(stream.fileno()).st_size,
+                                      site_server)
             needed = server_space(installation, active, delivery)
             ensure_space(installation.state, needed)
             delivery.transfer()

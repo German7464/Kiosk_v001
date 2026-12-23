@@ -30,15 +30,17 @@ function displayPages({ idle, boundary } = {}) {
         }
         if (!atBoundary && boundary && !boundary()) return;
         const { link, version } = candidate;
+        const previous = active.sheet;
+        const wasDisabled = previous?.disabled;
         try {
-            active.disabled = true;
-            link.media = "all";
+            link.sheet.media.mediaText = "all";
+            if (previous) previous.disabled = true;
             if (getComputedStyle(root).getPropertyValue("--display-controls-ready").trim() !== "1" ||
                 !document.querySelector(".tv-screen, [data-post-feed], [data-kiosk-home]")?.getClientRects().length) {
                 throw new Error("Missing display");
             }
         } catch {
-            active.disabled = false;
+            if (previous) previous.disabled = wasDisabled;
             fail();
             return;
         }

@@ -28,7 +28,10 @@ def main():
         tray = Tray(identity, app.show, app.exit, tooltip="SCREEN AXIS")
         ServiceWatch(app).poll()
         if TRIAL in sys.argv[1:]:
-            TrialWatch(app, sys.argv[sys.argv.index(TRIAL) + 1]).poll()
+            from kiosk.windows_client.site_trial import ServerTrial
+
+            watch = ServerTrial if app.role in ("server", "combined") else TrialWatch
+            watch(app, sys.argv[sys.argv.index(TRIAL) + 1]).poll()
         root.deiconify()
         root.mainloop()
         return app.outcome

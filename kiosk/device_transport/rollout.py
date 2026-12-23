@@ -1,3 +1,4 @@
+import hashlib
 import re
 import tempfile
 import threading
@@ -176,6 +177,8 @@ class SoftwareRollout:
                     target.rename(self.root / operation)
                 plan = {"id": operation, "manifest": encode(delivery.raw), "signature": encode(delivery.signature),
                         "paused": bool(page), "closed": False, "devices": rows}
+                if page:
+                    plan["activation"] = {"source": active, "pages": selected}
                 try:
                     self.save(plan)
                 except Exception:
@@ -185,12 +188,48 @@ class SoftwareRollout:
                     try:
                         activate_pages(installation, active, selected, payload, envelope)
                     except Exception:
+                        plan.pop("activation")
                         plan["closed"] = True
                         self.save(plan)
                         raise
+                    plan.pop("activation")
                     plan["paused"] = False
                     self.save(plan)
                 return operation
+
+    def recover_activation(self, database):
+        if not self.available:
+            return
+        with file_lock(self.installation.gate), self.lock:
+            plan, parts, _ = self.read(database)
+            intent = plan.get("activation")
+            if not intent or plan["closed"]:
+                return
+            try:
+                active = self.installation.active()
+                require(active == intent["source"] and not self.installation.intent.exists(), "selection_changed")
+                selected = page_state(self.installation)
+                part = parts["pages"]
+                if selected["current"] != part["sha256"]:
+                    require(selected == intent["pages"], "page_selection_changed")
+                    directory = self.root / plan["id"]
+                    safe_node(directory)
+                    payload = read_payload(directory / "pages")
+                    require(len(payload) == part["size"] and hashlib.sha256(payload).hexdigest() == part["sha256"],
+                            "payload_hash_mismatch")
+                    envelope = page_envelope(BytesIO(payload), part, trust_keys(self.installation))
+                    activate_pages(self.installation, active, selected, payload, envelope)
+                version, identity = verified_selection(self.installation, active, page_state(self.installation))
+                require(version == part["version"] and identity == part["sha256"], "invalid_page_selection")
+            except (OSError, ValueError, UpdateError):
+                for row in plan["devices"].values():
+                    if row["state"] not in COMPLETE:
+                        row.update(state="error", reason="rollout_file_error")
+                plan["paused"] = True
+            else:
+                plan["paused"] = False
+            plan.pop("activation")
+            self.save(plan)
 
     def read(self, database):
         safe_node(self.root)
@@ -232,6 +271,7 @@ class SoftwareRollout:
             plan, parts, _ = self.read(database)
             require(operation == plan["id"] and not plan["closed"], "rollout_closed")
             require(action in ("pause", "resume", "close"), "invalid_action")
+            plan.pop("activation", None)
             plan["paused"] = action != "resume"
             plan["closed"] = action == "close"
             if action == "resume":

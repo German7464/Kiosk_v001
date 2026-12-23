@@ -118,6 +118,14 @@ class DisplayCacheFixture(unittest.TestCase):
 
 
 class DisplayCacheTests(DisplayCacheFixture):
+    def test_long_local_profile_fits_the_manifest_and_atomic_write_on_windows(self):
+        length = len(str(self.root).encode("utf-16-le")) // 2
+        if length < 174:
+            self.root = self.root / ("p" * (174 - length))
+        self.assertTrue(self.open().apply(self.first, self.fetch).applied)
+        self.assertEqual(self.open().current().display, self.first["display"])
+        self.assertEqual(list(self.root.glob(".pending.*")), [])
+
     def test_signed_pages_cold_replay_and_independent_changes(self):
         self.assertIsNone(self.cache.current())
         initial = self.cache.apply(self.first, self.fetch)

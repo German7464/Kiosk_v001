@@ -27,7 +27,7 @@ def version(release):
     return value
 
 
-def signed_part(raw, signature, keys, installed=None):
+def signed_part(raw, signature, keys, installed=None, *, component="windows"):
     require(isinstance(raw, bytes) and 0 < len(raw) <= MAX_MANIFEST
             and isinstance(signature, bytes) and len(signature) in (384, 512), "invalid_manifest")
     try:
@@ -38,7 +38,7 @@ def signed_part(raw, signature, keys, installed=None):
     key = validate_keys(keys).get(manifest["key"])
     require(key, "untrusted_signing_key")
     verify(key, raw, signature)
-    part = manifest["parts"].get("windows")
+    part = manifest["parts"].get(component)
     require(part, "missing_windows_component")
     if installed is not None:
         for component, minimum in part["requires"].items():
@@ -47,7 +47,7 @@ def signed_part(raw, signature, keys, installed=None):
     return part
 
 
-def archive_files(archive, target, keys, release):
+def archive_files(archive, target, keys, release, *, component="windows"):
     entries = archive.infolist()
     require(0 < len(entries) <= MAX_FILES, "invalid_file_list")
     names = {item.filename for item in entries}
@@ -70,27 +70,30 @@ def archive_files(archive, target, keys, release):
         require(total <= MAX_PAYLOAD, "package_too_large")
     require(archive.getinfo(RELEASE).file_size <= 4096 and archive.getinfo(TRUST).file_size <= 16384,
             "wrong_release")
-    require(version(decode(archive.read(RELEASE))) == release, "payload_identity_mismatch")
+    identity = decode(archive.read(RELEASE))
+    windows = version(identity)
+    require((identity["version"] if component == "server" else windows) == release, "payload_identity_mismatch")
     require(validate_keys(decode(archive.read(TRUST))) == keys, "untrusted_signing_key")
     return entries, total
 
 
 @contextmanager
-def checked_archive(source, target, part, keys):
+def checked_archive(source, target, part, keys, *, component="windows"):
     try:
         with Path(source).open("rb") as stream:
             require(os.fstat(stream.fileno()).st_size == part["size"]
                     and hashlib.file_digest(stream, "sha256").hexdigest() == part["sha256"], "payload_hash_mismatch")
             stream.seek(0)
             with ZipFile(stream) as archive:
-                entries, total = archive_files(archive, target, keys, part["version"])
+                entries, total = archive_files(archive, target, keys, part["version"], component=component)
                 yield archive, entries, total
     except (BadZipFile, EOFError, ValueError, RecursionError, NotImplementedError):
         raise UpdateError("damaged_package") from None
 
 
-def transfer(source, target, part, keys, *, verify_only=False, progress=lambda *_: None, cancelled=lambda: False):
-    with checked_archive(source, target, part, keys) as (archive, entries, total):
+def transfer(source, target, part, keys, *, verify_only=False, progress=lambda *_: None, cancelled=lambda: False,
+             component="windows"):
+    with checked_archive(source, target, part, keys, component=component) as (archive, entries, total):
         if verify_only:
             require(set(files(target)) == {target / item.filename for item in entries}, "damaged_runtime")
         else:

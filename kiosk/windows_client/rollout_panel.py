@@ -3,7 +3,8 @@ from tkinter import ttk
 
 from kiosk.database import get_database
 from kiosk.device_transport.rollout import participants
-from kiosk.updates.storage import require
+from kiosk.features.devices.receipts import screen_statuses
+from kiosk.updates.storage import require, version_order
 
 
 def details(window, lines, height=6):
@@ -22,17 +23,36 @@ def details(window, lines, height=6):
 
 
 def recipients(site, inspection):
-    require("server" not in inspection.order, "unsupported_component")
     if inspection.pages_only:
         return None
     require("pages" not in inspection.order or inspection.page_enclosed, "page_envelope_required")
     with site.app.app_context():
         rows = participants(get_database(), inspection.order, site.server.software.local_device)
-        require(rows, "no_eligible_devices")
+        require(rows or "server" in inspection.order, "no_eligible_devices")
         return rows
 
 
-def review_clients(window, path, inspection, rows):
+def target_lines(window, inspection, rows):
+    site = window.desktop.site
+    with site.app.app_context():
+        database = get_database()
+        status = {item["id"]: item for item in screen_statuses(database)}
+        prior = site.server.software.status(database) or {"devices": {}}
+    for key, item in rows.items():
+        name = item["part"]
+        last = prior["devices"].get(key, {})
+        version = last.get("version") if last.get("part") == name else None
+        values = [item["name"], name, key[:8]]
+        if version:
+            values.append(version)
+            if version_order(version) >= version_order(inspection.manifest["parts"][name]["version"]):
+                values.append(window.t("rollout_current"))
+        if not status.get(key, {}).get("online") and last.get("offline", True):
+            values.append(window.t("rollout_offline"))
+        yield " · ".join(values)
+
+
+def review_clients(window, path, inspection, rows, targets):
     site = window.desktop.site
     service = site.server.software
     window.reset()
@@ -43,9 +63,10 @@ def review_clients(window, path, inspection, rows):
         part = inspection.manifest["parts"][name]
         requirements = ", ".join(f"{key} ≥ {value}" for key, value in part["requires"].items())
         lines.append(f'{name} {part["version"]} · {part["size"]:,} B · {requirements}')
-    lines.extend(f'{item["name"]} · {item["part"]} · {key[:8]}' for key, item in rows.items())
+    lines.extend(targets)
     details(window, lines, 5)
-    window.text(window.t("rollout_first"))
+    restarting = "server" in inspection.order
+    window.text(window.t("server_restart" if restarting else "rollout_first"))
     window.credentials()
 
     def start():
@@ -54,16 +75,35 @@ def review_clients(window, path, inspection, rows):
         def apply():
             with site.app.app_context():
                 db = get_database()
+                if restarting:
+                    from .site_update import ServerRuntime
+
+                    require(not window.desktop.window("editor"), "close_editor")
+                    runtime = ServerRuntime(window.desktop.program)
+                    runtime.stage_site(service, db, path, inspection, rows, **owner)
+                    return runtime
                 service.begin(db, path, inspection, expected=rows, **owner)
                 return service.status(db)
 
-        window.task(apply, lambda plan: show_status(window, plan))
+        def applied(plan):
+            if restarting:
+                from .software_panel import restart_updated
+
+                restart_updated(window, plan)
+            else:
+                show_status(window, plan)
+
+        window.task(apply, applied)
 
     window.actions(("apply_pages", start), ("back", window.pages_update))
     window.password.focus_set()
 
 
 def status_lines(window, plan):
+    if "server" in plan["parts"]:
+        yield f'SCREEN AXIS {plan["parts"]["server"]["version"]} · {window.t("rollout_launched")}'
+    if "pages" in plan["parts"]:
+        yield window.t("pages_installed").format(version=plan["parts"]["pages"]["version"])
     for identifier, item in plan["devices"].items():
         part = plan["parts"][item["part"]]
         state = item["state"]

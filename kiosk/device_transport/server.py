@@ -292,6 +292,12 @@ class DeviceServer:
         self._running = file_lock(self.lease)
         self._running.__enter__()
         try:
+            if self.software.available:
+                with self.app.app_context():
+                    try:
+                        self.software.recover_activation(get_database())
+                    except (UpdateError, OSError, ValueError, TypeError, KeyError):
+                        logging.getLogger(__name__).error("Could not resume software delivery")
             listener.prepare()
         except BaseException:
             self._running.__exit__(None, None, None)

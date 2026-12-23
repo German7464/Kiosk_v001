@@ -7,11 +7,15 @@ from kiosk.updates.storage import UpdateError, load, require, write
 from .session import DisplaySession
 
 
-def available(desktop):
+def registered_display(desktop):
     require(not desktop.site and desktop.options["role"] in ("display", "portable")
             and desktop.display and desktop.client and desktop.client.profile, "display_registration_required")
-    require(not desktop.exit_locked(), "exit_required")
     require(not desktop.window("editor"), "close_editor")
+
+
+def available(desktop):
+    registered_display(desktop)
+    require(not desktop.exit_locked(), "exit_required")
 
 
 def disconnect_editor(desktop):

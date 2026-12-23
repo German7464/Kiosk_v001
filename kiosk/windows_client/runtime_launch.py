@@ -5,20 +5,26 @@ import time
 from pathlib import Path
 
 from kiosk.updates.platform import launcher_process
-from kiosk.updates.storage import HEX, UpdateError, load, valid_id
+from kiosk.updates.storage import HEX, UpdateError, load, require, valid_id
 
 from .runtime import ClientRuntime, Launch
 from .runtime_package import version
+from .portable import profile_folder
 
 
 RESTART = 72
 TRIAL = "--display-trial"
+PORTABLE_ROOT = "SCREEN_AXIS_PORTABLE_ROOT"
 
 
 def original_folder(directory):
     root = Path(directory).resolve()
     if (root.name == "program" and valid_id(root.parent.name, HEX) and root.parents[1].name == "runtime"
             and root.parents[2].name == "ScreenAxisData"):
+        if PORTABLE_ROOT in os.environ:
+            starter = Path(os.environ[PORTABLE_ROOT]).resolve()
+            require(profile_folder(starter) == root.parents[2], "invalid_profile_path")
+            return starter
         return root.parents[3]
     return root
 
@@ -46,6 +52,9 @@ def run_client(runtime, session):
         if selection.challenge:
             command.extend([TRIAL, selection.challenge])
         env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+        env.pop(PORTABLE_ROOT, None)
+        if runtime.home.parent.parent != runtime.root:
+            env[PORTABLE_ROOT] = str(runtime.root)
         try:
             with launcher_process(command, env=env, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
@@ -58,6 +67,13 @@ def run_client(runtime, session):
             if code:
                 continue
             return 0
+        if code == RESTART and type(runtime) is ClientRuntime:
+            from .supervision import configured_server
+
+            if configured_server(runtime.root):
+                return code
+            if profile_folder(runtime.root) != runtime.home.parent:
+                runtime = ClientRuntime(runtime.root)
         if code != RESTART or (runtime.state()["pending"] or {}).get("phase") != "restart":
             return code
 
@@ -67,8 +83,8 @@ class TrialWatch:
         self.window = window
         desktop = window.desktop
         self.deadline = time.monotonic() + 55
-        self.runtime = ClientRuntime(desktop.folder.parent)
         path = Path(sys.executable).resolve()
+        self.runtime = ClientRuntime(original_folder(path.parent))
         self.launch = Launch(path, version(load(desktop.resources / "lab.json")), path.parents[1].name, challenge)
 
     def poll(self):

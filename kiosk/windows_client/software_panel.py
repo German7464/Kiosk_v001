@@ -1,6 +1,6 @@
 from kiosk.updates.storage import UpdateError, require
 
-from .relocation import available
+from .relocation import registered_display
 from .runtime_launch import RESTART
 from .software import failure
 
@@ -10,6 +10,38 @@ def update_button(window, button, updates):
         key = "software_ready" if updates.phase == "software_approval" else "software"
         button.configure(text=window.t(key))
         window.root.after(1000, update_button, window, button, updates)
+
+
+def restart_updated(window, runtime):
+    pending = runtime.state()["pending"]
+    if not pending or pending["phase"] != "restart" or window.desktop.window("editor"):
+        window.message.set(window.t("close_editor" if pending else "page_selection_changed"))
+        return
+    window.outcome = RESTART
+    window.closing = True
+    window.task(window.desktop.stop)
+
+
+def automatic_install(window):
+    desktop = window.desktop
+    display = desktop.display
+    updates = display and display.software
+    if (not updates or updates.phase != "software_approval" or updates.interrupted()
+            or desktop.transfer or desktop.window("editor")
+            or updates.thread and updates.thread.is_alive()):
+        return
+
+    def approve():
+        registered_display(desktop)
+        pending = updates.runtime.state()["pending"]
+        require(pending and pending["phase"] == "approval", "selection_changed")
+        updates.approve(display, pending)
+
+    def restart(_):
+        restart_updated(window, updates.runtime)
+
+    updates.phase = "software_verifying"
+    window.task(approve, restart)
 
 
 def show_software(window):
@@ -24,11 +56,10 @@ def show_software(window):
     selected = None
 
     def restart(_):
-        window.outcome = RESTART
-        window.exit()
+        restart_updated(window, updates.runtime)
 
     def install():
-        available(desktop)
+        registered_display(desktop)
         require(not desktop.transfer and desktop.display is display, "switch_in_progress")
         try:
             updates.approve(display, selected)

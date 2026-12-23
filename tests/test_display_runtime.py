@@ -10,7 +10,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION
 from kiosk.updates.storage import UpdateError, canonical, write
 from kiosk.windows_client.runtime import ClientRuntime
-from kiosk.windows_client.runtime_launch import TrialWatch, child_result, original_folder
+from kiosk.windows_client.installation import portable_preset
+from kiosk.windows_client.runtime_launch import PORTABLE_ROOT, RESTART, TrialWatch, child_result, original_folder, run_client
 from kiosk.windows_client.runtime_package import RELEASE, TRUST
 from kiosk.windows_client.site import LAB_VERSION
 from tools import build_bundle
@@ -175,6 +176,63 @@ class RuntimeTests(unittest.TestCase):
         child.terminate.assert_called_once_with()
         self.assertTrue(self.runtime.failed_launch(trial))
         self.assertEqual(self.runtime.launch(), self.runtime.original)
+
+    def test_portable_slot_and_launch_receipt_stay_with_the_local_account(self):
+        local = self.home / "local"
+        local.mkdir()
+        program = self.home / "portable"
+        program.mkdir()
+        write(program / "first-run.json", portable_preset("en"))
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(local)}):
+            self.runtime = setup_runtime(program, self.issuer)
+            trial = self.trial()
+            self.assertTrue(trial.path.is_relative_to(local))
+            self.assertFalse((program / "ScreenAxisData").exists())
+            with patch.dict(os.environ, {PORTABLE_ROOT: str(self.home)}):
+                with self.assertRaisesRegex(UpdateError, "invalid_profile_path"):
+                    original_folder(trial.path.parent)
+            with patch.dict(os.environ, {PORTABLE_ROOT: str(program)}):
+                self.assertEqual(original_folder(trial.path.parent), program)
+            self.runtime.acknowledge(trial, DEVICE)
+            returned = program.rename(self.home / "returned")
+            self.assertEqual(ClientRuntime(returned).launch().slot, trial.slot)
+            other = self.home / "other"
+            other.mkdir()
+            with patch.dict(os.environ, {"LOCALAPPDATA": str(other)}):
+                separate = ClientRuntime(returned)
+                self.assertIsNone(separate.state()["report"])
+                self.assertEqual(separate.launch(), separate.original)
+
+    def test_first_start_switches_to_the_local_portable_runtime_before_restarting(self):
+        wait_results = []
+
+        def finish(_child, selection, runtime):
+            wait_results.append(selection)
+            if selection.slot:
+                runtime.acknowledge(selection, DEVICE)
+                return 0
+            write(self.home / "first-run.json", portable_preset("de"))
+            self.runtime = ClientRuntime(self.home)
+            slot = self.stage()
+            self.runtime.approve(slot, installed=VERSIONS, device=DEVICE)
+            return RESTART
+
+        local = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(local)}), \
+                patch("kiosk.windows_client.runtime_launch.launcher_process") as child, \
+                patch("kiosk.windows_client.runtime_launch.child_result", side_effect=finish):
+            self.assertEqual(run_client(self.runtime, "--session"), 0)
+            self.assertEqual(child.call_count, 2)
+            self.assertEqual(child.call_args.kwargs["env"][PORTABLE_ROOT], str(self.home))
+            self.assertTrue(wait_results[-1].path.is_relative_to(local))
+            self.assertEqual(self.runtime.state()["version"], VERSION)
+
+    def test_first_start_delegates_newly_configured_server_to_its_supervisor(self):
+        write(self.home / "ScreenAxisData/screen.json", {"role": "combined", "language": "en"})
+        with patch("kiosk.windows_client.runtime_launch.launcher_process") as child, \
+                patch("kiosk.windows_client.runtime_launch.child_result", return_value=RESTART):
+            self.assertEqual(run_client(self.runtime, "--session"), RESTART)
+            self.assertEqual(child.call_count, 1)
 
     def test_corrupt_state_keeps_original_playable_and_preserves_evidence(self):
         self.stage()
