@@ -15,6 +15,8 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 IDENTITY = ROOT / ".lab"
+LAYOUTS = ("drawable/action.xml", "drawable/notification_icon.xml", "layout/display.xml", "layout/setup.xml")
+VALUES = ("values/strings.xml", "values/styles.xml", "values-de/strings.xml", "values-ru/strings.xml")
 ZXING = "core-3.6.0.jar"
 ZXING_SHA256 = "79f35eddfe9d72b3a0c84324a712d6fd4c14263e34cff15cb2ab1f3fad6e5392"
 
@@ -70,18 +72,24 @@ def qr_dependency(download):
     return jar
 
 
-def build(sdk, trust=None, prepare_qr=False, lab_build=None):
+def build(sdk, trust=None, prepare_qr=False, lab_build=None, *, output_dir=None):
     qr = qr_dependency(prepare_qr)
     platform = sdk / "platforms/android-37.0/android.jar"
     tools = sdk / "build-tools/36.0.0"
     aapt = tools / "aapt2.exe"
     if not platform.is_file() or not aapt.is_file():
         raise SystemExit("Install Android SDK Platform 37.0 and Build Tools 36.0.0.")
-    BUILD.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=BUILD) as task:
+    directory = output_dir or BUILD
+    directory.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory) as task:
         work = Path(task)
         res = work / "res"
-        shutil.copytree(ROOT / "res", res)
+        for resource in (*LAYOUTS, *VALUES):
+            source = ROOT / "res" / resource
+            if source.resolve() != source:
+                raise ValueError("Unexpected resource link")
+            (res / resource).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, res / resource)
         icon = ROOT.parent / "kiosk/static/img/screen-axis.png"
         (res / "drawable-nodpi").mkdir()
         shutil.copyfile(icon, res / "drawable-nodpi/axis.png")
@@ -124,9 +132,10 @@ def build(sdk, trust=None, prepare_qr=False, lab_build=None):
         signed = work / "signed.apk"
         sign(tools, aligned, signed)
         run(tools / "zipalign.exe", "-c", "4", signed)
-        target = BUILD / "ScreenAxis-lab.apk"
+        target = directory / "ScreenAxis-lab.apk"
         signed.replace(target)
         print(target)
+        return target
 
 
 if __name__ == "__main__":

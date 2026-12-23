@@ -2,7 +2,7 @@
 
 [Acceptance plan](../PLANS.md) · [Resume and retry rules](CODEX_WORKFLOW.md#autonomous-development) · [Tests](TESTING.md#development-baseline) · [Devices](LAB.md#development-devices)
 
-**Verified 19/23 checks. Completed 3/6 stages.** Remaining checks are 07, 11, 21 and 22. The isolated lab results do not authorize a release. Historical .14 results remain in [release evidence](TESTING.md#release-evidence).
+**Verified 18/23 checks. Completed 3/6 stages.** Remaining checks are 07, 11, 19, 21 and 22. The isolated lab results do not authorize a release. Historical .14 results remain in [release evidence](TESTING.md#release-evidence).
 
 Read the current summary first. Start only the work assigned by the owner. Each table link opens the relevant acceptance criteria.
 
@@ -10,18 +10,18 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 | --- | --- | --- | --- | --- |
 | [A. Baseline](../PLANS.md#a-protect-existing-behavior) | 00–01 | Complete | 2/2 | 00, 01 |
 | [B. Shared pages](../PLANS.md#b-change-the-interface-during-playback) | 02–04 | Complete | 3/3 | 02, 03, 04 |
-| [C. Windows pair](../PLANS.md#c-keep-two-windows-screens-playing-offline) | 05–10 | Blocked | 5/6 | 05, 06, 08, 09, 10 |
-| [D. Android and publishing](../PLANS.md#d-publish-from-an-approved-computer-or-phone) | 11–13 | Blocked | 2/3 | 12, 13 |
+| [C. Windows pair](../PLANS.md#c-keep-two-windows-screens-playing-offline) | 05–10 | In progress | 5/6 | 05, 06, 08, 09, 10 |
+| [D. Android and publishing](../PLANS.md#d-publish-from-an-approved-computer-or-phone) | 11–13 | In progress | 2/3 | 12, 13 |
 | [E. Access and delivery](../PLANS.md#e-deliver-to-selected-screens-and-protect-management) | 14–18 | Complete | 5/5 | 14, 15, 16, 17, 18 |
-| [F. Updates and recovery](../PLANS.md#f-update-a-site-and-recover-from-failure) | 19–22 | Blocked | 2/4 | 19, 20 |
+| [F. Updates and recovery](../PLANS.md#f-update-a-site-and-recover-from-failure) | 19–22 | In progress | 1/4 | 20 |
 
 ## Resume here
 
-- **Next action** — C / 07 is waiting for an approved way to verify a real portable move between two machines. Check that the second machine requires fresh registration before playback. Do not copy the existing protected profile. If another dependency becomes available first, resume only the corresponding check below. Do not repeat the installations, lab migration, paired delivery or publications.
-- **Last verified implementation** — `cd6d81b` plus the screen update panel fix in this checkpoint. Use `git log -1 --format=%H -- docs/PROGRESS.md` to resolve it. Preserve the owner's existing changelog line, both untracked folders and ignored local configuration.
-- **Partial work** — 07 passed the four Windows roles and PC4 sign-in. The machine boundary remains simulated. 11 needs a physical TV with remote and audio, plus Samsung wake and reboot with owner unlock. 21 needs an approved, release-signed chain on the actual predecessor. 22 needs an [unaided participant](TESTING.md#screen-axis-readiness-and-observation) on the test site.
-- **Lab at the preceding restart** — PC4 restored the new publication after the .14 → .15 → .16 lab rehearsal. Direct Samsung Wi-Fi applied both versions. Both virtual cables are off and temporary forwarding and firewall rules were removed. The test app is stopped. The wake probe reached a secure lock screen. Recheck device identity and owner availability before resuming.
-- **Open issues** — The automatic approval review rejected sending a protected test profile to PC4 due to possible private client keys. No profile was transferred. The AOSP system installer accepted the Android update. A different emulator required an external scan that was declined. The combined update covers pages and both client platforms. The managed server installs separately. Production deployment remains outside this assignment.
+- **Next action** — Verify hot stylesheet activation on Android and Chrome before closing 19. Finish 07 with the public portable kit and 11 with the revised hardware scope. Set up a fresh observation site for 22.
+- **Last verified implementation** — `e7247e84f13cb7f0a7026ed3a331a2fbecedd820` matched the assigned branch on GitHub. Keep the existing owner changelog entry and both untracked folders separate.
+- **Partial work** — The first one-file trial installed all four components and recorded both client launches. While TV playback continued, Android lost the dedicated header style and its current receipt until relaunch. Check the corrected signed Web resources. The Samsung wake test needs the owner to unlock it. For 21 use the actual release-signed chain when available.
+- **Lab at the preceding restart** — PC4 is reserved for 07. Samsung and the existing Android TV emulator are reserved for 11. The separate AOSP .13 → .14 installation succeeded and install permission returned to denied. The combined Windows and display processes exited 0 and released their listener.
+- **Open issues** — The legacy managed installer and the schema 2 site have distinct executable formats. Use matching lab trust without production keys. The earlier protected profile transfer is prohibited. Release and deployment are separate.
 
 ## Evidence history
 
@@ -271,3 +271,19 @@ With the earlier page, managed server, Windows, mixed pages plus both clients, p
 On the separate 1920 × 1080 Android TV 16 API 36 emulator with WebView 143.0.7499.24, client build 11 applied generation 1 and reported post 5. The signed bundle `ce81dcfeab692565f5b9e8bb7d8283f067151ab7ebd68bc51314892ba5b03e71` contained the Russian TV document with the dedicated player attribute and the exact stylesheet from `cd6d81b` (SHA256 `6b94faae9a3ed00196a52905c4ee3cbfc409b9d52de6b32cef815fb400549837`). Visual review of `build/android-client/leanback-signed-css.png` (`da53c38b6e6d8c9c18c75e53a6d9df5a58d1a5934f37fe1262d520986610935e`) confirmed the title alone in the header, story progress, frame number and caption. Version, post identifier and fullscreen controls were absent. This leaves physical TV testing open.
 
 After stopping the test server, `build/android-client/leanback-signed-offline.png` (`24bcf8ef4a88fe87b1843974fa53c1558d29bc54b8edae14329e8776af020cac`) showed a subsequent story with a long description, the frame caption and the same clean header.
+
+### 2026-12-23 · D / 11 and F / 19 · owner acceptance clarification
+
+At `e7247e8` the screen panel rejected even a signed mixed server package. Reopened 19 and retained the earlier three-component and legacy server evidence. A single reviewed file must carry the site through the restart, continue delivery and confirm both client platforms. For 11 the owner approved a physical Samsung and Android TV emulation. Real televisions move to future compatibility testing. See the [lab scope](LAB.md#test-sequence). The earlier protected-profile transfer rejection remains in force. Only the application and public preset may move in 07.
+
+### 2026-12-23 · C / 07 and F / 21 · clean laboratory delivery
+
+Windows 11 x64, CPython 3.14.5, PyInstaller 6.22.3, Java 25.0.4, SDK 37.0 Build Tools 36.0.0, base `e7247e8` with in-progress portable, site update and packaging changes. Run `python -B -m tools.build_clean_lab distribution2 --lab-build 13` with a fresh name. The lab-only output in `dist/axis-clean/distribution2` contains ScreenAxisSetup.exe (44,645,164 bytes, SHA-256 `c69f03884921919f3e2a8cb8423ab2daa958cd1674d244bdf54ec8cce3033602`) and ScreenAxis-lab.apk (824,325 bytes, `0ce443cdfee35beae641b8c492d38015d890c72e1a5b0ae9b23963ed836572e6`). The inventory matched 87 Web assets, 1,180 Windows files and 15 APK entries, including the same public key. An earlier export inherited elevated-only permissions. The final output inherited permissions from the destination and both hashes matched from the restricted session. Each build generates fresh test trust.
+
+Both actual Windows installations opened at setup with lock files only. Source Tk forms using installed resources checked the empty database, first owner, loopback discovery, manual approval and empty signed playback after restarting the installed server. All 15 focused clean, site and backup tests passed in 20.997 s. Five inventory tests passed again after exact dependency comparisons. See `build/axis-clean/{acceptance.md,affected.log,distribution2.log,distribution2/acceptance.json}`. The APK passed packaging, alignment and v3 signature verification. Device trials use independently identified builds. No owner installation was cleared. This does not replace release signing.
+
+### 2026-12-23 · F / 19 · first coordinated trial
+
+On Windows 11 the isolated `build/axis-four/set1` file `ccb65e94d12cada11542df151c54d95a51dd3de30d42f41d369367b3f771bd44` (65,391,583 bytes) used one temporary issuer. The instrumented Tk application invoked Updates, selected one file and confirmed once at 19:25:51 MSK. The requested panel measured 578 × 494. See `build/browser-checks/runtime-case1combined/steps.log`. The two packaged Windows roles used separate job-controlled Chrome profiles. The .16 server restarted into .17 with five posts and retained the local TV. The local screen confirmed generation 2 and post 2. A second Windows installation joined later, downloaded 32,179,326 bytes and automatically confirmed .17. The obscured local Chrome window let its current report expire. The earlier receipt remained recorded.
+
+On Android 16 AOSP API 36 via emulator networking the application correctly rejected a numeric loopback address. The emulator's host gateway reached the assigned test port. Build 13 was installed by ADB. The signed .14 APK arrived via HTTPS (824,325 bytes). After approval in the Android system installer, the actual installed SHA-256 matched `374381fe5a396b5cbbad775386423cc9a7f76324a73549b1b9579c77c272f864`. The system recorded the app as installer. The app-specific permission returned to denied. On launch it reported generation 2, post 2 and .14. Both platform rows showed launched, the plan closed, both Windows jobs exited 0 and the listener closed. See `build/axis-four/{set1.log,case1.log,hot.png,after.png}`. This first test used an instrumented file picker and automated Tk button presses. The earlier Android style failure during hot activation requires further verification. No unaided use is claimed.

@@ -107,3 +107,18 @@ For mixed delivery, the pages component must be a complete independently signed 
 Open **Screen updates** and use **Refresh** to see queue, dependency, download, offline, approval, launch and failure states. Confirm installation on each device when prompted. A failure pauses the rollout. Correct the reported problem before choosing **Resume**. If the staged files are damaged, choose **End delivery** and select a verified package again. Ending delivery stops new transfers and keeps installed versions. A pending system installation can finish after closure. A page rollback below a client requirement is refused. Deliver a newer compatible page version instead.
 
 For the access preview and recovery after losing the server's management profile, use the [device guide](../features/devices/README.md#restricting-browser-access).
+
+## Clean laboratory build
+
+Use the assigned Git checkout on Windows x64, the [pinned Python environment](../../requirements.txt), Chrome or Edge, and the [offline Android SDK, JDK and verified ZXing input](../../android/README.md#build-and-test). Run in an interactive Windows session with loopback discovery available. These commands create disposable installations and briefly open the Windows setup windows.
+
+```powershell
+python -B -m unittest tests.test_clean_delivery
+python -B -m tools.build_clean_lab TrialClean1 --lab-build 13
+```
+
+Choose a fresh run name. The [builder](../../tools/build_clean_lab.py) verifies the dependencies and creates temporary Windows and Android packages under `build/axis-clean/<name>`. It takes the application from source, lists tracked page resources individually for [PyInstaller](https://pyinstaller.org/en/stable/usage.html#what-to-bundle-where-to-search) and generates the signed baseline from an empty temporary database. The Android app includes the same public verification key and obtains display pages after registration. Only the two checked files `ScreenAxisSetup.exe` and `ScreenAxis-lab.apk` go into `dist/axis-clean/<name>`. Keep the build directory private. Check the base revision, artifact hashes and results in `acceptance.json` there and record any working tree changes with the trial.
+
+The [inventory check](../../tools/clean_inventory.py) compares page resources with source, checks signed pages, ZIP contents, [embedded Python archives](https://pyinstaller.org/en/stable/advanced-topics.html#inspecting-archives), module and Android asset lists, and tests for local paths and private material. The [first-run check](../../tools/check_clean_lab.py) runs the installer for server and display in separate empty folders. It checks every installed file and opens both packaged applications. It then exercises the setup forms from source with the installed resources, creates the local administrator, checks discovery on loopback, pairs by manual address and reconnects to the restarted server EXE. The phone and TV tests remain separate.
+
+Each run uses a new temporary signing key for the pages and public trust. The Android package uses the private laboratory signing identity kept by the Android builder. Repeat runs intentionally have different credentials and hashes. Use a matching issuer across all packages of an upgrade trial. Updating an existing installation must use its trusted update path, never a clean install over existing data. The clean builder has no production mode. Release approval, production signing and verification against the actual predecessor are separate.

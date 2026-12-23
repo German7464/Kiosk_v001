@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Build Windows and Android laboratory deliveries from selected inputs, check both archives and rehearse isolated setup. Record the owner's Android TV laboratory scope and require all four components for combined update acceptance.
+
 - The screen update panel now identifies a server package and explains how to select the right file. It leaves the active installation untouched and keeps the file picker available.
 
 - Kept venue names visible while hiding browser controls and version details on dedicated TV players. Verified the PC4 lab upgrade after power loss and recovery of a later publication.

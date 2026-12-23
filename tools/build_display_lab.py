@@ -10,10 +10,9 @@ from pathlib import Path
 from kiosk.app import create_app
 from kiosk.core.branding import WINDOWS_ICON
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, build_pages
-from kiosk.updates.storage import canonical, digest, require, version_order, write
+from kiosk.updates.storage import canonical, digest, require, safe_node, version_order, write
 from kiosk.windows_client.installation import package
 from kiosk.windows_client.site import LAB_VERSION
-from tests.test_update_bundle import BundleTests
 from tools import build_bundle
 
 
@@ -39,7 +38,7 @@ class LabSigner:
         return self._private.sign(raw, padding.PKCS1v15(), hashes.SHA256())
 
 
-def prepare(directory, build, *, windows=None, issuer=None):
+def prepare(directory, build, *, windows=None, server=LAB_VERSION, issuer=None):
     assets = directory / "resources"
     assets.mkdir()
     with tempfile.TemporaryDirectory() as temp:
@@ -49,29 +48,23 @@ def prepare(directory, build, *, windows=None, issuer=None):
             "PUBLIC_UPLOAD_DIR": root / "static/uploads", "PRIVATE_UPLOAD_DIR": root / "instance/uploads",
             "STATIC_FOLDER": root / "static",
         })
-        try:
-            signer = issuer or BundleTests
-            if issuer is None:
-                signer.setUpClass()
-            write(assets / "update-trust.json", signer.keys)
-            release = {"version": LAB_VERSION, "build": build}
-            if windows:
-                release["windows"] = windows
-            write(assets / "lab.json", release)
-            for version, controls, output in (
-                (BUNDLED_WEB_VERSION, None, assets / "baseline.kiosk-update"),
-                (LAB_VERSION, CONTROLS, directory / "controls.kiosk-update"),
-            ):
-                pages = root / (version + ".zip")
-                build_pages(app, pages, version, controls)
-                spec = {"pages": {"path": pages, "version": version, "requires": {"server": BUNDLED_WEB_VERSION}}}
-                manifest = build_bundle.prepare(spec, signer.key)
-                signature = signer.sign(canonical(manifest))
-                build_bundle.pack(spec, manifest, signature, signer.keys, output)
-                print(output.name, digest(output), flush=True)
-        finally:
-            if issuer is None:
-                signer.doClassCleanups()
+        signer = issuer or LabSigner()
+        write(assets / "update-trust.json", signer.keys)
+        release = {"version": server, "build": build}
+        if windows:
+            release["windows"] = windows
+        write(assets / "lab.json", release)
+        for version, controls, output in (
+            (BUNDLED_WEB_VERSION, None, assets / "baseline.kiosk-update"),
+            (LAB_VERSION, CONTROLS, directory / "controls.kiosk-update"),
+        ):
+            pages = root / (version + ".zip")
+            build_pages(app, pages, version, controls)
+            spec = {"pages": {"path": pages, "version": version, "requires": {"server": BUNDLED_WEB_VERSION}}}
+            manifest = build_bundle.prepare(spec, signer.key)
+            signature = signer.sign(canonical(manifest))
+            build_bundle.pack(spec, manifest, signature, signer.keys, output)
+            print(output.name, digest(output), flush=True)
     return assets
 
 
@@ -123,10 +116,26 @@ def installer(directory):
         sys.executable, "-B", "-m", "PyInstaller", "--onefile", "--windowed", "--noupx", "--name", "ScreenAxisSetup",
         "--distpath", str(directory), "--specpath", str(directory), "--workpath", str(directory / "work"),
         "--icon", str(ROOT / "kiosk/static" / WINDOWS_ICON), "--paths", str(ROOT),
-        "--add-data", f"{assets}:setup-assets", str(ROOT / "tools/display_setup.py"),
+        "--add-data", f"{assets / 'runtime.zip'}:setup-assets",
+        "--add-data", f"{assets / 'runtime.sha256'}:setup-assets", str(ROOT / "tools/display_setup.py"),
     ]
     subprocess.run(args, check=True, cwd=ROOT, timeout=360)
     print("ScreenAxisSetup.exe", digest(directory / "ScreenAxisSetup.exe"))
+
+
+def web_resources():
+    paths = subprocess.check_output(["git", "ls-files", "-z", "--", "kiosk/templates/*.html",
+                                     "kiosk/static/css/*.css", "kiosk/static/js/*.js",
+                                     "kiosk/static/js/vendor/*.LICENSE", "kiosk/static/img/fluent/*.svg",
+                                     "kiosk/static/img/fluent/LICENSE.txt"], cwd=ROOT).decode().split("\0")
+    resources = {Path(path) for path in paths if path}
+    resources.update(Path(f"kiosk/translations/{locale}.json") for locale in ("en", "de", "ru"))
+    resources.update(Path(f"kiosk/static/img/screen-axis.{extension}") for extension in ("png", "ico"))
+    for path in sorted(resources):
+        source = ROOT / path
+        safe_node(source)
+        require(source.is_file() and source.resolve() == source, "invalid_web_resource")
+        yield path
 
 
 def build(directory, assets, name, entry, mode):
@@ -134,10 +143,12 @@ def build(directory, assets, name, entry, mode):
         sys.executable, "-B", "-m", "PyInstaller", "--onedir", mode, "--noupx", "--name", name,
         "--distpath", str(directory), "--specpath", str(directory), "--workpath", str(directory / "work"),
         "--icon", str(ROOT / "kiosk/static" / WINDOWS_ICON), "--paths", str(ROOT),
-        "--add-data", f"{assets}:display-lab", "--collect-all", "zeroconf",
+        "--collect-submodules", "zeroconf", "--copy-metadata", "zeroconf",
     ]
-    for item in ("templates", "translations", "static/css", "static/img", "static/js"):
-        args.extend(["--add-data", f"{ROOT / 'kiosk' / item}:kiosk/{item}"])
+    for item in ("baseline.kiosk-update", "lab.json", "update-trust.json"):
+        args.extend(["--add-data", f"{assets / item}:display-lab"])
+    for path in web_resources():
+        args.extend(["--add-data", f"{ROOT / path}:{path.parent.as_posix()}"])
     subprocess.run([*args, str(entry)], check=True, cwd=ROOT, timeout=360)
     if mode == "--windowed":
         internal = directory / name / "_internal"

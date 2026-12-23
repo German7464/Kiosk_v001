@@ -19,7 +19,7 @@ No approval is needed for routine work in this table. Keep host data, retained i
 3. Serve on the approved lab interface. Use the host client for the two-screen test. Change only the interface and cold-start both clients without a reachable server, including on PC4 itself. Preserve access to the guest console while exercising link failure. Reconnect and verify recovery.
 4. Use the phone for touch, permission, QR and typed-code paths. Verify LAN discovery and transfer on an independent network path to PC4. An ADB reverse connection reaches a service on the development host. It cannot prove discovery, direct PC4 access or LAN recovery.
 5. Interrupt a publication reply. Verify one stored post and its recipients. Disconnect one of two selected screens before a new send and confirm both delivery counts after it rejoins. Record the route used for each observation.
-6. If physical TV controls, boot, audible playback, a particular OS or an unaided human test remain unavailable, retain those gaps. Chrome touch emulation and a TV emulator can provide additional evidence. Never declare physical acceptance from emulation.
+6. For [11](../PLANS.md#d-publish-from-an-approved-computer-or-phone) the owner approved Android TV emulation plus the designated physical Samsung on 2026-12-23. Use existing AVDs first. Separate remote key injection, digital audio and wake behavior on the emulator from the physical phone. Future compatibility work includes physical televisions, their remotes, speakers, vendor boot restrictions and HDMI or power behavior. Human observation remains a separate requirement.
 
 ## Pilot acceptance on owner devices
 
