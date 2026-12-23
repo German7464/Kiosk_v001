@@ -21,6 +21,11 @@ build/
 *.db
 *.sqlite
 *.sqlite3
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.dpapi
 
 .DS_Store
 Thumbs.db

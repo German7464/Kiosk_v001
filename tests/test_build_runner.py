@@ -210,23 +210,36 @@ class BuildTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows DPAPI and CNG")
     def test_signed_web_uses_the_same_private_lab_line(self):
         from tools.build_lab_identity import create
+        from tools.build_steps import Steps
 
-        issuer = create(self.area)
+        base = self.area / "install"
+        base.mkdir()
+        issuer = create(base)
+        write(base / "report.json", {"versions": describe("lab", START)})
         work = self.area / "update"
         work.mkdir()
         versions, plan, _ = update_plan(["pages"])
-        build = Components(work, None, {"mode": "lab", "versions": describe("lab", versions)}, self.area)
-        resources = self.area / "ScreenAxis/_internal/display-lab"
+        report = {"task": "update", "mode": "lab", "versions": describe("lab", versions),
+                  "from": START, "parts": plan, "pending": [], "lab_base": base.name}
+        build = Components(work, None, report, base)
+        resources = base / "ScreenAxis/_internal/display-lab"
         resources.mkdir(parents=True)
         write(resources / "lab.json", {"build": "a" * 40, "version": START["server"]})
         write(resources / "update-trust.json", issuer.keys)
-        pages, _ = render(self.area, "baseline", {"version": START["pages"], "requires": {"server": START["pages"]}},
+        pages, _ = render(base, "baseline", {"version": START["pages"], "requires": {"server": START["pages"]}},
                           issuer.key)
         sign_lab(pages, issuer, resources / "baseline.kiosk-update")
+        build.update(plan, baseline=original_pages(base, {}, "lab", issuer.keys))
+        stage = work / "final"
+        stage.mkdir()
+        steps = Steps(work, None, report, base)
+        outer = steps.inner(stage)
+        self.assertEqual(outer.read_bytes(), (work / "pages.manifest.json").read_bytes())
         with patch("tools.build_components.original_renderer", return_value=nullcontext()):
-            build.update(plan, baseline=original_pages(self.area, {}, "lab", issuer.keys))
+            steps.outer(stage)
+            Steps(work, None, report, base).verify_final(stage)
         self.assertGreater(build.report["required_bytes"], 0)
-        package, = build.artifacts
+        package, = steps.artifacts
         with open_package(package, issuer.keys, reader=Delivery) as update:
             update.transfer()
             self.assertEqual(update.manifest["key"], issuer.key)

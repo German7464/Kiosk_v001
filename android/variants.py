@@ -5,6 +5,8 @@ from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
+from tools import build_policy
+
 
 ROOT = Path(__file__).resolve().parent
 PLATFORM = "platforms/android-37.0/android.jar"
@@ -93,18 +95,24 @@ def preflight(sdk, mode):
 def lab_certificate(identity):
     key = identity / "debug.jks"
     password = identity / "signing.txt"
-    if any(path.resolve() != path or not path.is_file() for path in (key, password)):
+    if any(path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1 for path in (key, password)):
         raise ValueError("Invalid lab identity")
     description = output("keytool", "-J-Duser.language=en", "-list", "-v", "-alias", "lab", "-keystore", key,
                          "-storepass:file", password)
     fingerprint = re.search(r"SHA256: ([0-9A-F:]{95})", description)
     if not fingerprint or "Entry type: PrivateKeyEntry" not in description or "Owner: CN=SCREEN AXIS Lab\n" not in description:
         raise ValueError("Expected the SCREEN AXIS lab signing identity")
-    return fingerprint[1].replace(":", "").lower()
+    return test_fingerprint(fingerprint[1].replace(":", "").lower())
+
+
+def test_fingerprint(value):
+    if not re.fullmatch(r"[a-f0-9]{64}", value) or value == build_policy.ANDROID_CERTIFICATE:
+        raise ValueError("Unexpected test APK certificate")
+    return value
 
 
 def verify_signature(tools, apk, fingerprint):
-    details = output("java", "-jar", tools / "lib/apksigner.jar", "verify", "--print-certs", apk)
+    details = output("java", "-jar", tools / "lib/apksigner.jar", "verify", "--verbose", "--print-certs", apk)
     signers = re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest: ([a-f0-9]{64})$", details, re.MULTILINE)
     if signers != [fingerprint]:
         raise ValueError("Unexpected APK signing certificate")
@@ -128,7 +136,7 @@ def check_manifest(badging, tree, dex, package, code, name, label):
             raise ValueError("Unexpected test namespace in DEX")
 
 
-def inspect_apk(sdk, apk, mode, version_code, *, legacy_name=None):
+def inspect_apk(sdk, apk, mode, version_code, *, legacy_name=None, unsigned=False, expected_certificate=None):
     name = version_name(mode, version_code)
     package = PACKAGES[mode]
     label = LABELS[mode]
@@ -143,15 +151,17 @@ def inspect_apk(sdk, apk, mode, version_code, *, legacy_name=None):
         check_manifest(output(aapt, "dump", "badging", apk.name, cwd=apk.parent),
                        output(aapt, "dump", "xmltree", apk.name, "--file", "AndroidManifest.xml", cwd=apk.parent),
                        archive.read("classes.dex"), package, version_code, name, label)
-        if mode == "release":
+        if mode == "release" or unsigned:
+            if expected_certificate is not None:
+                raise ValueError("An unsigned APK cannot prove a certificate")
             if any(path.upper().startswith("META-INF/") for path in archive.namelist()) or b"APK Sig Block 42" in apk.read_bytes():
-                raise ValueError("Release preparation requires an unsigned APK")
+                raise ValueError("Preparation requires an unsigned APK")
             fingerprint = None
         else:
-            fingerprint = lab_certificate(lab_identity(mode))
-            verify_signature(tools, apk, fingerprint)
+            fingerprint = expected_certificate if expected_certificate is not None else lab_certificate(lab_identity(mode))
+            verify_signature(tools, apk, test_fingerprint(fingerprint))
     return {"package": package, "version_name": name, "version_code": version_code, "min_sdk": 30, "target_sdk": 37,
-            "signature": "unsigned" if mode == "release" else "verified", "certificate_sha256": fingerprint}
+            "signature": "unsigned" if fingerprint is None else "verified", "certificate_sha256": fingerprint}
 
 
 def lab_identity(mode):

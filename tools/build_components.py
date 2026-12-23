@@ -8,21 +8,15 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from android import build as android
 from kiosk.display_cache import signed_pages
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, verify_pages
-from kiosk.updates.bundle import dependency_order, page_envelope
 from kiosk.updates.page_install import checked_controls
 from kiosk.updates.storage import canonical, digest, require, write
-from kiosk.windows_client.installation import package
-from kiosk.windows_client.runtime_package import transfer
 from tools import build_bundle, build_display_lab, build_pages
 from tools.build_policy import RELEASE_TRUST, ROOT, require_trust
 from tools.build_versions import START
 from tools.clean_inventory import check_android, check_content, check_runtime
 
 
-def input_archive(program, hashes, output):
-    with ZipFile(output, "x", ZIP_DEFLATED) as archive:
-        for relative in sorted(hashes):
-            archive.write(program / relative, relative.as_posix())
+def check_archive(output, hashes):
     with ZipFile(output) as archive:
         require(len(archive.namelist()) == len(hashes), "changed_runtime")
         for relative, expected in hashes.items():
@@ -30,8 +24,17 @@ def input_archive(program, hashes, output):
                 require(hashlib.file_digest(stream, "sha256").hexdigest() == expected, "changed_runtime")
 
 
-def sign_lab(spec, issuer, output):
+def input_archive(program, hashes, output):
+    with ZipFile(output, "x", ZIP_DEFLATED) as archive:
+        for relative in sorted(hashes):
+            archive.write(program / relative, relative.as_posix())
+    check_archive(output, hashes)
+
+
+def sign_lab(spec, issuer, output, *, expected=None):
     manifest = build_bundle.prepare(spec, issuer.key)
+    if expected is not None:
+        require(canonical(manifest) == expected, "changed_manifest")
     signature = issuer.sign(canonical(manifest))
     build_bundle.pack(spec, manifest, signature, issuer.keys, output)
     return manifest
@@ -95,16 +98,33 @@ def render(directory, name, part, key, *, baseline=None):
     return spec, manifest
 
 
+def release_info(report):
+    versions = report["versions"]["components"]
+    release = {"build": report["base"], "version": versions["server"]}
+    if versions["windows"] != release["version"]:
+        release["windows"] = versions["windows"]
+    return release
+
+
+def baseline_part():
+    return {"version": BUNDLED_WEB_VERSION, "requires": {"server": BUNDLED_WEB_VERSION}}
+
+
+def android_variant(report):
+    variant = report.get("android_variant", report["mode"])
+    require(variant == report["mode"] or report["mode"] == "lab" and variant == "trial", "unknown_build_mode")
+    return variant
+
+
 class Components:
-    def __init__(self, work, sdk, report, base=None):
+    def __init__(self, work, sdk, report, base=None, *, prepare=True):
+        require(prepare, "preparation_required")
         self.work = work
         self.sdk = sdk
         self.report = report
         self.mode = report["mode"]
-        self.versions = report["versions"]["components"]
         self.trust = work / "update-trust.json"
         self.artifacts = []
-        self.issuer = None
         self.base = base
         if self.mode == "release":
             require(base is None, "wrong_release_trust")
@@ -114,10 +134,9 @@ class Components:
             from tools import build_lab_identity
 
             if base is None:
-                self.issuer = build_lab_identity.create(work)
+                build_lab_identity.create(work)
             else:
-                self.issuer = build_lab_identity.resume(base)
-                write(self.trust, self.issuer.keys)
+                write(self.trust, require_trust(base / "update-trust.json", "lab"))
         self.keys = require_trust(self.trust, self.mode)
         self.key, = self.keys
         report["update_key_id"] = self.key
@@ -126,105 +145,65 @@ class Components:
         print("Подготовка встроенных страниц и программы Windows…", flush=True)
         resources = self.work / "resources"
         resources.mkdir()
-        release = {"build": self.report["base"], "version": self.versions["server"]}
-        if self.versions["windows"] != release["version"]:
-            release["windows"] = self.versions["windows"]
+        release = release_info(self.report)
         write(resources / "lab.json", release)
         write(resources / "update-trust.json", self.keys)
-        pages = {"version": BUNDLED_WEB_VERSION, "requires": {"server": BUNDLED_WEB_VERSION}}
-        spec, manifest = render(self.work, "baseline", pages, self.key)
-        pending = None
-        if self.mode == "lab":
-            sign_lab(spec, self.issuer, resources / "baseline.kiosk-update")
-        else:
-            pending = spec["pages"]["path"]
-            self.artifacts.extend([pending, manifest])
-            self.report["pending"].append("Sign baseline.manifest.json and verify the embedded Web package before Windows packaging.")
-        self.report["baseline_sha256"] = digest(spec["pages"]["path"])
+        spec, manifest = render(self.work, "baseline", baseline_part(), self.key)
+        pending = spec["pages"]["path"]
+        self.artifacts.extend([pending, manifest])
+        self.report["pending"].append("Sign baseline.manifest.json and verify the embedded Web package before Windows packaging.")
+        self.report["baseline_sha256"] = digest(pending)
         build_display_lab.build(self.work, resources, "ScreenAxis", ROOT / "screen_axis.py", "--windowed",
-                                pending_pages=pending is not None)
+                                pending_pages=True)
         program = self.work / "ScreenAxis"
-        if self.mode == "lab" and self.base is None:
-            build_display_lab.installer(self.work)
-            return
         hashes = check_runtime(program, self.keys, release, pending_pages=pending)
         require(hashes, "missing_runtime")
         self.report["windows_files"] = len(hashes)
-        if pending is not None:
-            archive = self.work / "windows-inputs.zip"
-            input_archive(program, hashes, archive)
-            self.artifacts.append(archive)
+        archive = self.work / "windows-inputs.zip"
+        input_archive(program, hashes, archive)
+        self.artifacts.append(archive)
+        if self.mode == "release":
             self.report["pending"].append("Decide on EXE Authenticode, rebuild Windows archives and verify final hashes.")
-            return
-        return hashes
 
     def apk(self):
-        print("Сборка Android и проверка идентификатора, версии, подписи и ресурсов…", flush=True)
+        print("Подготовка Android и проверка идентификатора, версии, выравнивания и ресурсов…", flush=True)
+        variant = android_variant(self.report)
         code = self.report["versions"]["android_version_code"]
-        apk = android.build(self.sdk, self.trust, mode=self.mode, version_code=code, output_dir=self.work)
-        info = android.inspect_apk(self.sdk, apk, self.mode, code)
+        apk = android.build(self.sdk, self.trust, mode=variant, version_code=code, output_dir=self.work, prepare_only=True)
+        info = android.inspect_apk(self.sdk, apk, variant, code, unsigned=True)
         require(info["version_name"] == self.report["versions"]["android_version_name"], "wrong_apk_version")
-        if self.base:
-            require(info["certificate_sha256"] == self.report["base_certificate"], "wrong_lab_certificate")
         self.report["apk"] = info
-        if self.mode == "release" or self.base:
-            self.report["android_files"] = check_android(apk, self.keys, unsigned=self.mode == "release")
+        self.report["android_files"] = check_android(apk, self.keys, unsigned=True)
         if self.mode == "release":
             self.report["pending"].append("Sign the aligned APK with the approved Android identity and recheck APK and SHA-256.")
+        else:
+            fingerprint = android.test_certificate(variant, create=self.base is None)
+            if self.base:
+                require(fingerprint == self.report["base_certificate"], "wrong_lab_certificate")
+            self.report["expected_certificate"] = fingerprint
+            self.report["pending"].append("Sign and verify the test APK.")
         return apk
 
     def application(self):
         self.windows()
         apk = self.apk()
-        if self.mode == "lab":
-            from tools.check_clean_lab import check_delivery
-
-            print("Проверка содержимого установщика, чистого запуска, регистрации и перезапуска…", flush=True)
-            self.report.update(check_delivery(self.work, apk, self.keys, self.report["base"]))
-            self.artifacts.append(self.work / "ScreenAxisSetup.exe")
-        else:
-            self.report["pending"].append("Build and audit ScreenAxisSetup.exe after the required inner signatures.")
+        self.report["pending"].append("Build and audit ScreenAxisSetup.exe after the required inner signatures.")
         self.artifacts.append(apk)
 
     def update(self, plan, *, baseline=None):
-        spec = {}
         if "pages" in plan:
             print("Проверка совместимости Web…", flush=True)
             require("server" in plan or baseline is not None, "changed_base")
             pages, manifest = render(self.work, "pages", plan["pages"], self.key, baseline=baseline)
             self.report["web_compatibility"] = "incoming server" if baseline is None else "verified original baseline"
-            if self.mode == "release":
-                self.artifacts.extend([pages["pages"]["path"], manifest])
-                if len(plan) > 1:
-                    self.report["pending"].append("Sign and verify pages.manifest.json before embedding the Web envelope.")
-            elif len(plan) == 1:
-                spec.update(pages)
-            else:
-                path = self.work / "pages.kiosk-update"
-                sign_lab(pages, self.issuer, path)
-                spec["pages"] = {**plan["pages"], "path": path}
+            self.artifacts.extend([pages["pages"]["path"], manifest])
+            if len(plan) > 1:
+                self.report["pending"].append("Sign and verify pages.manifest.json before embedding the Web envelope.")
         if "windows" in plan or "server" in plan:
-            hashes = self.windows()
-            if self.mode == "lab":
-                program = self.work / "ScreenAxis"
-                if "server" in plan:
-                    server = self.work / "server.zip"
-                    build_bundle.pack_site(program, server, [START["server"]], hashes)
-                    spec["server"] = {**plan["server"], "path": server}
-                if "windows" in plan:
-                    assets = self.work / "windows"
-                    package(program, assets)
-                    spec["windows"] = {**plan["windows"], "path": assets / "runtime.zip"}
+            self.windows()
         if "android" in plan:
-            apk = self.apk()
-            if self.mode == "release":
-                self.artifacts.append(apk)
-            else:
-                spec["android"] = {**plan["android"], "path": apk}
-        if self.mode == "release":
-            self.prepare_update(plan)
-        else:
-            self.lab_update(spec, plan)
+            self.artifacts.append(self.apk())
+        self.prepare_update(plan)
 
     def prepare_update(self, plan):
         if set(plan) == {"pages"}:
@@ -237,19 +216,3 @@ class Components:
         write(draft, {"status": "incomplete", "target_format": self.report["versions"]["format"],
                       "targets": plan, "from": START, "pending": self.report["pending"]})
         self.artifacts.append(draft)
-
-    def lab_update(self, spec, plan):
-        print("Проверка зависимостей и вложенных файлов. Подпись LAB…", flush=True)
-        require({name: {k: item[k] for k in ("version", "requires")} for name, item in spec.items()} == plan,
-                "invalid_bundle_parts")
-        parts = build_bundle.prepare(spec, self.key)["parts"]
-        dependency_order(parts, START)
-        if "pages" in parts and len(parts) > 1:
-            with spec["pages"]["path"].open("rb") as stream:
-                page_envelope(stream, parts["pages"], self.keys)
-        if "windows" in parts:
-            transfer(spec["windows"]["path"], self.work / "ScreenAxis", parts["windows"], self.keys, verify_only=True)
-        output = self.work / "ScreenAxis-LAB.kiosk-update"
-        self.report["manifest"] = sign_lab(spec, self.issuer, output)
-        self.report["order"], self.report["required_bytes"] = verify_site(self.base, output, self.report["manifest"])
-        self.artifacts.append(output)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a dedicated Android identity and offline recovery procedure. Bind installation and update inputs to a protected local request, recheck completed LAB packages and keep RELEASE at a public-only review boundary. See [Build and release](BUILD_AND_RELEASE.md).
+
 - Verify the versioned kiosk logo against the admin image bytes and the exact saved upload in managed Chrome. Record clean build, regression and offline installation evidence.
 
 - Validate compatible Web inputs against the original build and inspect signed LAB updates on a fresh site before delivery. Check the future setup marker, report missing pins and separate QR provisioning from APK generation.

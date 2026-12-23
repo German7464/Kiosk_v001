@@ -1,6 +1,6 @@
 # Building SCREEN AXIS on Windows
 
-The three launchers in the [project root](../README.md) run local builds. None creates a Git tag, uploads an artifact, opens a Windows signing certificate, signs a production APK or requests elevation. Keep the published [.14 pilot](PILOT_OPERATOR.md) separate from these candidates.
+The three build launchers in the [project root](../README.md) run local builds. None creates a Git tag, uploads an artifact, opens a Windows signing certificate, signs a production APK or requests elevation. Keep the published [.14 pilot](PILOT_OPERATOR.md) separate from these candidates.
 
 ## Choose a task
 
@@ -9,8 +9,9 @@ The three launchers in the [project root](../README.md) run local builds. None c
 | [Build_Lab.bat](../Build_Lab.bat) | Checked test installer and signed test APK with matching page trust | `lab/<id>` |
 | [Build_Release.bat](../Build_Release.bat) | Unsigned APK, Windows inputs and baseline Web signing material only | `release-candidate/<id>` |
 | [Build_Update.bat](../Build_Update.bat) | Choose LAB or RELEASE PREPARE, then the components. Only LAB produces a signed format 2 file. | `updates/<id>` |
+| [Build_Finish.bat](../Build_Finish.bat) | Check and finish a specific request, including the installation ID for updates | Same output as the requested task. RELEASE remains blocked. |
 
-Use an ordinary interactive Windows account. Open the console result before closing the window. All launchers share [environment selection](../tools/start_build.cmd) and a [Python runner](../tools/build_runner.py). For automation use the following examples from the root. A nonzero exit means no completed output. Zero in RELEASE PREPARE means **unsigned preparation succeeded**. There is no production signing switch.
+Use an ordinary interactive Windows account. Open the console result before closing the window. All launchers share [environment selection](../tools/start_build.cmd) and a [Python runner](../tools/build_runner.py). For automation use the following examples from the root. Exit 0 means the requested action succeeded. Read `result` in the report to distinguish `lab_prepared`, `lab_verified` and `unsigned_preparation_only`. Exit 2 during completion means waiting for a signature. Exit 1 means an error and 130 means interruption. Argument syntax errors are reported separately. Zero in RELEASE PREPARE means **unsigned preparation succeeded**. There is no production signing switch.
 
 ```bat
 Build_Lab.bat --batch
@@ -20,6 +21,40 @@ Build_Update.bat --batch --mode release --parts server,web
 ```
 
 With a script calling another batch file, use `call`. For updates choose Web (1), server (2), Windows (3), Android (4), all (5), or custom (6, then numbers separated by commas). In batch mode pass `web` or `pages`, `server`, `windows`, `android`, `all` or a comma-separated subset. One format 2 file covers the selected parts. The [site review](../kiosk/windows_client/README.md#screen-updates) and staged HTTPS rollout still control actual recipients and activation. Android may require system confirmation.
+
+## Check and finish a build
+
+Double-click **Build_Finish.bat** (Проверить и завершить сборку). Enter the exact build ID printed by the original launcher. For updates enter the exact installation ID as well. A current LAB or RELEASE installation and the corresponding update can also be reviewed using the original launcher with `--finish`. Provide IDs, never paths. No command picks the newest request for completion.
+
+```bat
+Build_Lab.bat --batch --prepare-only
+Build_Finish.bat --batch --finish INSTALL_ID
+Build_Update.bat --batch --mode lab --base INSTALL_ID --parts all --until-outer
+Build_Finish.bat --batch --finish UPDATE_ID --base INSTALL_ID
+Build_Release.bat --batch --finish RELEASE_ID
+Build_Update.bat --batch --mode release --base RELEASE_ID --parts web,android
+Build_Finish.bat --batch --finish UPDATE_ID --base RELEASE_ID
+```
+
+Replace capitalized IDs with the values from the corresponding run. Normal LAB commands complete immediately. Use `--prepare-only` for a checkpoint before test signatures. For LAB updates `--until-outer` stops after the actual internal files have been verified and the external manifest has been calculated. Its local record is `waiting_lab_outer`. Resume with the same IDs. Use `--trial` on both LAB preparation commands to test the separate Android trial identity. Test modes cannot sign the permanent Android ID.
+
+If RELEASE preparation has no available installation candidate, an update that does not need the original Web renderer can still produce a draft. That draft has no verified predecessor. Run Build_Release and prepare the update again with `--base` before using Build_Finish.
+
+The [runner](../tools/build_runner.py) stores original inputs and separate unfinished stages under `build/runs/<id>`. [Checkpoints](../tools/build_checkpoint.py) bind each inventory, report and checksum file to the request ID and phase using Windows DPAPI under `build/requests`. Preserve these directories with the matching output. This detects changes to build materials outside the protected record. It does not defend against an attacker running as the same Windows account. A completed directory contains only the approved outputs, report and checksums. The runner compares the source commit, source digest, tool versions, base record, component dependencies, pinned trust and actual bytes before resuming. Documentation-only commits can follow a clean input without changing the build sources. Older installations remain possible predecessors after inspection. Old unsealed build jobs cannot be resumed as protected requests.
+
+[Completion](../tools/build_finish.py) and [component checks](../tools/build_steps.py) run locally. Reopening a completed lab request checks the same artifacts and signatures without signing again. An interrupted attempt keeps the previous stage. A failed stage can be repeated in a fresh directory without rebuilding accepted inputs. If bytes, source or trust differ, investigate and start a new preparation. For tests only, authorization of the outer signature covers the freshly verified manifest, including final component digests. Web alone retains its raw page ZIP. The four-component route embeds signed Web and APK inputs before computing the outer hashes.
+
+In RELEASE the owner sees the component list, versions, update key, expected APK certificate when applicable, file sizes, digests and request hash. The fresh console challenge acknowledges review only and is discarded on exit. Batch, cancelled, replayed and confirmed reviews all stop before signing. Neither the APK store nor a Windows signing certificate is opened. Do not treat a local acknowledgment as authority for a subsequent process. A future signing decision must authorize those exact bytes and keys locally for each signing step, including a separate review of the final outer manifest.
+
+## Android key custody
+
+This workflow is separate from all builds. Use a private Windows desktop without recording. The owner authorized one first key for `org.screenaxis.client`. Use the [standalone launcher](../Android_Key.bat) with the pinned Python environment and the reviewed Android Studio JBR 25.0.4. The [local procedure](../tools/android_key.py) checks the Java and keytool executable hashes in Program Files. Re-audit the installed JDK before changing these pins. The store belongs to the current Windows user, outside the project in local application data. The folder is created with an owner and SYSTEM ACL. Keep it outside roaming, synchronized or temporary storage.
+
+1. For initial setup only, run `Android_Key.bat setup`. Use a unique random 16–128 character password with printable ASCII and no spaces, saved in a personal password manager separate from the backup. Type twice in the local dialog. A checkbox reveals both fields only on the local screen and resets on focus loss. Never send or paste the password. [Java](../tools/AndroidKeyCheck.java) supplies it directly to the child [keytool](https://docs.oracle.com/en/java/javase/25/docs/specs/man/keytool.html) over an anonymous pipe. No password argument, environment setting, file or command history is used.
+2. The PKCS12 contains one `screenaxis-android-release` PrivateKeyEntry with CN=SCREEN AXIS, RSA 3072 and a 10,000-day SHA384withRSA self-signed certificate. The [Java KeyStore](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/KeyStore.html) check retrieves the entry in memory and checks the RSA public modulus and certificate. It signs no test message. Compare the public fingerprint with both test identities and record only the verified public SHA-256 in [policy](../tools/build_policy.py). A new APK or an arbitrary store cannot establish trust. The public receipt in `build/android-key-public/certificate.json` contains no password, key material or personal path.
+3. Insert the chosen removable drive. Run `Android_Key.bat backup`, choose its letter and enter the saved password in the local restore dialog. A new SCREEN-AXIS folder holds a whole encrypted store copy. The tool compares file digests, denies access to the working file, copies only from the removable drive into a fresh private directory and checks the exact alias, entry, validity, RSA parameters and certificate pin. It removes its temporary restoration and leaves both permanent files. Eject through Windows only after success. Store the medium offline.
+4. For another verification run `Android_Key.bat verify` and supply the directory name printed by the backup job. Before release, repeat on a separate approved, isolated Windows computer with the verified procedure, public policy, public receipt and reviewed tools. Keep the original workstation unavailable. Confirm the same certificate and private entry and retain a separate recovery record. Verification does not install a replacement. A real recovery to a permanent location requires a separate controlled decision.
+5. If the dialog was cancelled before generation began, rerun setup. The original request ID survives. After generation starts, a second generation is forbidden. Setup can only check the recorded store. Preserve the entire private directory if interrupted or locked. If a partial store or generation marker lacks confirmed provenance, stop and inspect the existing result locally. Never delete markers, generate another key, accept an unverified fingerprint or use another application's certificate to resolve an error.
 
 ## Build workstation and runtime prerequisites
 

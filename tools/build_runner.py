@@ -1,6 +1,5 @@
 import argparse
 import hashlib
-import json
 import os
 import platform
 import re
@@ -13,15 +12,24 @@ from pathlib import Path
 from uuid import uuid4
 
 from kiosk.updates.package import ensure_space
-from kiosk.updates.storage import UpdateError, digest, load, require, safe_node, write
-from tools.build_policy import ROOT, require_trust
+from kiosk.updates.platform import file_lock
+from kiosk.updates.storage import UpdateError, canonical, digest, load, require, write
+from tools import build_checkpoint as checkpoint
+from tools.build_policy import ANDROID_CERTIFICATE, ROOT, require_trust
 
 
+SOURCE_PATHS = ["kiosk", "tools", "android", "screen_axis.py", "Build_*.bat", "requirements.txt", ":(exclude)*.md"]
 WORK = ROOT / "build/runs"
 DIST = ROOT / "dist"
 GROUPS = {"lab": "lab", "release": "release-candidate", "update": "updates"}
 MENU = ("pages", "server", "windows", "android")
 ERRORS = {
+    "wrong_id": "Укажите точный ID подготовленного комплекта и для обновления — ID исходной установки.",
+    "changed_request": "Материалы не совпадают с защищённой заявкой. Проверьте комплект и подготовьте новую сборку.",
+    "changed_manifest": "Изменился манифест. Сверьте исходную сборку и её состав.",
+    "changed_apk": "Изменился APK. Требуется новая проверка.",
+    "unexpected_delivery": "В папке обнаружены посторонние файлы. Сохраните её отдельно и проверьте состав.",
+    "production_signing_disabled": "Подписание RELEASE отключено. Разрешена только проверка материалов.",
     "insufficient_disk_space": "Освободите место на диске проекта и повторите сборку.",
     "wrong_release_trust": "Сверьте утверждённый открытый ключ .14 в tools/release-trust.json.",
     "release_key_in_lab": "В LAB обнаружен производственный ключ. Проверьте происхождение комплекта.",
@@ -79,7 +87,7 @@ def source():
     require(shutil.which("git"), "missing_git")
     revision = git("rev-parse", "HEAD").decode("ascii").strip()
     require(re.fullmatch("[0-9a-f]{40}", revision), "wrong_revision")
-    paths = ["kiosk", "tools", "android", "screen_axis.py", "Build_*.bat", "requirements.txt", ":(exclude)*.md"]
+    paths = SOURCE_PATHS
     updates = git("status", "--porcelain", "-z", "--untracked-files=all", "--", *paths)
     fingerprint = hashlib.sha256()
     for raw in sorted(git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *paths).split(b"\0")):
@@ -94,12 +102,21 @@ def fresh_id():
     return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:8]
 
 
+def newest(mode, variant):
+    for path in sorted((DIST / GROUPS[mode]).glob("*"), reverse=True):
+        report = path / "report.json"
+        if checkpoint.ID.fullmatch(path.name) and report.is_file() and report.resolve() == report:
+            record = load(checkpoint.regular(report))
+            if record.get("android_variant", mode) == variant and record.get("mode") == mode:
+                return path.name
+    return None
+
+
 def original(mode, identifier):
     location = DIST / GROUPS[mode]
     missing = f"missing_{mode}_base"
     if identifier is None:
-        candidates = sorted(location.glob("*"), reverse=True)
-        identifier = next((path.name for path in candidates if (path / "report.json").is_file()), "")
+        identifier = newest(mode, mode) or ""
     require(re.fullmatch(r"\d{8}-\d{6}-[a-f0-9]{8}", identifier), missing)
     base = WORK / identifier
     path = location / identifier
@@ -110,35 +127,104 @@ def original(mode, identifier):
     require(record == load(base / "report.json") and record["id"] == identifier and record["mode"] == mode
             and record["result"] == status and record["task"] == mode, missing)
     require(record["update_key_id"] in require_trust(base / "update-trust.json", mode), "changed_base")
-    names = ("ScreenAxisSetup.exe", "ScreenAxis-lab.apk") if mode == "lab" else ("baseline.zip", "baseline.manifest.json")
+    if "phase" in record or checkpoint.anchor(base, "prepared").exists():
+        stage, prepared = checkpoint.inputs(base)
+        if mode == "lab":
+            stage, ready = checkpoint.recall(base, "ready")
+            require(ready == record and ready["request"] == hashlib.sha256(canonical(prepared)).hexdigest(),
+                    "changed_base")
+        else:
+            require(prepared == record, "changed_base")
+        checkpoint.verify(path, record, exact=True)
+        return stage, record
+    names = {"ScreenAxisSetup.exe", "ScreenAxis-lab.apk"} if mode == "lab" else {
+        "baseline.zip", "baseline.manifest.json", "windows-inputs.zip", "ScreenAxis-unsigned.apk"}
+    require(names == set(record["artifacts"]), "changed_base")
+    checksums = set()
     for name in names:
-        require(record["artifacts"][name]["sha256"] == digest(path / name), "changed_base")
+        metadata = checkpoint.evidence(path / name)
+        require(record["artifacts"][name] == metadata == checkpoint.evidence(base / name), "changed_base")
+        checksums.add(f"{metadata['sha256']}  {name}")
+    require(set(checkpoint.regular(path / checkpoint.SUMS).read_text(encoding="ascii").splitlines()) == checksums,
+            "changed_base")
+    if mode == "lab":
+        from tools.clean_inventory import check_windows
+
+        check_windows(base, require_trust(base / "update-trust.json", mode), record["base"])
+    else:
+        from tools.build_steps import Steps
+
+        Steps(base, sdk_path(), record).verify()
     return base, record
 
 
-def publish(work, destination, report, artifacts):
-    require(not destination.exists() and destination.resolve() == destination, "fresh_destination_required")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    pending = work / "output"
-    pending.mkdir()
-    checksums = []
-    for path in artifacts:
-        require(path.resolve() == path and path.parent == work and safe_node(path).st_nlink == 1, "unexpected_delivery")
-        if report["mode"] == "release":
-            require(path.name in {"ScreenAxis-unsigned.apk", "windows-inputs.zip", "baseline.zip", "baseline.manifest.json",
-                                  "pages.zip", "pages.manifest.json", "update-plan.UNSIGNED.json"}, "unexpected_delivery")
-        target = pending / path.name
-        require(not target.exists(), "unexpected_delivery")
-        sha = digest(path)
-        shutil.copyfile(path, target)
-        require(sha == digest(target), "delivery_changed")
-        report["artifacts"][path.name] = {"size": target.stat().st_size, "sha256": sha}
-        checksums.append(f"{sha}  {path.name}\n")
-    require(checksums, "missing_component")
-    (pending / "SHA256SUMS.txt").write_text("".join(checksums), encoding="ascii", newline="\n")
-    (pending / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    write(work / "report.json", report)
-    pending.rename(destination)
+def sdk_path():
+    return Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+                or Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk").resolve()
+
+
+def finish(args):
+    from tools import build_finish
+    from tools.build_steps import Steps
+    from tools.build_versions import START, describe
+
+    require(not args.prepare_only and not args.parts and not args.trial, "invalid_mode")
+    identifier = args.finish
+    if not identifier and not args.batch:
+        print("Проверить и завершить сборку")
+        identifier = input("Точный ID комплекта — ").strip()
+    require(identifier and checkpoint.ID.fullmatch(identifier), "wrong_id")
+    work = WORK / identifier
+    require(work.resolve() == work and work.is_dir(), "wrong_id")
+    with file_lock(work / "completion.lock"):
+        stage, record = checkpoint.inputs(work)
+        mode = record["mode"]
+        task = record["task"]
+        require(args.task in (task, "finish") and (not args.mode or args.mode == mode), "invalid_mode")
+        build_finish.validate(work, record)
+        destination = DIST / GROUPS[task] / identifier
+        require(record["base"] == git("rev-parse", record["base"] + "^{commit}").decode().strip(), "source_changed")
+        current = source()
+        require(current["source_sha256"] == record["source_sha256"]
+                and current["source_dirty"] == record["source_dirty"]
+                and (current["base"] == record["base"] or not record["source_dirty"]
+                     and not git("diff", "--name-only", record["base"], "HEAD", "--", *SOURCE_PATHS)), "source_changed")
+        for key, value in environment().items():
+            require(record["tools"][key] == value, "source_changed")
+        if "apk" in record:
+            from android import build as android
+
+            for key, value in android.preflight(sdk_path(), mode).items():
+                require(record["tools"][key] == value, "android_tools")
+        base = None
+        if task == "update":
+            if not args.batch and not args.base:
+                args.base = input("Точный ID исходной установки — ").strip()
+            require(args.base and checkpoint.ID.fullmatch(args.base), "wrong_id")
+            require(record.get(mode + "_base") == args.base, "changed_base")
+            base, old = original(mode, args.base)
+            require(old["versions"] == describe(record.get("android_variant", mode), START)
+                    and old["update_key_id"] == record["update_key_id"], "changed_base")
+            require(record.get("predecessor") == request_hash(old), "changed_base")
+            print("Проверена база", args.base, old["versions"]["components"])
+        else:
+            require(not args.base, "invalid_mode")
+        index = checkpoint.regular(work / "report.json")
+        if checkpoint.anchor(work, "ready").exists():
+            require(mode == "lab" and load(index) in (record, checkpoint.recall(work, "ready")[1]), "changed_request")
+        else:
+            require(index.read_bytes() == canonical(record) + b"\n", "changed_request")
+        if mode == "release":
+            require(not args.until_outer, "invalid_mode")
+            Steps(work, sdk_path(), record, base).verify()
+            checkpoint.deliver(work, stage, record, destination)
+            return build_finish.readiness(record, args.batch)
+        ensure_space(work, 512 * 1024**2)
+        return build_finish.complete(work, sdk_path(), record, base, destination, until_outer=args.until_outer)
+
+
+def request_hash(record):
+    return hashlib.sha256(canonical(record)).hexdigest()
 
 
 def select(args):
@@ -179,21 +265,28 @@ def run(work, report, args, selected):
     report["external"] = {"windows": "Chrome or Edge for browser roles", "found": sorted(available_browsers()),
                           "android": "Android 11+ with functioning system WebView and media codecs"}
     versions = START
-    base = None
+    require(not args.trial or mode == "lab", "invalid_mode")
+    variant = "trial" if args.trial else mode
+    report["android_variant"] = variant
+    base = previous = None
     if selected:
         versions, plan, order = update_plan(selected)
         report.update({"from": START, "parts": plan, "order": list(order)})
         check_pages = "pages" in plan and "server" not in plan
-        require(not args.base or mode == "lab" or check_pages, "invalid_mode")
-        if mode == "lab" or check_pages:
-            previous, old = original(mode, args.base)
-            require(old["versions"] == describe(mode, START), "wrong_lab_version")
-            report[mode + "_base"] = previous.name
+        chosen = args.base if args.base is not None else newest(mode, variant)
+        if mode == "lab" or check_pages or chosen:
+            previous, old = original(mode, chosen if not args.trial else chosen or "")
+            require(old["versions"] == describe(variant, START), "wrong_lab_version")
+            identifier = old.get("id", previous.name)
+            report[mode + "_base"] = identifier
+            report["predecessor"] = request_hash(old)
             if mode == "lab":
-                base = previous
+                base = WORK / identifier
                 report["base_certificate"] = old["apk"]["certificate_sha256"]
-            print("Исходный комплект", mode.upper(), previous.name)
-    report["versions"] = describe(mode, versions)
+            print("Исходный комплект", mode.upper(), identifier)
+        else:
+            report["pending"].append("Prepare again with the exact source installation before readiness review.")
+    report["versions"] = describe(variant, versions)
     if revision["source_dirty"]:
         print("Есть локальные правки исходников. Перед выпуском повторите сборку из проверенного коммита.")
     print("Версии", ", ".join(f"{key} {value}" for key, value in versions.items()), flush=True)
@@ -208,8 +301,7 @@ def run(work, report, args, selected):
             raise UpdateError("no_desktop") from None
     sdk = None
     if not selected or "android" in selected:
-        sdk = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-                   or Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk").resolve()
+        sdk = sdk_path()
         try:
             report["tools"].update(android.preflight(sdk, mode))
         except (SystemExit, ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
@@ -229,21 +321,45 @@ def run(work, report, args, selected):
     else:
         components.application()
     require(source() == revision, "source_changed")
-    report["finished"] = datetime.now(timezone.utc).isoformat()
-    report["result"] = "unsigned_preparation_only" if mode == "release" else "lab_verified"
-    report["verification"] = "passed"
+    from tools import build_finish
+
+    report.update(finished=datetime.now(timezone.utc).isoformat(), phase="prepared", verification="passed",
+                  trust_file=checkpoint.evidence(work / "update-trust.json"),
+                  result="unsigned_preparation_only" if mode == "release" else "lab_prepared")
+    if mode == "release" and "apk" in report:
+        report["expected_certificate"] = ANDROID_CERTIFICATE
+    require({p.name for p in components.artifacts} == build_finish.required_inputs(report), "unexpected_delivery")
+    checkpoint.prepare(work, report, components.artifacts)
+    stage, prepared = checkpoint.inputs(work)
+    build_finish.validate(work, prepared)
     destination = DIST / GROUPS[args.task] / work.name
-    publish(work, destination, report, components.artifacts)
-    print("Проверено. Только LAB." if mode == "lab" else "Подготовлено БЕЗ ПОДПИСИ. Установка и распространение запрещены.")
-    print("Результат", destination)
-    for name in report["artifacts"]:
-        print("  ", name)
-    print("Состав и ограничения — report.json. Контрольные суммы — SHA256SUMS.txt.")
+    if mode == "release":
+        checkpoint.deliver(work, stage, prepared, destination)
+        print("Подготовлено БЕЗ ПОДПИСИ. Установка и распространение запрещены.")
+        if selected and previous is None:
+            print("Черновик без базы. Запустите Build_Release.bat и повторите подготовку с --base и ID установки.")
+        else:
+            print("Проверить и завершить сборку — Build_Finish.bat и ID", work.name)
+        return 0
+    if args.prepare_only:
+        print("Входы LAB проверены. Для завершения — Build_Finish.bat и ID", work.name)
+        return 0
+    with file_lock(work / "completion.lock"):
+        return build_finish.complete(work, sdk, prepared, previous, destination, until_outer=args.until_outer)
+
+
+class BuildArguments(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(1, f"Проверьте параметры команды в docs/BUILD_AND_RELEASE.md. {message}\n")
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Сборка SCREEN AXIS")
-    parser.add_argument("task", choices=(*GROUPS, "probe"))
+    parser = BuildArguments(description="Сборка SCREEN AXIS", allow_abbrev=False)
+    parser.add_argument("task", choices=(*GROUPS, "probe", "finish"))
+    parser.add_argument("--finish", metavar="ID")
+    parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--until-outer", action="store_true")
+    parser.add_argument("--trial", action="store_true")
     parser.add_argument("--mode", choices=("lab", "release"))
     parser.add_argument("--parts")
     parser.add_argument("--base")
@@ -255,7 +371,10 @@ def main(argv=None):
         if args.task == "probe":
             environment()
             return 0
+        if args.task == "finish" or args.finish is not None:
+            return finish(args)
         mode, selected = select(args)
+        require(not args.until_outer or mode == "lab" and selected and not args.prepare_only, "invalid_mode")
         work = WORK / fresh_id()
         require(work.resolve() == work, "fresh_destination_required")
         work.mkdir(parents=True)
@@ -265,8 +384,7 @@ def main(argv=None):
                   "signing": "production signing disabled" if mode == "release" else "laboratory only",
                   "authenticode": "not applied"}
         write(work / "report.json", report)
-        run(work, report, args, selected)
-        return 0
+        return run(work, report, args, selected)
     except (Exception, KeyboardInterrupt, SystemExit) as error:
         code = str(error) if isinstance(error, UpdateError) else type(error).__name__
         if isinstance(error, KeyboardInterrupt):
@@ -278,13 +396,15 @@ def main(argv=None):
             return 10
         reason = ERRORS.get(code, "Проверьте зависимости и исходные файлы по docs/BUILD_AND_RELEASE.md.")
         print("Сборка не завершена.", reason, f"({code})", flush=True)
-        if report:
+        if report and not checkpoint.anchor(work, "prepared").exists():
             report.update(result="failed", verification="failed", error=code, finished=datetime.now(timezone.utc).isoformat())
             try:
                 write(work / "report.json", report)
                 print("Отчёт", work / "report.json")
             except OSError:
                 print("Не удалось записать отчёт. Проверьте место и права доступа.")
+        elif report:
+            print("Исходный комплект сохранён. Для продолжения — Build_Finish.bat и ID", work.name)
         return 130 if code == "interrupted" else 1
 
 

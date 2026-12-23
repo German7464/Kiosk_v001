@@ -19,3 +19,10 @@ def require_trust(path, mode):
     else:
         require(APPROVED_KEY not in keys, "release_key_in_lab")
     return keys
+
+
+ANDROID_CERTIFICATE = None
+TEST_CERTIFICATES = frozenset({
+    "8eabf46341b04241c3daf035bad09d608a419d6dea0c360a48b717690844945a",
+    "da8765c61736bfb134202eab1c0bcc29b479cd7346ffa9d1a975c7d2fb2e27c4",
+})

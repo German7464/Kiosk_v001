@@ -40,7 +40,7 @@ Open `http://127.0.0.1:5010/admin/login`, `/kiosk`, `/kiosk/feed` or `/tv`. Use 
 
 ## Build and verify
 
-Use [Build_Lab, Build_Release and Build_Update](docs/BUILD_AND_RELEASE.md) for SCREEN AXIS. Production preparation stops before any release signing. The following references also cover earlier managed releases.
+Use [Build_Lab, Build_Release, Build_Update and Build_Finish](docs/BUILD_AND_RELEASE.md) for SCREEN AXIS. Production preparation stops before any release signing. The following references also cover earlier managed releases.
 
 - [Development Windows build](docs/LAUNCHER.md#build-and-cli). PyInstaller's regular onedir output is for local checks.
 - [Managed release build and signing](kiosk/updates/README.md#build-and-sign-a-release). Use this path to produce and verify a starter and compatible signed offline package.

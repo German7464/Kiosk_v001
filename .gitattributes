@@ -1,2 +1,3 @@
 Build_*.bat text eol=crlf
+Android_Key.bat text eol=crlf
 tools/start_build.cmd text eol=crlf

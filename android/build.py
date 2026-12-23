@@ -31,24 +31,35 @@ def run(*arguments, cwd=None):
     subprocess.run([str(value) for value in arguments], check=True, timeout=120, cwd=cwd)
 
 
-def sign(tools, unsigned, output, mode):
+def test_certificate(mode, *, create):
     identity = variants.lab_identity(mode)
-    badging = variants.output(tools / "aapt2.exe", "dump", "badging", unsigned.name, cwd=unsigned.parent)
-    if not badging.startswith(f"package: name='{variants.PACKAGES[mode]}' "):
-        raise ValueError("Only a matching test APK may use a lab signer")
     if identity.resolve() != identity:
         raise ValueError("Unexpected signing directory link")
-    identity.mkdir(parents=True, exist_ok=True)
     key = identity / "debug.jks"
     password = identity / "signing.txt"
-    if key.exists() != password.exists():
+    if key.resolve() != key or password.resolve() != password or key.exists() != password.exists():
         raise RuntimeError("Restore the lab signing files as a pair before upgrading the test app.")
-    if not key.exists():
+    if create and not key.exists():
+        identity.mkdir(parents=True, exist_ok=True)
         with password.open("x", encoding="ascii") as stream:
             stream.write(secrets.token_hex(24))
         run("keytool", "-genkeypair", "-alias", "lab", "-keystore", key, "-keyalg", "RSA", "-keysize", 3072,
             "-storepass:file", password, "-keypass:file", password, "-validity", "3650", "-dname", "CN=SCREEN AXIS Lab")
-    variants.lab_certificate(identity)
+    return variants.lab_certificate(identity)
+
+
+def sign(tools, unsigned, output, mode, *, expected_certificate=None):
+    identity = variants.lab_identity(mode)
+    badging = variants.output(tools / "aapt2.exe", "dump", "badging", unsigned.name, cwd=unsigned.parent)
+    if not badging.startswith(f"package: name='{variants.PACKAGES[mode]}' "):
+        raise ValueError("Only a matching test APK may use a lab signer")
+    if output.resolve() != output or output.exists() or unsigned.resolve() != unsigned:
+        raise ValueError("Use a fresh output file for test signing")
+    fingerprint = test_certificate(mode, create=expected_certificate is None)
+    if expected_certificate is not None and fingerprint != expected_certificate:
+        raise ValueError("Unexpected test APK signing certificate")
+    key = identity / "debug.jks"
+    password = identity / "signing.txt"
     signer = tools / "lib/apksigner.jar"
     run("java", "-jar", signer, "sign", "--ks", key, "--ks-key-alias", "lab", "--ks-pass", "file:" + str(password),
         "--v4-signing-enabled", "false", "--out", output, unsigned)
@@ -82,8 +93,11 @@ def preflight(sdk, mode):
     return versions
 
 
-def build(sdk, trust=None, prepare_qr=False, lab_build=None, *, output_dir=None, mode="lab", version_code=None):
+def build(sdk, trust=None, prepare_qr=False, lab_build=None, *, output_dir=None, mode="lab", version_code=None,
+          prepare_only=False):
     legacy = mode == "lab" and version_code is None
+    if prepare_only and legacy:
+        raise ValueError("Unsigned preparation requires a versioned Android build")
     if not legacy:
         version_name(mode, version_code)
         if lab_build is not None or not trust or not output_dir or prepare_qr:
@@ -95,7 +109,7 @@ def build(sdk, trust=None, prepare_qr=False, lab_build=None, *, output_dir=None,
     tools = sdk / variants.TOOLS
     aapt = tools / "aapt2.exe"
     directory = (output_dir or BUILD).absolute()
-    target = directory / variants.OUTPUTS[mode]
+    target = directory / variants.OUTPUTS["release" if prepare_only else mode]
     if directory.resolve() != directory or not legacy and target.exists():
         raise ValueError("Use a fresh output directory for this Android build")
     directory.mkdir(parents=True, exist_ok=True)
@@ -149,10 +163,10 @@ def build(sdk, trust=None, prepare_qr=False, lab_build=None, *, output_dir=None,
         aligned = work / "aligned.apk"
         run(tools / "zipalign.exe", "-f", "4", archive.name, aligned.name, cwd=work)
         candidate = aligned
-        if mode in ("lab", "trial"):
+        if mode in ("lab", "trial") and not prepare_only:
             candidate = work / "signed.apk"
             sign(tools, aligned, candidate, mode)
-        inspect_apk(sdk, candidate, mode, code, legacy_name=name if legacy else None)
+        inspect_apk(sdk, candidate, mode, code, legacy_name=name if legacy else None, unsigned=prepare_only)
         if legacy:
             candidate.replace(target)
         else:

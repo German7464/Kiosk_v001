@@ -33,7 +33,7 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
-- **Next action** — [Build and release preparation](#build-and-release-preparation) reached the unsigned boundary. Confirm the Android production identity with the owner and check any owner-specified existing keystore privately before considering creation. Separate authorization is required to create a key, sign, install release candidates, tag or distribute. For the next acceptance run start only the owner's assigned gate.
+- **Next action** — [Android custody and completion](#android-custody-and-completion) in progress. The owner fixed `org.screenaxis.client` and authorized one initial Android key, its encrypted backup and recovery test. Await the local public receipt. Never replace a key, reuse a test certificate, infer signing permission, or sign production files. Keep 21 and 22 open.
 - **Last verified implementation** — `1137be6dbc6e14c777fc862de66b6045652aeacc` matched GitHub and supplied all nine clean [build and update receipts](#build-and-release-preparation) below. Only the managed Chrome logo check and documentation changed after this build.
 - **Partial work** — For 21 the laboratory chain passed. The staged release test must start from the actual installed .14 with its embedded trust. For 22 use `build/axis-observation/Trial22Desk` with `dist/axis-clean/Verified17`. Enroll the assigned phone separately and check foreground playback before the participant starts. Do not repeat the rehearsal.
 - **Lab at the preceding restart** — The Samsung reminder is off and the phone is outside the foreground app. The separate AOSP identity trial and the observation stand are stopped. PC4 is running with both network cables disconnected, no temporary forwarding, test task or trial processes. See the [clean installation trials](#2026-12-23--build-trials--clean-packages-from-1137be6) before using the guest again.
@@ -49,6 +49,12 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 - **Open issues** — The actual release-signed upgrade from the installed .14 predecessor and the independent participant remain external gates. Keep test trust separate and use matching transition media for older .16 installations. Do not transfer protected profiles. Physical TV and remote tests are future compatibility work.
 
 </details>
+
+## Android custody and completion
+
+- Started at `11b03d391a9708bb8a554d084b4201eeb5fe876d`, equal to GitHub. Retain the unrelated changelog line, owner folders, original lab builds and standalone observation site. The selected removable drive has a separate legacy Kiosk CA certificate. Its CA flag was confirmed without opening the private key. No previous release APK signer was identified in the project locations.
+- A console prompt without echo was unsuitable. The first attempt stopped before generation. The dedicated setup now uses two masked local fields. Disposable PKCS12 generation, cancellation, repeat attempts, hash mismatch, substituted path, original locked during restore and temporary cleanup passed. [Owner procedure](BUILD_AND_RELEASE.md#android-key-custody).
+- First integrated LAB installation `20261223-215500-38f511d6` on Windows 11 used the working changes over the starting commit. Setup SHA-256 `df90700288aa6b2b171b03070c4458206302185ea09d91d3ceffae9a87469668`. Both installed roles passed inventory, empty first launch, registration, discovery and restart. Web-only `20261223-215705-96057460` passed site preflight. Evidence under ignored `build/axis-final24`. Record the combined update, actual activation and independent review below.
 
 ## Build and release preparation
 
