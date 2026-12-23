@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Validate compatible Web inputs against the original build and inspect signed LAB updates on a fresh site before delivery. Check the future setup marker, report missing pins and separate QR provisioning from APK generation.
+
 - Add Windows build launchers for clean LAB installations, unsigned release inputs and matching format 2 updates. Separate Android identities and verify the actual signing boundary. See [Build and release](BUILD_AND_RELEASE.md).
 
 - Prepare verified historical .15 and .16 migration inputs without signing, with the original .14 hashes and trust pinned.

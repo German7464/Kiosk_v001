@@ -29,6 +29,14 @@ ERRORS = {
     "invalid_release_version": "Проверьте версии компонентов в tools/build_versions.py.",
     "wrong_lab_identity": "Используйте исходную учётную запись Windows и комплект Build_Lab.",
     "wrong_lab_certificate": "Сертификат APK не совпадает с исходной лабораторной установкой.",
+    "missing_release_base": "Подготовьте исходный комплект через Build_Release.bat и укажите его ID через --base.",
+    "incompatible_display_pages": "Страницы не подходят к исходной версии. Включите сервер в обновление.",
+    "changed_base": "Состав исходной сборки изменился. Укажите проверенный комплект через --base.",
+    "wrong_lab_version": "Версия исходной сборки не подходит. Проверьте раздел версий руководства.",
+    "invalid_trust_store": "Проверьте размер и состав файла открытых ключей.",
+    "invalid_trust_key": "Открытый ключ повреждён. Сверьте его с проверенным исходником.",
+    "wrong_windows_trust": "Программа Windows содержит другой открытый ключ.",
+    "wrong_android_trust": "APK содержит другой открытый ключ.",
     "missing_lab_base": "Сначала запустите Build_Lab.bat на этом компьютере или укажите его ID через --base.",
     "no_desktop": "Запустите сборку на рабочем столе Windows с установленным Tcl/Tk.",
     "source_changed": "Исходники изменились во время сборки. Запустите её снова после завершения правок.",
@@ -36,15 +44,17 @@ ERRORS = {
     "android_tools": "Проверьте JDK 17+, SDK 37.0, Build Tools 36.0.0 и библиотеку ZXing по руководству.",
     "interrupted": "Сборка остановлена. Повторный запуск создаст новый каталог.",
     "invalid_mode": "Для обновления укажите --mode lab или --mode release и --parts.",
+    "PermissionError": "Нет доступа. Закройте заблокированные файлы и проверьте права на папки сборки.",
+    "CalledProcessError": "Внешний инструмент остановился с ошибкой. Проверьте его сообщение выше.",
+    "TimeoutExpired": "Превышено время ожидания. Проверьте доступность инструментов и нагрузку компьютера.",
     "missing_release_trust": "Отсутствует tools/release-trust.json. Сверьте исходники с утверждённым коммитом.",
 }
 
 
-def environment():
-    require(sys.platform == "win32" and sys.maxsize > 2**32 and sys.prefix != sys.base_prefix
-            and platform.python_version() == "3.14.5", "python_3.14.5_x64_venv")
+def pinned_dependencies():
     dependencies = {}
     for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        require(re.fullmatch(r"[a-zA-Z0-9._+-]+==[a-zA-Z0-9._+-]+", line), "invalid_dependency_pin")
         name, expected = line.split("==")
         try:
             actual = version(name)
@@ -52,7 +62,13 @@ def environment():
             actual = None
         require(actual == expected, "dependency_" + line)
         dependencies[name] = actual
-    return {"python": platform.python_version(), "dependencies": dependencies}
+    return dependencies
+
+
+def environment():
+    require(sys.platform == "win32" and sys.maxsize > 2**32 and sys.prefix != sys.base_prefix
+            and platform.python_version() == "3.14.5", "python_3.14.5_x64_venv")
+    return {"python": platform.python_version(), "dependencies": pinned_dependencies()}
 
 
 def git(*args):
@@ -78,20 +94,25 @@ def fresh_id():
     return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:8]
 
 
-def lab_base(identifier):
+def original(mode, identifier):
+    location = DIST / GROUPS[mode]
+    missing = f"missing_{mode}_base"
     if identifier is None:
-        candidates = sorted((DIST / "lab").glob("*"), reverse=True)
+        candidates = sorted(location.glob("*"), reverse=True)
         identifier = next((path.name for path in candidates if (path / "report.json").is_file()), "")
-    require(re.fullmatch(r"\d{8}-\d{6}-[a-f0-9]{8}", identifier), "missing_lab_base")
+    require(re.fullmatch(r"\d{8}-\d{6}-[a-f0-9]{8}", identifier), missing)
     base = WORK / identifier
-    path = DIST / "lab" / identifier
-    require(base.resolve() == base and path.resolve() == path and (path / "report.json").is_file(), "missing_lab_base")
+    path = location / identifier
+    require(base.resolve() == base and path.resolve() == path and (path / "report.json").is_file()
+            and (base / "report.json").is_file(), missing)
     record = load(path / "report.json")
-    require(record == load(base / "report.json") and record["id"] == identifier and record["mode"] == "lab"
-            and record["result"] == "lab_verified" and record["task"] == "lab", "missing_lab_base")
-    require(record["update_key_id"] in require_trust(base / "update-trust.json", "lab"), "wrong_lab_identity")
-    for name in ("ScreenAxisSetup.exe", "ScreenAxis-lab.apk"):
-        require(record["artifacts"][name]["sha256"] == digest(path / name), "changed_lab_base")
+    status = "lab_verified" if mode == "lab" else "unsigned_preparation_only"
+    require(record == load(base / "report.json") and record["id"] == identifier and record["mode"] == mode
+            and record["result"] == status and record["task"] == mode, missing)
+    require(record["update_key_id"] in require_trust(base / "update-trust.json", mode), "changed_base")
+    names = ("ScreenAxisSetup.exe", "ScreenAxis-lab.apk") if mode == "lab" else ("baseline.zip", "baseline.manifest.json")
+    for name in names:
+        require(record["artifacts"][name]["sha256"] == digest(path / name), "changed_base")
     return base, record
 
 
@@ -134,7 +155,7 @@ def select(args):
             if choice == "6":
                 choice = input("Номера через запятую, например 1,3 — ").strip()
             args.parts = choice
-    require(args.mode in ("release", "lab") and args.parts and (not args.base or args.mode == "lab"), "invalid_mode")
+    require(args.mode in ("release", "lab") and args.parts, "invalid_mode")
     if args.parts in ("5", "all"):
         return args.mode, MENU
     mapping = {str(i): name for i, name in enumerate(MENU, 1)}
@@ -162,12 +183,19 @@ def run(work, report, args, selected):
     if selected:
         versions, plan, order = update_plan(selected)
         report.update({"from": START, "parts": plan, "order": list(order)})
-        if mode == "lab":
-            base, old = lab_base(args.base)
+        check_pages = "pages" in plan and "server" not in plan
+        require(not args.base or mode == "lab" or check_pages, "invalid_mode")
+        if mode == "lab" or check_pages:
+            previous, old = original(mode, args.base)
             require(old["versions"] == describe(mode, START), "wrong_lab_version")
-            report.update({"lab_base": base.name, "base_certificate": old["apk"]["certificate_sha256"]})
-            print("Исходный комплект LAB", base.name)
+            report[mode + "_base"] = previous.name
+            if mode == "lab":
+                base = previous
+                report["base_certificate"] = old["apk"]["certificate_sha256"]
+            print("Исходный комплект", mode.upper(), previous.name)
     report["versions"] = describe(mode, versions)
+    if revision["source_dirty"]:
+        print("Есть локальные правки исходников. Перед выпуском повторите сборку из проверенного коммита.")
     print("Версии", ", ".join(f"{key} {value}" for key, value in versions.items()), flush=True)
     windows = not selected or set(selected) & {"server", "windows"}
     ensure_space(work, (1024 if windows else 180 if "android" in selected else 48) * 1024**2)
@@ -191,7 +219,13 @@ def run(work, report, args, selected):
     write(work / "report.json", report)
     components = Components(work, sdk, report, base)
     if selected:
-        components.update(plan)
+        if check_pages:
+            from tools.build_components import original_pages
+
+            baseline = original_pages(previous, old, mode, components.keys)
+        else:
+            baseline = None
+        components.update(plan, baseline=baseline)
     else:
         components.application()
     require(source() == revision, "source_changed")
@@ -239,6 +273,9 @@ def main(argv=None):
             code = "interrupted"
         if isinstance(error, FileNotFoundError) and Path(error.filename or "").name == "release-trust.json":
             code = "missing_release_trust"
+        if args.task == "probe" and code.startswith("dependency_"):
+            print("Отсутствует нужная версия", code.removeprefix("dependency_"), "— установите зависимости из requirements.txt.")
+            return 10
         reason = ERRORS.get(code, "Проверьте зависимости и исходные файлы по docs/BUILD_AND_RELEASE.md.")
         print("Сборка не завершена.", reason, f"({code})", flush=True)
         if report:

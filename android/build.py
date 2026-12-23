@@ -72,7 +72,7 @@ def qr_dependency(download):
         with jar.open("xb") as target:
             target.write(data)
     if not jar.is_file() or hashlib.sha256(jar.read_bytes()).hexdigest() != ZXING_SHA256:
-        raise RuntimeError(f"Provide verified android/.lab/{ZXING} or run once with --prepare-qr.")
+        raise RuntimeError(f"Provide verified android/.lab/{ZXING} or run once with --qr-only.")
     return jar
 
 
@@ -167,6 +167,10 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", default=default, type=Path)
     parser.add_argument("--page-trust", type=Path)
     parser.add_argument("--prepare-qr", action="store_true", help="Download and verify the pinned QR library if missing.")
+    parser.add_argument("--qr-only", action="store_true", help="Prepare only the verified QR library and exit.")
     parser.add_argument("--lab-build", type=int, help="Override versionCode for a signed update trial.")
     options = parser.parse_args()
-    build(options.sdk.resolve(), options.page_trust, options.prepare_qr, options.lab_build)
+    if options.qr_only:
+        print(qr_dependency(True).name)
+    else:
+        build(options.sdk.resolve(), options.page_trust, options.prepare_qr, options.lab_build)

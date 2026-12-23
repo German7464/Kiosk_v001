@@ -3,13 +3,13 @@ import os
 import platform
 import shutil
 import subprocess
-from importlib.metadata import version
 from pathlib import Path
 from uuid import uuid4
 
 from android import build as android
 from kiosk.updates.storage import digest, require, write
 from tools.build_display_lab import ROOT, LabSigner, build, installer, prepare
+from tools.build_runner import pinned_dependencies
 
 
 def build_artifacts(directory, sdk, revision, issuer, lab_build):
@@ -20,11 +20,7 @@ def build_artifacts(directory, sdk, revision, issuer, lab_build):
 
 
 def environment():
-    dependencies = {}
-    for requirement in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
-        name, expected = requirement.split("==")
-        require(version(name) == expected, "wrong_dependency_" + name)
-        dependencies[name] = expected
+    dependencies = pinned_dependencies()
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     return {"base": revision, "python": platform.python_version(), "dependencies": dependencies}
 

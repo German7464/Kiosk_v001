@@ -1,8 +1,13 @@
 import hashlib
+import tempfile
+from contextlib import contextmanager
+from io import BytesIO
+from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from android import build as android
-from kiosk.features.api.pages import BUNDLED_WEB_VERSION
+from kiosk.display_cache import signed_pages
+from kiosk.features.api.pages import BUNDLED_WEB_VERSION, verify_pages
 from kiosk.updates.bundle import dependency_order, page_envelope
 from kiosk.updates.page_install import checked_controls
 from kiosk.updates.storage import canonical, digest, require, write
@@ -32,10 +37,55 @@ def sign_lab(spec, issuer, output):
     return manifest
 
 
-def render(directory, name, part, key):
+def original_pages(work, report, mode, keys):
+    if mode == "lab":
+        path = work / "ScreenAxis/_internal/display-lab/baseline.kiosk-update"
+        require(path.resolve() == path, "changed_base")
+        raw = signed_pages(keys, START)(path.read_bytes(), BUNDLED_WEB_VERSION)
+    else:
+        raw = (work / "baseline.zip").read_bytes()
+        require(hashlib.sha256(raw).hexdigest() == report["artifacts"]["baseline.zip"]["sha256"], "changed_base")
+    if "baseline_sha256" in report:
+        require(hashlib.sha256(raw).hexdigest() == report["baseline_sha256"], "changed_base")
+    verify_pages(BytesIO(raw), BUNDLED_WEB_VERSION)
+    return raw
+
+
+@contextmanager
+def original_renderer(internal):
+    from kiosk.config import Config
+
+    previous = Config.RESOURCE_DIR, Config.RESOURCE_STATIC_DIR
+    try:
+        Config.RESOURCE_DIR = internal
+        Config.RESOURCE_STATIC_DIR = internal / "kiosk/static"
+        yield
+    finally:
+        Config.RESOURCE_DIR, Config.RESOURCE_STATIC_DIR = previous
+
+
+def verify_site(base, package, manifest):
+    from kiosk.updates.bundle import inspect_update
+    from kiosk.windows_client.site import ScreenSite
+    from kiosk.windows_client.site_update import inspect_server
+
+    internal = base / "ScreenAxis/_internal"
+    with tempfile.TemporaryDirectory(dir=package.parent) as temp, original_renderer(internal):
+        site = ScreenSite(Path(temp) / "site", internal / "display-lab")
+        try:
+            inspection = inspect_update(site.installation, package, site_server=inspect_server)
+            require(inspection.manifest == manifest and
+                    (len(inspection.order) == 1 or "pages" not in inspection.order or inspection.page_enclosed),
+                    "invalid_bundle_parts")
+            return list(inspection.order), inspection.required_bytes
+        finally:
+            site.stop()
+
+
+def render(directory, name, part, key, *, baseline=None):
     path = directory / (name + ".zip")
     build_pages.render(path, part["version"])
-    checked_controls(path, part["version"])
+    checked_controls(path, part["version"], baseline=baseline)
     with ZipFile(path) as archive:
         for item in archive.namelist():
             check_content(archive.read(item))
@@ -90,6 +140,7 @@ class Components:
             pending = spec["pages"]["path"]
             self.artifacts.extend([pending, manifest])
             self.report["pending"].append("Sign baseline.manifest.json and verify the embedded Web package before Windows packaging.")
+        self.report["baseline_sha256"] = digest(spec["pages"]["path"])
         build_display_lab.build(self.work, resources, "ScreenAxis", ROOT / "screen_axis.py", "--windowed",
                                 pending_pages=pending is not None)
         program = self.work / "ScreenAxis"
@@ -97,6 +148,7 @@ class Components:
             build_display_lab.installer(self.work)
             return
         hashes = check_runtime(program, self.keys, release, pending_pages=pending)
+        require(hashes, "missing_runtime")
         self.report["windows_files"] = len(hashes)
         if pending is not None:
             archive = self.work / "windows-inputs.zip"
@@ -115,7 +167,8 @@ class Components:
         if self.base:
             require(info["certificate_sha256"] == self.report["base_certificate"], "wrong_lab_certificate")
         self.report["apk"] = info
-        self.report["android_files"] = check_android(apk, self.keys, unsigned=self.mode == "release")
+        if self.mode == "release" or self.base:
+            self.report["android_files"] = check_android(apk, self.keys, unsigned=self.mode == "release")
         if self.mode == "release":
             self.report["pending"].append("Sign the aligned APK with the approved Android identity and recheck APK and SHA-256.")
         return apk
@@ -133,11 +186,13 @@ class Components:
             self.report["pending"].append("Build and audit ScreenAxisSetup.exe after the required inner signatures.")
         self.artifacts.append(apk)
 
-    def update(self, plan):
+    def update(self, plan, *, baseline=None):
         spec = {}
         if "pages" in plan:
             print("Проверка совместимости Web…", flush=True)
-            pages, manifest = render(self.work, "pages", plan["pages"], self.key)
+            require("server" in plan or baseline is not None, "changed_base")
+            pages, manifest = render(self.work, "pages", plan["pages"], self.key, baseline=baseline)
+            self.report["web_compatibility"] = "incoming server" if baseline is None else "verified original baseline"
             if self.mode == "release":
                 self.artifacts.extend([pages["pages"]["path"], manifest])
                 if len(plan) > 1:
@@ -196,4 +251,5 @@ class Components:
             transfer(spec["windows"]["path"], self.work / "ScreenAxis", parts["windows"], self.keys, verify_only=True)
         output = self.work / "ScreenAxis-LAB.kiosk-update"
         self.report["manifest"] = sign_lab(spec, self.issuer, output)
+        self.report["order"], self.report["required_bytes"] = verify_site(self.base, output, self.report["manifest"])
         self.artifacts.append(output)

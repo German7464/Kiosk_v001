@@ -24,7 +24,7 @@ Use Windows, Git, Python 3, a JDK with Java 17 compilation support, Android SDK 
 
 Start with the [build and release guide](../docs/BUILD_AND_RELEASE.md). `Build_Lab.bat` creates a signed test APK with matching Windows page trust. `Build_Release.bat` prepares an unsigned APK with the pinned release update key. `Build_Update.bat` uses the selected mode and target component versions. The APK requires Android 11 (API 30) or newer, a working Android System WebView and compatible media decoders. It targets API 37. No separate APK is required for Android TV or Google TV.
 
-Provision [ZXing Core 3.6.0](https://central.sonatype.com/artifact/com.google.zxing/core/3.6.0) once by adding `--prepare-qr` to the build command with internet access, or supply `android/.lab/core-3.6.0.jar` offline. Each build checks SHA-256 `79f35eddfe9d72b3a0c84324a712d6fd4c14263e34cff15cb2ab1f3fad6e5392` and includes its [Apache 2.0 license](assets/LICENSE-ZXing.txt) in the APK.
+Provision [ZXing Core 3.6.0](https://central.sonatype.com/artifact/com.google.zxing/core/3.6.0) once with `python -B android/build.py --qr-only` on a connected build workstation (no APK or signing), or supply `android/.lab/core-3.6.0.jar` offline. Each build checks SHA-256 `79f35eddfe9d72b3a0c84324a712d6fd4c14263e34cff15cb2ab1f3fad6e5392` and includes its [Apache 2.0 license](assets/LICENSE-ZXing.txt) in the APK.
 
 ```powershell
 python -B android/build.py --page-trust build/android-client/trust.json

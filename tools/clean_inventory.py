@@ -140,15 +140,20 @@ def check_runtime(program, keys, release, *, pending_pages=None):
     return hashes
 
 
-def check_windows(directory, keys, revision):
+def check_windows(directory, keys, revision, *, release=False):
+    from tools.build_policy import require_trust
+    from kiosk.windows_client.runtime_package import TRUST
+
     program = directory / "ScreenAxis"
+    require(require_trust(program / TRUST, "release" if release else "lab") == keys, "wrong_windows_trust")
     hashes = check_runtime(program, keys, {"version": LAB_VERSION, "build": revision})
     package = directory / "setup-assets/runtime.zip"
     part = {"version": LAB_VERSION, "sha256": digest(package), "size": package.stat().st_size}
     transfer(package, program, part, keys, verify_only=True)
     checksum = package.with_suffix(".sha256")
     require(checksum.read_text(encoding="ascii") == part["sha256"], "damaged_runtime")
-    executable(directory / "ScreenAxisSetup.exe", {
-        file.relative_to(directory): digest(file) for file in (package, checksum)
-    })
+    expected = {file.relative_to(directory): digest(file) for file in (package, checksum)}
+    if release:
+        expected[Path("setup-assets/release")] = hashlib.sha256(b"ScreenAxis").hexdigest()
+    executable(directory / "ScreenAxisSetup.exe", expected)
     return hashes
