@@ -1,15 +1,18 @@
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
 from kiosk.updates.storage import UpdateError, load
 from kiosk.windows_client.site import ScreenSite, open_device
+from tools.browser_checks.__main__ import Run
 from tools.build_display_lab import prepare
-from tools.prepare_observation import SCREENS, backup, credentials, folder, inspect_installation, issue, seed, show
+from tools.prepare_observation import SCREENS, backup, credentials, folder, inspect_installation, issue, render, seed, show
 
 
 @unittest.skipUnless(os.name == "nt", "Windows observation needs DPAPI")
@@ -18,6 +21,41 @@ class ObservationTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name).resolve()
+
+    def test_slow_chrome_rechecks_ownership_and_endpoint(self):
+        job = Mock()
+        job.pids.return_value = {45}
+        listeners = Mock(return_value={9001: {45}})
+        args = SimpleNamespace(chrome=sys.executable, node=sys.executable, runs_dir=self.directory,
+                               scenario="delivery", case_arg=[])
+        browser = Run(args, job, listeners)
+        marker = "/devtools/browser/abcd-1234"
+        (browser.profile / "DevToolsActivePort").write_text(f"9001\n{marker}", encoding="ascii")
+        expected = f"ws://127.0.0.1:9001{marker}"
+        replies = [TimeoutError(), {"webSocketDebuggerUrl": expected}, {"webSocketDebuggerUrl": "other"}]
+        with patch("tools.browser_checks.__main__.local_json", side_effect=replies) as query:
+            self.assertEqual(browser.wait("Chrome", browser.chrome_ready, 3), (9001, expected))
+            self.assertEqual(listeners.call_count, 2)
+            with self.assertRaisesRegex(RuntimeError, "identity"):
+                browser.chrome_ready()
+            listeners.return_value = {9001: {46}}
+            with self.assertRaisesRegex(RuntimeError, "different process"):
+                browser.chrome_ready()
+            self.assertEqual(query.call_count, 3)
+
+    def test_observer_closes_browser_job_before_discarding_profile_on_timeout(self):
+        with patch("tools.prepare_observation.Desktop"), patch("kiosk.windows_client.session.DisplaySession") as sessions, \
+                patch("tools.browser_checks.__main__.Run") as browsers:
+            session = sessions.return_value
+            session.snapshot.display = {"events": [{"id": 1}]}
+            browser = browsers.return_value
+            browser.wait.side_effect = TimeoutError("slow_chrome")
+            browser.cleanup.side_effect = lambda: self.assertTrue(browsers.call_args.args[0].runs_dir.is_dir())
+            with self.assertRaisesRegex(TimeoutError, "slow_chrome"):
+                render(self.directory, "control", 1)
+            browser.cleanup.assert_called_once_with()
+            session.stop.assert_called_once_with()
+            self.assertFalse(browsers.call_args.args[0].runs_dir.exists())
 
     def test_credentials_and_fresh_directory_names(self):
         with patch("builtins.print") as output:

@@ -255,16 +255,18 @@ def render(directory, label, expected):
                 "--no-default-browser-check", "--disable-background-mode", "--remote-debugging-address=127.0.0.1",
                 "--remote-debugging-port=0", f"--user-data-dir={browser.profile}", session.player.entry_url(),
             ])
-            browser.browser_port, browser.endpoint = browser.wait("Owned Chrome", browser.chrome_ready, 30)
             try:
+                browser.browser_port, browser.endpoint = browser.wait("Owned Chrome", browser.chrome_ready, 30)
                 wait(lambda: session.player.displayed() == (session.snapshot.generation, expected),
                      "missing_render_" + label, 30)
                 session.synchronize()
                 status = inspect_run(directory)["screens"][SCREENS[label]]
                 require(status["current"] and status["post"] == expected, "missing_receipt")
                 print("Rendered", label, expected, flush=True)
-            finally:
                 browser.close_for_restart()
+            except BaseException:
+                browser.cleanup()
+                raise
     finally:
         session.stop()
 

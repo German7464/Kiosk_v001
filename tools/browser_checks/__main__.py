@@ -132,7 +132,11 @@ class Run:
         if not self.verify_owner(port, self.job.pids() - self.server_pids):
             return None
         endpoint = f"ws://127.0.0.1:{port}{endpoint_path}"
-        if local_json(port, "/json/version").get("webSocketDebuggerUrl") != endpoint:
+        try:
+            version = local_json(port, "/json/version")
+        except TimeoutError:
+            return None
+        if version.get("webSocketDebuggerUrl") != endpoint:
             raise RuntimeError("Chrome's websocket identity does not match the unique profile.")
         return port, endpoint
 
