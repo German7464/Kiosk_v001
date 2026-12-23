@@ -4,6 +4,8 @@
 
 Install a complete, signed SCREEN AXIS Windows release from a local file. The launcher checks compatibility and creates a verified recovery point before preparing data for the next release. For the optional manual refresh of the permanent file icons and Windows version metadata, see the [operator guide](../../docs/PILOT_OPERATOR.md#5-refresh-the-starter-exes-on-an-existing-installation).
 
+For the .14 signer see [offline backup verification](../../docs/BUILD_AND_RELEASE.md#offline-recovery-kit). The public modulus identifier is separate from site keys, the Android signer and the EXE publisher. Checking a PFX requires no signing operation and does not change installed trust.
+
 ## Related files
 
 - `update_entry.py` and `tools/KioskUpdateEntry.spec` build the permanent GUI and CLI entry points.

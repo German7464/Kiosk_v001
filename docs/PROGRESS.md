@@ -33,11 +33,20 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+- **Next action** — Verify the final clean-source [offline kit](BUILD_AND_RELEASE.md#offline-recovery-kit) on PC4 with disposable fixtures and the local [observation launcher](TESTING.md#unaided-publication). Keep the original Android store, USB backups and .14 certificates offline from these tests. No production signing.
+- **Open work** — Keep 21 and 22 open. Only an unaided participant can supply the observation. Do not initialize the site, replay the rehearsal, enroll another phone or replace the original Verified17 trust.
+- **Current evidence** — See [offline recovery and observation preparation](#offline-recovery-and-observation-preparation). The existing Android backup was previously verified on the original host only. An independent real recovery and an appropriate Windows PFX remain unconfirmed.
+
+<details>
+<summary>Continuation after the Android identity was pinned</summary>
+
 - **Next action** — [Android custody and completion](#android-custody-and-completion) verified through local recovery from removable media and unsigned RELEASE review. Do not generate another key or repeat the local recovery. Before release, arrange the [independent recovery check](BUILD_AND_RELEASE.md#android-key-custody) on a separate approved, isolated workstation. Production signing needs separate explicit owner authorization. Keep 21 and 22 open.
 - **Last verified implementation** — `68e1f6d4d1fb27101e17b890680a0645044b553f` matched GitHub for the [pinned candidate review](#2026-12-24--pinned-android-identity). The nine earlier [preparation receipts](#build-and-release-preparation) at `1137be6` remain historical evidence.
 - **Partial work** — For 21 the laboratory chain passed. The staged release test must start from the actual installed .14 with its embedded trust. For 22 use `build/axis-observation/Trial22Desk` with `dist/axis-clean/Verified17`. Enroll the assigned phone separately and check foreground playback before the participant starts. Do not repeat the rehearsal.
 - **Lab at the preceding restart** — The Samsung reminder is off and the phone is outside the foreground app. The separate AOSP identity trial and the observation stand are stopped. PC4 is running with both network cables disconnected, no temporary forwarding, test task or trial processes. See the [new installation receipt](#2026-12-24--pinned-android-identity) and the [earlier trials](#2026-12-23--build-trials--clean-packages-from-1137be6) before using the guest again.
 - **Open issues** — Only 21 and 22 remain. Keep the laboratory signer, APK identity and test trust separate from the production build. Physical TV and remote tests remain future compatibility work.
+
+</details>
 
 <details>
 <summary>Superseded continuation before the phone was unlocked</summary>
@@ -49,6 +58,16 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 - **Open issues** — The actual release-signed upgrade from the installed .14 predecessor and the independent participant remain external gates. Keep test trust separate and use matching transition media for older .16 installations. Do not transfer protected profiles. Physical TV and remote tests are future compatibility work.
 
 </details>
+
+## Offline recovery and observation preparation
+
+### 2026-12-24 · Implementation and first isolated check
+
+- Started at `b725bb1648dcac439804e565472e703bdb58b002`, equal to the remote. Preserved the owner's separate edits and local outputs. The recovery builder consumes only the public Android record, existing public .14 policy and source inputs. No production key access, signing, migration or release.
+- An early kit with archive digest `62480c21933801601f8d537c35530872c871168fc5aef81fb202f93eb95d46d9` passed the offline PC4 pilot. A disposable ordinary profile replaced an unavailable first task logon method. Guest verification used the actual owner EXE for inventory and both rejections, plus a separate test harness for synthetic recovery. The guest account and profile were removed. Final kit evidence is recorded separately.
+- Windows 11 used a disposable keytool PKCS12, a Cyrillic path with spaces, a second alias for the same key and the original Java inspection after restoration. The original alias, public certificate, marker digests, ACLs and encrypted bytes matched. Independent review strengthened current-user import and readback, abandoned-stage handling, refusal after substitution and the distinction between certificate and modulus hashes.
+- Trial22Desk retained Verified17 at `bc24508734b3bd4a2dbcace8cebc7e7f1fe58a1e`. The ordinary desktop user could access the protected stand. Elevated status was correctly refused and the restricted runner lacked access. No ACLs were changed. Four installations matched 1,180 hashes each. Content version 3, two accounts, two grants to the intended pair, two posts and three original screens were confirmed. The existing authenticated backup was retained.
+- Samsung SM-A307FN on Android 11 had a different registered LAB code 10 and different page trust. Preserved it and used a separate TRIAL code 17 package with matching Verified17 page trust, Java source, resources and management script. The original Verified17 APK was not installed on top. USB enrollment verified the request code, verification groups and five management words. The new fourth screen has neither of the staff grants. Its separate encrypted site recovery point also restored to a temporary directory with unchanged content, accounts, grants and four screens. No participant login, draft, publication or rehearsal.
 
 ## Android custody and completion
 

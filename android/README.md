@@ -50,6 +50,8 @@ Use `android.build.build(sdk, lab_trust, mode="trial", version_code=N, output_di
 
 ### Android key custody
 
+Use the [offline recovery kit](../docs/BUILD_AND_RELEASE.md#offline-recovery-kit) for a separate computer. Check the encrypted copy against the independent owner card. Normal builds cannot restore a keystore. Keep laboratory recovery results separate from a real independent check.
+
 The owner approved `org.screenaxis.client` as the permanent application ID. See [the one-time workstation procedure](../docs/BUILD_AND_RELEASE.md#android-key-custody). The [public policy](../tools/build_policy.py) is independent of test keystores and the update verifier. Missing or unverified production identity blocks signing. A build cannot initialize or recover the production keystore. The first owner-created certificate is pinned by SHA-256 `240cebf144d97c5cdcb83515657def5315ed71a7f9fb710bddf226687e8bf22b`, RSA 3072, valid 2026-12-23 22:11:12 UTC through 2054-05-10 22:11:12 UTC. Its self-signature and private entry were checked. No APK or sample was signed with it.
 
 ### Production signing after separate approval
