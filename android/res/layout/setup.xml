@@ -36,6 +36,9 @@
         <Button android:id="@id/save" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:textAllCaps="false" android:text="@string/save" android:nextFocusUp="@id/volume" />
         <Button android:id="@+id/connect" style="@style/Action" android:text="@string/connect" />
+        <Button android:id="@+id/transfer" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="8dp" android:textAllCaps="false"
+            android:text="@string/transfer" android:visibility="gone" />
         <TextView android:id="@+id/result" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="10dp" android:textSize="16sp" android:textColor="#223E70" android:accessibilityLiveRegion="polite" />
         <TextView android:id="@+id/access_description" android:layout_width="match_parent" android:layout_height="wrap_content"

@@ -42,14 +42,39 @@ final class DeviceSettings {
     }
 
     void approve(JSONObject profile, SiteConnection connection) throws Exception {
+        approve(profile, connection, false);
+    }
+
+    synchronized void approve(JSONObject profile, SiteConnection connection, boolean transfer) throws Exception {
+        if (paired()) {
+            JSONObject prior = profile();
+            Data.require(transfer == !prior.getString("server_id").equals(connection.serverId));
+            Data.require(transfer == (prior.optBoolean("alternate") != connection.alternate));
+            if (!transfer) Data.require(prior.getString("device_id").equals(profile.getString("device_id")));
+        } else {
+            Data.require(!transfer && !revoked());
+        }
         Data.require(profile.getString("server_id").equals(connection.serverId)
             && profile.getString("device_id").matches("[a-f0-9]{32}")
             && profile.getString("mode").matches("tv|kiosk") && profile.getString("language").matches("ru|en|de")
             && profile.getInt("volume") >= 0 && profile.getInt("volume") <= 100);
-        profile.put("ca", connection.authority).put("verification", connection.verification);
-        Data.require(store.edit().putString("approved", profile.toString())
+        profile.put("ca", connection.authority).put("verification", connection.verification).put("alternate", connection.alternate);
+        SharedPreferences.Editor change = store.edit();
+        if (transfer) change.remove("manager");
+        String oldProfile = store.getString("approved", null);
+        String oldManager = store.getString("manager", null);
+        ServerCandidate previous = pendingServer();
+        int oldPort = port();
+        int oldMode = mode();
+        int oldVolume = volume();
+        if (!change.putString("approved", profile.toString())
             .putString("candidate", connection.endpoint.host).putInt("port", connection.endpoint.port)
-            .putString("mode", profile.getString("mode")).putInt("volume", profile.getInt("volume")).commit());
+            .putString("mode", profile.getString("mode")).putInt("volume", profile.getInt("volume")).commit()) {
+            store.edit().putString("approved", oldProfile).putString("manager", oldManager)
+                .putString("candidate", previous == null ? "" : previous.host).putInt("port", oldPort)
+                .putString("mode", MODES[oldMode]).putInt("volume", oldVolume).commit();
+            throw new java.io.IOException();
+        }
     }
 
     void revoke() {

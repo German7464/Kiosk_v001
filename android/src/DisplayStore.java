@@ -36,7 +36,7 @@ final class DisplayStore {
         String mode = profile.getString("mode");
         Data.require(device.matches("[0-9a-f]{32}") && mode.matches("tv|kiosk") && profile.getString("language").matches("ru|de|en"));
         byte[] ca = Base64.getDecoder().decode(profile.getString("ca"));
-        Data.require(SiteConnection.verification(ca, new DeviceKey(false)).equals(profile.getString("verification")));
+        Data.require(SiteConnection.verification(ca, new DeviceKey(false, false, profile.optBoolean("alternate"))).equals(profile.getString("verification")));
         root = new File(context.getFilesDir(), device + "-" + mode);
         if (!root.isDirectory() && !root.mkdir()) throw new IOException();
         selection = new AtomicFile(new File(root, "selection.json"));

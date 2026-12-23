@@ -62,6 +62,7 @@ final class SiteConnection {
     final String authority;
     final String serverId;
     final String name;
+    final boolean alternate;
     private final SSLSocketFactory sockets;
     private final DeviceKey key;
     private String nonce;
@@ -99,7 +100,16 @@ final class SiteConnection {
     }
 
     SiteConnection(ServerCandidate address, JSONObject approved, DeviceKey manager) throws Exception {
+        this(address, approved, manager, approved != null && approved.optBoolean("alternate"), false);
+    }
+
+    static SiteConnection destination(ServerCandidate address, JSONObject profile) throws Exception {
+        return new SiteConnection(address, null, null, !profile.optBoolean("alternate"), true);
+    }
+
+    private SiteConnection(ServerCandidate address, JSONObject approved, DeviceKey manager, boolean alternate, boolean fresh) throws Exception {
         Data.require(manager == null || approved != null);
+        this.alternate = alternate;
         endpoint = address;
         X509Certificate ca = approved == null ? propose(endpoint)
             : (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(
@@ -114,7 +124,7 @@ final class SiteConnection {
         SSLContext context = SSLContext.getInstance("TLS");
         context.init(null, factory.getTrustManagers(), null);
         sockets = context.getSocketFactory();
-        DeviceKey display = new DeviceKey(approved == null);
+        DeviceKey display = fresh ? DeviceKey.staged(alternate) : new DeviceKey(approved == null, false, alternate);
         key = manager == null ? display : manager;
         verification = verification(ca.getEncoded(), display);
         JSONObject site = identify();

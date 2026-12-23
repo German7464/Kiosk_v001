@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Android server changes with a separate display key, approval by both administrators, a final confirmation and retirement of the old access after successful storage.
+
 - Added offline Windows role setup and server crash supervision, approved server changes, Android invitation QR and protected exit, and a packaged restricted-restore probe. Documented how to finish old browser drafts before retiring access.
 
 - Added approved pairing by typed code, invitation or QR photo and protected Windows kiosk exit using a one-time administrator code both online and offline.

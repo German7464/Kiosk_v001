@@ -1,4 +1,9 @@
 <resources>
+    <string name="transfer">Request server change</string>
+    <string name="same_server">This is the current server. Use Check new address if its address has changed.</string>
+    <string name="transfer_request">Ask the administrator of %1$s to approve the move to %2$s. Compare all six groups first.\n\n%3$s</string>
+    <string name="transfer_failed">Could not confirm the change. The previous server is still in use. Check approval on both servers before trying again.</string>
+    <string name="retire_manually">Server changed. Ask the previous administrator to check revocation.</string>
     <string name="exit_renew">This code is unavailable, expired or already used. Request a new one in Screens and reconnect.</string>
     <string name="exit_wait">Too many attempts. Wait before trying again.</string>
     <string name="exit_wrong">Incorrect exit code. Check the 16 digits.</string>
@@ -37,7 +42,7 @@
     <string name="reconnect">Check new address</string>
     <string name="connecting">Contacting the server…</string>
     <string name="display_only">Choose Kiosk or TV. This version only supports displays.</string>
-    <string name="paired">Display approved. Only addresses of the same server are accepted.</string>
+    <string name="paired">Display approved. Changing servers requires approval from both administrators.</string>
     <string name="pending">A request is already open. Wait for approval or try again in five minutes.</string>
     <string name="confirm">Codes match</string>
     <string name="approved">The server reports approval. Check this code on the administrator’s screen before connecting.\n\n%1$s\n\nIf any character differs, cancel.</string>

@@ -56,7 +56,7 @@ public final class ManagementActivity extends Activity {
             DeviceSettings settings = new DeviceSettings(this);
             Data.require(settings.canManage());
             JSONObject profile = settings.profile();
-            SiteConnection connection = new SiteConnection(settings.pendingServer(), profile, new DeviceKey(false, true));
+            SiteConnection connection = new SiteConnection(settings.pendingServer(), profile, new DeviceKey(false, true, profile.optBoolean("alternate")));
             JSONObject current = connection.invoke("status", new JSONObject());
             Data.require(settings.sameManager(current.getString("device_id")) && "management".equals(current.getString("mode"))
                 && connection.serverId.equals(current.getString("server_id"))

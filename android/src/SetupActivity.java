@@ -67,6 +67,7 @@ public final class SetupActivity extends Activity {
         findViewById(R.id.save).setOnClickListener(view -> save());
         findViewById(R.id.discover).setOnClickListener(view -> search());
         findViewById(R.id.connect).setOnClickListener(view -> connect());
+        findViewById(R.id.transfer).setOnClickListener(view -> transfer());
         findViewById(R.id.play).setOnClickListener(view -> play());
         findViewById(R.id.manage).setOnClickListener(view -> manage());
         findViewById(R.id.access).setOnClickListener(view -> askNetworkAccess());
@@ -151,6 +152,13 @@ public final class SetupActivity extends Activity {
         enrollment.start();
     }
 
+    private void transfer() {
+        ServerCandidate candidate = input();
+        if (candidate == null || !settings.paired() || settings.revoked() || !network()) return;
+        enrollment = new Enrollment(this, settings, candidate, this::play, false, true);
+        enrollment.start();
+    }
+
     private void manage() {
         if (!settings.paired() || settings.revoked() || !network()) return;
         enrollment = new Enrollment(this, settings, settings.pendingServer(),
@@ -169,6 +177,7 @@ public final class SetupActivity extends Activity {
         manage.setText(settings.canManage() ? R.string.personal : R.string.request_management);
         manage.setVisibility(View.VISIBLE);
         findViewById(R.id.save).setVisibility(View.GONE);
+        findViewById(R.id.transfer).setVisibility(View.VISIBLE);
         mode.setSelection(settings.mode());
         mode.setEnabled(false);
         volume.setProgress(settings.volume());
@@ -202,6 +211,7 @@ public final class SetupActivity extends Activity {
             findViewById(R.id.connect).setEnabled(false);
             findViewById(R.id.play).setVisibility(View.GONE);
             findViewById(R.id.manage).setVisibility(View.GONE);
+            findViewById(R.id.transfer).setVisibility(View.GONE);
             findViewById(R.id.save).setVisibility(View.GONE);
         }
     }

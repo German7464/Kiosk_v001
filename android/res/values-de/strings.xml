@@ -1,4 +1,9 @@
 <resources>
+    <string name="transfer">Serverwechsel anfordern</string>
+    <string name="same_server">Dies ist der aktuelle Server. Bei geänderter Adresse die neue Adresse prüfen.</string>
+    <string name="transfer_request">Die Administration von %1$s muss den Wechsel zu %2$s freigeben. Vorher alle sechs Gruppen vergleichen.\n\n%3$s</string>
+    <string name="transfer_failed">Wechsel nicht bestätigt. Der vorherige Server bleibt aktiv. Beide Freigaben prüfen und erneut versuchen.</string>
+    <string name="retire_manually">Server gewechselt. Die bisherige Administration muss den Entzug des Zugriffs prüfen.</string>
     <string name="exit_renew">Der Code ist nicht verfügbar, abgelaufen oder verbraucht. Unter „Bildschirme“ neu anfordern und wieder verbinden.</string>
     <string name="exit_wait">Zu viele Versuche. Bitte warten und erneut versuchen.</string>
     <string name="exit_wrong">Falscher Code. Alle 16 Ziffern prüfen.</string>
@@ -37,7 +42,7 @@
     <string name="reconnect">Neue Adresse prüfen</string>
     <string name="connecting">Verbindung wird hergestellt…</string>
     <string name="display_only">Bitte Kiosk oder TV wählen. Diese Version unterstützt nur die Anzeige.</string>
-    <string name="paired">Bildschirm gekoppelt. Nur Adressen desselben Servers sind zulässig.</string>
+    <string name="paired">Bildschirm gekoppelt. Ein Serverwechsel erfordert die Freigabe beider Administratoren.</string>
     <string name="pending">Anfrage läuft bereits. Freigabe abwarten oder in fünf Minuten erneut versuchen.</string>
     <string name="confirm">Codes stimmen überein</string>
     <string name="approved">Der Server meldet die Freigabe. Code vor dem Verbinden auf dem Adminbildschirm vergleichen.\n\n%1$s\n\nBei Abweichungen abbrechen.</string>

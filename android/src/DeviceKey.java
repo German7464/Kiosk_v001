@@ -16,12 +16,17 @@ final class DeviceKey {
     final byte[] publicKey;
     private final PrivateKey privateKey;
 
-    DeviceKey(boolean create) throws Exception {
-        this(create, false);
+    static DeviceKey staged(boolean alternate) throws Exception {
+        retire(alternate);
+        return new DeviceKey(true, false, alternate);
     }
 
-    DeviceKey(boolean create, boolean management) throws Exception {
-        String alias = management ? NAME + ".management" : NAME;
+    private static String alias(boolean management, boolean alternate) {
+        return NAME + (alternate ? ".second" : "") + (management ? ".management" : "");
+    }
+
+    DeviceKey(boolean create, boolean management, boolean alternate) throws Exception {
+        String alias = alias(management, alternate);
         KeyStore store = KeyStore.getInstance(PROVIDER);
         store.load(null);
         if (!store.containsAlias(alias)) {
@@ -37,10 +42,17 @@ final class DeviceKey {
         if (privateKey == null) throw new SecurityException();
     }
 
-    static void retireManager() throws Exception {
+    static void retireManager(boolean alternate) throws Exception {
         KeyStore store = KeyStore.getInstance(PROVIDER);
         store.load(null);
-        store.deleteEntry(NAME + ".management");
+        store.deleteEntry(alias(true, alternate));
+    }
+
+    static void retire(boolean alternate) throws Exception {
+        KeyStore store = KeyStore.getInstance(PROVIDER);
+        store.load(null);
+        store.deleteEntry(alias(false, alternate));
+        store.deleteEntry(alias(true, alternate));
     }
 
     String sign(byte[] header, byte[] body) throws Exception {
