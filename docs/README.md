@@ -15,6 +15,8 @@ Use the map below for existing behavior. Update the affected row when a new entr
 
 ## Task map
 
+For independent checks of the Android and Windows .14 backups, see the [owner procedure](BUILD_AND_RELEASE.md#independent-backup-check), [verification code](../tools/backup_check/README.md) and [lab checks](TESTING.md#two-backup-wizard).
+
 | Scenario | Entry point | Implementation | Verification |
 | --- | --- | --- | --- |
 | Prepare lab installers, unsigned release inputs or an update | [Build launchers](BUILD_AND_RELEASE.md) | [Build runner](../tools/build_runner.py) → [components](../tools/build_components.py) → [trust policy](../tools/build_policy.py) | `tests.test_build_runner`, `tests.test_android_build`, `tests.test_prepare_bridge`, `tests.test_clean_delivery` |

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a [read-only offline wizard](BUILD_AND_RELEASE.md#independent-backup-check) for one local password entry, separate Android and Windows .14 backup checks and paired privacy-filtered reports. Keep permanent recovery in its original kit.
+
 - Add a [standalone Windows recovery kit](BUILD_AND_RELEASE.md#offline-recovery-kit) with public identity checks, independent archive verification and separate confirmed recovery. Preserve the existing observation site and prepare the [unaided session](TESTING.md#unaided-publication) without publishing for the participant.
 
 - Add a dedicated Android identity and offline recovery procedure. Bind installation and update inputs to a protected local request, recheck completed LAB packages and keep RELEASE at a public-only review boundary. See [Build and release](BUILD_AND_RELEASE.md).

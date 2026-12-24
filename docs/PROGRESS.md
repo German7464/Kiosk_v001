@@ -33,9 +33,18 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+- **Next action** — Verify the [read-only backup wizard](BUILD_AND_RELEASE.md#independent-backup-check) against disposable PC4 fixtures and record the clean build and archive card. Only the owner may check actual copies on a different trusted offline physical computer. Never repeat the original export.
+- **Open work** — 21 and 22 remain open. No signing or deployment is authorized. Preserve the active observation station and its own materials.
+- **Current evidence** — See [two-backup verification](#two-backup-verification). Both encrypted backups were checked locally on the original computer. Independent access, permanent restoration and signing from a backup are separate outcomes.
+
+<details>
+<summary>Previous handoff before the Windows backup</summary>
+
 - **Next action** — The owner should preserve the independent [archive card](BUILD_AND_RELEASE.md#offline-recovery-kit), decide how to establish Windows PFX custody and organize an unaided participant. Immediately before observation run the [prepared local station](TESTING.md#unaided-publication) under the original ordinary account with the assigned Samsung unlocked over USB. Use only the staff dialog at handoff. No production operations.
 - **Open work** — Keep 21 and 22 open. Only an unaided participant can supply the observation. Do not initialize the site, replay the rehearsal, enroll another phone or replace the original Verified17 trust.
 - **Current evidence** — See [offline recovery and observation preparation](#offline-recovery-and-observation-preparation). The existing Android backup was previously verified on the original host only. An independent real recovery and an appropriate Windows PFX remain unconfirmed.
+
+</details>
 
 <details>
 <summary>Continuation after the Android identity was pinned</summary>
@@ -58,6 +67,13 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 - **Open issues** — The actual release-signed upgrade from the installed .14 predecessor and the independent participant remain external gates. Keep test trust separate and use matching transition media for older .16 installations. Do not transfer protected profiles. Physical TV and remote tests are future compatibility work.
 
 </details>
+
+## Two-backup verification
+
+### 2026-12-24 · Read-only utility
+
+- Started from `501842c3`, matching the remote. Preserved unrelated owner edits, the entire Recovery kit and the observation desk. The owner previously reported successful local in-memory opening of the .14 export. Its original DER digest is available from the pre-export record and the local memo. The comparison against the certificate inside the external PFX remains for the owner. The Android creation digest was retained as public data and checked against evidence of the original backup operation. Both file references are available locally without opening any real stores.
+- Built a separate Python wizard with a read-only Windows helper. Review covered anonymous pipes, separate file and certificate pins, redaction, helper interruption, cancellation and small-screen layout. Initial targeted tests identified one test that used a missing path for the wrong-extension case. Split the two assertions. The updated 11 wizard tests passed, including the native disposable-key harness. The other 51 related regression tests passed. Verify the final packaged GUI and actual archive identity before handoff.
 
 ## Offline recovery and observation preparation
 
