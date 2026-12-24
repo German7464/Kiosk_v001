@@ -35,6 +35,12 @@ def directory():
 def progress():
     if not g.get("scoped") or not g.get("management_binding"):
         abort(404)
+    with ledger() as db:
+        yield db
+
+
+@contextmanager
+def ledger():
     path = directory()
     path.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path / "progress.sqlite")) as db, db:
@@ -46,8 +52,38 @@ def progress():
             owner INTEGER, chapter TEXT, step TEXT, version INTEGER, result TEXT,
             PRIMARY KEY(owner, chapter, step))""")
         db.execute("CREATE TABLE IF NOT EXISTS recent (run TEXT, event TEXT, PRIMARY KEY(run,event))")
+        db.execute("""CREATE TABLE IF NOT EXISTS watching (
+            site TEXT, post INTEGER, version INTEGER, run TEXT, platform TEXT, attempt INTEGER,
+            chapter TEXT, step TEXT, chapter_version INTEGER, PRIMARY KEY(site,post))""")
         db.execute("BEGIN IMMEDIATE")
         yield db
+
+
+def watch_delivery(db, site, run, state):
+    chapter, step, _ = position(run["chapter"], run["step"], run["ordinal"])
+    db.execute("INSERT OR REPLACE INTO watching VALUES (?,?,?,?,?,?,?,?,?)", (
+        site, state["post"], state["version"], run["id"], platform(), run["attempt"],
+        chapter, step, CHAPTERS[chapter]["version"],
+    ))
+
+
+def observe_deliveries(site, posts):
+    with ledger() as db:
+        for item in posts:
+            if item["selected"] != 2 or not item["applied"]:
+                continue
+            row = db.execute("SELECT * FROM watching WHERE site=? AND post=? AND version=?",
+                             (site, item["event_id"], item["version"])).fetchone()
+            if not row:
+                continue
+            finished = item["applied"] == item["selected"]
+            recorded = record_training(
+                row["run"], row["chapter"], row["step"], row["chapter_version"], row["platform"],
+                "delivery", "applied" if finished else "pending", "receipt", row["attempt"],
+                post=row["post"], publication_version=row["version"], applied=item["applied"], selected=2,
+            )
+            if recorded and finished:
+                db.execute("DELETE FROM watching WHERE site=? AND post=?", (site, row["post"]))
 
 
 def fingerprint():

@@ -32,13 +32,13 @@ def register_training(blueprint, admin_required):
                 return render_template("training.html", course=page_data(db))
             action = request.form.get("action")
             chapter = request.form.get("chapter", "welcome")
-            if action not in ("start", "resume", "skip_all") or chapter not in CHAPTERS:
+            if action not in ("start", "chapter", "resume", "skip_all") or chapter not in CHAPTERS:
                 abort(400)
             previous = latest(db)
-            reuse = previous and previous["state"] != "active" and chapter in ("delivery", "materials")
-            row = open_run(db, chapter, action == "resume" or reuse or
-                           (action == "skip_all" and previous and previous["state"] != "active"))
-            if action == "start" and reuse:
+            paused = previous and previous["state"] in ("contents", "exit", "skip_all")
+            reuse = paused and action in ("chapter", "skip_all")
+            row = open_run(db, chapter, action == "resume" or reuse)
+            if action == "chapter" and reuse:
                 db.execute("UPDATE runs SET chapter=?,step=?,ordinal=0 WHERE id=?",
                            (chapter, next(iter(CHAPTERS[chapter]["steps"])), row["id"]))
             if action == "skip_all":

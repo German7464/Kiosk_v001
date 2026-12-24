@@ -4,6 +4,8 @@
 
 One APK per build variant provides setup, discovery, display approval and saved playback for phones, tablets and TV launchers. The system locale selects English, Russian or German setup controls. The administrator assigns the mode, display language and volume. A saved or discovered address has no authority. Production preparation stops at an unsigned APK. For [check 11](../PLANS.md#d-publish-from-an-approved-computer-or-phone), the owner accepts the Android TV emulator together with the designated physical Samsung. Real televisions remain a future compatibility test.
 
+The [guided practice station](../docs/TESTING.md#guided-practice) uses `org.screenaxis.client.training` with its own LAB signer and matching player trust. It uses the same management WebView and approved transport. The other LAB, trial and release packages keep separate storage. Do not clear, replace or impersonate another installation to connect a phone. USB reverse proves only that route.
+
 ## Files and integration
 
 - `AndroidManifest.xml` declares phone and Leanback launchers, optional touchscreen and Leanback features, no cleartext traffic and no Android backup.

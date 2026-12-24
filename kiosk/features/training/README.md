@@ -13,7 +13,7 @@ Offer one course on approved management devices. Both staff and administrators u
 
 ## Related database tables and files
 
-`store/training/<site id>/progress.sqlite` stores `runs`, `marks` and bounded `recent` events separately from diagnostic retention. Source fixtures without an installation use their instance root. Marks follow the account. The cursor and exercise follow the device and run. Starting another exercise creates a different context. Continuing replaces the previous ticket and binds it to the current session. A new device can resume the topic and see credit, but has to supply its own material.
+`store/training/<site id>/progress.sqlite` stores `runs`, `marks`, bounded `recent` events and `watching` receipt references separately from diagnostic retention. Source fixtures without an installation use their instance root. Marks follow the account. The cursor and exercise follow the device and run. Changing topics from a paused run preserves its example. **Start** begins a new exercise. Continuing replaces the previous ticket and binds it to the current session. A new device can resume the topic and see credit, but has to supply its own material.
 
 Exercises have a separate database, uploads and draft storage. A run owns a synthetic staff principal, grants to exactly two practice screens, settings, post drafts and editor receipts, events and post access. Normal installations use two unconnected examples. A separate LAB site can supply dedicated recipients for one designated learner. Pausing keeps the draft. Finishing removes the run's temporary drafts, their assets, internal sessions and local IndexedDB work. An explicitly published example remains available until the learner removes it. No training data is written to the live content tables.
 
@@ -23,7 +23,7 @@ Exercises have a separate database, uploads and draft storage. A run owns a synt
 
 ## Content version
 
-A practice publication changes only the exercise site's own version. The server verifies grants and both recipients, rejects shared delivery and correlates the current post version with device receipts. Displaying an image requires checking the actual player separately. Unconnected examples support preview and report delivery as unverified. Course progress never bumps the live version.
+A practice publication changes only the exercise site's own version. The server verifies grants and both recipients, rejects shared delivery and correlates the current post version with device receipts. The LAB watcher can record a late receipt after the learner leaves the page. It matches the exercise site, post and version and never marks a step on behalf of the learner. Displaying an image requires checking the actual player separately. Unconnected examples support preview and report delivery as unverified. Course progress never bumps the live version.
 
 ## Kiosk mode and TV mode
 

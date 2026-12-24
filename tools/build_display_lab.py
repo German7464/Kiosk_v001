@@ -150,7 +150,7 @@ def web_resources():
         yield path
 
 
-def build(directory, assets, name, entry, mode, *, pending_pages=False):
+def build(directory, assets, name, entry, mode, *, pending_pages=False, training_phone=None):
     args = [
         sys.executable, "-B", "-m", "PyInstaller", "--log-level", "ERROR", "--onedir", mode, "--noupx", "--name", name,
         "--distpath", str(directory), "--specpath", str(directory), "--workpath", str(directory / "work"),
@@ -159,6 +159,10 @@ def build(directory, assets, name, entry, mode, *, pending_pages=False):
     ]
     for item in ("lab.json", "update-trust.json") + (() if pending_pages else ("baseline.kiosk-update",)):
         args.extend(["--add-data", f"{assets / item}:display-lab"])
+    if training_phone:
+        require(name == "ScreenAxisTraining" and entry == ROOT / "tools/training_launcher.py", "training_only")
+        for item in (training_phone, training_phone.with_suffix(".sha256")):
+            args.extend(["--add-data", f"{item}:display-lab"])
     for path in web_resources():
         args.extend(["--add-data", f"{ROOT / path}:{path.parent.as_posix()}"])
     subprocess.run([*args, str(entry)], check=True, cwd=ROOT, timeout=360)

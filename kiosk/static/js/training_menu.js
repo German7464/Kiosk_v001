@@ -15,7 +15,7 @@
         const button = document.createElement("button");
         button.type = "button";
         button.dataset.chapter = chapter.id;
-        button.dataset.trainingAction = "start";
+        button.dataset.trainingAction = "chapter";
         const number = document.createElement("span");
         number.textContent = String(i + 1).padStart(2, "0");
         const title = document.createElement("strong");

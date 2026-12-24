@@ -2,6 +2,12 @@
 
 The build launchers in the [project root](../README.md) run local builds. None creates a Git tag, uploads an artifact, opens a Windows signing certificate, signs a production APK or requests elevation. Keep the published [.14 pilot](PILOT_OPERATOR.md) separate from these candidates.
 
+## Training station
+
+For the owner's private [guided practice station](TESTING.md#guided-practice) use `python -B -m tools.build_training` in the configured Windows LAB environment with PyInstaller, JDK and Android SDK. It prepares isolated display resources under `build/axis-training/bundle`, uses a separate LAB-only Android identity, checks the APK digest and public LAB trust and freezes the launcher and server. Every tracked management resource is compared with the embedded bytes, including the unmodified Driver.js distribution and MIT notice. `--pilot` selects a separate preflight output. Builds refuse to overwrite a station. Keep the station directory and its data together under the same Windows account. The root `StartTraining.bat` uses the prepared `station/ScreenAxisTraining/ScreenAxisTraining.exe` under that bundle. Chrome or Edge must be installed. The optional USB helper needs Android platform tools on this development host.
+
+Management templates, versioned lessons, translations and their local scripts and styles ship with the **server**. The signed Web-only player package contains visitor pages. It cannot replace this course. Use the normal server component when changing a lesson. The Windows management host and Android management session set no-store on management responses. Reopen management after a server update. Client shells need no rebuild for a lesson edit. The private teaching station, its display baseline and APK are outside the release workflow. The station reuses LAB player metadata. Identify an individual test executable by its SHA-256 in the progress record.
+
 ## Choose a task
 
 | Double-click | Result on success | Output under `dist` |

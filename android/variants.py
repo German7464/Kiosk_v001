@@ -11,9 +11,12 @@ from tools import build_policy
 ROOT = Path(__file__).resolve().parent
 PLATFORM = "platforms/android-37.0/android.jar"
 TOOLS = "build-tools/36.0.0"
-PACKAGES = {"lab": "org.screenaxis.client.lab", "release": "org.screenaxis.client", "trial": "org.screenaxis.client.trial"}
-LABELS = {"lab": "SCREEN AXIS LAB", "release": "SCREEN AXIS", "trial": "SCREEN AXIS TEST"}
-OUTPUTS = {"lab": "ScreenAxis-lab.apk", "release": "ScreenAxis-unsigned.apk", "trial": "ScreenAxis-trial.apk"}
+PACKAGES = {"lab": "org.screenaxis.client.lab", "release": "org.screenaxis.client", "trial": "org.screenaxis.client.trial",
+            "training": "org.screenaxis.client.training"}
+LABELS = {"lab": "SCREEN AXIS LAB", "release": "SCREEN AXIS", "trial": "SCREEN AXIS TEST",
+          "training": "SCREEN AXIS TRAINING"}
+OUTPUTS = {"lab": "ScreenAxis-lab.apk", "release": "ScreenAxis-unsigned.apk", "trial": "ScreenAxis-trial.apk",
+           "training": "ScreenAxis-training.apk"}
 COMPONENTS = {"SetupActivity", "ManagementActivity", "DisplayActivity", "InstallResult", "RestartReminder"}
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 
@@ -131,7 +134,7 @@ def check_manifest(badging, tree, dex, package, code, name, label):
         descriptor = "L" + package.replace(".", "/") + "/" + component + ";"
         if f'=".{component}"' not in tree or descriptor.encode("ascii") not in dex:
             raise ValueError("Missing Android component " + component)
-    for other in (PACKAGES["lab"], PACKAGES["trial"]):
+    for other in (PACKAGES["lab"], PACKAGES["trial"], PACKAGES["training"]):
         if other != package and other.replace(".", "/").encode("ascii") in dex:
             raise ValueError("Unexpected test namespace in DEX")
 
@@ -165,8 +168,8 @@ def inspect_apk(sdk, apk, mode, version_code, *, legacy_name=None, unsigned=Fals
 
 
 def lab_identity(mode):
-    if mode == "trial":
-        return ROOT / "build" / ".trial"
+    if mode in ("trial", "training"):
+        return ROOT / "build" / ("." + mode)
     if mode != "lab":
         raise ValueError("Signing is only available to lab builds")
     return ROOT / ".lab"

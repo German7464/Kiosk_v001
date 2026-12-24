@@ -60,7 +60,7 @@ class AndroidBuildTests(unittest.TestCase):
         lab = self.root / "lab.json"
         lab.write_text(json.dumps(LabSigner().keys), encoding="utf-8")
         with patch.object(build, "sign") as sign, patch.object(variants, "preflight") as tools:
-            for mode in ("lab", "trial"):
+            for mode in ("lab", "trial", "training"):
                 with self.assertRaisesRegex(UpdateError, "release_key_in_lab"):
                     build.build(self.root, RELEASE_TRUST, mode=mode, version_code=17, output_dir=self.root)
             for trust, error in ((None, ValueError), (lab, UpdateError)):
@@ -72,7 +72,7 @@ class AndroidBuildTests(unittest.TestCase):
     def test_lab_signer_rejects_production_identity_before_accessing_keystore(self):
         package = "package: name='org.screenaxis.client' versionCode='17'"
         with patch.object(variants, "output", return_value=package), patch.object(build, "run") as run:
-            for mode in ("lab", "release", "trial"):
+            for mode in ("lab", "release", "trial", "training"):
                 with self.assertRaises(ValueError):
                     build.sign(self.root, self.root / "input.apk", self.root / "output.apk", mode)
             run.assert_not_called()

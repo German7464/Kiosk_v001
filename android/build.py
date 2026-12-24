@@ -66,7 +66,7 @@ def sign(tools, unsigned, output, mode, *, expected_certificate=None):
 
 
 def page_keys(source, mode="lab"):
-    keys = require_trust(source, "lab" if mode == "trial" else mode)
+    keys = require_trust(source, "lab" if mode in ("trial", "training") else mode)
     return json.dumps(keys, sort_keys=True).encode("ascii")
 
 
@@ -163,7 +163,7 @@ def build(sdk, trust=None, prepare_qr=False, lab_build=None, *, output_dir=None,
         aligned = work / "aligned.apk"
         run(tools / "zipalign.exe", "-f", "4", archive.name, aligned.name, cwd=work)
         candidate = aligned
-        if mode in ("lab", "trial") and not prepare_only:
+        if mode in ("lab", "trial", "training") and not prepare_only:
             candidate = work / "signed.apk"
             sign(tools, aligned, candidate, mode)
         inspect_apk(sdk, candidate, mode, code, legacy_name=name if legacy else None, unsigned=prepare_only)

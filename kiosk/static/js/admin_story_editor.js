@@ -384,6 +384,10 @@ function setupStoryEditor(form) {
     }
 
     function queue(files, kind, index) {
+        if (form.practice && inFlight && !frozen && !busy) {
+            inFlight.then(() => queue(files, kind, index)).catch(failed);
+            return;
+        }
         if (!files.length || frozen || busy || unknown || pending.length) return;
         if (files.some((file) => file.size > Number(form.dataset.fileLimit))) {
             message(labels.fileLimit, true);

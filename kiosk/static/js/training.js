@@ -388,7 +388,10 @@
                 const response = await fetch(data.prefix + "/sample", { signal: AbortSignal.timeout(8000) });
                 if (!response.ok) throw new Error();
                 const file = new File([await response.blob()], "example.jpg", { type: "image/jpeg" });
-                if (same()) editor.example(file);
+                if (same()) {
+                    if (snapshot().unknown) explain(t.waitingSave);
+                    editor.example(file);
+                }
             }, true);
         } else if (kind === "targets") {
             targets = [...anchor.querySelectorAll("input[data-screen-mode]")].filter(item => state.targets.includes(item.value));
@@ -489,7 +492,7 @@
         const foot = makeCard(step);
         const kind = step.check;
         const model = snapshot()?.state;
-        if (kind === "publish" && state.post && !form) return run(forward);
+        if (kind === "publish" && state.post && !form && !reviewing) return run(forward);
         if (kind === "delivery" && state.post && !state.active) {
             return need(foot, locate("materials", "show"), t.rescue);
         }

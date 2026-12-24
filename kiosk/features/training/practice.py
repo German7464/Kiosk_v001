@@ -15,7 +15,7 @@ from kiosk.features.admin.editor_receipts import OPERATION, receipt
 from kiosk.features.devices.receipts import delivery_totals, screen_statuses
 
 from .routes import page_data
-from .storage import directory, log, platform, practice_csrf
+from .storage import directory, log, platform, practice_csrf, watch_delivery
 
 
 VIEWS = {
@@ -258,6 +258,7 @@ def serve(run, resource, progress):
     with app.request_context(env):
         db = get_database()
         actor = principal(db, run, targets, language, data["labels"])
+        site = db.execute("SELECT server_id FROM site_identity").fetchone()[0] if targets else None
         state = facts(db, actor)
         original = state
         found = None
@@ -305,6 +306,11 @@ def serve(run, resource, progress):
         log(run, action, outcome if response.status_code < 400 else "failed", "server",
             operation=operation if OPERATION.fullmatch(operation) else "", post=subject["post"],
             publication_version=subject["version"], reason="rejected" if response.status_code >= 400 else "")
+    if site and action in ("toggle", "publish", "delete") and response.status_code < 400:
+        if state["active"]:
+            watch_delivery(progress, site, run, state)
+        else:
+            progress.execute("DELETE FROM watching WHERE site=? AND post=?", (site, original["post"]))
     if state["lab"] and state["active"] and (status or action == "publish"):
         log(run, "delivery", "applied" if state["applied"] == state["selected"] else "pending", "receipt",
             post=state["post"], publication_version=state["version"], applied=state["applied"], selected=state["selected"])

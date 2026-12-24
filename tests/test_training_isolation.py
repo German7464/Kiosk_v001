@@ -248,6 +248,30 @@ class TrainingIsolationTests(unittest.TestCase):
         self.assertEqual(self.client.get(endpoint).status_code, 403)
         self.assertEqual(before, self.snapshot())
 
+    def test_receipt_after_pause_reaches_the_same_journal_without_reopening_practice(self):
+        from kiosk.features.devices.receipts import delivery_totals
+        from kiosk.features.training.storage import observe_deliveries
+
+        lab = self.site()
+        self.work.app.config["TRAINING_SITE"] = lab.app, [lab.tv, lab.kiosk], 2
+        self.send(self.example(self.start()))
+        facts = self.client.get(self.prefix + "/status").json
+        post = facts["post"]
+        scope = SimpleNamespace(mode="tv", posts=[(post, facts["version"])])
+        site = lab.db.execute("SELECT server_id FROM site_identity").fetchone()[0]
+        self.event("delivery", "exit")
+        for device in (lab.tv, lab.kiosk):
+            with lab.db:
+                record_report(lab.db, device, scope, report(2, post), 2, current=True)
+            entry = delivery_totals(lab.db)[post]
+            with self.work.app.app_context():
+                observe_deliveries(site, [{**entry, "version": entry["version"] + 1}])
+                observe_deliveries(site, [entry])
+                observe_deliveries(site, [entry])
+        records = overview(self.work.app.config["INSTANCE_DIR"] / "logs")["logs"]
+        self.assertEqual([(r["applied"], r["run"]) for r in reversed(records) if r["action"] == "delivery"],
+                         [(n, self.training["run"]) for n in (0, 1, 2)])
+
     def test_lab_cannot_use_the_live_installation_for_practice(self):
         self.work.app.config["TRAINING_SITE"] = self.work.app, [self.work.tv, self.work.kiosk], 2
         before = self.snapshot()
@@ -409,3 +433,20 @@ class TrainingIsolationTests(unittest.TestCase):
         self.assertEqual((second["chapter"], second["step"]), ("publish", "targets"))
         self.assertEqual(second["marks"].get("publish.photo"), "skipped")
         self.assertEqual(self.client.get(first_prefix + EDITOR).status_code, 410)
+
+    def test_selecting_a_topic_preserves_the_paused_exercise_but_start_is_fresh(self):
+        state = self.example(self.start())
+        first = self.training["run"]
+        self.event("targets", "contents")
+        for chapter in ("welcome", "publish"):
+            result = self.client.post(PREFIX, data={"action": "chapter", "chapter": chapter})
+            listing = self.client.get(result.json["url"])
+            self.prefix = result.json["url"].removesuffix("/admin/posts")
+            self.csrf = token(listing)
+            current = course(listing)
+            self.assertEqual((current["chapter"], current["run"]), (chapter, first))
+            self.assertEqual(current["state"]["revision"], state["revision"])
+            self.event(current["step"], "exit", chapter)
+        self.start()
+        self.assertNotEqual(first, self.training["run"])
+        self.assertEqual(self.training["state"]["revision"], "")
