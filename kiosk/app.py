@@ -1,6 +1,6 @@
 import sqlite3
 
-from flask import Flask, abort, got_request_exception, render_template, send_from_directory
+from flask import Flask, abort, g, got_request_exception, render_template, request, send_from_directory, url_for
 
 from kiosk.config import Config
 from kiosk.core.appearance import css_variables, public_appearance
@@ -68,13 +68,18 @@ def create_app(config_overrides=None, diagnostics=None):
     @app.context_processor
     def i18n_context():
         settings = system_settings()
-        language = settings["interface_language"]
+        language = g.get("training_language") or settings["interface_language"]
 
         def t(key):
             return translate(key, language)
 
         appearance = public_appearance(get_database())
-        return {"t": t, "active_language": language, "settings": settings,
+        def address(endpoint, **values):
+            path = url_for(endpoint, **values)
+            return path.removeprefix(request.script_root) if endpoint == "static" else path
+
+        return {**({"url_for": address} if g.get("training") else {}),
+                "t": t, "active_language": language, "settings": settings,
                 "public_display": access_mode(get_database()) not in ("legacy", "targeted"),
                 "product_name": PRODUCT_NAME, "brand_icon": BRAND_ICON, "windows_icon": WINDOWS_ICON,
                 "appearance": appearance, "appearance_css": css_variables(appearance["palette"])}

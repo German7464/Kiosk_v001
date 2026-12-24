@@ -9,7 +9,7 @@ function setupEditorRecovery(form, labels) {
 
     function open() {
         return database ??= new Promise((resolve, reject) => {
-            const request = indexedDB.open("kiosk-editor-recovery", 1);
+            const request = indexedDB.open(form.hasAttribute("data-practice") ? "axis-training-recovery" : "kiosk-editor-recovery", 1);
             request.onupgradeneeded = () => request.result.createObjectStore("work", { keyPath: "key" });
             request.onsuccess = () => resolve(request.result);
             request.onerror = () => reject(request.error);
@@ -83,11 +83,15 @@ function setupEditorRecovery(form, labels) {
                 const use = button(labels.recover, async () => {
                     use.disabled = true;
                     try {
-                        if (await restore(entry)) dismiss(row);
+                        if (await restore(entry)) {
+                            dismiss(row);
+                            if (form.practice) form.dispatchEvent(new Event("practice-restored"));
+                        }
                     } finally {
                         use.disabled = activeElsewhere;
                     }
                 });
+                use.dataset.restoreCopy = "";
                 const clear = button(labels.forget, async () => {
                     if (!confirm(labels.confirmDiscard)) return;
                     try {

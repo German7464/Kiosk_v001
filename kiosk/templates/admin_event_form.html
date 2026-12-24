@@ -18,7 +18,7 @@
         {% if error or story_error %}<p class="form-error">{{ t(error or story_error) }}</p>{% endif %}
     </header>
     <noscript><p class="form-error">{{ t("editor.javascript") }}</p></noscript>
-    <form class="admin-form publication-form" data-story-editor
+    <form class="admin-form publication-form" data-story-editor{% if g.training %} data-practice{% endif %}
         data-state='{{ editor | tojson }}'
         data-post-id="{{ post_id }}" data-recovery-scope="{{ editor_scope }}"
         data-file-limit="{{ config.MAX_UPLOAD_FILE_BYTES }}"
@@ -33,7 +33,7 @@
             <div data-recovery-items></div>
             <div class="editor-recovery-actions">
                 <button type="button" class="secondary" data-recovery-export hidden>{{ t("maintenance.export") }}</button>
-                <a href="{{ request.path }}" target="_blank" rel="noopener" data-recovery-current hidden>{{ t("maintenance.current") }}</a>
+                <a href="{{ request.script_root ~ request.path }}" target="_blank" rel="noopener" data-recovery-current hidden>{{ t("maintenance.current") }}</a>
             </div>
         </section>
         <fieldset class="publication-fields" data-editor-fields>

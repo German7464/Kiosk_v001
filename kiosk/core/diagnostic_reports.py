@@ -86,6 +86,15 @@ class ReportStore:
                 values.append(scope[field])
         db.execute("UPDATE cases SET recovered = ? WHERE " + " AND ".join(clauses), (record["time"], *values))
 
+    def remember_receipt(self, db, device, event_id, received):
+        if not db.execute("INSERT OR IGNORE INTO receipts VALUES (?, ?, ?)", (device, event_id, received)).rowcount:
+            return False
+        db.execute(
+            "DELETE FROM receipts WHERE rowid IN (SELECT rowid FROM receipts ORDER BY received DESC, rowid DESC LIMIT -1 OFFSET ?)",
+            (MAX_RECEIPTS,),
+        )
+        return True
+
     def remember_display(self, db, record, event_id, received, is_state):
         device = record["device"]
         screen = record["screen"]
@@ -95,12 +104,8 @@ class ReportStore:
         if event_id is not None:
             if db.execute("SELECT 1 FROM cases WHERE receipt = ?", (device + ":" + event_id,)).fetchone():
                 return False
-            if not db.execute("INSERT OR IGNORE INTO receipts VALUES (?, ?, ?)", (device, event_id, received)).rowcount:
+            if not self.remember_receipt(db, device, event_id, received):
                 return False
-            db.execute(
-                "DELETE FROM receipts WHERE rowid IN (SELECT rowid FROM receipts ORDER BY received DESC, rowid DESC LIMIT -1 OFFSET ?)",
-                (MAX_RECEIPTS,),
-            )
         view = json.dumps(record.get("view")) if is_state else None
         db.execute(
             """INSERT INTO displays VALUES (?, ?, ?, ?)

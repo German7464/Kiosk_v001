@@ -12,12 +12,15 @@
         <li><a href="{{ url_for(route, _anchor='system-settings') if route == 'admin.admin_settings' else url_for(route) }}"{% if endpoint in active_routes %} aria-current="{{ 'page' if endpoint == route else 'location' }}"{% endif %}>{{ t(label) }}</a></li>
         {% endfor %}
         {% if g.management_binding %}
-        <li><a href="{{ url_for('admin.screen_status') }}"{% if endpoint in ('admin.screen_status', 'admin.change_screen', 'admin.pair_screen') %} aria-current="page"{% endif %}>{{ t('screens.title') }}</a></li>
+        <li><a data-training-screens href="{{ url_for('admin.screen_status') }}"{% if endpoint in ('admin.screen_status', 'admin.change_screen', 'admin.pair_screen') %} aria-current="page"{% endif %}>{{ t('screens.title') }}</a></li>
+        {% endif %}
+        {% if g.scoped and not appearance_sample %}
+        <li><a data-training-menu href="{{ g.training.contents if g.training else url_for('admin.training') }}"{% if g.training or endpoint == 'admin.training' %} aria-current="page"{% endif %}>{{ t('training.title') }}</a></li>
         {% endif %}
     </ul>
     <ul class="workspace-display-links">
         {% for route, label in (('kiosk_home', 'preview.kiosk'), ('kiosk_feed', 'preview.kiosk_events'), ('tv', 'preview.tv')) %}
-        <li><a href="{{ url_for(route) }}" data-display-link aria-haspopup="dialog">{{ t(label) }}</a></li>
+        <li><a href="{{ url_for(route) }}" data-display-link{% if route == 'kiosk_feed' %} data-training-feed{% elif route == 'tv' %} data-training-tv{% endif %} aria-haspopup="dialog">{{ t(label) }}</a></li>
         {% endfor %}
     </ul>
 </nav>

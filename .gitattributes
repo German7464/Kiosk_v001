@@ -1,3 +1,7 @@
 Build_*.bat text eol=crlf
 Android_Key.bat text eol=crlf
 tools/start_build.cmd text eol=crlf
+StartTraining.bat text eol=crlf
+kiosk/static/js/driver.js -text
+kiosk/static/css/driver.css -text
+kiosk/static/js/vendor/driver-1.14.0.LICENSE -text

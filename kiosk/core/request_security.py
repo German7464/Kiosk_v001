@@ -78,7 +78,15 @@ def protect_admin_request():
         return None
     if any(len(value.encode("utf-8")) > current_app.config["MAX_FORM_MEMORY_SIZE"] for name, values in request.form.lists() for value in values):
         raise RequestEntityTooLarge()
-    if not valid_csrf(request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")):
+    supplied = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
+    if request.endpoint == "admin.training_view":
+        from kiosk.features.training.storage import practice_csrf
+
+        valid = isinstance(supplied, str) and supplied.isascii() and hmac.compare_digest(
+            supplied, practice_csrf(request.view_args["ticket"]))
+    else:
+        valid = valid_csrf(supplied)
+    if not valid:
         return security_error("security.request_expired", 403)
     if request.endpoint in KIOSK_PASSWORD_ENDPOINTS:
         payload = request.get_json(silent=True) if request.is_json else request.form

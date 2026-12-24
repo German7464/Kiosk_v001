@@ -1,0 +1,569 @@
+(() => {
+    const data = JSON.parse(document.getElementById("training-data").textContent);
+    const t = data.labels;
+    const find = (selector, root = document) => root.querySelector(selector);
+    const form = find("[data-practice]");
+    const editor = form?.practice;
+    const snapshot = () => editor?.snapshot();
+    const main = find("main");
+    const fallback = find(".training-fallback");
+    const csrf = find("meta[name=csrf-token]").content;
+    const chapters = data.chapters;
+    const steps = chapters.flatMap(chapter => chapter.steps.map((step, index) => ({ ...step, chapter, index })));
+    const locate = (chapter, step) => steps.findIndex(item => item.chapter.id === chapter && (!step || item.id === step));
+    const visible = node => node?.isConnected && node.getClientRects().length;
+    const preview = find("[data-admin-preview-modal]");
+    const crop = find("[data-crop-dialog]");
+    const storage = "training:" + data.run + ":" + data.epoch;
+    const empty = () => {};
+    let current = locate(data.chapter, data.step);
+    let release = empty;
+    let active;
+    let card;
+    let note;
+    let message;
+    let locked = false;
+    let stopped = false;
+    let state = data.state;
+    let recovered = false;
+    let lost = 0;
+    let deferred = [];
+    let pending = Promise.resolve();
+    let generation = 0;
+    let returning;
+    let reviewing = false;
+    try {
+        deferred = JSON.parse(sessionStorage.getItem(storage) || "[]")
+            .filter(item => locate(item.chapter, item.step) >= 0);
+        returning = sessionStorage.getItem(storage + ":return");
+    } catch {}
+    if (current < 0) {
+        const first = Math.max(0, locate(data.chapter));
+        current = first + Math.min(data.ordinal, steps[first].chapter.steps.length - 1);
+    }
+
+    function element(tag, text = "") {
+        const node = document.createElement(tag);
+        node.textContent = text;
+        return node;
+    }
+
+    function button(parent, id, label, action, primary = false) {
+        const control = element("button", label);
+        control.type = "button";
+        control.dataset.command = id;
+        if (primary) control.dataset.primary = "";
+        control.addEventListener("click", () => run(action));
+        parent.append(control);
+        return control;
+    }
+
+    function run(action) {
+        if (stopped) return;
+        Promise.resolve().then(action).catch(() => failure("offline"));
+    }
+
+    function remember() {
+        try {
+            if (deferred.length) sessionStorage.setItem(storage, JSON.stringify(deferred));
+            else sessionStorage.removeItem(storage);
+        } catch {}
+    }
+
+    async function send() {
+        while (deferred.length) {
+            const response = await fetch(data.prefix + "/event", {
+                method: "POST", headers: { "X-CSRF-Token": csrf, Accept: "application/json" },
+                body: new URLSearchParams(deferred[0]), signal: AbortSignal.timeout(6000),
+            });
+            if ([400, 403, 409, 410].includes(response.status)) {
+                deferred.shift();
+                remember();
+                throw new Error("rejected");
+            }
+            if (!response.ok || !(await response.json()).ok) throw new Error();
+            deferred.shift();
+            remember();
+        }
+    }
+
+    function record(action, reason = "", target = steps[current]) {
+        if (deferred.length >= 100) return Promise.reject(new Error());
+        deferred.push({ id: adminWorkId(), chapter: target.chapter.id, step: target.id, action, reason });
+        remember();
+        pending = pending.catch(empty).then(send);
+        return pending;
+    }
+
+    function log(action, reason) {
+        record(action, reason).catch(empty);
+    }
+
+    function removeCopies() {
+        return new Promise(resolve => {
+            const open = indexedDB.open("axis-training-recovery", 1);
+            open.onupgradeneeded = () => open.result.createObjectStore("work", { keyPath: "key" });
+            open.onblocked = open.onerror = resolve;
+            open.onsuccess = () => {
+                const db = open.result;
+                const tx = db.transaction("work", "readwrite");
+                const prefix = "training-" + data.run + "-";
+                tx.objectStore("work").delete(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+                tx.oncomplete = tx.onabort = () => { db.close(); resolve(); };
+            };
+        });
+    }
+
+    function clear() {
+        generation++;
+        active?.abort();
+        release();
+        release = empty;
+        card?.remove();
+        active = new AbortController();
+    }
+
+    function listen(node, name, fn, capture = false) {
+        node?.addEventListener(name, fn, { signal: active.signal, capture });
+    }
+
+    function timer(fn, delay) {
+        const value = setTimeout(() => run(fn), delay);
+        active.signal.addEventListener("abort", () => clearTimeout(value), { once: true });
+    }
+
+    function navigate(path) {
+        stopped = true;
+        clear();
+        main.inert = true;
+        fallback.hidden = false;
+        location.replace(path);
+    }
+
+    async function exit(kind = "exit") {
+        if (stopped) return;
+        locked = true;
+        clear();
+        main.inert = true;
+        for (const dialog of [preview, crop]) if (dialog?.open) dialog.close();
+        fallback.hidden = false;
+        await editor?.pause();
+        try {
+            const write = record(kind, kind === "exit" ? "user" : "");
+            await (kind === "exit" ? Promise.race([write, new Promise(resolve => setTimeout(resolve, 1800))]) : write);
+        }
+        catch {
+            if (kind !== "exit") return failure("offline");
+        }
+        if (kind === "finish") await removeCopies().catch(empty);
+        navigate(["contents", "finish"].includes(kind) ? data.contents : data.exit);
+    }
+
+    async function go(index, action = "complete") {
+        if (locked || stopped) return;
+        locked = true;
+        const previous = steps[current];
+        reviewing = action === "back" && index < current;
+        if (action) await record(action, action === "error" ? "unavailable" : "");
+        if (action === "skip_step") {
+            while (["apply", "tv", "close"].includes(steps[index]?.check) &&
+                    ["crop", "preview", "tv"].includes(previous.check)) {
+                if (previous.check === "tv" && steps[index].check === "close") break;
+                await record("skip_step", "", steps[index++]);
+            }
+        }
+        if (stopped) return;
+        if (returning && previous.check === "delivery" && state.post) {
+            index = locate(returning);
+            returning = null;
+            try { sessionStorage.removeItem(storage + ":return"); } catch {}
+        }
+        if (index >= steps.length) return exit("finish");
+        current = Math.max(0, index);
+        const next = steps[current];
+        if (action === "back" && ["apply", "close", "tv"].includes(next.check)) {
+            current = locate(next.chapter.id, next.check === "apply" ? "crop" : "preview");
+        }
+        await record("enter");
+        if (stopped) return;
+        if (!["close", "tv"].includes(steps[current].check) && preview?.open) preview.close();
+        if (steps[current].check !== "apply" && crop?.open) crop.close();
+        locked = false;
+        lost = 0;
+        show();
+    }
+
+    function forward() {
+        return go(current + 1);
+    }
+
+    function makeCard(step) {
+        card = element("section");
+        card.className = "training-card";
+        card.dataset.step = step.id;
+        card.dataset.lesson = step.chapter.id;
+        card.setAttribute("aria-label", t.title + " · " + step.chapter.title);
+        const head = element("header");
+        head.append(element("span", t.title + " · " + t.step.replace("{n}", step.index + 1)
+            .replace("{total}", step.chapter.steps.length)));
+        button(head, "exit", t.stop, () => exit());
+        message = element("p", step.label);
+        note = element("p");
+        note.dataset.note = "";
+        note.hidden = true;
+        note.setAttribute("role", "status");
+        const foot = element("footer");
+        button(foot, "back", t.back, () => go(current - 1, "back")).disabled = current === 0;
+        const menu = element("div");
+        menu.dataset.extra = "";
+        menu.hidden = true;
+        const more = button(foot, "more", t.more, () => {
+            menu.hidden = !menu.hidden;
+            more.setAttribute("aria-expanded", String(!menu.hidden));
+        });
+        more.setAttribute("aria-expanded", "false");
+        button(menu, "contents", t.contents, () => exit("contents"));
+        button(menu, "skip", t.skip, () => go(current + 1, "skip_step"));
+        button(menu, "section", t.section, () => go(current + step.chapter.steps.length - step.index, "skip_chapter"));
+        button(menu, "later", t.later, () => exit());
+        button(menu, "all", t.all, () => exit("skip_all"));
+        card.append(head, element("h2", step.chapter.title), message, note, foot, menu);
+        return foot;
+    }
+
+    function explain(value) {
+        note.textContent = value;
+        note.hidden = !value;
+    }
+
+    function failure(reason) {
+        if (stopped) return;
+        locked = false;
+        clear();
+        log("error", reason);
+        for (const modal of [crop, preview]) if (modal?.open) modal.close();
+        main.inert = true;
+        fallback.hidden = true;
+        card = element("section");
+        card.className = "training-error training-card";
+        card.setAttribute("role", "alert");
+        card.append(element("h2", t.title), element("p", reason === "offline" ? t.failed : t.missing));
+        button(card, "retry", t.repeat, async () => {
+            await record("retry");
+            lost = 0;
+            show();
+        }, true);
+        button(card, "contents", t.contents, () => exit("contents"));
+        button(card, "exit", t.later, () => exit());
+        document.body.append(card);
+        find("button", card).focus();
+    }
+
+    function spotlight(anchor, targets = []) {
+        main.inert = false;
+        fallback.hidden = true;
+        try {
+            release = window.TrainingSpotlight.show({
+                anchor, targets, card,
+                onExit: () => run(() => exit()),
+                onLost: () => run(() => ++lost <= 2 ? show() : failure("target")),
+            });
+        } catch {
+            failure("target");
+            return;
+        }
+        timer(() => {
+            if (!note.hidden || locked) return;
+            explain(t.help);
+            log("hint");
+        }, 24000);
+    }
+
+    function need(foot, index, info = t.need) {
+        message.textContent = info;
+        button(foot, "prepare", t.prepare, () => {
+            if (steps[current].chapter.id !== "publish" && steps[index].chapter.id === "publish") {
+                returning = steps[current].chapter.id;
+                try { sessionStorage.setItem(storage + ":return", returning); } catch {}
+            }
+            return go(index, "back");
+        }, true);
+        log("error", "unavailable");
+        spotlight(null);
+    }
+
+    async function status() {
+        const reply = await fetch(data.prefix + "/status", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+        if (!reply.ok) throw new Error();
+        return reply.json();
+    }
+
+    function receipt(step, foot, anchor) {
+        const token = generation;
+        const { post, version } = state;
+        let last = -1;
+        function render() {
+            if (!state.lab) {
+                message.textContent = t.empty;
+                if (anchor) anchor.textContent = t.empty;
+                return;
+            }
+            message.textContent = step.label.replace("{count}", state.applied).replace("{total}", state.selected);
+            if (anchor) anchor.textContent = t.status + " " + state.applied + " / " + state.selected;
+            card.dataset.received = state.applied;
+            const names = state.screens.filter(screen => !screen.received);
+            explain(names.length ? (names.every(item => !item.online) ? t.waiting : t.updating)
+                .replace("{names}", names.map(item => "«" + item.name + "»").join(", ")) + " " + t.laterCheck : "");
+            if (last !== state.applied && names.length) log("wait");
+            last = state.applied;
+        }
+        async function refresh() {
+            let value;
+            try { value = await status(); }
+            catch {
+                if (generation === token) {
+                    explain(t.failed);
+                    log("error", "offline");
+                    button(foot, "retry", t.retryResult, () => show());
+                }
+                return;
+            }
+            if (generation !== token) return;
+            if (value.post !== post || value.version !== version || value.selected !== 2 || !value.active) {
+                return failure("conflict");
+            }
+            state = value;
+            render();
+            if (state.applied < 2 && ++polls < 90) timer(refresh, 2000);
+            else if (state.applied < 2) button(foot, "retry", t.retryResult, () => show());
+        }
+        let polls = 0;
+        render();
+        button(foot, "next", t.ok, () => go(current + 1,
+            !state.lab ? "error" : state.applied < state.selected ? "wait" : "complete"), true);
+        spotlight(anchor);
+        if (state.lab) timer(refresh, 600);
+        else log("error", "unavailable");
+    }
+
+    function practice(step, foot, anchor) {
+        const kind = step.check;
+        let targets = [anchor];
+        const token = generation;
+        const initial = snapshot()?.state.revision;
+        const same = () => !locked && token === generation && !stopped;
+        let acted = false;
+        const attempt = () => {
+            if (!acted) log("attempt");
+            acted = true;
+        };
+        function clickOpen(event) {
+            event.preventDefault();
+            attempt();
+            try { sessionStorage.setItem(storage + ":opened", step.chapter.id + "." + step.id); } catch {}
+            run(() => go(current + 1, null));
+        }
+        if (kind === "read") {
+            button(foot, "next", t.ok, forward, true);
+            return spotlight(anchor);
+        }
+        if (kind === "delivery") return receipt(step, foot, anchor);
+        if (kind === "open" || kind === "edit") listen(anchor, "click", clickOpen);
+        else if (kind === "text") {
+            const done = button(foot, "done", t.next, () => {
+                if (!anchor.value.trim()) return explain(t.field);
+                attempt();
+                return forward();
+            }, true);
+            done.disabled = !anchor.value.trim();
+            listen(anchor, "input", () => { done.disabled = !anchor.value.trim(); });
+        } else if (kind === "photo") {
+            const picker = find("[data-photo-picker]");
+            targets.push(picker);
+            listen(picker, "cancel", () => { log("cancel", "user"); acted = false; });
+            const example = button(foot, "example", t.example, async () => {
+                if (example.disabled) return;
+                example.disabled = true;
+                attempt();
+                const response = await fetch(data.prefix + "/sample", { signal: AbortSignal.timeout(8000) });
+                if (!response.ok) throw new Error();
+                const file = new File([await response.blob()], "example.jpg", { type: "image/jpeg" });
+                if (same()) editor.example(file);
+            }, true);
+        } else if (kind === "targets") {
+            targets = [...anchor.querySelectorAll("input[data-screen-mode]")].filter(item => state.targets.includes(item.value));
+            if (targets.length !== 2 || targets.some(input => input.disabled)) return failure("permission");
+            message.textContent = step.label.replace("{names}", state.screens.map(screen => "«" + screen.name + "»").join(", "));
+            listen(anchor, "change", attempt);
+            if (reviewing && targets.every(input => input.checked)) {
+                const done = button(foot, "done", t.next, attempt, true);
+                listen(anchor, "change", () => { done.disabled = !targets.every(input => input.checked); });
+            }
+        } else if (kind === "apply") {
+            targets = [anchor, ...crop.querySelectorAll("button,summary,[data-crop-edge]")];
+            listen(crop, "close", () => {
+                release();
+                main.inert = true;
+                fallback.hidden = false;
+                if (crop.returnValue !== "apply") {
+                    log("cancel", "user");
+                    run(() => go(current - 1, "back"));
+                } else attempt();
+            });
+            crop.returnValue = "";
+        } else if (kind === "close") {
+            listen(preview, "close", () => { if (same()) run(forward); });
+        } else if (kind === "search") {
+            listen(anchor, "input", () => {
+                if (anchor.value.trim() && find("[data-tag-item]:not([hidden])")) run(forward);
+            });
+        } else if (["hide", "show", "delete"].includes(kind)) {
+            listen(anchor.form, "submit", event => {
+                event.preventDefault();
+                if (acted) return;
+                attempt();
+                anchor.disabled = true;
+                run(async () => {
+                    const response = await fetch(anchor.form.action, { method: "POST", body: new FormData(anchor.form) });
+                    const value = await status();
+                    if (!same()) return;
+                    if (!response.ok || (kind === "delete" ? value.post !== 0 :
+                        value.version <= state.version || value.active !== (kind === "show"))) return failure("conflict");
+                    await record("complete");
+                    if (current + 1 >= steps.length) return exit("finish");
+                    await record("enter", "", steps[current + 1]);
+                    navigate(data.prefix + "/admin/posts");
+                });
+            });
+        }
+        if (anchor && !["text", "open", "edit", "hide", "show", "delete"].includes(kind)) listen(anchor, "click", attempt);
+        spotlight(anchor, targets);
+        if (!form) return;
+        let tries = 0;
+        async function watch() {
+            if (!same()) return;
+            const { state: model, busy, pending, dirty, failed, unknown } = snapshot();
+            const settled = !busy && !pending.length && !dirty && !unknown && model.revision;
+            if (failed && !busy) {
+                const retry = find("[data-editor-retry]");
+                if (visible(retry)) {
+                    release();
+                    explain(t.rescue + " " + find("[data-editor-status]").textContent);
+                    log("error", "offline");
+                    const cancel = find("[data-editor-cancel]");
+                    const restart = () => timer(show, 150);
+                    listen(retry, "click", restart);
+                    listen(cancel, "click", restart);
+                    spotlight(retry, [retry, cancel]);
+                } else failure("invalid");
+                return;
+            }
+            if (kind === "photo" && model.frames.length && settled) return forward();
+            if (kind === "save" && acted && settled) return forward();
+            if (kind === "story" && model.mode === "story" && settled) return forward();
+            if (kind === "crop" && crop.open) return forward();
+            if (kind === "apply" && acted && !crop.open && settled && initial !== model.revision) return forward();
+            if (kind === "apply" && acted && !crop.open && ++tries > 180) return failure("timeout");
+            if (kind === "targets" && (!reviewing || acted) && targets.every(input => input.checked) && settled) return forward();
+            if (kind === "preview" || kind === "tv") {
+                const frame = find("iframe", preview);
+                if (preview.open && !preview.contains(card)) {
+                    release();
+                    explain(t.waitingSave);
+                    spotlight(find("[data-preview-screen=kiosk]", preview), []);
+                }
+                if (preview.open && !frame.hasAttribute("aria-busy") && frame.contentDocument?.querySelector("[data-preview-snapshot]")
+                        && (kind === "preview" || preview.dataset.screen === "tv")) return forward();
+            }
+            if (acted && (busy || unknown || pending.length || (kind === "preview" && preview.open))) {
+                if (++tries > 650) return failure("timeout");
+            } else if (kind !== "apply") tries = 0;
+            timer(watch, 140);
+        }
+        if (!["text", "close", "search"].includes(kind)) timer(watch, 130);
+    }
+
+    function show() {
+        clear();
+        const step = steps[current];
+        const foot = makeCard(step);
+        const kind = step.check;
+        const model = snapshot()?.state;
+        if (kind === "publish" && state.post && !form) return run(forward);
+        if (kind === "delivery" && state.post && !state.active) {
+            return need(foot, locate("materials", "show"), t.rescue);
+        }
+        if (kind === "delivery" && !state.active || step.chapter.id === "materials" && !state.post) {
+            return need(foot, locate("publish"));
+        }
+        if (step.chapter.id === "publish" && state.post && kind !== "delivery") {
+            message.textContent = t.prepared;
+            button(foot, "review", t.status, () => go(locate("publish", "delivery"), "enter"), true);
+            return spotlight(null);
+        }
+        const desired = step.page === "list" ? "/admin/posts" : step.page === "edit" ?
+            "/admin/posts/" + state.post + "/edit" : "/admin/posts/create";
+        if (location.pathname !== data.prefix + desired) return navigate(data.prefix + desired);
+        if (form && !editor) return failure("target");
+        if (model && !recovered && visible(find("[data-restore-copy]"))) {
+            const restore = find("[data-restore-copy]");
+            message.textContent = t.recover;
+            listen(form, "practice-restored", () => { recovered = true; log("recover"); show(); });
+            button(foot, "next", t.resume, () => { recovered = true; show(); });
+            return spotlight(restore, [restore]);
+        }
+        if (model && (kind === "photo" && model.frames.length || kind === "story" && model.mode === "story") && reviewing) {
+            message.textContent = t.prepared;
+            button(foot, "done", t.next, forward, true);
+            return spotlight(null);
+        }
+        if (model && step.chapter.id === "media" && ["timeline", "sound"].includes(step.id) && model.mode !== "story") {
+            return need(foot, locate("media", "story"), steps[locate("media", "story")].label);
+        }
+        if (model && ["crop", "preview", "publish", "save"].includes(kind) && !model.frames.length) {
+            return need(foot, locate(step.chapter.id, "photo"), t["example"]);
+        }
+        if (model && kind === "publish" && !model.text.trim()) return need(foot, locate("publish", "text"), t.field);
+        if (model && kind === "publish" && model.recipients.devices.length !== 2) {
+            return need(foot, locate("publish", "targets"), t.rescue);
+        }
+        if (["close", "tv"].includes(kind) && !preview?.open) return run(() => go(locate(step.chapter.id, "preview"), "back"));
+        if (kind === "apply" && !crop?.open) return run(() => go(current - 1, "back"));
+        if (["hide", "show"].includes(kind) && state.active === (kind === "show")) return run(forward);
+        const root = ["edit", "hide", "show", "delete", "delivery"].includes(kind)
+            ? find('[data-training-post="' + state.post + '"]') : document;
+        const anchor = step.target && root ? find(step.target, root) : null;
+        const details = anchor?.closest("details");
+        if (details) details.open = true;
+        if (step.target && !visible(anchor)) {
+            if (kind === "delivery" && !state.lab) return receipt(step, foot, null);
+            if (lost++ >= 12) return failure("target");
+            main.inert = true;
+            fallback.hidden = false;
+            return timer(show, 160);
+        }
+        practice(step, foot, anchor);
+    }
+
+    window.addEventListener("pagehide", () => { stopped = true; clear(); });
+    window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+    window.addEventListener("online", () => { if (!stopped && deferred.length) log("recover"); });
+    window.addEventListener("popstate", () => run(() => exit()));
+    history.pushState({ training: true }, "", location.href);
+    run(async () => {
+        if (editor) {
+            await Promise.race([editor.ready, new Promise(resolve => setTimeout(resolve, 1800))]);
+            let opened;
+            try {
+                opened = sessionStorage.getItem(storage + ":opened");
+                sessionStorage.removeItem(storage + ":opened");
+            } catch {}
+            const prior = steps[current - 1];
+            if (prior && opened === prior.chapter.id + "." + prior.id && ["open", "edit"].includes(prior.check)) {
+                await record("complete", "", prior);
+            }
+        }
+        log("enter");
+        show();
+    });
+})();

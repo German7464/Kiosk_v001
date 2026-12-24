@@ -33,6 +33,14 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+### Guided practice (separate assignment, in progress)
+
+Base `348bfbbe`. Keep 21/23 and the unaided station intact. Use authenticated, session-bound management paths, the existing post views and editor in a separate exercise database and media root, per-account progress outside journal retention and a local Driver.js adapter with input restrictions. Only a separate lab site with dedicated devices may deliver. Management templates and lessons ship with the server, separate from the signed display pages. Guided use cannot count as unaided observation.
+
+The host Chrome run BrowserTwo saved post 2 v1 once. Two independent LAB players showed the matching caption and decoded image after 1/2 then 2/2. Archive retained its own content. The first run exposed a crop popover closing before save confirmation and a duplicate submit guard blocking visibility changes. After fixes the run continued through crop, TV preview, tag search, hide, show, delete, both informational chapters, introduction, devices and exit. The baseline byte check caught extra whitespace in public display templates before the run. Corrected the management-only insertion and verified the original lab baseline without rebuilding it. Next verify the packaged station, interruption cases and physical-device availability.
+
+### Previous handoff
+
 - **Next action** — The owner should save the independent card for the [read-only backup wizard](BUILD_AND_RELEASE.md#independent-backup-check), compare the exact ZIP below and check the two real copies personally on another trusted physical PC without networking. Review the final TXT, especially the original Windows certificate comparison and both file comparisons. Never repeat the original export.
 - **Open work** — 21 and 22 remain open. No signing or deployment is authorized. Preserve the active observation station and its own materials.
 - **Current evidence** — See [two-backup verification](#two-backup-verification). Both encrypted backups were checked locally on the original computer. Independent access, permanent restoration and signing from a backup are separate outcomes.

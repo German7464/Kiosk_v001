@@ -31,6 +31,7 @@ from kiosk.features.api.routes import get_event_tags, row_to_event, content_vers
 from kiosk.features.devices import recipients
 from kiosk.features.devices.management import personal_user, restrict_staff
 from kiosk.features.devices.receipts import delivery_totals
+from kiosk.features.training.routes import register_training
 from kiosk.updates.storage import HEX, valid_id
 
 
@@ -71,6 +72,7 @@ def admin_required(route_handler):
 
 
 register_device_routes(admin_blueprint, admin_required, managed_actor)
+register_training(admin_blueprint, admin_required)
 
 
 def current_admin(username=None):
@@ -258,8 +260,10 @@ def diagnostic_overview():
 @admin_blueprint.get("/diagnostics")
 @admin_required
 def diagnostics_home():
-    section = "reports" if request.args.get("section") == "reports" else "logs"
+    from kiosk.core.diagnostic_training import filter_labels, training_message
+
     filters = clean_filters(request.args)
+    section = "reports" if not filters["mode"] and request.args.get("section") == "reports" else "logs"
     data = diagnostic_overview()
     rows = filter_rows(data, section, filters)
     pages = max(1, (len(rows) + PAGE_SIZE - 1) // PAGE_SIZE)
@@ -268,7 +272,8 @@ def diagnostics_home():
     return render_template(
         "admin_diagnostics.html", section=section, filters=filters, data=data, events=MESSAGES,
         rows=rows[start:start + PAGE_SIZE], total=len(rows), page=page, pages=pages, event_text=event_text,
-        version=BUILD_VERSION, build=BUILD_ID,
+        version=BUILD_VERSION, build=BUILD_ID, training_labels=filter_labels, training_message=training_message,
+        training_runs=dict.fromkeys(row["run"] for row in data["logs"] if row["event"] == "training"),
     )
 
 
@@ -522,6 +527,8 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
         devices = recipients.allowed_screens(database, actor)
         groups = recipients.screen_groups(database, devices)
         state.setdefault("recipients", recipients.current_selection(database, actor, post_id, devices))
+        if g.get("training") and not revision and not post_id:
+            state["recipients"]["devices"] = []
     secret = current_app.secret_key
     if isinstance(secret, str):
         secret = secret.encode()
@@ -537,7 +544,7 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
         devices=devices,
         groups=groups,
         editor=drafts.editor_state(state, post_id, revision, event),
-        editor_scope=scope,
+        editor_scope=scope if not g.get("training") else "training-" + g.training["run"] + "-" + scope,
         conflict=drafts.broken_draft(row, event),
         active=event is not None and event["status"] == "active",
     ), 400 if (error or story_error) else 200

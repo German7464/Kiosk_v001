@@ -13,6 +13,7 @@ from pathlib import Path
 
 from kiosk.core.branding import PRODUCT_NAME
 from kiosk.core.diagnostic_reports import REPORT_EXCLUSIONS, RETENTION, ReportStore, stamp
+from kiosk.core.diagnostic_training import valid_details
 
 
 BUILD_VERSION = "1.0.0-light.1"
@@ -57,7 +58,7 @@ EVENTS = frozenset({
     "settings_read_failed", "settings_write_failed", "database_failed", "file_write_failed",
     "browser_start_failed", "ui_callback_failed", "pipe_failed", "server_stop_failed",
     "journal_unavailable", "request_failed", "display_connection_lost", "display_connection_restored",
-    "display_image_failed", "display_audio_failed", "display_update_failed",
+    "display_image_failed", "display_audio_failed", "display_update_failed", "training",
 })
 REASONS = frozenset({
     "normal", "unexpected", "permission", "disk_full", "storage", "database", "busy",
@@ -293,6 +294,8 @@ class DiagnosticJournal:
             preceding = []
             for line in self.history:
                 previous = json.loads(line)
+                if previous["event"] == "training":
+                    continue
                 if previous["time"] <= record["time"] and (
                     previous.get("device") == device if device
                     else previous.get("operation") == operation if operation else "device" not in previous
@@ -350,6 +353,27 @@ class DiagnosticJournal:
         self.history.append(line)
         if self.handler is not None:
             self.logger.info(line)
+
+    def record_training(self, fields, receipt):
+        record = self.make_record("training", **fields)
+        if not valid_record(record) or receipt and not matches(IDENTIFIER, receipt):
+            return False
+        with self.lock:
+            if self.handler is None or self.handler.failed:
+                return False
+            if not receipt:
+                self.write_record(record)
+                return not self.handler.failed
+            try:
+                with self.store.write(datetime.now(timezone.utc)) as db:
+                    if self.store.remember_receipt(db, "training", receipt, record["time"]):
+                        self.write_record(record)
+                        if self.handler.failed:
+                            raise OSError
+            except (OSError, sqlite3.Error):
+                self.mark_unavailable()
+                return False
+            return True
 
     def report_display(self, device, screen, view, error=None, event_id=None, when=None, operation=None):
         fields = {"device": device, "screen": screen}
@@ -475,10 +499,16 @@ def unique_fields(pairs):
 
 def valid_record(record):
     try:
-        return (
-            isinstance(record, dict) and record.keys() <= FIELDS
-            and parse_timestamp(record["time"]) is not None
+        if not (
+            isinstance(record, dict) and parse_timestamp(record["time"]) is not None
             and matches(VERSION, record["version"])
+            and ("build" not in record or matches(BUILD_PATTERN, record["build"]))
+        ):
+            return False
+        if record["event"] == "training":
+            return valid_details(record)
+        return (
+            record.keys() <= FIELDS
             and record["component"] in COMPONENTS and record["event"] in EVENTS
             and record.get("reason", "normal") in REASONS
             and ("code" not in record or type(record["code"]) is int and -(2 ** 31) <= record["code"] < 2 ** 32)
@@ -489,7 +519,6 @@ def valid_record(record):
                  and record.get("view", {}).get("screen", record["screen"]) == record["screen"])
             and ("device" not in record or matches(IDENTIFIER, record["device"]) and "screen" in record)
             and ("operation" not in record or matches(IDENTIFIER, record["operation"]))
-            and ("build" not in record or matches(BUILD_PATTERN, record["build"]))
             and ("location" not in record or matches(LOCATION, record["location"]))
             and ("kind" not in record or record["kind"] in KINDS)
         )

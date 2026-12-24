@@ -12,13 +12,13 @@
             <h1>{{ t("admin.event_management") }}</h1>
         </div>
         <div class="workspace-actions">
-            <a class="workspace-button workspace-primary" href="{{ url_for('admin.create_event') }}">{{ t("editor.resume") if new_draft else t("admin.create_event") }}</a>
+            <a data-training-create class="workspace-button workspace-primary" href="{{ url_for('admin.create_event') }}">{{ t("editor.resume") if new_draft else t("admin.create_event") }}</a>
         </div>
     </div>
     {% if events %}
     <div class="admin-event-card-list">
         {% for event in events %}
-        <article class="admin-event-card">
+        <article class="admin-event-card" data-training-post="{{ event.id }}">
             {% set image = event.image_thumb or event.image_kiosk or event.image_tv %}
             {% if image %}<img class="workspace-post-thumb" src="{{ published_media_url(event.id, image) }}" alt="" loading="lazy">{% endif %}
             <div class="admin-event-card-body">
@@ -31,12 +31,12 @@
                         {% if event.draft_revision %}<span>{{ t("editor.draft") }}</span>{% endif %}
                         {% if event.id in receipts %}
                         {% set delivery = receipts[event.id] %}
-                        <a href="{{ url_for('admin.screen_status', event=event.id) }}">{{ t("screens.applied") }} {{ delivery.applied }} / {{ delivery.selected }}</a>
+                        <a data-training-result href="{{ url_for('admin.screen_status', event=event.id) }}">{{ t("screens.applied") }} {{ delivery.applied }} / {{ delivery.selected }}</a>
                         {% endif %}
                     </p>
                 </div>
                 <div class="admin-event-actions">
-                    <a class="workspace-button workspace-edit" href="{{ url_for('admin.edit_event', event_id=event.id) }}">{{ t("admin.edit") }}</a>
+                    <a data-training-edit class="workspace-button workspace-edit" href="{{ url_for('admin.edit_event', event_id=event.id) }}">{{ t("admin.edit") }}</a>
                     <button type="button" data-publication-preview="{{ url_for('admin.post_preview', post_id=event.id, screen='kiosk', published=1) }}">{{ t("editor.preview") }}</button>
                 </div>
                 <details class="workspace-post-tools">
@@ -48,7 +48,7 @@
                     <form method="post" action="{{ url_for('admin.toggle_event', event_id=event.id) }}">
                         <input type="hidden" name="baseVersion" value="{{ event.updated_at }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit">{{ t("common.hide") if event.status == "active" else t("common.show") }}</button>
+                        <button type="submit" data-training-toggle>{{ t("common.hide") if event.status == "active" else t("common.show") }}</button>
                     </form>
                     {% if not g.staff %}
                     <form method="post" action="{{ url_for('admin.move_event', event_id=event.id) }}">
@@ -65,7 +65,7 @@
                     <form method="post" action="{{ url_for('admin.delete_event', event_id=event.id) }}">
                         <input type="hidden" name="baseVersion" value="{{ event.updated_at }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" class="workspace-button workspace-danger">{{ t("admin.delete") }}</button>
+                        <button type="submit" data-training-delete class="workspace-button workspace-danger">{{ t("admin.delete") }}</button>
                     </form>
                     </div>
                 </details>

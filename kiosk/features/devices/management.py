@@ -9,7 +9,7 @@ STAFF_ENDPOINTS = {
     "admin.admin_events", "admin.create_event", "admin.edit_event", "admin.delete_event", "admin.toggle_event",
     "admin.published_media", "admin.post_editor_result", "admin.save_post_draft", "admin.discard_post_draft",
     "admin.publish_post", "admin.post_draft_media", "admin.post_preview", "admin.update_status", "admin.update_ack",
-    "admin.screen_status",
+    "admin.screen_status", "admin.training", "admin.training_view",
 }
 UNSCOPED_WRITES = {"admin.create_event_post", "admin.edit_event_post", "admin.edit_event_tags_post"}
 

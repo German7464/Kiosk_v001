@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add [guided practice](../kiosk/features/training/README.md) to approved management clients. Eight versioned chapters use the real editor, separate exercise storage and local Driver.js assets. Filter the existing diagnostic log by training run and distinguish interface actions, saves and device receipts.
+
 - Add a [read-only offline wizard](BUILD_AND_RELEASE.md#independent-backup-check) for one local password entry, separate Android and Windows .14 backup checks and paired privacy-filtered reports. Keep permanent recovery in its original kit.
 
 - Add a [standalone Windows recovery kit](BUILD_AND_RELEASE.md#offline-recovery-kit) with public identity checks, independent archive verification and separate confirmed recovery. Preserve the existing observation site and prepare the [unaided session](TESTING.md#unaided-publication) without publishing for the participant.

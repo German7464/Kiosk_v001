@@ -683,6 +683,15 @@ function setupStoryEditor(form) {
                 find("[data-recovery-current]").hidden = false;
                 return false;
             }
+            if (form.hasAttribute("data-practice")) {
+                for (const frame of candidate.state.frames) {
+                    const saved = state.frames.find(item => item.source === frame.source);
+                    if (saved) Object.assign(frame, { url: saved.url, photo: saved.photo, thumb: saved.thumb });
+                }
+                if (state.audio && candidate.state.audio?.source === state.audio.source) {
+                    candidate.state.audio.url = state.audio.url;
+                }
+            }
             state = candidate.state;
             pending = candidate.pending;
             unknown = candidate.unknown;
@@ -701,6 +710,19 @@ function setupStoryEditor(form) {
         }
     }
 
+    if (form.hasAttribute("data-practice")) {
+        form.practice = {
+            snapshot: () => ({ ...currentCopy(), busy, conflict, failed: error, state: structuredClone(state) }),
+            example: file => queue([file], "photo"),
+            pause() {
+                frozen = true;
+                clearTimeout(saveTimer);
+                timeline.stop();
+                return checkpoint();
+            },
+        };
+    }
+
     window.kioskMaintenance?.attach({
         async freeze() {
             frozen = true;
@@ -717,7 +739,8 @@ function setupStoryEditor(form) {
         exportWork() { recovery.exportWork(currentCopy()); },
     });
     fillForm();
-    recovery.list(restore, currentCopy);
+    const recoveryReady = recovery.list(restore, currentCopy);
+    if (form.practice) form.practice.ready = recoveryReady;
     message(conflict ? labels.conflict : state.revision ? labels.restore : labels.idle, conflict);
 }
 

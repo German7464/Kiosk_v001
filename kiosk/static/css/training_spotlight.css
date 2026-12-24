@@ -1,0 +1,49 @@
+.driver-popover.training-spotlight {
+    box-sizing: border-box;
+    width: min(23rem, calc(100vw - 1rem));
+    min-width: 0;
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
+    padding: 0;
+    border-radius: 1rem;
+    font: inherit;
+    color: var(--ink, #132943);
+    background: var(--panel, white);
+    box-shadow: 0 0 0 1px #0f182629, 0 10px 40px #0d1b3240;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+}
+
+.training-spotlight .driver-popover-description {
+    font: inherit;
+    line-height: 1.4;
+}
+
+.training-spotlight .driver-popover-arrow {
+    display: none;
+}
+
+.training-spotlight :is(button, summary, a):focus-visible {
+    outline: 3px solid var(--theme-focus, #2573cc);
+    outline-offset: 1px;
+}
+
+.driver-active [data-training-blocked] {
+    opacity: .63;
+    pointer-events: none !important;
+}
+
+.driver-active .driver-active-element [data-training-blocked] {
+    filter: grayscale(1);
+}
+
+dialog[data-training-crop] {
+    --training-space: clamp(7rem, 34dvh, 12rem);
+    margin-top: var(--training-space);
+    max-height: calc(100dvh - var(--training-space) - 1rem);
+}
+
+dialog[data-training-crop] [data-crop-stage] {
+    height: clamp(7rem, calc(100dvh - var(--training-space) - 16rem), 48rem);
+}

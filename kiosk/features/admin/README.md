@@ -4,6 +4,8 @@
 
 Provides admin authentication, posts, stories, tags, system branding, language selection and installation-wide appearance.
 
+Approved management sessions also expose [guided practice](../training/README.md). Practice reuses the post views in a separate request context and keeps editor recovery separate from live drafts.
+
 ## Related Files
 
 - `admin_maintenance.html`, `admin_maintenance.js` and `admin_editor_recovery.js` coordinate the update modal and per-tab IndexedDB recovery.

@@ -6,6 +6,7 @@
 {% endblock %}
 
 {% block workspace %}
+{% set labels = training_labels(active_language) %}
 <section class="workspace-panel diagnostic-panel">
     <header class="diagnostic-header">
         <div>
@@ -13,12 +14,17 @@
             <h1>{{ t("diagnostics.title") }}</h1>
             <p>{{ product_name }} · {{ version }}{% if build %} <code>{{ build }}</code>{% endif %}</p>
         </div>
+        {% if filters.mode %}
+        <a class="diagnostic-primary workspace-button workspace-primary" href="{{ url_for('admin.download_diagnostics', kind='logs', filtered=1, **filters) }}">{{ t("diagnostics.filtered") }}</a>
+        {% else %}
         <a class="diagnostic-primary workspace-button workspace-primary" href="{{ url_for('admin.download_diagnostics', kind='all') }}">{{ t("diagnostics.collect") }}</a>
+        {% endif %}
     </header>
     <nav class="diagnostic-tabs" aria-label="{{ t('diagnostics.title') }}">
         {% for key in ('logs', 'reports') %}
-        <a href="{{ url_for('admin.diagnostics_home', section=key, **filters) }}"{% if section == key %} aria-current="page"{% endif %}>{{ t("diagnostics." ~ key) }}</a>
+        <a href="{{ url_for('admin.diagnostics_home', section=key, **dict(filters, mode='', run='')) }}"{% if section == key and not filters.mode %} aria-current="page"{% endif %}>{{ t("diagnostics." ~ key) }}</a>
         {% endfor %}
+        <a href="{{ url_for('admin.diagnostics_home', mode='training') }}"{% if filters.mode == 'training' %} aria-current="page"{% endif %}>{{ labels.training }}</a>
     </nav>
 
     <p class="diagnostic-range">
@@ -35,9 +41,20 @@
 
     <form class="diagnostic-filters" method="get" action="{{ url_for('admin.diagnostics_home') }}">
         <input type="hidden" name="section" value="{{ section }}">
+        {% if filters.mode == 'training' %}
+        <input type="hidden" name="mode" value="training">
+        <label>{{ labels.run }}<select name="run">
+            <option value="">{{ labels.all_runs }}</option>
+            {% if filters.run and filters.run not in training_runs %}
+            <option selected value="{{ filters.run }}">{{ labels.invalid }}</option>
+            {% endif %}
+            {% for run in training_runs %}<option{% if filters.run == run %} selected{% endif %}>{{ run }}</option>{% endfor %}
+        </select></label>
+        {% endif %}
         <label>{{ t("diagnostics.search") }}<input type="search" name="query" maxlength="160" value="{{ filters.query }}"></label>
         <label>{{ t("diagnostics.from") }}<input type="date" name="start" value="{{ filters.start }}"></label>
         <label>{{ t("diagnostics.to") }}<input type="date" name="end" value="{{ filters.end }}"></label>
+        {% if not filters.mode %}
         <label>{{ t("diagnostics.source") }}<select name="component">
             <option value="">{{ t("diagnostics.any") }}</option>
             {% for source in ('launcher', 'server', 'kiosk', 'tv') %}
@@ -52,15 +69,18 @@
             <option value="">{{ t("diagnostics.any") }}</option>
             {% for event in events %}<option{% if filters.event == event %} selected{% endif %}>{{ event }}</option>{% endfor %}
         </select></label>
+        {% endif %}
         <div class="diagnostic-actions">
             <button type="submit" class="workspace-button">{{ t("diagnostics.apply") }}</button>
-            <a href="{{ url_for('admin.diagnostics_home', section=section) }}">{{ t("diagnostics.reset") }}</a>
+            <a href="{{ url_for('admin.diagnostics_home', section=section, mode=filters.mode) }}">{{ t("diagnostics.reset") }}</a>
         </div>
     </form>
 
     <div class="diagnostic-actions diagnostic-downloads">
+        {% if not filters.mode %}
         <a href="{{ url_for('admin.download_diagnostics', kind=section) }}">{{ t("diagnostics.all_" ~ section) }}</a>
         <a href="{{ url_for('admin.download_diagnostics', kind=section, filtered=1, **filters) }}">{{ t("diagnostics.filtered") }}</a>
+        {% endif %}
         <span>{{ t("diagnostics.found") }} · {{ total }}</span>
     </div>
     <ol class="diagnostic-list">
@@ -68,7 +88,14 @@
         <li>
         {% if section == 'logs' %}
             <details>
-                <summary><time>{{ row.time }}</time> <span>{{ row.source }} · {{ row.level }}</span><strong>{{ row.message }}</strong></summary>
+                <summary>
+                    <time>{{ row.time }}</time> <span>{{ row.source }} · {{ row.level }}</span>
+                    <strong>{{ training_message(row, active_language, t) if row.event == 'training' else row.message }}</strong>
+                    {% if row.event == 'training' %}<span>{{ row.platform }} · {{ row.run }}</span>{% endif %}
+                </summary>
+                {% if row.event == 'training' %}
+                <a href="{{ url_for('admin.diagnostics_home', mode='training', run=row.run) }}">{{ labels.run }} · {{ row.run }} · {{ row.platform }}</a>
+                {% endif %}
                 <pre>{{ event_text(row) }}</pre>
             </details>
         {% else %}
@@ -90,6 +117,7 @@
         {% if page < pages %}<a href="{{ url_for('admin.diagnostics_home', section=section, page=page+1, **filters) }}">{{ t("diagnostics.next") }} →</a>{% endif %}
     </nav>
     {% endif %}
+    {% if not filters.mode %}
     <details class="diagnostic-displays">
         <summary>{{ t("diagnostics.displays") }} · {{ data.devices|length }}</summary>
         <p>{{ t("diagnostics.display_self_report") }}</p>
@@ -104,5 +132,6 @@
             {% else %}<li>{{ t("diagnostics.empty") }}</li>{% endfor %}
         </ul>
     </details>
+    {% endif %}
 </section>
 {% endblock %}

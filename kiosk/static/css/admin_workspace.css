@@ -89,6 +89,17 @@ dialog.workspace-display-dialog.workspace-panel {
     text-decoration: underline;
 }
 
+.workspace-nav [data-training-menu] {
+    font-weight: 700;
+    color: var(--theme-link);
+    background: var(--workspace-tint);
+}
+
+.workspace-nav [data-training-menu]::before {
+    content: "▷";
+    margin-inline-end: .55em;
+}
+
 .workspace-nav a[aria-current] {
     box-shadow: inset 3px 0 var(--theme-accent);
     background: var(--workspace-tint);

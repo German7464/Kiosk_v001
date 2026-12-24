@@ -6,6 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from kiosk.core.branding import PRODUCT_NAME
 from kiosk.core.diagnostic_reports import RELATED_LIMIT, ReportStore, report_key
+from kiosk.core.diagnostic_training import RUN, training_message
 from kiosk.core.diagnostics import (
     BACKUPS, BUILD_ID, BUILD_VERSION, COMPONENTS, EVENTS, IDENTIFIER, MAX_BYTES, REPORT_EVENTS, VIEW_SCREENS,
     matches, open_log, parse_timestamp, safe_record, utc_timestamp, valid_view, view_text,
@@ -13,6 +14,7 @@ from kiosk.core.diagnostics import (
 
 
 MESSAGES = {
+    "training": "Обучение",
     "launcher_started": "Лаунчер запущен",
     "worker_started": "Серверный процесс запущен",
     "server_start_requested": "Запрошен запуск сервера",
@@ -65,7 +67,7 @@ OPERATIONS = {
     "display_update_failed": "Опрос данных показа",
     "display_connection_lost": "Опрос данных показа",
 }
-FILTERS = ("query", "start", "end", "component", "device", "event")
+FILTERS = ("query", "start", "end", "component", "device", "event", "mode", "run")
 PAGE_SIZE = 60
 
 
@@ -73,7 +75,9 @@ def describe(record):
     row = dict(record)
     row["source"] = row.get("screen") or row.get("view", {}).get("screen") or row["component"]
     row["level"] = "warning" if row["event"] == "display_update_failed" else "error" if row["event"] in REPORT_EVENTS else "info"
-    row["message"] = MESSAGES[row["event"]]
+    row["message"] = training_message(row) if row["event"] == "training" else MESSAGES[row["event"]]
+    if row["event"] == "training" and row["result"] in {"failed", "unavailable", "interrupted"}:
+        row["level"] = "warning"
     if row["event"] in OPERATIONS:
         row["action"] = OPERATIONS[row["event"]]
     if "reason" in row:
@@ -96,6 +100,12 @@ def clean_filters(values):
         filters["device"] = ""
     if filters["event"] not in EVENTS:
         filters["event"] = ""
+    if filters["run"]:
+        filters["mode"] = "training"
+        if not matches(RUN, filters["run"]):
+            filters["run"] = "invalid"
+    if filters["mode"] not in {"", "training"}:
+        filters["mode"] = "invalid"
     return filters
 
 
@@ -108,6 +118,8 @@ def matches_filter(row, filters):
         and (not filters["component"] or filters["component"] in (row["component"], row["source"]))
         and (not filters["device"] or filters["device"] == row.get("device"))
         and (not filters["event"] or filters["event"] == row["event"])
+        and (not filters["mode"] or filters["mode"] == row.get("mode"))
+        and (not filters["run"] or filters["run"] == row.get("run"))
         and (not query or query in json.dumps(row, ensure_ascii=False).casefold())
     )
 
@@ -167,7 +179,7 @@ def read_logs(directory):
             except OSError:
                 issues.append(f"{path.name}: unavailable")
         if not changed:
-            return sorted(records, key=lambda row: row["time"], reverse=True), issues
+            return sorted(reversed(records), key=lambda row: row["time"], reverse=True), issues
     issues.append("logs: rotation overlapped all snapshot attempts")
     unique = {json.dumps(record, sort_keys=True): record for record in records}
     return sorted(unique.values(), key=lambda row: row["time"], reverse=True), issues
@@ -200,7 +212,7 @@ def read_reports(directory, now):
             if isinstance(entries, list):
                 for event in entries[:RELATED_LIMIT]:
                     safe_event = safe_record(json.dumps(event))
-                    if safe_event:
+                    if safe_event and event["event"] != "training":
                         preceding.append(describe(json.loads(safe_event)))
         except (ValueError, RecursionError, TypeError):
             issues.append("reports: related records omitted")
@@ -257,7 +269,9 @@ def filter_rows(data, section, filters):
 
 def event_text(row):
     text = [f'{row["time"]} · {row["source"]} · {row["level"]} · {row["message"]} [{row["event"]}]']
-    keys = ("version", "build", "device", "action", "operation", "code", "detail", "kind", "location", "context", "count")
+    keys = ("version", "build", "device", "mode", "run", "platform", "chapter", "chapter_version", "step",
+            "step_version", "action", "attempt", "result", "confirmation", "operation", "operation_ref", "post",
+            "publication_version", "applied", "selected", "code", "detail", "kind", "location", "context", "count")
     text.extend(f"{key}: {row[key]}" for key in keys if key in row)
     return "\n".join(text)
 

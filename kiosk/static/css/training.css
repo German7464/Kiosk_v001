@@ -1,0 +1,160 @@
+.training-menu {
+    max-width: 76rem;
+}
+
+.training-menu h2 {
+    margin: 1.5rem 0 .8rem;
+    font-size: 1.15rem;
+}
+
+.training-chapters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: .75rem;
+}
+
+.training-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .4rem;
+}
+
+.training-actions button,
+.training-card button,
+.training-chapters button {
+    background: var(--soft);
+    border: 1px solid var(--workspace-line, var(--line));
+    border-radius: .75rem;
+    box-shadow: none;
+    color: var(--ink);
+    font: inherit;
+    min-height: 42px;
+    padding: .5rem .76rem;
+    cursor: pointer;
+}
+
+.training-chapters button {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: auto 1fr auto;
+    gap: .35rem .85rem;
+    text-align: start;
+    align-items: start;
+    line-height: 1.4;
+    padding: 1rem;
+    background: var(--panel);
+}
+
+.training-chapters button span:first-child {
+    grid-row: 1 / 4;
+    padding: .4rem;
+    color: var(--theme-link);
+    font-weight: 700;
+    background: var(--workspace-tint);
+    border-radius: .65rem;
+}
+
+.training-chapters small {
+    color: var(--muted);
+}
+
+.training-chapters button:hover,
+.training-card button:hover {
+    border-color: var(--theme-focus);
+    box-shadow: inset 0 0 0 1px var(--theme-focus);
+}
+
+.training-actions button:first-child,
+.training-card button[data-primary] {
+    background: var(--theme-primary);
+    color: var(--theme-on-button);
+    font-weight: 650;
+    border-color: transparent;
+}
+
+.training-fallback,
+.training-error {
+    position: fixed;
+    top: 1rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2147483647;
+    background: var(--panel);
+    padding: 1rem;
+    border-radius: 1rem;
+    color: var(--ink);
+    box-shadow: var(--shadow);
+}
+
+.training-card {
+    display: grid;
+    gap: .6rem;
+    padding: 1rem;
+    font: 1rem/1.35 var(--theme-font);
+    color: var(--ink);
+}
+
+.training-card p, .training-card h2 {
+    margin: 0;
+    line-height: 1.35;
+    font-family: inherit;
+    color: inherit;
+}
+
+.training-card h2 {
+    font-size: 1.12em;
+}
+
+.training-card header, .training-card footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .3rem;
+}
+
+.training-card header {
+    color: var(--theme-link);
+    font-weight: 700;
+    font-size: .85em;
+}
+
+.training-card button {
+    font-size: .9em;
+    min-height: 40px;
+}
+
+.training-card header button {
+    background: transparent;
+    border: 0;
+    min-height: 32px;
+    color: inherit;
+    padding: .3em;
+}
+
+.training-card [data-note] {
+    color: var(--muted);
+    font-size: .87em;
+}
+
+.training-card [data-extra] {
+    display: grid;
+    gap: .35rem;
+}
+
+.training-card [hidden] {
+    display: none;
+}
+
+@media (max-height: 520px), (max-width: 580px) {
+    .training-card {
+        padding: .55rem .75rem;
+        gap: .25rem;
+        font-size: .93rem;
+    }
+
+    .training-card h2 { font-size: 1em; }
+    .training-card button { padding: .35rem .55rem; }
+    .training-card header button { min-height: 26px; }
+}

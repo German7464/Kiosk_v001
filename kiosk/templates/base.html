@@ -16,13 +16,19 @@
     {% if g.admin_user and request.endpoint not in ('admin.post_preview', 'admin.appearance_sample') %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_maintenance.css') }}">
     {% endif %}
-    {% block styles %}{% endblock %}
+    {% block styles %}{% endblock %}{% if g.training and request.endpoint != 'admin.post_preview' %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/driver.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/training_spotlight.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/training.css') }}">
+    {% endif %}
     {% if web_version %}
     <link rel="stylesheet" data-display-controls href="{{ url_for('static', filename='css/display_controls.css') }}">
     {% endif %}
 </head>
-<body{% block body_attributes %}{% endblock %}>
-    <main class="page">
+<body{% block body_attributes %}{% endblock %}>{% if g.training and request.endpoint != 'admin.post_preview' %}
+    <a class="training-fallback" href="{{ g.training.contents }}">{{ t("training.title") }} · {{ t("training.contents") }}</a>
+    {% endif %}
+    <main class="page"{% if g.training and request.endpoint != 'admin.post_preview' %} inert{% endif %}>
         {% if not appearance_sample %}
         {% with messages = get_flashed_messages(with_categories=true) | rejectattr('0', 'equalto', 'system-settings') | list %}
         {% if messages %}
@@ -44,8 +50,17 @@
     {% endif %}
     {% endif %}
     {% if g.admin_user and request.endpoint not in ('admin.post_preview', 'admin.appearance_sample') %}
+    {% if g.training %}
+    <script src="{{ url_for('static', filename='js/admin_maintenance.js') }}"></script>
+    {% else %}
     {% include "admin_maintenance.html" %}
     {% endif %}
-    {% block scripts %}{% endblock %}
+    {% endif %}
+    {% block scripts %}{% endblock %}{% if g.training and request.endpoint != 'admin.post_preview' %}
+    <script type="application/json" id="training-data">{{ g.training|tojson }}</script>
+    <script src="{{ url_for('static', filename='js/driver.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/training_spotlight.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/training.js') }}"></script>
+    {% endif %}
 </body>
 </html>
