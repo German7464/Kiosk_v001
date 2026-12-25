@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep a saved training photo when returning to the caption or resuming on the same phone. Wait for the current edit before advancing and keep the keyboard action in place while the learner types.
+
 - Add [guided practice](../kiosk/features/training/README.md) to approved management clients. Eight versioned chapters use the real editor, separate exercise storage and local Driver.js assets. Filter the existing diagnostic log by training run and distinguish interface actions, saves and device receipts.
 
 - Add a [read-only offline wizard](BUILD_AND_RELEASE.md#independent-backup-check) for one local password entry, separate Android and Windows .14 backup checks and paired privacy-filtered reports. Keep permanent recovery in its original kit.

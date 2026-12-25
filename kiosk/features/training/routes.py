@@ -70,6 +70,6 @@ LABELS = (
     "title start resume all later contents back more skip section step steps read done skipped "
     "pending unavailable interrupted new ok next example repeat summary remaining exit empty waiting "
     "updating failed missing notice need prepare again hall gallery news events help run stale "
-    "recover laterCheck retryResult field prepared review skipHelp stop waitingSave safe live rescue "
+    "recover laterCheck retryResult field prepared photoReady storyReady review skipHelp stop waitingSave safe live rescue "
     "finish status"
 ).split()

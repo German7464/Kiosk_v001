@@ -46,6 +46,8 @@
   "training.retryResult": "Check result",
   "training.field": "Enter text, then choose Done.",
   "training.prepared": "Already complete. No need to resend this post.",
+  "training.photoReady": "Your draft already has a photo. Continue with this image.",
+  "training.storyReady": "Story mode is already selected. Continue with your current settings.",
   "training.review": "Return to post",
   "training.skipHelp": "You can move on and return later.",
   "training.stop": "Exit",

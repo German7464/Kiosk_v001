@@ -273,7 +273,7 @@
             return;
         }
         timer(() => {
-            if (!note.hidden || locked) return;
+            if (!note.hidden || locked || (steps[current].check === "text" && snapshot()?.state.text.trim())) return;
             explain(t.help);
             log("hint");
         }, 24000);
@@ -346,9 +346,10 @@
         else log("error", "unavailable");
     }
 
-    function practice(step, foot, anchor) {
+    function practice(step, foot, anchor, reuse = false) {
         const kind = step.check;
-        let targets = [anchor];
+        let targets = reuse ? [] : [anchor];
+        let confirmReuse;
         const token = generation;
         const initial = snapshot()?.state.revision;
         const same = () => !locked && token === generation && !stopped;
@@ -368,7 +369,13 @@
             return spotlight(anchor);
         }
         if (kind === "delivery") return receipt(step, foot, anchor);
-        if (kind === "open" || kind === "edit") listen(anchor, "click", clickOpen);
+        if (reuse) {
+            message.textContent = kind === "photo" ? t.photoReady : t.storyReady;
+            if (reviewing) {
+                confirmReuse = button(foot, "done", t.next, attempt, true);
+                confirmReuse.disabled = true;
+            }
+        } else if (kind === "open" || kind === "edit") listen(anchor, "click", clickOpen);
         else if (kind === "text") {
             const done = button(foot, "done", t.next, () => {
                 if (!anchor.value.trim()) return explain(t.field);
@@ -461,6 +468,9 @@
                 } else failure("invalid");
                 return;
             }
+            if (confirmReuse) confirmReuse.disabled = !settled;
+            if (reuse && !settled && ++tries > 650) return failure("timeout");
+            if (reuse && (!settled || (confirmReuse && !acted))) return timer(watch, 140);
             if (kind === "photo" && model.frames.length && settled) return forward();
             if (kind === "save" && acted && settled) return forward();
             if (kind === "story" && model.mode === "story" && settled) return forward();
@@ -515,10 +525,8 @@
             button(foot, "next", t.resume, () => { recovered = true; show(); });
             return spotlight(restore, [restore]);
         }
-        if (model && (kind === "photo" && model.frames.length || kind === "story" && model.mode === "story") && reviewing) {
-            message.textContent = t.prepared;
-            button(foot, "done", t.next, forward, true);
-            return spotlight(null);
+        if (model && (kind === "photo" && model.frames.length || kind === "story" && model.mode === "story")) {
+            return practice(step, foot, null, true);
         }
         if (model && step.chapter.id === "media" && ["timeline", "sound"].includes(step.id) && model.mode !== "story") {
             return need(foot, locate("media", "story"), steps[locate("media", "story")].label);

@@ -25,6 +25,8 @@ Exercises have a separate database, uploads and draft storage. A run owns a synt
 
 A practice publication changes only the exercise site's own version. The server verifies grants and both recipients, rejects shared delivery and correlates the current post version with device receipts. The LAB watcher can record a late receipt after the learner leaves the page. It matches the exercise site, post and version and never marks a step on behalf of the learner. Displaying an image requires checking the actual player separately. Unconnected examples support preview and report delivery as unverified. Course progress never bumps the live version.
 
+Adding a photo hides the original Add button. On returning to the photo or an already selected story mode, the course waits for the current draft and server confirmation before advancing. Back lets the learner review the result without another upload. A pending edit keeps unrelated actions blocked until confirmation or recovery.
+
 ## Kiosk mode and TV mode
 
 There is no prompt or lesson script on any visitor page. The exercise reuses the kiosk and TV previews. Only the dedicated LAB players may receive an exercise publication. The control player gets its own material.

@@ -46,6 +46,8 @@
   "training.retryResult": "Ergebnis prüfen",
   "training.field": "Text eingeben und Fertig wählen.",
   "training.prepared": "Bereits erledigt. Senden Sie den Beitrag nicht erneut.",
+  "training.photoReady": "Der Entwurf enthält bereits ein Foto. Verwenden Sie dieses Bild weiter.",
+  "training.storyReady": "Der Story-Modus ist bereits ausgewählt. Behalten Sie Ihre Einstellungen bei.",
   "training.review": "Zurück zum Beitrag",
   "training.skipHelp": "Sie können später hierher zurückkehren.",
   "training.stop": "Beenden",

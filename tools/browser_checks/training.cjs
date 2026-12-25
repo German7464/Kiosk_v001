@@ -118,6 +118,54 @@ async function publish() {
         console.log("one image after delayed caption acknowledgement");
     }
     await step("save");
+    if (phase === "revisit") {
+        const draft = () => page.run(`(() => {
+            const { frames, revision, text } = document.querySelector("[data-practice]").practice.snapshot().state;
+            return { revision, text, count: frames.length, image: frames[0]?.source };
+        })()`);
+        const first = await draft();
+        assert.ok(first.revision && first.count === 1 && first.text === caption);
+        await command("back");
+        await step("photo");
+        await observe('document.querySelector("[data-command=done]")?.innerText.length > 0');
+        await command("back");
+        await step("text");
+        await click("textarea[name=short_description]");
+        await command("done");
+        await step("save");
+        assert.deepEqual(await draft(), first);
+        console.log("one unchanged image and revision after revisiting the caption");
+        await command("back");
+        await step("photo");
+        await command("back");
+        await step("text");
+        await page.run(`(() => {
+            const original = window.fetch;
+            const gate = new Promise(resolve => { window.releaseCaption = resolve; });
+            window.fetch = async (path, options) => {
+                const response = await original(path, options);
+                if (String(path).endsWith("/draft") && !window.editHeld) {
+                    window.editHeld = true;
+                    await gate;
+                }
+                return response;
+            };
+        })()`);
+        await click("textarea[name=short_description]");
+        await page.send("Input.dispatchKeyEvent", { type:"keyDown", key:"End", code:"End", windowsVirtualKeyCode:35 });
+        await page.send("Input.dispatchKeyEvent", { type:"keyUp", key:"End", code:"End", windowsVirtualKeyCode:35 });
+        await page.send("Input.insertText", {text:"!"});
+        await observe("window.editHeld");
+        await command("done");
+        await step("photo");
+        await observe('document.querySelector("[data-editor-save]").closest("[inert]") !== null');
+        await page.run("window.releaseCaption()");
+        await step("save");
+        const edited = await draft();
+        assert.ok(edited.revision !== first.revision && edited.count === 1 && edited.image === first.image);
+        assert.equal(edited.text, caption + "!");
+        console.log("edited caption acknowledged before reuse, background blocked");
+    }
     await click("[data-editor-save]");
     await step("preview");
     await click("[data-editor-preview]");
