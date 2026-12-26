@@ -59,6 +59,7 @@ class ScenarioTests(unittest.TestCase):
             for language in ("ru", "en", "de"):
                 words = translations(language)
                 self.assertEqual(words.keys(), original.keys())
+                self.assertNotEqual(words["training.scene.enableSound"], "story.enable_sound")
                 for key, value in words.items():
                     self.assertTrue(value, key)
                     if isinstance(value, str):

@@ -102,8 +102,19 @@
                 if (!ctx.same() || !slider.valueAsNumber || slider.disabled) return;
                 attempt();
                 slider.disabled = true;
-                observe(({ story }) => story.audio?.state === "playing" && story.audio.volume === slider.valueAsNumber / 100
-                    && story.audio.currentTime > 0, () => review(output.textContent));
+                const level = slider.valueAsNumber;
+                const playing = ({ story }) => story.audio?.state === "playing" && story.audio.volume === level / 100
+                    && story.audio.currentTime > 0;
+                const confirm = () => review(output.textContent);
+                observe(state => playing(state) || state.story.audio?.state === "blocked", state => {
+                    if (playing(state)) return confirm();
+                    ctx.explain(text.enableSound);
+                    focus(choose("enable-sound", text.enableSound, button => {
+                        button.disabled = true;
+                        player.volume(level);
+                        observe(playing, confirm);
+                    }));
+                });
             });
             focus(slider);
         }

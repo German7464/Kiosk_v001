@@ -63,6 +63,7 @@ UI_KEYS = {
     "yes": "screens.online", "no": "screens.offline", "settings": "admin.system_settings",
     "language": "admin.interface_language", "classic": "appearance.classic", "dark": "appearance.dark",
     "diagnostics": "diagnostics.title", "found": "diagnostics.found", "save": "common.save",
+    "enableSound": "story.enable_sound",
     "enter": "tv.fullscreen_enter", "leave": "tv.fullscreen_exit",
     "assigned": "screens.assigned", "volume": "kiosk.volume", "version": "common.version",
 }

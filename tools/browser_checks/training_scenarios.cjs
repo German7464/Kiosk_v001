@@ -50,7 +50,25 @@ async function display({ click, step, page, observe }) {
     await choose("pause");
     await choose("play");
     await step("volume");
+    const simulateBlock = process.argv[2] === "early";
+    if (simulateBlock) {
+        await observe('document.querySelector("[data-scene-level]") !== null');
+        await page.run(`(() => {
+            const frame = document.querySelector("[data-training-scenarios] iframe").contentWindow;
+            frame.TrainingPlayer.volume(0);
+            const media = frame.HTMLMediaElement.prototype;
+            const play = media.play;
+            media.play = () => Promise.reject(new DOMException("Gesture required", "NotAllowedError"));
+            window.restorePlayer = () => { media.play = play; };
+        })()`);
+    }
     await click("[data-scene-level]");
+    if (simulateBlock) {
+        await observe('document.querySelector("[data-scene-action=enable-sound]") !== null');
+        assert.equal(await page.run('document.querySelector("[data-scene-action=continue]") === null'), true);
+        await page.run("window.restorePlayer()");
+        await choose("enable-sound");
+    }
     await choose("continue");
     await step("tv");
     await click("[data-training-tv]");
