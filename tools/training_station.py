@@ -41,6 +41,11 @@ def directory_for(name):
     require(re.fullmatch(r"[a-zA-Z0-9]{1,32}", name) and not os.path.isreserved(name)
             and name.lower() != "bundle", "invalid_station")
     path = BASE / name
+    if FROZEN and name == "Owner" and BASE.parents[1].name == "station-v2":
+        original = BASE.parents[2] / "station" / BASE.parent.name / "Stations" / name
+        if original.exists() and not path.exists():
+            require((original / "prepared.dpapi").is_file(), "incomplete_station")
+            path = original
     require(path.resolve() == path, "invalid_station")
     return path
 
@@ -92,7 +97,7 @@ def pending_gallery(view):
 
 
 class TrainingStation:
-    def __init__(self, name, resources=RESOURCES, *, port=PORT, automatic=False, debug=False, host=LOCAL):
+    def __init__(self, name, resources=RESOURCES, *, port=PORT, automatic=False, debug=False, host=LOCAL, standby=False):
         self.directory = directory_for(name)
         require(not debug or name.lower() != "owner", "debug_not_allowed")
         require(host == LOCAL or debug and host in local_ipv4_addresses(), "invalid_address")
@@ -102,6 +107,8 @@ class TrainingStation:
         self.resources = Path(resources).absolute()
         self.automatic = automatic
         self.debug = debug
+        self.standby = standby
+        self.offline = None
         self.clients = {}
         self.displays = {}
         self.browsers = {}
@@ -115,6 +122,8 @@ class TrainingStation:
         try:
             self._prepare()
             self._cleanup.callback(self._stop_browsers)
+            if self.standby:
+                self._standby()
             self._start_display("hall")
             self._start_display("control")
             self._check_displays()
@@ -196,6 +205,20 @@ class TrainingStation:
         self._cleanup.callback(self.management.stop)
         sign_in(self.management, self.account)
 
+    def _standby(self):
+        display = TrainingDisplay(self.directory / "gallery", self.clients["gallery"], self.keys, self.debug)
+        cached = display.session.cache.current()
+        if not cached or not cached.display["events"]:
+            account = lab_accounts(self.directory, False, self.keys)["practice"]
+            with editor(self.practice.manager, account) as request:
+                poster = publish(request, "Галерея · Вчерашняя афиша", self.directory / "computer.webp",
+                                 [self.targets[1]])
+                display.prime()
+                with self.practice.app.app_context():
+                    version = get_database().execute("SELECT updated_at FROM events WHERE id=?", (poster,)).fetchone()[0]
+                request(f"/admin/posts/{poster}/toggle", {"baseVersion": version}, 302)
+        self.offline = display.start(offline=True)
+
     def _check_displays(self):
         view = self.status()
         require(view["screens"].keys() == set(SCREENS.values()) and all(
@@ -214,7 +237,11 @@ class TrainingStation:
 
     def start_gallery(self):
         with self._lock:
-            self._start_display("gallery")
+            if self.offline:
+                self.offline.session.synchronize()
+                self.displays["gallery"], self.offline = self.offline, None
+            else:
+                self._start_display("gallery")
 
     def stop_gallery(self):
         with self._lock:
@@ -260,6 +287,8 @@ class TrainingStation:
 
     def _stop_browsers(self):
         with ExitStack() as cleanup:
+            if self.offline:
+                cleanup.callback(self.offline.stop)
             for display in self.displays.values():
                 cleanup.callback(display.stop)
             for browser in self.browsers.values():
@@ -269,13 +298,14 @@ class TrainingStation:
         return self.open_browser("admin", headless=headless)
 
     def open_browser(self, role, *, headless=False):
-        require(role == "admin" or role in self.displays, "screen_offline")
+        display = self.displays.get(role) or (self.offline if role == "gallery" else None)
+        require(role == "admin" or display, "screen_offline")
         if role in self.browsers:
             current = self.browsers[role]
             if current.activate() or current.headless and current.job.pids():
                 return current
             current.stop()
-        host = self.management if role == "admin" else self.displays[role].session.player
+        host = self.management if role == "admin" else display.session.player
         browser = StationBrowser(self.directory / ("view-" + role), headless=headless, debug=self.debug)
         self.browsers[role] = browser.open(host.entry_url())
         return browser

@@ -20,6 +20,9 @@ FILTER_LABELS = {
     "invalid": ("Проверьте номер прохождения", "Check the run ID", "Durchlauf-ID prüfen"),
 }
 ACTIONS = {
+    "appearance": ("Оформление", "Appearance", "Darstellung"),
+    "customize": ("Предпросмотр оформления", "Preview style", "Stilvorschau"),
+    "demonstration": ("Показ действия", "Show how", "Aktion zeigen"),
     "start": ("Начало", "Start", "Start"),
     "resume": ("Продолжение", "Resume", "Fortsetzung"),
     "enter": ("Переход", "Step", "Schritt"),
@@ -48,6 +51,7 @@ ACTIONS = {
     "move": ("Порядок", "Order", "Reihenfolge"),
 }
 RESULTS = {
+    "demonstrated": ("демонстрация просмотрена", "demonstration viewed", "Demonstration angesehen"),
     "started": ("начато", "started", "gestartet"),
     "shown": ("показано", "shown", "angezeigt"),
     "done": ("выполнено", "done", "erledigt"),

@@ -14,7 +14,7 @@ def main():
     options = parser.parse_args()
     base = lab.ROOT / "build/axis-training/bundle"
     assets = base / "resources"
-    output = base / ("pilot" if options.pilot else "station")
+    output = base / ("pilot-v2" if options.pilot else "station-v2")
     name = "ScreenAxisTraining"
     program = output / name
     require(not program.exists(), "preserve_existing_station")
@@ -30,7 +30,8 @@ def main():
     internal = program / "_internal"
     resources = set(lab.web_resources())
     require(all(any(item.name == value for item in resources) for value in
-                ("driver.js", "driver.css", "driver-1.14.0.LICENSE", "training.js", "training.html")),
+                ("driver.js", "driver.css", "driver-1.14.0.LICENSE", "training.js", "training.html", "training_settings.js",
+                 "training_help.js", "training_editor.js", "training_scenarios.js", "three_notes.mp3")),
             "missing_training_resources")
     for item in resources:
         require(digest(lab.ROOT / item) == digest(internal / item), "wrong_training_resource")

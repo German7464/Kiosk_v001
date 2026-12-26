@@ -12,6 +12,13 @@
     {% include "admin_navigation.html" %}
     {% block workspace %}{% endblock %}
 </div>
+    {% if g.scoped and not g.training and not appearance_sample and request.endpoint in ('admin.admin_events', 'admin.admin_home') %}
+    <aside class="workspace-offer" data-training-offer hidden>
+        <a href="{{ url_for('admin.training') }}">{{ t('training.offer') }}</a>
+        <button type="button" class="workspace-button workspace-quiet">{{ t('training.notNow') }}</button>
+    </aside>
+    <script defer src="{{ url_for('static', filename='js/training_offer.js') }}"></script>
+    {% endif %}
 {% if not appearance_sample %}
 <dialog class="workspace-panel workspace-display-dialog" data-display-dialog aria-labelledby="display-destination"
     data-error="{{ t('admin.display_logout_error') }}" data-waiting="{{ t('admin.display_logout_waiting') }}">

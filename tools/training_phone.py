@@ -20,7 +20,7 @@ PACKAGE = "org.screenaxis.client.training"
 APK = "ScreenAxis-training.apk"
 DISPLAY = "Samsung · Обучение"
 PAIR_CODE = re.compile(rf"\b[{ALPHABET}]{{3}}-[{ALPHABET}]{{3}}\b")
-MOBILE = Path(__file__).resolve().parents[1] / "build/axis-training/mobile"
+MOBILE = Path(__file__).resolve().parents[1] / "build/axis-training/mobile-v2"
 USB_ERROR = "Подключите один разблокированный Samsung по USB и подтвердите отладку. Нажмите «Подключить Samsung»."
 BUSY = "Учебный порт телефона занят. Другие подключения сохранены."
 VERIFY = "Телефон или заявка не совпали с учебным стендом. Проверьте устройство и адрес."
@@ -162,10 +162,23 @@ class TrainingPhone:
             if "Success" not in self._adb("install", "--no-incremental", "-R", "--user", "0", "--pkg", PACKAGE,
                                           str(path), timeout=80):
                 raise RuntimeError(WRONG_APK)
-        current = self._shell("pm", "path", PACKAGE).removeprefix("package:")
-        if (not re.fullmatch(r"/data/app/[\w./=~+-]+/base\.apk", current)
-                or not self._shell("sha256sum", current).startswith(expected + " ")):
+        actual = self._installed_digest()
+        if actual == "cfa6568a195d22b0a9c0c8af5c92c1f3488a78920210f2557ba92c52cf9dcb79" and actual != expected:
+            if "Success" not in self._adb("install", "--no-incremental", "-r", "--user", "0", "--pkg", PACKAGE,
+                                          str(path), timeout=80):
+                raise RuntimeError(WRONG_APK)
+            actual = self._installed_digest()
+        if actual != expected:
             raise RuntimeError(WRONG_APK)
+
+    def _installed_digest(self):
+        current = self._shell("pm", "path", PACKAGE).removeprefix("package:")
+        if not re.fullmatch(r"/data/app/[\w./=~+-]+/base\.apk", current):
+            raise RuntimeError(WRONG_APK)
+        result = self._shell("sha256sum", current).split()
+        if not result or not re.fullmatch("[0-9a-f]{64}", result[0]):
+            raise RuntimeError(WRONG_APK)
+        return result[0]
 
     def _activity(self):
         line = self._shell("dumpsys window | grep mCurrentFocus || true")

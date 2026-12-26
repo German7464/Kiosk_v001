@@ -52,6 +52,44 @@ class TrainingStationTests(unittest.TestCase):
         rows[2]["applied"] = 1
         self.assertEqual(pending_gallery({"posts": rows}), [(3, 2)])
 
+    def test_v2_resolves_only_the_prepared_owner_and_never_uses_it_for_checks(self):
+        from tools import training_station as station
+
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path).resolve()
+            original = root / "station/ScreenAxisTraining/Stations/Owner"
+            new = root / "station-v2/ScreenAxisTraining/Stations"
+            with patch.object(station, "BASE", new), patch.object(station, "FROZEN", True):
+                self.assertEqual(station.directory_for("Owner"), new / "Owner")
+                original.mkdir(parents=True)
+                with self.assertRaisesRegex(UpdateError, "incomplete_station"):
+                    station.directory_for("Owner")
+                (original / "prepared.dpapi").touch()
+                self.assertEqual(station.directory_for("Owner"), original)
+                self.assertEqual(station.directory_for("Fresh"), new / "Fresh")
+                with self.assertRaisesRegex(UpdateError, "debug_not_allowed"):
+                    station.TrainingStation("Owner", debug=True)
+
+    def test_only_known_training_apk_can_be_replaced_and_must_match_after_install(self):
+        from tools import training_phone as phone
+
+        old = "cfa6568a195d22b0a9c0c8af5c92c1f3488a78920210f2557ba92c52cf9dcb79"
+        candidate = "a" * 64
+        sample = Mock()
+        sample._shell.return_value = "package:" + phone.PACKAGE
+        sample._adb.return_value = "Success"
+        with patch.object(phone, "checked_apk", return_value=("example.apk", candidate)):
+            sample._installed_digest.side_effect = [candidate, "b" * 64, old, candidate, old, "b" * 64]
+            phone.TrainingPhone._install(sample)
+            with self.assertRaises(RuntimeError):
+                phone.TrainingPhone._install(sample)
+            sample._adb.assert_not_called()
+            phone.TrainingPhone._install(sample)
+            sample._adb.assert_called_once_with("install", "--no-incremental", "-r", "--user", "0",
+                                                 "--pkg", "org.screenaxis.client.training", "example.apk", timeout=80)
+            with self.assertRaises(RuntimeError):
+                phone.TrainingPhone._install(sample)
+
     def test_two_sites_real_receipts_and_restart(self):
         from kiosk.launcher.settings import available_browsers
         from kiosk.updates.platform import Busy

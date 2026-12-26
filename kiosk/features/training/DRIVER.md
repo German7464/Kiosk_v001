@@ -45,3 +45,38 @@ The fixture exercises mouse, touch emulation, keyboard, native forms and
 dialogs, file cancellation, nested scrolling, removal and the fallback
 without native inert. The emulated viewport check cannot establish WebView
 or physical keyboard behavior on a phone.
+
+## Personal appearance and help
+
+The contents and active lesson use one native dialog in `training_settings.html`.
+The outer authenticated management session supplies `appearance.PRESETS`,
+validated version 1 preferences and translated strings. The menu POST and
+the ticket-scoped POST write to the same installation, account and device
+row in the progression ledger. No live setting, content version or browser
+origin determines this preference. An incompatible schema, unknown field
+or invalid value restores the standard preset on read.
+
+The dialog previews a draft and only commits after an acknowledged save.
+Cancel rolls back the preview. The current Driver instance stays mounted.
+The [configuration API](https://driverjs.com/docs/configuration) and
+`refresh()` adjust padding, while the path opacity is updated in place
+because the bundled implementation sets it when creating its SVG.
+Only that path dims the lesson. At zero with the frame off, a dashed
+marker remains. The adapter positions the arrow using the final fitted
+popover and target rectangles. In compact layouts the inline sample shows
+the same values. Keep `TrainingSettings.whenClosed()` ahead of automatic
+navigation while allowing existing server writes to settle.
+
+`TrainingHelp.watch` binds to the current step's AbortSignal. It schedules
+an extra cue, a direction and a replayable gesture. A step may supply a
+`gesture` of `click`, `type`, `slide`, `drag`, `crop` or `pick` to override
+the semantic defaults. Provide the localized action in `appearance.py`
+when adding a new gesture. Keep it pointer-transparent and bounded,
+without synthetic input, progress writes or motion when reduced motion
+is requested. Hint and demonstration events are distinct from completion.
+
+Use `python -B -m unittest tests.test_training_appearance` and
+`python -B -m tools.browser_checks --scenario smoke --script tests/training_settings.cjs`
+for schema validation and a disposable Chrome fixture with screenshots.
+The latter simulates the preference endpoint. Confirm saving and reloading
+on the [integrated station](../../../docs/TESTING.md#guided-practice) separately.

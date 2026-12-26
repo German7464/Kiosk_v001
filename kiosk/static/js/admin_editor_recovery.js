@@ -72,6 +72,16 @@ function setupEditorRecovery(form, labels) {
         try {
             const entries = await transaction("readonly", (store) =>
                 store.getAll(IDBKeyRange.bound(scope, scope + "g", false, true)));
+            const sample = form.dataset.trainingRecovery;
+            if (sample && !entries.length) {
+                const copy = structuredClone(currentCopy());
+                if (!copy.state.text && !copy.dirty && !copy.unknown && !copy.pending.length) {
+                    copy.state.text = sample;
+                    const entry = { ...copy, dirty: true, key: scope + adminWorkId(), at: Date.now() };
+                    await transaction("readwrite", store => store.add(entry));
+                    entries.push(entry);
+                }
+            }
             for (const entry of entries.sort((a, b) => b.at - a.at)) {
                 if (entry.key === ownKey) continue;
                 let activeElsewhere = false;

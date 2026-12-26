@@ -107,16 +107,23 @@ class TrainingDisplay:
         self.browser = StationBrowser(path / "player", headless=True, debug=debug)
         self._cleanup = ExitStack()
 
-    def start(self):
+    def prime(self):
+        client = self.session.client
+        manifest = client.heartbeat()
+        self.session.cache.apply(manifest, lambda *args: client.fetch(manifest["generation"], *args))
+
+    def start(self, *, offline=False):
         self._cleanup.callback(self.session.stop)
         try:
             self.session.restore()
-            self.session.synchronize()
+            if not offline:
+                self.session.synchronize()
             player = self.session.player
             self.browser.open(player.entry_url())
             self._cleanup.callback(self.browser.stop)
             wait_for(lambda: player.displayed()[0] == self.session.snapshot.generation, 35, "player_not_ready")
-            self.session.synchronize()
+            if not offline:
+                self.session.synchronize()
             self.reported = player.displayed()[0]
             return self
         except BaseException:

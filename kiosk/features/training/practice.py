@@ -14,6 +14,7 @@ from kiosk.database import get_database
 from kiosk.features.admin.editor_receipts import OPERATION, receipt
 from kiosk.features.devices.receipts import delivery_totals, screen_statuses
 
+from . import editor_lessons as lessons
 from .routes import page_data
 from .storage import directory, log, platform, practice_csrf, watch_delivery
 
@@ -110,7 +111,8 @@ def principal(db, run, targets, language, labels):
 def facts(db, actor):
     owner = actor["owner"]
     latest = db.execute("""SELECT a.event_id, a.version, e.status FROM post_access a JOIN events e ON e.id=a.event_id
-                           WHERE a.author_id=? ORDER BY a.event_id DESC LIMIT 1""", (owner,)).fetchone()
+                           WHERE a.author_id=? AND a.event_id!=? ORDER BY a.event_id DESC LIMIT 1""",
+                        (owner, actor.get("comparison", 0))).fetchone()
     draft = db.execute("SELECT revision,payload FROM post_drafts WHERE owner_id=? AND post_id=0", (owner,)).fetchone()
     data = json.loads(draft["payload"]) if draft else {}
     result = {
@@ -126,6 +128,9 @@ def facts(db, actor):
     for screen in screen_statuses(db, staff=owner, event=result["post"] if result["active"] else None):
         result["screens"].append({"id": screen["id"], "name": screen["name"],
                                   "online": screen["online"], "received": bool(screen["applied_at"])})
+    result["shown"] = bool(latest and actor.get("shown") == [result["post"], result["version"]])
+    result["restored"] = bool(draft and actor.get("restored") == result["revision"])
+    result.update(lessons.facts(db, actor, result))
     return result
 
 
@@ -144,8 +149,10 @@ def authenticate(db, actor, run, csrf):
                    management_binding=binding, csrf_token=csrf)
 
 
-def confirmation(run, check):
-    if check not in {"photo", "save", "targets", "story", "apply", "publish", "delivery", "hide", "show", "delete"}:
+def confirmation(run, check, proof=None):
+    if check in lessons.CONFIRMED:
+        return lessons.confirm(run, check)
+    if check not in {"defer", "restore", "photo", "save", "targets", "story", "apply", "publish", "delivery", "hide", "show", "delete"}:
         return "ui"
     app, targets = exercise()
     with app.app_context():
@@ -157,15 +164,26 @@ def confirmation(run, check):
         if actor["lab"] != bool(targets) or targets and actor["devices"] != targets:
             abort(409)
         state = facts(db, actor)
+        identity = [state["post"], state["version"]]
+        if check == "defer":
+            if state["lab"] and state["active"] and state["selected"] == 2:
+                with db:
+                    actor["deferred_receipt"] = identity
+                    lessons.save(db, actor, run)
+            return "ui"
         if check in ("publish", "delivery", "hide", "show", "delete"):
             if check == "delete":
                 if state["post"] or not actor.get("deleted"):
                     abort(409)
             elif not state["post"] or state["active"] != (check != "hide"):
                 abort(409)
+            elif check == "show" and not state["shown"]:
+                abort(409)
             elif check == "delivery":
                 if not state["lab"] or state["selected"] != 2 or state["applied"] != state["selected"]:
                     abort(409)
+                if proof is not None and actor.get("deferred_receipt") == identity:
+                    proof.update(post=state["post"], publication_version=state["version"])
                 return "receipt"
             return "server"
         draft = db.execute("SELECT payload FROM post_drafts WHERE owner_id=? AND post_id=0",
@@ -173,7 +191,10 @@ def confirmation(run, check):
         if not draft:
             abort(409)
         payload = json.loads(draft[0])
-        if check == "targets":
+        if check == "restore":
+            if not state["text"] or not state["restored"]:
+                abort(409)
+        elif check == "targets":
             recipients = payload["recipients"]
             if recipients["shared"] or set(recipients["devices"]) != set(actor["devices"]):
                 abort(409)
@@ -228,6 +249,8 @@ def validate_write(db, actor, run):
         except (ValueError, KeyError, TypeError, RecursionError):
             abort(400)
     else:
+        if run["chapter"] == "materials" and run["step"] == "revise":
+            return lessons.validate_revision(db, actor, request.view_args["post_id"])
         if run["chapter"] != "publish" or run["step"] != "send" or request.view_args["post_id"]:
             abort(403)
         row = db.execute("SELECT payload FROM post_drafts WHERE owner_id=? AND post_id=0", (actor["owner"],)).fetchone()
@@ -242,6 +265,8 @@ def validate_write(db, actor, run):
 def serve(run, resource, progress):
     if resource == "sample" and request.method == "GET":
         return sample(platform() == "android")
+    if resource in ("sample-audio", "sample-portrait", "sample-landscape", "sample-poster") and request.method == "GET":
+        return lessons.sample(resource)
     status = resource == "status" and request.method == "GET"
     if not status and not resource.startswith("admin/posts"):
         abort(404)
@@ -258,6 +283,8 @@ def serve(run, resource, progress):
     with app.request_context(env):
         db = get_database()
         actor = principal(db, run, targets, language, data["labels"])
+        if run["chapter"] == "materials" and request.method == "GET" and resource == "admin/posts":
+            lessons.comparison(db, actor, run, data["labels"])
         site = db.execute("SELECT server_id FROM site_identity").fetchone()[0] if targets else None
         state = facts(db, actor)
         original = state
@@ -277,17 +304,28 @@ def serve(run, resource, progress):
                         ordinal=run["ordinal"], state=state)
             g.training = data
             g.training_language = language
+            before_edit = lessons.snapshot(db, actor, run) if action == "draft" else None
             response = app.full_dispatch_request()
             response.headers.pop("Set-Cookie", None)
             if request.endpoint == "admin.post_editor_result":
                 operation = request.view_args["operation"]
             if action and response.status_code < 400:
+                if action == "draft":
+                    lessons.observe(db, actor, run, before_edit)
+                if action == "publish":
+                    lessons.published(db, actor, run)
                 state = facts(db, actor)
                 if action == "delete" and original["post"] and not state["post"]:
                     actor["deleted"] = original["post"]
+                elif (action == "toggle" and state["post"] == original["post"]
+                      and state["active"] and not original["active"]):
+                    actor["shown"] = [state["post"], state["version"]]
+                elif (action == "draft" and run["chapter"] == "delivery" and run["step"] == "restore"
+                      and not request.view_args["post_id"] and state["revision"] != original["revision"]):
+                    actor["restored"] = state["revision"]
+                if action in ("delete", "toggle") or action == "draft" and run["step"] == "restore":
                     with db:
-                        db.execute("UPDATE settings SET value=? WHERE key=?",
-                                   (json.dumps(actor), "exercise." + run["id"]))
+                        lessons.save(db, actor, run)
                 if action in ("draft", "publish", "result"):
                     found = receipt(db, actor["owner"], operation)
                     if not found or found["post"] != (request.view_args.get("post_id") or 0):
@@ -302,7 +340,7 @@ def serve(run, resource, progress):
         if action in ("draft", "result", "wait", "publish"):
             subject = {"post": 0, "version": 0}
             if action != "wait" and found and found["kind"] == "publish":
-                subject = {"post": found["result"], "version": 1}
+                subject = {"post": found["result"], "version": 1 if not found["post"] else actor.get("revised_version", state["version"])}
         log(run, action, outcome if response.status_code < 400 else "failed", "server",
             operation=operation if OPERATION.fullmatch(operation) else "", post=subject["post"],
             publication_version=subject["version"], reason="rejected" if response.status_code >= 400 else "")

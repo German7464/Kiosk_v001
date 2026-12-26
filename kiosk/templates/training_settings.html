@@ -1,0 +1,63 @@
+<dialog class="training-settings" aria-labelledby="training-settings-title">
+    <header>
+        <h2 id="training-settings-title" data-label="title"></h2>
+        <button type="button" data-settings-action="cancel" data-name="cancel">×</button>
+    </header>
+    <section class="training-sample" aria-hidden="true">
+        <div class="training-sample-lines"></div>
+        <div class="training-sample-target" data-label="example"></div>
+        <div class="training-sample-card" data-label="sampleHint"></div>
+    </section>
+    <div class="training-preferences">
+        <label><span data-label="preset"></span>
+            <select name="preset" autofocus>
+                <option value="standard" data-label="standard"></option>
+                <option value="contrast" data-label="contrast"></option>
+                <option value="minimal" data-label="minimal"></option>
+                <option value="custom" data-label="custom" disabled></option>
+            </select>
+        </label>
+        <label><span data-label="text"></span>
+            <select name="text">
+                <option value="normal" data-label="normal"></option>
+                <option value="larger" data-label="larger"></option>
+                <option value="large" data-label="large"></option>
+            </select>
+        </label>
+        <label><span data-label="dim"></span><input type="checkbox" name="dim"></label>
+        <label class="training-range"><span data-label="opacity"></span>
+            <input name="opacity" type="range" min="0" max="90"><output></output>
+        </label>
+        <label><span data-label="outline"></span><input type="checkbox" name="outline"></label>
+        <div class="training-swatches" role="group" data-name="color">
+            <button type="button" data-ink="#38bdf8" data-name="blue"></button>
+            <button type="button" data-ink="#ffcc33" data-name="gold"></button>
+            <button type="button" data-ink="#20d698" data-name="green"></button>
+            <button type="button" data-ink="#8163ff" data-name="violet"></button>
+            <button type="button" data-ink="#ff5382" data-name="rose"></button>
+            <input type="color" name="color" data-name="otherColor">
+        </div>
+        <p hidden data-settings-message="marker" data-label="marker"></p>
+        <details>
+            <summary data-label="advanced"></summary>
+            <label class="training-range"><span data-label="width"></span>
+                <input name="width" type="range" min="1" max="8"><output></output>
+            </label>
+            <label class="training-range"><span data-label="padding"></span>
+                <input name="padding" type="range" min="1" max="14"><output></output>
+            </label>
+            <label><span data-label="pulse"></span><input type="checkbox" name="pulse"></label>
+            <label><span data-label="arrow"></span><input type="checkbox" name="arrow"></label>
+            <label><span data-label="motion"></span><input type="checkbox" name="motion"></label>
+            <label class="training-range"><span data-label="delay"></span>
+                <input name="delay" type="range" min="5" max="120"><output></output>
+            </label>
+        </details>
+    </div>
+    <p role="alert" hidden data-settings-message="failure" data-label="failure"></p>
+    <footer>
+        <button type="button" data-settings-action="defaults" data-label="defaults"></button>
+        <button type="button" data-settings-action="cancel" data-label="cancel"></button>
+        <button type="button" data-settings-action="save" data-label="save"></button>
+    </footer>
+</dialog>

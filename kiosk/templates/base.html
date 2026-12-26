@@ -20,6 +20,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/driver.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/training_spotlight.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/training.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/training_settings.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/training_scenarios.css') }}">
     {% endif %}
     {% if web_version %}
     <link rel="stylesheet" data-display-controls href="{{ url_for('static', filename='css/display_controls.css') }}">
@@ -41,7 +43,9 @@
         {% endif %}
         {% endwith %}
         {% endif %}
-        {% block content %}{% endblock %}
+        {% block content %}{% endblock %}{% if g.training and request.endpoint == 'admin.admin_events' %}
+        {% include "training_scenarios.html" %}
+        {% endif %}
     </main>
     {% if not (appearance_sample and request.view_args.screen == 'admin') %}
     <script src="{{ url_for('static', filename='js/appearance.js') }}"></script>
@@ -57,9 +61,16 @@
     {% endif %}
     {% endif %}
     {% block scripts %}{% endblock %}{% if g.training and request.endpoint != 'admin.post_preview' %}
+    {% include "training_settings.html" %}
     <script type="application/json" id="training-data">{{ g.training|tojson }}</script>
     <script src="{{ url_for('static', filename='js/driver.js') }}"></script>
     <script src="{{ url_for('static', filename='js/training_spotlight.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/training_settings.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/training_help.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/training_scene_display.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/training_scenarios.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/training_editor.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/training_basics.js') }}"></script>
     <script src="{{ url_for('static', filename='js/training.js') }}"></script>
     {% endif %}
 </body>

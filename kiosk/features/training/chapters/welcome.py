@@ -1,5 +1,5 @@
-VERSION = 1
+VERSION = 2
 STEPS = {
-    "menu": {"page": "list", "check": "read", "target": "[data-training-menu]"},
-    "controls": {"page": "list", "check": "read", "target": None},
+    "menu": {"page": "list", "check": "contents", "target": "[data-training-menu]"},
+    "controls": {"page": "list", "check": "customize", "target": "[data-command=more]"},
 }

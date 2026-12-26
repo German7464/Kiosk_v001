@@ -140,6 +140,17 @@ public final class ManagementActivity extends Activity {
     public void onBackPressed() {
         if (leaving) return;
         leaving = true;
+        if (editor == null) {
+            confirmLeave();
+            return;
+        }
+        editor.evaluateJavascript("Boolean(window.TrainingSettings && window.TrainingSettings.cancel())", handled -> {
+            if ("true".equals(handled)) leaving = false;
+            else if (!isFinishing() && !isDestroyed()) confirmLeave();
+        });
+    }
+
+    private void confirmLeave() {
         new AlertDialog.Builder(this).setMessage(R.string.leave)
             .setPositiveButton(android.R.string.ok, (dialog, button) -> finish())
             .setNegativeButton(android.R.string.cancel, null)

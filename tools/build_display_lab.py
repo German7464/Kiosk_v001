@@ -141,6 +141,7 @@ def web_resources():
                                      "kiosk/static/js/vendor/*.LICENSE", "kiosk/static/img/fluent/*.svg",
                                      "kiosk/static/img/fluent/LICENSE.txt"], cwd=ROOT).decode().split("\0")
     resources = {Path(path) for path in paths if path}
+    resources.add(Path("kiosk/features/training/three_notes.mp3"))
     resources.update(Path(f"kiosk/translations/{locale}.json") for locale in ("en", "de", "ru"))
     resources.update(Path(f"kiosk/static/img/screen-axis.{extension}") for extension in ("png", "ico"))
     for path in sorted(resources):

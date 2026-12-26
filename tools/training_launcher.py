@@ -35,7 +35,7 @@ def describe(error):
 
 
 def run_check(name, port):
-    with TrainingStation(name, port=port, automatic=True, debug=True) as desk:
+    with TrainingStation(name, port=port, automatic=True, debug=True, standby=True) as desk:
         marker = desk.directory / "ready.json"
         stop, disconnect = (desk.directory / key for key in ("stop", "offline"))
         require(not stop.exists() and not disconnect.exists(), "stale_check")
@@ -54,6 +54,8 @@ def run_check(name, port):
                 state.update(pid=os.getpid(), ports={"admin": admin.port, **{
                     role: display.browser.port for role, display in desk.displays.copy().items()
                 }}, offline=not desk.main.address)
+                if desk.offline:
+                    state["ports"]["standby"] = desk.offline.browser.port
                 if state != previous:
                     write(marker, state)
                     previous = state
@@ -108,7 +110,7 @@ class StationWindow:
 
     def worker(self):
         try:
-            with TrainingStation("Owner", automatic=True) as desk:
+            with TrainingStation("Owner", automatic=True, standby=True) as desk:
                 self.responses.put(("ready", desk))
                 phone = None
                 try:
@@ -162,7 +164,7 @@ class StationWindow:
                 pass
             if self.desk:
                 for role, button in self.screens.items():
-                    enabled = role in self.desk.displays and not self.pending
+                    enabled = (role in self.desk.displays or role == "gallery" and self.desk.offline is not None) and not self.pending
                     button.state(["!disabled" if enabled else "disabled"])
                 self.open.state(["disabled" if self.pending else "!disabled"])
                 self.phone.state(["disabled" if self.pending else "!disabled"])
@@ -172,7 +174,7 @@ class StationWindow:
                 elif "gallery" in self.desk.displays:
                     self.info.configure(text="Все экраны подключены. Нажмите имя экрана для просмотра.")
                 else:
-                    self.info.configure(text="«Галерея» подключится автоматически после первой квитанции. "
+                    self.info.configure(text="«Галерея» показывает сохранённую афишу без связи и подключится после первой квитанции. "
                                              "«Архив» показывает отдельный материал.")
         self.root.after(200, self.poll)
 

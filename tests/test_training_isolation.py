@@ -364,7 +364,7 @@ class TrainingIsolationTests(unittest.TestCase):
         self.client = self.work.sign_in(self.work.staff)
         self.assertEqual(self.client.get(previous + "/status").status_code, 410)
         self.assertEqual(self.client.get(state["frames"][0]["photo"]).status_code, 410)
-        self.assertEqual(course(self.client.get(PREFIX))["marks"]["welcome.menu"], "read")
+        self.assertEqual(course(self.client.get(PREFIX))["marks"]["welcome.menu"], "done")
         fresh = self.start("resume")
         self.assertNotEqual(self.prefix, previous)
         self.assertEqual(self.training["state"]["revision"], "")
@@ -383,7 +383,7 @@ class TrainingIsolationTests(unittest.TestCase):
         with patch.dict(CHAPTERS, publish=revised):
             self.start("resume")
             self.assertEqual(self.training["step"], "save")
-            self.assertEqual(self.training["marks"]["welcome.menu"], "read")
+            self.assertEqual(self.training["marks"]["welcome.menu"], "done")
             self.assertNotIn("publish.text", self.training["marks"])
         self.client = self.work.owner
         self.start()
@@ -402,7 +402,7 @@ class TrainingIsolationTests(unittest.TestCase):
         menu = course(self.client.get(PREFIX))
         self.assertEqual(menu["resume"], self.training["run"])
         self.assertEqual(menu["marks"], {
-            "welcome.menu": "read", "welcome.controls": "skipped", "devices.find": "skipped",
+            "welcome.menu": "done", "welcome.controls": "skipped", "devices.find": "skipped",
             "devices.approval": "unavailable", "publish.delivery": "pending",
         })
         self.start("resume")
@@ -410,7 +410,9 @@ class TrainingIsolationTests(unittest.TestCase):
         self.event("save", "skip_all")
         self.assertEqual(self.client.get(self.prefix + "/status").status_code, 410)
         self.start("resume")
-        self.assertEqual(self.training["marks"], {**menu["marks"], "publish.save": "skipped"})
+        expected = {chapter + "." + step: "skipped" for chapter, item in CHAPTERS.items() for step in item["steps"]}
+        self.assertEqual(self.training["current"], {**expected, **menu["marks"]})
+        self.assertEqual(self.training["marks"], self.training["current"])
         self.assertEqual((self.training["chapter"], self.training["step"]), ("publish", "save"))
         self.assertEqual(self.training["run"], menu["resume"])
 
@@ -425,7 +427,7 @@ class TrainingIsolationTests(unittest.TestCase):
         self.event("targets")
         self.prefix, self.csrf = first_prefix, first_csrf
         first = course(self.client.get(first_prefix + EDITOR))
-        self.assertEqual(first["marks"], {"welcome.menu": "read"})
+        self.assertEqual(first["marks"], {"welcome.menu": "done"})
         self.assertEqual((first["chapter"], first["step"]), ("publish", "photo"))
         self.event("photo", "skip_step")
         self.event("save", "exit")

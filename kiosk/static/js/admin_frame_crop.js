@@ -10,6 +10,9 @@ function setupFrameCrop(dialog, labels, apply, { transparent = false } = {}) {
     let source;
     let ready = false;
     let resizing = false;
+    if (document.querySelector("[data-practice]")) {
+        dialog.practiceSelection = () => ready && cropper ? selection() : null;
+    }
 
     function dimensions(rotation) {
         const { naturalWidth, naturalHeight } = cropper.getImageData();

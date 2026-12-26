@@ -7,6 +7,11 @@ CHAPTERS = {
 }
 
 
+def step_version(chapter, step):
+    module = CHAPTERS[chapter]
+    return module["steps"][step].get("version", module["version"])
+
+
 def position(chapter, step="", index=0):
     if chapter not in CHAPTERS:
         chapter = next(iter(CHAPTERS))
@@ -20,6 +25,6 @@ def catalogue(t):
     return [{
         "id": chapter, "title": t("training." + chapter), "about": t("training." + chapter + ".about"),
         "version": data["version"],
-        "steps": [dict(definition, id=name, label=t(f"training.{chapter}.{name}"))
+        "steps": [dict(definition, id=name, version=step_version(chapter, name), label=t(f"training.{chapter}.{name}"))
                   for name, definition in data["steps"].items()],
     } for chapter, data in CHAPTERS.items()]

@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 import secrets
 import sqlite3
 import time
@@ -11,7 +12,7 @@ from flask import abort, current_app, g, session
 from kiosk.database import get_database
 from kiosk.updates.storage import HEX, valid_id
 
-from .course import CHAPTERS, position
+from .course import CHAPTERS, position, step_version
 from .journal import record_training
 
 
@@ -55,6 +56,10 @@ def ledger():
         db.execute("""CREATE TABLE IF NOT EXISTS watching (
             site TEXT, post INTEGER, version INTEGER, run TEXT, platform TEXT, attempt INTEGER,
             chapter TEXT, step TEXT, chapter_version INTEGER, PRIMARY KEY(site,post))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS preferences (
+            owner INTEGER, device TEXT, appearance TEXT, dismissed INTEGER DEFAULT 0, PRIMARY KEY(owner,device))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS outcomes (
+            run TEXT, chapter TEXT, step TEXT, version INTEGER, result TEXT, PRIMARY KEY(run,chapter,step,version))""")
         db.execute("BEGIN IMMEDIATE")
         yield db
 
@@ -81,6 +86,8 @@ def observe_deliveries(site, posts):
                 row["run"], row["chapter"], row["step"], row["chapter_version"], row["platform"],
                 "delivery", "applied" if finished else "pending", "receipt", row["attempt"],
                 post=row["post"], publication_version=row["version"], applied=item["applied"], selected=2,
+                step_version=step_version(row["chapter"], row["step"])
+                if row["step"] in CHAPTERS.get(row["chapter"], {}).get("steps", {}) else row["chapter_version"],
             )
             if recorded and finished:
                 db.execute("DELETE FROM watching WHERE site=? AND post=?", (site, row["post"]))
@@ -97,23 +104,80 @@ def platform():
 def log(run, action, result, source="ui", **fields):
     chapter, step, _ = position(run["chapter"], run["step"], run["ordinal"])
     return record_training(run["id"], chapter, step, CHAPTERS[chapter]["version"], platform(),
-                           action, result, source, run["attempt"], **fields)
+                           action, result, source, run["attempt"], step_version=step_version(chapter, step), **fields)
 
 
-def marks(db):
+def preference_key():
+    return g.admin_user["id"], g.management_binding[0]
+
+
+def preferences(db):
+    from .appearance import sanitize
+
+    row = db.execute("SELECT appearance,dismissed FROM preferences WHERE owner=? AND device=?",
+                     preference_key()).fetchone()
+    try:
+        value = json.loads(row[0]) if row and row[0] else None
+    except (ValueError, RecursionError):
+        value = None
+    return sanitize(value), bool(row and row[1])
+
+
+def save_preferences(db, raw, run=None):
+    from .appearance import valid
+
+    try:
+        value = json.loads(raw) if raw and len(raw) < 1024 else None
+    except (ValueError, RecursionError):
+        abort(400)
+    if not valid(value):
+        abort(400)
+    old, _ = preferences(db)
+    if old != value:
+        db.execute("""INSERT INTO preferences(owner,device,appearance) VALUES (?,?,?)
+            ON CONFLICT(owner,device) DO UPDATE SET appearance=excluded.appearance""",
+                   (*preference_key(), json.dumps(value)))
+        if run and run["state"] != "finish":
+            log(run, "appearance", "saved", "server")
+    return {"ok": True}
+
+
+def marks(db, run=None, *, historical=False):
     result = {}
-    for chapter, step, version, status in db.execute(
-            "SELECT chapter,step,version,result FROM marks WHERE owner=?", (g.admin_user["id"],)):
-        if chapter in CHAPTERS and version == CHAPTERS[chapter]["version"] and step in CHAPTERS[chapter]["steps"]:
-            result[chapter + "." + step] = status
+    owner = g.admin_user["id"]
+    if not run:
+        for chapter, step, version, status in db.execute(
+                "SELECT chapter,step,version,result FROM marks WHERE owner=?", (owner,)):
+            if historical or (chapter in CHAPTERS and step in CHAPTERS[chapter]["steps"]
+                              and version == step_version(chapter, step)):
+                result[chapter + "." + step] = status
+    if historical:
+        return result
+    for chapter, step, version, status in db.execute("""
+            SELECT o.chapter,o.step,o.version,o.result FROM outcomes o JOIN runs r ON r.id=o.run
+            WHERE r.owner=? AND (? IS NULL OR r.id=?) ORDER BY r.touched,r.rowid""", (owner, run, run)):
+        name = chapter + "." + step
+        if chapter in CHAPTERS and step in CHAPTERS[chapter]["steps"] and version == step_version(chapter, step):
+            if result.get(name) not in PASSED or status in PASSED:
+                result[name] = status
     return result
 
 
-def mark(db, chapter, step, result):
-    db.execute("""INSERT INTO marks VALUES (?,?,?,?,?) ON CONFLICT(owner,chapter,step)
-        DO UPDATE SET version=excluded.version, result=excluded.result WHERE
-        marks.version!=excluded.version OR marks.result NOT IN ('read','done') OR excluded.result='done'""",
-        (g.admin_user["id"], chapter, step, CHAPTERS[chapter]["version"], result))
+PASSED = {"done", "read", "demonstrated"}
+
+
+def mark(db, run, chapter, step, result):
+    db.execute("""INSERT INTO outcomes VALUES (?,?,?,?,?) ON CONFLICT(run,chapter,step,version)
+        DO UPDATE SET result=excluded.result WHERE
+        outcomes.result NOT IN ('read','done','demonstrated') OR excluded.result='done'""",
+        (run, chapter, step, step_version(chapter, step), result))
+
+
+def skip_remaining(db, run):
+    for chapter, module in CHAPTERS.items():
+        db.executemany("INSERT OR IGNORE INTO outcomes VALUES (?,?,?,?,'skipped')", (
+            (run, chapter, step, step_version(chapter, step)) for step in module["steps"]
+        ))
 
 
 def latest(db):
@@ -129,6 +193,8 @@ def last_chapter(db):
 
 def open_run(db, chapter, resume):
     previous = latest(db) if resume else None
+    if previous and previous["state"] == "finish":
+        previous = None
     if resume and not previous:
         chapter = last_chapter(db) or chapter
     ticket = secrets.token_hex(16)
@@ -164,7 +230,7 @@ def update(db, row, data):
     if not valid_id(event, HEX) or data.get("chapter") != chapter or data.get("step") != step:
         abort(400)
     if action not in {"enter", "attempt", "complete", "skip_step", "skip_chapter", "skip_all", "retry",
-                      "hint", "cancel", "error", "wait", "recover", "back", "contents", "exit", "finish"}:
+                      "hint", "demonstration", "customize", "cancel", "error", "wait", "recover", "back", "contents", "exit", "finish"}:
         abort(400)
     if not db.execute("INSERT OR IGNORE INTO recent VALUES (?,?)", (row["id"], event)).rowcount:
         return {"ok": True}
@@ -173,12 +239,22 @@ def update(db, row, data):
               "error": "failed", "wait": "pending", "recover": "recovered", "exit": "interrupted",
               "attempt": "started", "finish": "done"}.get(action, "shown")
     source = "ui"
+    if action == "wait" and (chapter, step) == ("publish", "delivery"):
+        from .practice import confirmation
+
+        confirmation(row, "defer")
     if action == "complete":
         from .practice import confirmation
 
         check = CHAPTERS[chapter]["steps"][step]["check"]
-        source = confirmation(row, check)
-        result = "read" if check == "read" else "done"
+        proof = {}
+        source = confirmation(row, check, proof)
+        if (proof and (chapter, step) == ("delivery", "check")
+                and marks(db, row["id"]).get("publish.delivery") == "pending"):
+            mark(db, row["id"], "publish", "delivery", "done")
+            log({**row, "chapter": "publish", "step": "delivery"}, "complete", "done", "receipt", **proof)
+        definition = CHAPTERS[chapter]["steps"][step]
+        result = "demonstrated" if definition.get("demo") or (definition.get("staff_demo") and g.staff) else "read" if check == "read" else "done"
     reason = {"skipped": "skipped", "cancelled": "user", "interrupted": "user", "pending": "pending"}.get(result, "")
     if action == "error":
         reason = data.get("reason")
@@ -186,12 +262,23 @@ def update(db, row, data):
             reason = "invalid"
         if reason in ("target", "unavailable", "permission"):
             result = "unavailable"
-    if result in ("skipped", "read", "done", "pending", "unavailable", "interrupted") and action != "finish":
+    if action == "skip_all":
+        skip_remaining(db, row["id"])
+    elif action == "finish":
+        recorded = marks(db, row["id"])
+        result = "done" if all(recorded.get(c + "." + s) in PASSED
+                               for c, module in CHAPTERS.items() for s in module["steps"]) else "interrupted"
+    elif result in PASSED or result in ("skipped", "pending", "unavailable", "interrupted", "failed"):
         steps = CHAPTERS[chapter]["steps"] if action == "skip_chapter" else (step,)
         for item in steps:
-            mark(db, chapter, item, result)
+            mark(db, row["id"], chapter, item, result)
+    if action in ("hint", "demonstration", "customize", "attempt", "cancel", "recover"):
+        log({**row, "chapter": chapter, "step": step}, action, result, source, reason=reason, event_id=event)
+        return {"ok": True}
     state = action if action in ("exit", "contents", "skip_all", "finish") else "active"
-    attempt = row["attempt"] + 1 if action == "retry" else row["attempt"]
+    attempt = row["attempt"] if (row["chapter"], row["step"]) == (chapter, step) else 1
+    if action == "retry":
+        attempt += 1
     db.execute("UPDATE runs SET chapter=?,step=?,ordinal=?,state=?,touched=?,attempt=? WHERE id=?",
                (chapter, step, index, state, time.time_ns(), attempt, row["id"]))
     log({**row, "chapter": chapter, "step": step, "attempt": attempt}, action, result, source,

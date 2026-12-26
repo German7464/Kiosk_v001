@@ -2,25 +2,48 @@
 {% block title %}{{ t("training.title") }}{% endblock %}
 {% block workspace_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/training.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/training_settings.css') }}">
 {% endblock %}
 {% block workspace %}
 <section class="workspace-panel training-menu">
-    <h1>{{ t('training.title') }}</h1>
+    <header class="training-heading">
+        <h1>{{ t('training.title') }}</h1>
+        <button type="button" class="workspace-button" data-training-settings>{{ course.appearanceLabels.title }}</button>
+    </header>
+    <section class="training-finish" hidden>
+        <h2></h2>
+        <dl></dl>
+        <div class="training-actions">
+            <button type="button" data-training-finish>{{ t('training.finish') }}</button>
+            <button type="button" data-training-replay>{{ t('training.replay') }}</button>
+            <button type="button" data-training-action="restart">{{ t('training.restart') }}</button>
+            <button type="button" data-training-details>{{ t('training.results') }}</button>
+        </div>
+    </section>
     <p data-training-summary>{{ t('training.notice') }}</p>
-    <div class="training-actions">
+    <div class="training-actions" data-training-start>
         {% if course.resume or course.other %}<button type="button" data-training-action="resume">{{ t('training.resume') }}</button>{% endif %}
         <button type="button" data-training-action="start">{{ t('training.start') }}</button>
         <button type="button" data-training-action="skip_all">{{ t('training.all') }}</button>
     </div>
     <p role="alert" hidden data-training-error>{{ t('training.failed') }}</p>
-    <h2>{{ t('training.contents') }}</h2>
+    <section data-training-result-list hidden></section>
+    <h2 id="course-contents" tabindex="-1">{{ t('training.contents') }}</h2>
     <div class="training-chapters"></div>
+    {% if course.history %}
+    <details>
+        <summary>{{ course.labels.historical }} · {{ course.history.values()|select('in', ['done','read'])|list|length }} / {{ course.history|length }}</summary>
+        <p>{{ course.labels.checked }} · {{ course.history.values()|select('eq','done')|list|length }} · {{ course.labels.read }} · {{ course.history.values()|select('eq','read')|list|length }}</p>
+    </details>
+    {% endif %}
     {% if course.resume %}
     <p>{{ t('training.run') }} · {% if not course.staff %}<a href="{{ url_for('admin.diagnostics_home', mode='training', run=course.resume) }}">{{ course.resume }}</a>{% else %}{{ course.resume }}{% endif %}</p>
     {% endif %}
 </section>
 {% endblock %}
 {% block scripts %}
+{% include 'training_settings.html' %}
 <script type="application/json" id="training-data">{{ course|tojson }}</script>
+<script src="{{ url_for('static', filename='js/training_settings.js') }}"></script>
 <script src="{{ url_for('static', filename='js/training_menu.js') }}"></script>
 {% endblock %}

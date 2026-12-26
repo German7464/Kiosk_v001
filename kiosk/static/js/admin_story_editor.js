@@ -530,6 +530,11 @@ function setupStoryEditor(form) {
         }
     }
 
+    async function afterPublish(url) {
+        if (form.practice) await window.TrainingSettings?.whenClosed();
+        if (!frozen) location.assign(url);
+    }
+
     form.addEventListener("submit", (event) => {
         event.preventDefault();
         if (busy || conflict || frozen || unknown || pending.length) return;
@@ -539,10 +544,13 @@ function setupStoryEditor(form) {
             dirty = false;
             unknown = null;
             await checkpoint();
-            location.assign(result.url);
+            await afterPublish(result.url);
         }, true);
     });
-    find("[data-editor-preview]").addEventListener("click", () => runAction(() => showPostPreview(form.dataset.preview)));
+    find("[data-editor-preview]").addEventListener("click", () => runAction(async () => {
+        if (form.practice) await window.TrainingSettings?.whenClosed();
+        if (!frozen) showPostPreview(form.dataset.preview);
+    }));
     save.addEventListener("click", () => runAction(() => message(labels.saved)));
     retry.addEventListener("click", async () => {
         if (unknown) await reconcile();
@@ -633,7 +641,7 @@ function setupStoryEditor(form) {
                     link.href = result.url;
                     link.hidden = false;
                     conflict = true;
-                } else location.assign(result.url);
+                } else await afterPublish(result.url);
                 dirty = false;
             } else if (result.kind === "draft") {
                 if (!result.state) reportConflict();
@@ -667,7 +675,7 @@ function setupStoryEditor(form) {
                 const result = await resultFor(copy.unknown);
                 if (result.kind === "publish") {
                     await recovery.remove(copy.key);
-                    location.assign(result.url);
+                    await afterPublish(result.url);
                     return true;
                 }
                 if (result.result === null) candidate = { ...copy, unknown: null };
@@ -717,7 +725,8 @@ function setupStoryEditor(form) {
     if (form.hasAttribute("data-practice")) {
         form.practice = {
             snapshot: () => ({ ...currentCopy(), busy, conflict, failed: error, state: structuredClone(state) }),
-            example: file => queue([file], "photo"),
+            example: (file, kind = "photo") => queue([file], kind),
+            stop: timeline.stop,
             pause() {
                 frozen = true;
                 clearTimeout(saveTimer);

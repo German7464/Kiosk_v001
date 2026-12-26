@@ -71,7 +71,8 @@ class RequestSecurityTests(unittest.TestCase):
                     self.assertEqual(response.status_code, 403)
         self.assertEqual(self.dump(), before)
         self.assertEqual(self.client.get("/admin").status_code, 200)
-        self.assertEqual(len(paths), 22)
+        self.assertIn("/admin/training/appearance", paths)
+        self.assertEqual(len(paths), 23)
         print("CSRF Flask checks:", len(paths), "administrative POST routes reject missing tokens with 403")
 
     def test_tokens_are_session_bound_validated_and_rotated(self):
@@ -139,7 +140,7 @@ class RequestSecurityTests(unittest.TestCase):
                 self.assertEqual(token, self.token())
                 forms[path] = token
         compatibility_posts = {"admin.create_event_post", "admin.edit_event_post"}
-        for endpoint in ("admin.training", "admin.training_view"):
+        for endpoint in ("admin.training", "admin.training_view", "admin.training_appearance"):
             rule = next(rule for rule in self.app.url_map.iter_rules() if rule.endpoint == endpoint)
             path = rule.rule.replace("<ticket>", "0" * 32).replace("<path:resource>", "event")
             self.assertIn(self.client.post(path, data={"csrf_token": self.token()}).status_code, {403, 404})

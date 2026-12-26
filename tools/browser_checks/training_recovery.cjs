@@ -124,7 +124,8 @@ async function navigation() {
     await until(page, state + ".staff && !" + state + ".resume");
     await click("[data-chapter=welcome]");
     await step("welcome", "menu");
-    await command("next");
+    await click("[data-training-menu]");
+    await command("choose");
     await step("welcome", "controls");
     await menu("skip");
     await step("devices", "find");
@@ -134,7 +135,7 @@ async function navigation() {
     await step("publish", "create");
     phase = "partial course after reload";
     assert.equal(await page.run(state + ".state.lab"), false);
-    assert.equal(await page.run(state + '.marks["welcome.menu"]'), "read");
+    assert.equal(await page.run(state + '.marks["welcome.menu"]'), "done");
     assert.equal(await page.run(state + '.marks["welcome.controls"]'), "skipped");
     assert.equal(await page.run(state + '.marks["devices.status"]'), "skipped");
     await page.run('window.detached = document.querySelector("[data-training-create]"); window.ownerSlot = detached.parentElement; detached.remove()');
@@ -235,7 +236,7 @@ async function lostPublishResponse() {
     await until(page, 'location.pathname === "/admin/training" && !!document.querySelector("[data-chapter=service]")');
     assert.equal(await page.run(state + '.marks["publish.delivery"]'), "unavailable");
     await click("[data-chapter=service]");
-    await step("service", "language");
+    await step("service", "settings");
     await menu("all");
     await clean();
     console.log("Lost publish response recovered, delivery unverified, direct chapter jump and skip-all passed");
@@ -255,7 +256,7 @@ async function main() {
             await reload();
             await until(page, '!!document.querySelector("[data-chapter=devices]")');
             assert.equal(await page.run(state + '.marks["devices.status"] === undefined'), true);
-            assert.equal(await page.run(state + '.marks["welcome.menu"]'), "read");
+            assert.equal(await page.run(state + '.marks["welcome.menu"]'), "done");
             assert.equal(await page.run(state + '.marks["publish.send"]'), "done");
             console.log("Only the changed chapter needs repeating");
             return;
@@ -284,7 +285,12 @@ async function main() {
                     ready: document.readyState, focused: document.activeElement?.tagName,
                     disabled: !!pick("textarea[name=short_description]:disabled"),
                     active: document.visibilityState, menu: !!pick("[data-chapter=publish]"),
-                    menuError: !!pick("[data-training-error]:not([hidden])")
+                    menuError: !!pick("[data-training-error]:not([hidden])"),
+                    expanded: pick("[data-command=more]")?.getAttribute("aria-expanded"),
+                    commands: Array.from(document.querySelectorAll(".training-card button"), button => [
+                        button.dataset.command, Math.round(button.getBoundingClientRect().top),
+                        !!button.closest("[inert]"), button.disabled,
+                    ])
                 };
             })()`).catch(() => "Page unavailable"));
         }

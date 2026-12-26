@@ -1,6 +1,8 @@
-VERSION = 1
+VERSION = 2
 STEPS = {
-    "find": {"page": "list", "check": "read", "target": None},
-    "approval": {"page": "list", "check": "read", "target": "[data-training-screens]"},
-    "status": {"page": "list", "check": "read", "target": "[data-training-screens]"},
+    "find": {"page": "list", "check": "scenario", "target": "[data-training-scenarios]", "demo": True},
+    "manual": {"page": "list", "check": "scenario", "target": "[data-training-scenarios]", "demo": True},
+    "approval": {"page": "list", "check": "scenario", "target": "[data-training-scenarios]", "demo": True},
+    "management": {"page": "list", "check": "scenario", "target": "[data-training-scenarios]", "demo": True},
+    "status": {"page": "list", "check": "scenario", "target": "[data-training-scenarios]"},
 }

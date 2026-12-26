@@ -1,0 +1,9 @@
+{% extends player_template %}
+{% block styles %}
+{{ super() }}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/training_scenarios.css') }}">
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+<script src="{{ url_for('static', filename='js/training_scene_player.js') }}"></script>
+{% endblock %}

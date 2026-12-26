@@ -184,10 +184,17 @@ async function publish() {
     await observe('document.querySelector("[data-received]")?.dataset.received === "1"', 65);
     const first = await wait(() => site().posts.find(post => post.selected === 2 && post.applied === 1), 8);
     console.log("one", first.event_id, first.version);
+    if (site().ports.standby) await display("standby", "Галерея");
     checking = "second_receipt";
-    await observe('document.querySelector("[data-received]")?.dataset.received === "2"', 95);
+    if (phase === "early") {
+        await capture("first-receipt");
+        await next();
+        await step("check");
+        await command("received1");
+        await observe('!document.querySelector(".training-card [data-note]").hidden');
+    } else await observe('document.querySelector("[data-received]")?.dataset.received === "2"', 95);
     await wait(() => site().posts.find(post => post.event_id === first.event_id &&
-        post.version === first.version && post.selected === 2 && post.applied === 2), 8);
+        post.version === first.version && post.selected === 2 && post.applied === 2), phase === "early" ? 95 : 8);
     assert.equal(site().posts.filter(item => item.selected === 2).length, 1);
     console.log("two", first.event_id, first.version);
     await display("hall", caption);
@@ -195,53 +202,89 @@ async function publish() {
     await display("control", "Архив");
 }
 
-async function rest() {
-    await next();
-    for (const id of ["check", "offline", "restore"]) {
-        await step(id);
-        await next();
-    }
-    await step("photo");
-    await command("example");
-    await step("crop");
-    await click("[data-edit-crop]");
-    await step("apply");
-    await click("[data-crop-rotate]");
-    await click("[data-crop-dialog] button[value=apply]");
-    await step("story");
-    await click("input[name=mode][value=story]");
-    for (const id of ["timeline", "sound"]) {
-        await step(id);
-        await next();
-    }
-    await step("preview");
-    await click("[data-editor-preview]");
-    await step("tv");
-    await click("[data-preview-screen=tv]");
-    await step("close");
-    await click("[data-admin-preview-modal] form button");
-    await step("edit");
-    await click("[data-training-edit]");
-    await step("search");
-    await click("[data-tag-search]");
-    await page.send("Input.insertText", { text:"Нов" });
-    await step("order");
-    await next();
-    for (const id of ["hide", "show", "delete"]) {
-        await step(id);
-        await click(id === "delete" ? "[data-training-delete]" : "[data-training-toggle]");
-    }
-    for (const id of ["touch", "tv", "exit", "language", "access", "logs"]) {
-        await step(id);
-        await next();
-    }
-    await click("[data-chapter=welcome]");
-    for (const id of ["menu", "controls", "find", "approval", "status"]) {
-        await step(id);
-        await next();
-    }
+async function capture(name) {
+    const directory = process.env.KIOSK_TRAINING_SHOTS;
+    if (!directory) return;
+    const result = await page.send("Page.captureScreenshot", {format:"png"});
+    fs.writeFileSync(require("node:path").join(directory, name + ".png"), Buffer.from(result.data, "base64"));
+}
+
+async function introduction() {
+    await click("[data-training-menu]");
+    await click("[data-training-settings]");
+    await observe('document.querySelector(".training-settings").open');
+    await capture("settings");
+    await click("[data-ink='#ffcc33']");
+    await click("[data-settings-action=save]");
+    await observe('!document.querySelector(".training-settings").open');
+    await click("[data-training-action=start]");
+    await step("menu");
+    await observe('TrainingSettings.value.color === "#ffcc33"');
+    await click("[data-training-menu]");
+    await command("choose");
+    await step("controls");
+    await command("more");
+    await command("settings");
+    await click("[name=dim]");
+    await click("footer [data-settings-action=cancel]");
+    await step("find");
+    assert.equal(await page.run("TrainingSettings.value.dim"), true);
+    await capture("devices");
+    await require("./training_scenarios.cjs").devices({page,step,click,observe});
     await step("create");
-    await command("exit");
+    await capture("first-post");
+    await click("[data-training-create]");
+    await step("text");
+}
+
+async function rest() {
+    if (phase === "early") {
+        await command("refresh");
+        await observe('document.querySelector("[data-training-result]").textContent.includes("2 / 2")');
+        await capture("delivered");
+    } else {
+        await capture("delivered");
+        await next();
+        await step("check");
+    }
+    if (phase === "editor") {
+        await command("more");
+        await command("section");
+        await require("./training_editor.cjs")({page,step,click,command,observe});
+        return;
+    }
+    await command("received2");
+    await step("offline");
+    await capture("offline");
+    await command("sendAgain");
+    await observe('!document.querySelector(".training-card [data-note]").hidden');
+    await command("keep");
+    await step("restore");
+    await capture("restore");
+    await click("[data-restore-copy]");
+    await observe('document.querySelector("textarea[name=short_description]").value.length > 0');
+    await click("[data-editor-save]");
+    await require("./training_editor.cjs")({page,step,click,command,observe});
+    const scenes = require("./training_scenarios.cjs");
+    await scenes.display({page,step,click,observe});
+    await scenes.service({page,step,click,observe});
+    await observe('document.querySelector(".training-finish")?.hidden === false');
+    const outcomes = await page.run('JSON.parse(document.getElementById("training-data").textContent).current');
+    const counts = Object.values(outcomes).reduce((acc, key) => {
+        acc[key] = (acc[key] || 0) + 1;
+        return acc;
+    }, {});
+    console.log("outcomes", counts);
+    if (phase === "full" || phase === "early") {
+        assert.equal(Object.keys(outcomes).length, 58);
+        assert.equal(counts.done + counts.demonstrated, 58);
+        assert.equal(await page.run('document.querySelector(".training-finish h2").textContent'), "Обучение завершено!");
+    }
+    await capture("summary");
+    await observe('!document.querySelector("[data-training-action=resume]")');
+    await click("[data-training-details]");
+    await observe('!document.querySelector("[data-training-result-list]").hidden');
+    await click("[data-training-finish]");
     await observe('location.pathname === "/admin/posts" && !document.querySelector("main[inert], .driver-overlay")');
 }
 
@@ -255,7 +298,8 @@ async function main() {
             await observe('document.readyState === "complete" && !!document.querySelector(".training-chapters [data-chapter=publish]")');
             await click("[data-training-action=resume]");
             await step("text");
-        } else await enter();
+        } else if (phase === "full" || phase === "early") await introduction();
+        else await enter();
         if (phase === "pause") {
             await command("exit");
             await observe('location.pathname === "/admin/posts" && !document.querySelector("main[inert], .driver-overlay")');
@@ -265,6 +309,7 @@ async function main() {
         await rest();
         console.log("complete");
     } catch (error) {
+        await capture("failure").catch(() => {});
         console.log("waiting", checking);
         console.log("screen", await page.run(`[
             document.readyState === "complete", location.pathname === "/admin/posts",

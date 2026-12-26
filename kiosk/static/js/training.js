@@ -32,6 +32,7 @@
     let generation = 0;
     let returning;
     let reviewing = false;
+    let hintScope;
     try {
         deferred = JSON.parse(sessionStorage.getItem(storage) || "[]")
             .filter(item => locate(item.chapter, item.step) >= 0);
@@ -116,6 +117,7 @@
 
     function clear() {
         generation++;
+        hintScope?.abort();
         active?.abort();
         release();
         release = empty;
@@ -128,7 +130,11 @@
     }
 
     function timer(fn, delay) {
-        const value = setTimeout(() => run(fn), delay);
+        const signal = active.signal;
+        const value = setTimeout(() => run(async () => {
+            if (window.TrainingSettings?.isOpen) await TrainingSettings.whenClosed();
+            if (!signal.aborted) return fn();
+        }), delay);
         active.signal.addEventListener("abort", () => clearTimeout(value), { once: true });
     }
 
@@ -162,17 +168,29 @@
     async function go(index, action = "complete") {
         if (locked || stopped) return;
         locked = true;
+        const signal = active.signal;
+        if (window.TrainingSettings?.isOpen) await TrainingSettings.whenClosed();
+        if (signal.aborted) return;
         const previous = steps[current];
         reviewing = action === "back" && index < current;
         if (action) await record(action, action === "error" ? "unavailable" : "");
         if (action === "skip_step") {
+            if (previous.check === "hide" && state.active && steps[index]?.check === "show") {
+                await record("skip_step", "", steps[index++]);
+            }
+            if (previous.check === "crop" || previous.dialog === "crop") {
+                while (steps[index]?.dialog === "crop" || steps[index]?.check === "apply") {
+                    await record("skip_step", "", steps[index++]);
+                }
+            }
             while (["apply", "tv", "close"].includes(steps[index]?.check) &&
                     ["crop", "preview", "tv"].includes(previous.check)) {
                 if (previous.check === "tv" && steps[index].check === "close") break;
                 await record("skip_step", "", steps[index++]);
             }
         }
-        if (stopped) return;
+        if (window.TrainingSettings?.isOpen) await TrainingSettings.whenClosed();
+        if (stopped || signal.aborted) return;
         if (returning && previous.check === "delivery" && state.post) {
             index = locate(returning);
             returning = null;
@@ -181,13 +199,14 @@
         if (index >= steps.length) return exit("finish");
         current = Math.max(0, index);
         const next = steps[current];
-        if (action === "back" && ["apply", "close", "tv"].includes(next.check)) {
-            current = locate(next.chapter.id, next.check === "apply" ? "crop" : "preview");
+        if (action === "back" && (next.dialog === "crop" || ["apply", "close", "tv"].includes(next.check))) {
+            current = locate(next.chapter.id, next.check === "apply" || next.dialog === "crop" ? "crop" : "preview");
         }
         await record("enter");
-        if (stopped) return;
+        if (window.TrainingSettings?.isOpen) await TrainingSettings.whenClosed();
+        if (stopped || signal.aborted) return;
         if (!["close", "tv"].includes(steps[current].check) && preview?.open) preview.close();
-        if (steps[current].check !== "apply" && crop?.open) crop.close();
+        if (steps[current].check !== "apply" && steps[current].dialog !== "crop" && crop?.open) crop.close();
         locked = false;
         lost = 0;
         show();
@@ -219,9 +238,26 @@
         menu.hidden = true;
         const more = button(foot, "more", t.more, () => {
             menu.hidden = !menu.hidden;
+            if (step.check === "customize") card.dataset.settingsPrompt = menu.hidden ? "more" : "settings";
             more.setAttribute("aria-expanded", String(!menu.hidden));
         });
         more.setAttribute("aria-expanded", "false");
+        if (step.check === "customize") card.dataset.settingsPrompt = "more";
+        button(menu, "settings", data.appearanceLabels.title, async () => {
+            if (locked || window.TrainingSettings?.isOpen) return;
+            const signal = active.signal;
+            const result = await TrainingSettings.open();
+            if (signal.aborted) return;
+            menu.hidden = true;
+            more.setAttribute("aria-expanded", "false");
+            more.focus({ preventScroll: true });
+            if (result.changed) log("customize");
+            if (step.check === "customize") {
+                if (result.changed) return forward();
+                card.dataset.settingsPrompt = "more";
+                explain(t.settingsTry);
+            }
+        });
         button(menu, "contents", t.contents, () => exit("contents"));
         button(menu, "skip", t.skip, () => go(current + 1, "skip_step"));
         button(menu, "section", t.section, () => go(current + step.chapter.steps.length - step.index, "skip_chapter"));
@@ -260,11 +296,12 @@
     }
 
     function spotlight(anchor, targets = []) {
+        release();
         main.inert = false;
         fallback.hidden = true;
         try {
             release = window.TrainingSpotlight.show({
-                anchor, targets, card,
+                anchor, targets, card, pending: () => locked,
                 onExit: () => run(() => exit()),
                 onLost: () => run(() => ++lost <= 2 ? show() : failure("target")),
             });
@@ -272,11 +309,10 @@
             failure("target");
             return;
         }
-        timer(() => {
-            if (!note.hidden || locked || (steps[current].check === "text" && snapshot()?.state.text.trim())) return;
-            explain(t.help);
-            log("hint");
-        }, 24000);
+        hintScope?.abort();
+        hintScope = new AbortController();
+        const signal = hintScope.signal;
+        window.TrainingHelp?.watch({ card, anchor, targets, step: steps[current], signal, log });
     }
 
     function need(foot, index, info = t.need) {
@@ -364,6 +400,11 @@
             try { sessionStorage.setItem(storage + ":opened", step.chapter.id + "." + step.id); } catch {}
             run(() => go(current + 1, null));
         }
+        const ctx = {data, t, form, editor, snapshot, main, find, visible, preview, crop, card, note, message,
+            step, foot, anchor, targets, state, signal: active.signal, button, log, record, go, forward, show,
+            locate, listen, run, timer, explain, spotlight, failure, need, status, attempt, same, navigate, csrf, reuse, reviewing};
+        if (window.TrainingBasics.start(ctx) || window.TrainingEditor?.start(ctx) ||
+            window.TrainingScenarios?.start(ctx)) return;
         if (kind === "read") {
             button(foot, "next", t.ok, forward, true);
             return spotlight(anchor);
@@ -410,7 +451,7 @@
                 listen(anchor, "change", () => { done.disabled = !targets.every(input => input.checked); });
             }
         } else if (kind === "apply") {
-            targets = [anchor, ...crop.querySelectorAll("button,summary,[data-crop-edge]")];
+            targets = [anchor];
             listen(crop, "close", () => {
                 release();
                 main.inert = true;
@@ -436,13 +477,15 @@
                 run(async () => {
                     const response = await fetch(anchor.form.action, { method: "POST", body: new FormData(anchor.form) });
                     const value = await status();
+                    if (window.TrainingSettings?.isOpen) await TrainingSettings.whenClosed();
                     if (!same()) return;
                     if (!response.ok || (kind === "delete" ? value.post !== 0 :
                         value.version <= state.version || value.active !== (kind === "show"))) return failure("conflict");
                     await record("complete");
                     if (current + 1 >= steps.length) return exit("finish");
                     await record("enter", "", steps[current + 1]);
-                    navigate(data.prefix + "/admin/posts");
+                    if (window.TrainingSettings?.isOpen) await TrainingSettings.whenClosed();
+                    if (same()) navigate(data.prefix + "/admin/posts");
                 });
             });
         }
@@ -502,11 +545,12 @@
         const foot = makeCard(step);
         const kind = step.check;
         const model = snapshot()?.state;
+        if (step.check === "revise" && !form && state.revised) return run(forward);
         if (kind === "publish" && state.post && !form && !reviewing) return run(forward);
         if (kind === "delivery" && state.post && !state.active) {
             return need(foot, locate("materials", "show"), t.rescue);
         }
-        if (kind === "delivery" && !state.active || step.chapter.id === "materials" && !state.post) {
+        if (["delivery", "offline"].includes(kind) && !state.active || step.chapter.id === "materials" && !state.post) {
             return need(foot, locate("publish"));
         }
         if (step.chapter.id === "publish" && state.post && kind !== "delivery") {
@@ -518,7 +562,7 @@
             "/admin/posts/" + state.post + "/edit" : "/admin/posts/create";
         if (location.pathname !== data.prefix + desired) return navigate(data.prefix + desired);
         if (form && !editor) return failure("target");
-        if (model && !recovered && visible(find("[data-restore-copy]"))) {
+        if (model && kind !== "restore" && !recovered && visible(find("[data-restore-copy]"))) {
             const restore = find("[data-restore-copy]");
             message.textContent = t.recover;
             listen(form, "practice-restored", () => { recovered = true; log("recover"); show(); });
@@ -528,6 +572,8 @@
         if (model && (kind === "photo" && model.frames.length || kind === "story" && model.mode === "story")) {
             return practice(step, foot, null, true);
         }
+        if (window.TrainingEditor?.prepare({ step, model, find, crop, run, go, locate, foot, need,
+            visible, state, data, navigate, show, editor })) return;
         if (model && step.chapter.id === "media" && ["timeline", "sound"].includes(step.id) && model.mode !== "story") {
             return need(foot, locate("media", "story"), steps[locate("media", "story")].label);
         }
@@ -539,14 +585,22 @@
             return need(foot, locate("publish", "targets"), t.rescue);
         }
         if (["close", "tv"].includes(kind) && !preview?.open) return run(() => go(locate(step.chapter.id, "preview"), "back"));
-        if (kind === "apply" && !crop?.open) return run(() => go(current - 1, "back"));
+        if ((kind === "apply" || step.dialog === "crop") && !crop?.open) {
+            return run(() => go(locate("media", "crop"), "back"));
+        }
+        if (kind === "customize" || kind === "restore" && !visible(find(step.target))) {
+            return practice(step, foot, null);
+        }
+        if (kind === "show" && state.active && !state.shown) {
+            return need(foot, locate("materials", "hide"), steps[locate("materials", "hide")].label);
+        }
         if (["hide", "show"].includes(kind) && state.active === (kind === "show")) return run(forward);
-        const root = ["edit", "hide", "show", "delete", "delivery"].includes(kind)
+        const root = ["edit", "hide", "show", "delete", "delivery", "offline"].includes(kind)
             ? find('[data-training-post="' + state.post + '"]') : document;
         const anchor = step.target && root ? find(step.target, root) : null;
         const details = anchor?.closest("details");
         if (details) details.open = true;
-        if (step.target && !visible(anchor)) {
+        if (step.target && !visible(anchor) && kind !== "scenario") {
             if (kind === "delivery" && !state.lab) return receipt(step, foot, null);
             if (lost++ >= 12) return failure("target");
             main.inert = true;
@@ -559,7 +613,9 @@
     window.addEventListener("pagehide", () => { stopped = true; clear(); });
     window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
     window.addEventListener("online", () => { if (!stopped && deferred.length) log("recover"); });
-    window.addEventListener("popstate", () => run(() => exit()));
+    window.addEventListener("popstate", () => {
+        if (!window.TrainingSettings?.isOpen) run(() => exit());
+    });
     history.pushState({ training: true }, "", location.href);
     run(async () => {
         if (editor) {

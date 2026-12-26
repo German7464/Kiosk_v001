@@ -498,3 +498,19 @@ dialog.workspace-display-dialog.workspace-panel {
         align-self: start;
     }
 }
+
+.workspace-offer:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .75rem;
+    flex-wrap: wrap;
+    margin: .75rem auto;
+    padding: .5rem;
+    background: var(--panel);
+    border-radius: .85rem;
+}
+
+.workspace-offer a {
+    color: var(--theme-link);
+}
