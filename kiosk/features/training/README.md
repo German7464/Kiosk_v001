@@ -33,7 +33,7 @@ Adding a photo hides the original Add button. On returning to the photo or an al
 
 ## Kiosk mode and TV mode
 
-There is no prompt or lesson script on any visitor page. The exercise reuses the kiosk and TV previews and real player controls inside a scoped practice frame. A demonstration of leaving the display does not invoke protected kiosk exit. Only the dedicated LAB players may receive an exercise publication. The control player gets its own material.
+There is no prompt or lesson script on any visitor page. The exercise reuses the kiosk and TV previews and real player controls inside a scoped practice frame. If the embedded player reports a blocked audio start, the learner can explicitly enable sound. The exercise requires the real player to report playback at the chosen level with a positive time position. A demonstration of leaving the display does not invoke protected kiosk exit. Only the dedicated LAB players may receive an exercise publication. The control player gets its own material.
 
 ## Admin panel
 

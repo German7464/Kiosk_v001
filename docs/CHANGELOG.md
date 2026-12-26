@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expand guided practice to 58 steps with private sample media, editor and ordering exercises, an isolated player, safe device and maintenance demonstrations and a per-run summary. Preserve v1 credit separately from new exercises.
+- Add per-device and account training styles, live preview, staged help and dialog-aware Back. Show the previous cached picture on the delayed LAB player and correlate the two delivery confirmations.
+
 - Keep a saved training photo when returning to the caption or resuming on the same phone. Wait for the current edit before advancing and keep the keyboard action in place while the learner types.
 
 - Add [guided practice](../kiosk/features/training/README.md) to approved management clients. Eight versioned chapters use the real editor, separate exercise storage and local Driver.js assets. Filter the existing diagnostic log by training run and distinguish interface actions, saves and device receipts.
