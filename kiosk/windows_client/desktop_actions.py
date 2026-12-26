@@ -41,8 +41,8 @@ class Actions(Forms):
         if local:
             require(host == "127.0.0.1" or host in local_ipv4_addresses(), "invalid_address")
             if not (app.site and app.site.address):
-                self.port = proposed_port(host, port)
-                require(port == self.port, "port_busy")
+                self.suggested_port = proposed_port(host, port)
+                require(port == self.suggested_port, "port_busy")
             settings.update(username=data.get("username", "admin").strip(), name=data["name"].strip(),
                             password=data["password"])
             if role == "combined":
@@ -123,7 +123,8 @@ class Actions(Forms):
                 return show_qr(self)
         if action == "open":
             require(app.display and app.display.player and not app.display.stopped.is_set(), "display_not_ready")
-            if self.runtime_available():
+            if self.runtime_available(launcher=False):
+                self.playback_paused = False
                 return self.task(app.open)
             return
         if action in ("manage", "course"):
@@ -179,7 +180,7 @@ class Actions(Forms):
         if not site and display and display.snapshot:
             web = display.snapshot.generation
         return dict(web=web, role=self.role, language=self.language, configured=self.configured, busy=self.working or self.closing,
-                    notice=self.message.value, host=app.options.get("host", ""), port=app.options.get("port", self.port),
+                    notice=self.message.value, host=app.options.get("host", ""), port=app.options.get("port", self.suggested_port),
                     addresses=self.addresses, name=app.options.get("name") or profile.get("name", ""),
                     startup=self.startup, autostartAvailable=self.autostart_available, servers=self.servers,
                     pending=pending, registered=bool(profile), server=server,

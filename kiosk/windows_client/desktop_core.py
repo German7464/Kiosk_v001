@@ -45,7 +45,7 @@ class DesktopCore(Actions, Health):
         self.language = defaults.get("language", system if system in LANGUAGES else "ru")
         self.views.language = self.language
         self.role = defaults.get("role", "")
-        self.port = app.options.get("port") or proposed_port("127.0.0.1")
+        self.suggested_port = app.options.get("port") or proposed_port("127.0.0.1")
         self.starter = app.program / "ScreenAxis.exe"
         self.startup = startup_enabled(identity, executable=self.starter)
         try:
@@ -60,13 +60,14 @@ class DesktopCore(Actions, Health):
         self.servers = []
         self.empty = self.working = self.closing = self.online = False
         self.outcome = self.network_due = self.network_failures = self.receipt_due = 0
-        self.progress = self.host = self.free = self.emergency = None
+        self.progress = self.launcher_host = self.free = self.emergency = None
         self.missing = []
         self.message = Message()
         self.dashboard()
         self.watch = ServiceWatch(self)
         self.deferred = set()
         self.hidden = False
+        self.playback_paused = False
         self.trial = TRIAL in sys.argv[1:]
         self.in_background = False
         self.device_count = None
@@ -131,11 +132,11 @@ class DesktopCore(Actions, Health):
         self.journal.record("ui_callback_failed", "unexpected")
         self.message.set(self.t(str(error)))
 
-    def request(self, command, values, future, token):
+    def handle_request(self, command, values, future, token):
         if not future.set_running_or_notify_cancel():
             return
         try:
-            require(self.host and self.host.csrf == token, "permission_expired")
+            require(token and self.launcher_host and self.launcher_host.csrf == token, "permission_expired")
             if command == "state":
                 return future.set_result(self.snapshot())
             if command == "page":
@@ -155,7 +156,7 @@ class DesktopCore(Actions, Health):
     def dispatch(self, kind, value):
         app = self.desktop
         if kind == "request":
-            return self.request(*value)
+            return self.handle_request(*value)
         if kind == "view":
             return self.view_event(*value)
         if kind in ("done", "failed"):
@@ -185,6 +186,7 @@ class DesktopCore(Actions, Health):
             self.online = False
             app.close_playback()
             self.views["editor"].stop()
+            app.close_management()
             self.dashboard()
             self.message.set(self.t("revoked"))
             self.show()
@@ -193,13 +195,14 @@ class DesktopCore(Actions, Health):
                 if app.exit_locked():
                     exit_prompt(self)
                 else:
+                    self.playback_paused = True
                     app.close_playback()
                     self.show()
         elif kind == "reopen":
             app.close_playback()
         elif kind == "ready":
-            if app.display and app.display.player and not app.display.stopped.is_set() and not app.unlocked:
-                if self.runtime_available():
+            if app.display and app.display.player and not app.display.stopped.is_set() and not app.unlocked and not self.playback_paused:
+                if self.runtime_available(launcher=False):
                     self.task(app.open, quiet=True)
         elif kind == "error":
             self.online = False
@@ -232,15 +235,19 @@ class DesktopCore(Actions, Health):
         elif event == "close" and view.kind == "launcher":
             if self.configured or self.working:
                 self.hidden = True
-                if self.host:
-                    self.host.invalidate()
+                if self.launcher_host:
+                    self.launcher_host.invalidate()
                 self.dashboard()
                 view.stop()
             else:
                 self.exit()
-        elif event == "close" and view.kind == "editor" and self.desktop.site:
-            with self.desktop.site.app.app_context():
-                self.empty = not get_database().execute("SELECT 1 FROM events LIMIT 1").fetchone()
+        elif view.kind == "editor" and event in ("close", "ended", "failed"):
+            self.desktop.close_management()
+            if self.desktop.site:
+                with self.desktop.site.app.app_context():
+                    self.empty = not get_database().execute("SELECT 1 FROM events LIMIT 1").fetchone()
+            if event == "failed":
+                self.journal.record("browser_start_failed", "browser_exited")
         elif event == "exit_prompt" and view.kind == "playback":
             self.notify("exit_prompt")
         elif event == "chosen" and view.kind == "launcher" and self.file_action:
@@ -251,8 +258,8 @@ class DesktopCore(Actions, Health):
             self.file_action = None
             self.journal.record("browser_start_failed", "browser_exited")
 
-    def runtime_available(self):
-        if getattr(sys, "frozen", False) and resources(Config.RESOURCE_DIR):
+    def runtime_available(self, *, launcher=True):
+        if getattr(sys, "frozen", False) and resources(Config.RESOURCE_DIR, launcher=launcher):
             self.rescue()
             return False
         return True
@@ -261,13 +268,15 @@ class DesktopCore(Actions, Health):
         if self.closing or not self.runtime_available():
             return
         self.hidden = False
+        if self.launcher_host and self.launcher_host.closed.is_set():
+            self.views["launcher"].stop()
         if self.views["launcher"].send("show"):
             return
         try:
-            if not self.host or self.host.closed.is_set():
-                self.host = LauncherHost(self)
+            if not self.launcher_host or self.launcher_host.closed.is_set():
+                self.launcher_host = LauncherHost(self)
             profile = private_folder(self.desktop.folder / "engine-launcher")
-            self.views.open("launcher", self.host.entry_url(), profile)
+            self.views.open("launcher", self.launcher_host.entry_url(), profile)
         except Exception as error:
             self.failed(error)
             self.rescue()
@@ -282,6 +291,7 @@ class DesktopCore(Actions, Health):
             self.notify("ready")
         elif kind == "editor":
             self.views["editor"].wanted = False
+            self.desktop.close_management()
             self.show()
             self.message.set(self.t("close_editor"))
 
@@ -290,6 +300,11 @@ class DesktopCore(Actions, Health):
             return
         self.root.after(1000, self.tick)
         now = time.monotonic()
+        if self.launcher_host and self.launcher_host.closed.is_set() and not self.hidden:
+            self.views["launcher"].failed(now)
+        if not self.working and self.desktop.management and self.desktop.management.interrupted:
+            self.views["editor"].failed(now)
+            self.desktop.close_management()
         for view in self.views.items.values():
             view.poll(now)
         if self.emergency and self.emergency.poll() is not None:
@@ -303,6 +318,8 @@ class DesktopCore(Actions, Health):
             self.addresses = list(local_ipv4_addresses())
             self.refresh_devices()
         self.watch_sync(now)
+        if self.working:
+            return
         for kind in ("revoked", "reopen", "ready", "exit_prompt"):
             if kind in self.deferred:
                 self.deferred.remove(kind)
@@ -374,8 +391,8 @@ class DesktopCore(Actions, Health):
         self.views.stop()
         if self.emergency and self.emergency.poll() is None:
             self.emergency.terminate()
-        if self.host:
-            self.host.stop()
+        if self.launcher_host:
+            self.launcher_host.stop()
         if not self.closing:
             self.desktop.stop()
         self.journal.close()

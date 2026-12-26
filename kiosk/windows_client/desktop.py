@@ -197,6 +197,11 @@ class Desktop:
         hwnd = self.window(name)
         return bool(hwnd and foreground(hwnd))
 
+    def close_management(self):
+        host, self.management = self.management, None
+        if host:
+            host.stop()
+
     def close_playback(self):
         if self.views:
             self.views["playback"].stop()
@@ -213,8 +218,7 @@ class Desktop:
             self.close_playback()
         finally:
             try:
-                if self.management:
-                    self.management.stop()
+                self.close_management()
             finally:
                 if self.site:
                     self.site.stop()

@@ -4,6 +4,7 @@ import socket
 import tempfile
 import time
 import unittest
+from concurrent.futures import Future
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -28,6 +29,16 @@ class Controls(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+
+    def test_missing_launcher_assets_do_not_disable_playback(self):
+        from kiosk.windows_client.desktop_repair import resources
+
+        for name in resources(self.root, launcher=False):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.assertIn("kiosk/templates/desktop.html", resources(self.root))
+        self.assertFalse(resources(self.root, launcher=False))
 
     def test_isolate_failed_callback(self):
         observations = []
@@ -73,6 +84,13 @@ class Controls(unittest.TestCase):
         text = b":root{--axis-desktop-contract:1;--axis-desktop-button:#123456;--axis-desktop-link:url(http://invalid);}"
         self.assertEqual(appearance_css(text), ":root{--theme-button:#123456;}")
         self.assertEqual(appearance_css(text.replace(b"contract:1", b"contract:2")), "")
+
+    def test_web_hint_and_geometry_are_bounded(self):
+        style = (':root{--axis-desktop-contract:1;--axis-desktop-width:72rem;--axis-desktop-radius:60px;'
+                 '--axis-hint-ru-style:"Выберите цвет.";--axis-hint-en-play:"<button>run</button>";'
+                 '--axis-hint-ru-unknown:"Example";}').encode()
+        self.assertEqual(appearance_css(style), ':root{--axis-desktop-width:72rem;--axis-hint-ru-style:"Выберите цвет.";}')
+        self.assertEqual(appearance_css(style + b"--axis-desktop-contract:2;"), "")
 
     def test_lesson_cursor_only_uses_known_keys(self):
         journal = DiagnosticJournal(self.root, "launcher")
@@ -146,6 +164,62 @@ class SetupFlow(unittest.TestCase):
             time.sleep(.025)
         self.assertFalse(core.working)
 
+    def api(self, core, kind="state", values=None):
+        future = Future()
+        core.dispatch("request", (kind, values, future, "approved"))
+        return future.result(timeout=.1)
+
+    def test_connection_form_preserves_local_api_and_server_port(self):
+        from kiosk.windows_client.server_choice import choose_server
+
+        core = DesktopCore(self.assets, self.root / "manual", "Test")
+        self.addCleanup(core.shutdown)
+        core.launcher_host = Mock(csrf="approved")
+        client = Mock(profile=dict(host="127.0.0.1", port=5443), pending=None)
+        with patch.object(core.desktop, "client", client):
+            choose_server(core)
+            view = self.api(core)
+            self.assertIsInstance(view["port"], int)
+            self.assertIsInstance(view["form"], dict)
+            self.assertTrue(self.api(core, "action", dict(action="form", id=core.form_id,
+                            index=core.controls.index(core.buttons[-1]), values={"2": "127.0.0.1", "3": "5443"}))["ok"])
+            self.assertIsNone(self.api(core)["form"])
+
+    def test_editor_close_expires_the_management_session(self):
+        core = DesktopCore(self.assets, self.root / "session", "Test")
+        self.addCleanup(core.shutdown)
+        management = core.desktop.management = Mock()
+        view = Mock(kind="editor")
+        view.accept.return_value = "close"
+        core.view_event(view, None, {})
+        management.stop.assert_called_once()
+        self.assertIsNone(core.desktop.management)
+
+    def test_dead_player_restores_sync_but_does_not_cancel_an_intentional_exit(self):
+        core = DesktopCore(self.assets, self.root / "player", "Test")
+        self.addCleanup(core.shutdown)
+        display = Mock()
+        display.stopped.is_set.return_value = False
+        display.thread.is_alive.return_value = True
+        display.player.interrupted = True
+        app = core.desktop
+        app.client = Mock()
+        app.display = display
+        app.unlocked = "receipt"
+        with patch.object(app, "resume_display") as resume, patch.object(app, "open") as start:
+            core.watch_sync(time.monotonic())
+            self.wait(core)
+            resume.assert_called_once()
+            app.display = display
+            core.dispatch("ready", None)
+            app.unlocked = None
+            core.playback_paused = True
+            core.dispatch("ready", None)
+            start.assert_not_called()
+            display.stopped.is_set.return_value = True
+            core.watch_sync(time.monotonic() + 180)
+            self.assertFalse(core.working)
+
     def test_scan_closed_during_discovery_exits_after_the_worker(self):
         core = DesktopCore(self.assets, self.root / "scan", "Test")
         self.addCleanup(core.shutdown)
@@ -205,6 +279,8 @@ class SetupFlow(unittest.TestCase):
         core.password.value = password
         core.read_requests()
         self.wait(core)
+        core.launcher_host = Mock(csrf="approved")
+        self.assertEqual(self.api(core)["form"], core.form())
         self.assertNotIn(password, json.dumps(core.form()))
         self.assertFalse(any(c.options["text"] == core.t("password") for c in core.controls))
         core.device.value = "Station"

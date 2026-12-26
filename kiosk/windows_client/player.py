@@ -101,6 +101,10 @@ class OfflinePlayer:
             self._thread.join(4)
             require(not self._thread.is_alive(), "player_shutdown_timeout")
 
+    @property
+    def interrupted(self):
+        return self._stopping.is_set() and not self._revoked
+
     def entry_url(self):
         with self._condition:
             require(self._thread and not self._stopping.is_set() and not self._revoked, "invalid_player_state")

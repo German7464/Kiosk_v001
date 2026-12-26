@@ -315,8 +315,10 @@
         button(menu, text.section, () => advance("section"), "section");
         button(menu, text.all, skipAll, "all");
         button(foot, text.skip, () => advance("skip"), "skip");
-        card.append(header, make("h2", text[item.chapter]), make("p", text[item.step + "Training"] || text[item.step]),
-            note, menu, foot);
+        const root = document.documentElement;
+        const hint = getComputedStyle(root).getPropertyValue("--axis-hint-" + root.lang + "-" + item.step).trim();
+        const instruction = hint.slice(1, -1) || text[item.step + "Training"] || text[item.step];
+        card.append(header, make("h2", text[item.chapter]), make("p", instruction), note, menu, foot);
         const lost = () => { failure = true; catalogue(); };
         try {
             release = TrainingSpotlight.show({ targets, anchor, card, onLost: lost, onExit: stop });

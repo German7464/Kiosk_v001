@@ -72,6 +72,10 @@ class ManagementHost:
             server.task_dispatcher.shutdown(timeout=10)
             wasyncore.close_all(channels, ignore_all=True)
 
+    @property
+    def interrupted(self):
+        return self._closed.is_set()
+
     def stop(self):
         self._closed.set()
         if self._thread:

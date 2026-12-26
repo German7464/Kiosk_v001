@@ -1,0 +1,398 @@
+import argparse
+import json
+import queue
+import secrets
+import tempfile
+import time
+from pathlib import Path
+
+from kiosk.config import Config
+from kiosk.updates.storage import load
+from kiosk.windows_client.desktop_core import DesktopCore
+from kiosk.windows_client.qt_view_io import configure_engine
+from kiosk.windows_client.session import DisplaySession
+from kiosk.windows_client.site import open_device, private_folder
+
+
+class DesktopFixture:
+    def __init__(self, resources, output, folder, software):
+        configure_engine(software)
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtNetwork import QNetworkProxy
+
+        self.software = software
+        self.qt = QApplication([])
+        self.qt.setQuitOnLastWindowClosed(False)
+        QNetworkProxy.setApplicationProxy(QNetworkProxy(QNetworkProxy.ProxyType.NoProxy))
+        self.output = output
+        self.core = DesktopCore(resources, folder / "ScreenAxisData", "QtFixture" + secrets.token_hex(6))
+        self.requests = queue.SimpleQueue()
+        self.core.views.open = lambda *args: self.requests.put(args)
+        self.windows = []
+        self.displays = {}
+        self.failure = ""
+
+    def send(self, event, **fields):
+        if event == "failed":
+            self.failure = fields["reason"]
+        if event == "ready":
+            self.core.views[self.window.kind].status.update(fields)
+
+    def cycle(self):
+        self.core.root.cycle()
+        self.qt.processEvents()
+        if self.failure:
+            raise RuntimeError(self.failure)
+        time.sleep(0.012)
+
+    def wait(self, name, condition, timeout=16):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.cycle()
+            value = condition()
+            if value:
+                return value
+        raise TimeoutError(name)
+
+    def javascript(self, expression):
+        result = []
+        self.window.page.runJavaScript(expression, result.append)
+        self.wait("script", lambda: result, 4)
+        return result[0]
+
+    def until(self, expression, name):
+        self.wait(name, lambda: self.javascript("Boolean(" + expression + ")"))
+
+    def open(self, expected):
+        from PySide6.QtCore import QUrl
+        from kiosk.windows_client.qt_view_runtime import Host
+
+        self.wait("open " + expected, lambda: not self.requests.empty())
+        kind, url, profile = self.requests.get()
+        assert kind == expected
+        self.window = Host(self.qt, self, dict(kind=kind, url=url, profile=str(profile),
+                                                language=self.core.language, software=self.software))
+        self.windows.append(self.window)
+        self.qt.installEventFilter(self.window)
+        self.window.frame.restore()
+        self.window.view.setFocus()
+        self.window.page.load(QUrl(url))
+        self.wait("Qt page", lambda: self.window.ready)
+        self.window.timer.start()
+
+    def click(self, selector):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+
+        ref = "document.querySelector(" + json.dumps(selector) + ")"
+        self.until(ref + "?.getClientRects().length && !" + ref + ".closest('[inert]') && !" +
+                   ref + ".matches(':disabled')", selector)
+        self.javascript(ref + ".scrollIntoView({block:'nearest',behavior:'instant'})")
+        position = ("JSON.stringify((()=>{const node=" + ref + ";const r=node.getBoundingClientRect();"
+                    "const x=r.left+r.width/2,y=r.top+r.height/2;"
+                    "return node.contains(document.elementFromPoint(x,y)) ? [x,y] : []})())")
+        if not json.loads(self.javascript(position)):
+            self.javascript(ref + ".scrollIntoView({block:'center',behavior:'instant'})")
+        point = self.wait("obscured " + selector, lambda: json.loads(self.javascript(position)), 3)
+        widget = self.window.view.focusProxy() or self.window.view
+        zoom = self.window.view.zoomFactor()
+        QTest.mouseClick(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                         QPoint(*(round(value * zoom) for value in point)))
+
+    def type(self, selector, value):
+        from PySide6.QtTest import QTest
+
+        self.click(selector)
+        QTest.keyClicks(self.window.view.focusProxy() or self.window.view, value)
+
+    def picture(self, name):
+        for _ in range(50 if self.window.kind == "playback" else 18):
+            self.cycle()
+        assert self.javascript("document.documentElement.scrollWidth <= innerWidth+1"), name
+        assert self.window.frame.grab().save(str(self.output / (name + ".png")))
+        print(name, flush=True)
+
+    def step(self, step):
+        self.until("document.querySelector('.training-card')?.dataset.step===" + json.dumps(step), step)
+
+    def course(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        self.click("#takeTour")
+        self.step("style")
+        self.click("[data-command=more]")
+        self.click("[data-command=settings]")
+        self.until("document.querySelector('dialog.training-settings').open", "appearance")
+        self.picture("training-settings")
+        self.javascript("const preset=document.querySelector('[name=preset]');"
+                        "preset.value='contrast';preset.dispatchEvent(new Event('input',{bubbles:true}))")
+        self.click("[data-settings-action=save]")
+        self.step("window")
+        assert self.core.lessons.appearance["opacity"] == 78
+        QTest.mouseDClick(self.window.frame.title, Qt.MouseButton.LeftButton)
+        self.step("role")
+        self.picture("training-highlight")
+        QTest.mouseClick(self.window.frame.title.toggle, Qt.MouseButton.LeftButton)
+        self.click("#practice [data-command=create]")
+        self.step("site_name")
+        self.type("#practice input", "North")
+        self.click("#practice [data-command=apply]")
+        self.step("network")
+        self.click("[data-command=exit]")
+        self.wait("pause", lambda: self.core.lessons.progress.get("step") == "network")
+        self.window.page.triggerAction(self.window.page.WebAction.Reload)
+        self.until("window.Desktop?.state?.training?.step==='network'", "resumed state")
+        self.click("#guide")
+        self.click("#continue")
+        self.step("network")
+        assert self.javascript("TrainingSettings.value.opacity") == 78
+        self.click("#practiceNetwork")
+        self.step("display_mode")
+        self.click("[data-command=tv]")
+        self.step("find")
+        self.click("[data-command=search]")
+        self.click("[data-command=north]")
+        self.step("verify")
+        self.picture("training-verify")
+        self.click("[data-command=reject]")
+        self.step("startup")
+        self.click("#practiceStartup")
+        self.step("play")
+        self.click("[data-command=open]")
+        self.javascript("const slider=document.querySelector('#practice input');slider.value='50';"
+                        "slider.dispatchEvent(new Event('change',{bubbles:true}))")
+        self.step("status")
+        self.click("[data-command=gallery]")
+        self.step("outage")
+        self.click("[data-command=keep]")
+        self.step("repair")
+        self.click("[data-command=repair]")
+        self.click("[data-command=recovered]")
+        self.step("publish")
+        self.click("[data-command=posts]")
+        self.click("[data-command=first]")
+        self.wait("all desktop steps", lambda: len(self.core.lessons.progress["done"]) == 14)
+        assert not self.core.desktop.options and not self.core.desktop.site
+        self.picture("training-catalogue")
+        self.click("#leave")
+
+    def site(self, posts):
+        self.click("#create")
+        self.click("#showHere")
+        self.until("!document.querySelector('#showHere').checked", "server only")
+        self.picture("server-setup")
+        password = secrets.token_hex(16)
+        self.type("#password", password)
+        self.click("#saveSite")
+        self.until("window.Desktop.state?.server && !Desktop.state.busy", "local server")
+        assert self.core.desktop.options["host"] == "127.0.0.1"
+        assert self.core.desktop.options["role"] == "server"
+        self.click("[data-tab=diagnostics]")
+        self.picture("server-dashboard")
+        self.click("#home [data-action=pending]")
+        self.until("document.querySelector('#utility input[type=password]')", "approval")
+        self.picture("server-confirmation")
+        self.click("#utility [data-control=cancel]")
+        self.until("!Desktop.state.form", "close approval")
+        if posts:
+            self.register(password)
+            self.click("#home [data-action=manage]")
+        else:
+            self.click("#guide")
+            self.click("#editorCourse")
+        self.open("editor")
+        assert self.javascript("document.documentElement.lang") == "ru"
+        self.type("[name=username]", "admin")
+        self.type("[name=password]", password)
+        self.click("form button[type=submit]")
+        self.until("!document.querySelector('[name=password]')", "login")
+        if posts:
+            self.publish()
+            return
+        if self.javascript("Boolean(document.querySelector('[data-training-menu]'))"):
+            self.click("[data-training-menu]")
+        self.click("[data-chapter=publish]")
+        self.step("create")
+        self.click("[data-training-create]")
+        self.step("text")
+        self.type("textarea[name=short_description]", "North")
+        self.click("[data-command=done]")
+        self.step("photo")
+        self.click("[data-command=example]")
+        self.step("save")
+        self.click("[data-editor-save]")
+        self.step("preview")
+        self.picture("editor-example")
+        self.click("[data-editor-preview]")
+        self.step("close")
+        self.click("[data-admin-preview-modal] form button")
+        self.step("targets")
+        self.click("[data-screen-mode]:not(:checked)")
+        self.click("[data-screen-mode]:not(:checked)")
+        self.step("send")
+        self.click("[data-publish-button]")
+        self.step("delivery")
+        self.picture("training-no-displays")
+
+    def register(self, password):
+        desktop = self.core.desktop
+        site = desktop.site
+        for mode in ("tv", "kiosk"):
+            client = open_device(desktop.folder / ("client-" + mode))
+            ticket = client.begin(*site.address)
+            site.server.approve(ticket.request_id, ticket.code, verification=ticket.verification,
+                                name="LAB " + mode, mode=mode, language="ru", volume=50,
+                                username="admin", password=password)
+            client.confirm(ticket.verification)
+            self.displays[mode] = DisplaySession(client, desktop.folder / "players", desktop.keys)
+
+    def publish(self):
+        self.until("document.querySelector('[data-training-create]')", "post list")
+        self.click("[data-training-create]")
+        self.until("document.readyState==='complete' && document.querySelector('[data-editor-status]')?.innerText",
+                   "editor ready")
+        self.type("textarea[name=short_description]", "North")
+        self.until("document.querySelector('textarea[name=short_description]').value==='North'", "typed")
+        self.javascript("""
+            (() => {
+                const canvas = document.createElement("canvas");
+                canvas.width = 3000;
+                canvas.height = 2000;
+                const context = canvas.getContext("2d");
+                const sky = context.createLinearGradient(0, 0, 0, canvas.height);
+                sky.addColorStop(0, "#072145");
+                sky.addColorStop(.55, "#0894ab");
+                sky.addColorStop(1, "#faefbb");
+                context.fillStyle = sky;
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                context.fillStyle = "#ffcc66";
+                context.beginPath();
+                context.arc(1740, 1100, 500, 0, Math.PI * 2);
+                context.fill();
+                for (let i=0; i<5; i++) {
+                    context.fillStyle = "hsl(208 65% " + (36 - i*6) + "%)";
+                    context.beginPath();
+                    context.moveTo(0, 2000);
+                    for (let x=0; x<=3000; x+=10) {
+                        context.lineTo(x, 1170 + i*160 + 158*Math.sin(x/500 + 1.65*i));
+                    }
+                    context.lineTo(3000, 2000);
+                    context.fill();
+                }
+                canvas.toBlob(blob => {
+                    const input = document.querySelector("[data-photo-picker]");
+                    const files = new DataTransfer();
+                    files.items.add(new File([blob], "North.webp", {type:"image/webp"}));
+                    input.files = files.files;
+                    input.dispatchEvent(new Event("change", {bubbles:true}));
+                }, "image/webp");
+            })()
+        """)
+        photo = "document.querySelector('[data-selected-photo]')"
+        self.until(photo + "?.naturalWidth > 100", "upload")
+        self.click("[data-edit-crop]")
+        self.click("[data-crop-zoom='0.15']")
+        self.until("[...document.querySelectorAll('[data-crop-edge]')].every(input => +input.value > 0 "
+                   "&& +input.value < 100)", "zoom changed")
+        self.click("[data-crop-rotate]")
+        self.picture("ordinary-crop")
+        self.click("[data-crop-dialog] [value=apply]")
+        vertical = photo + "?.naturalHeight > " + photo + "?.naturalWidth"
+        self.until(vertical, "rotation applied")
+        for mode in self.displays:
+            self.click("[data-screen-mode=" + mode + "]:not(:checked)")
+        self.click("[data-publish-button]:enabled")
+        self.until(r"/^\/admin\/posts\/\d+\/edit$/.test(location.pathname)", "published")
+        self.until("document.readyState==='complete' && " + vertical +
+                   " && document.querySelectorAll('[data-screen-mode]:checked').length === 2", "published crop")
+        self.picture("ordinary-publication")
+        for mode, display in self.displays.items():
+            display.synchronize()
+            assert len(display.snapshot.display["events"]) == 1
+            self.render(mode, display)
+            display.synchronize()
+            display.stop()
+        self.core.desktop.site.stop()
+        for mode, old in list(self.displays.items()):
+            display = DisplaySession(old.client, old.directory.parent, old.keys)
+            self.displays[mode] = display
+            display.restore()
+            self.render(mode, display, offline=True)
+
+    def render(self, mode, display, offline=False):
+        profile = private_folder(self.core.desktop.folder / ("playback-" + mode))
+        self.requests.put(("playback", display.player.entry_url(), profile))
+        self.open("playback")
+        if mode == "kiosk":
+            self.click("[data-kiosk-home] a[href='/kiosk/feed']")
+        selector = "[data-feed-text]" if mode == "kiosk" else "[data-tv-description]"
+        self.until("document.querySelector('" + selector + "')?.innerText.includes('North') && "
+                   "[...document.images].some(img=>img.naturalHeight>img.naturalWidth && "
+                   "img.naturalWidth>200 && img.getClientRects().length)", mode)
+        self.wait("confirmed", lambda: display.player.displayed()[0] == display.snapshot.generation)
+        if mode == "kiosk":
+            caption = "document.querySelector('[data-feed-copy]')"
+            if self.javascript(caption + ".inert"):
+                self.click("[data-feed-scroll]")
+            self.until("getComputedStyle(" + caption + ").opacity==='1'", "kiosk caption")
+        self.picture(("offline-" if offline else "ordinary-") + mode)
+        self.window.timer.stop()
+        self.window.frame.hide()
+
+    def run(self, posts):
+        self.core.language = self.core.views.language = "ru"
+        self.core.start()
+        self.open("launcher")
+        self.until("window.Desktop?.state && !Desktop.state.configured", "first run")
+        if posts:
+            return self.site(True)
+        for width, height, zoom in ((1280, 720, 1), (1366, 768, 1.25), (1600, 900, 1.5), (1920, 1080, 1)):
+            self.window.frame.resize(width, height)
+            self.window.view.setZoomFactor(zoom)
+            self.picture(f"welcome-{width}-{zoom:g}")
+        self.window.frame.resize(1120, 740)
+        self.course()
+        self.site(False)
+
+    def close(self):
+        from PySide6.QtCore import QEvent
+
+        for window in self.windows:
+            window.closing = True
+            window.timer.stop()
+            self.qt.removeEventFilter(window)
+            window.frame.deleteLater()
+        self.qt.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        for window in self.windows:
+            window.profile.deleteLater()
+        self.qt.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        for display in self.displays.values():
+            display.stop()
+        self.core.shutdown()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("lab")
+    parser.add_argument("--software", action="store_true")
+    parser.add_argument("--posts", action="store_true")
+    args = parser.parse_args()
+    if not args.lab.isalnum():
+        parser.error("Provide an isolated display LAB name.")
+    build = Config.RESOURCE_DIR / "build"
+    resources = build / "display-lab" / args.lab / "ScreenAxis" / "_internal" / "display-lab"
+    load(resources / "lab.json")
+    output = build / "qt-ui-checks" / ("qt-" + secrets.token_hex(5))
+    output.mkdir(parents=True)
+    print(output.name, flush=True)
+    with tempfile.TemporaryDirectory(dir=output) as clean:
+        fixture = DesktopFixture(resources, output, Path(clean), args.software)
+        try:
+            fixture.run(args.posts)
+        finally:
+            fixture.close()
+
+
+if __name__ == "__main__":
+    main()

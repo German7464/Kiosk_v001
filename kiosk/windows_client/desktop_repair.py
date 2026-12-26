@@ -27,11 +27,13 @@ def relocate_known(client, candidates):
     return True
 
 
-def resources(root):
-    paths = ("kiosk/templates/desktop.html", "kiosk/static/js/desktop.js", "kiosk/static/css/desktop.css",
-             "PySide6/QtWebEngineProcess.exe", "PySide6/Qt6WebEngineCore.dll",
+def resources(root, *, launcher=True):
+    paths = ("PySide6/QtWebEngineProcess.exe", "PySide6/Qt6WebEngineCore.dll",
              "PySide6/resources/icudtl.dat", "PySide6/resources/qtwebengine_resources.pak",
              "PySide6/translations/qtwebengine_locales/en-US.pak")
+    if launcher:
+        paths += ("kiosk/templates/desktop.html", "kiosk/static/js/desktop.js", "kiosk/static/css/desktop.css",
+                  "kiosk/static/js/axis_utility.js")
     return [name for name in paths if not (root / name).is_file()]
 
 
@@ -58,7 +60,7 @@ class Health:
         display = app.display
         if not display or display.stopped.is_set() or not display.thread or app.transfer:
             return
-        if display.thread.is_alive():
+        if display.thread.is_alive() and not (display.player and display.player.interrupted):
             if now - self.last_sync_start >= 150:
                 self.sync_restarts = 0
             return
@@ -74,7 +76,7 @@ class Health:
             display.stop()
             app.close_playback()
             app.display = None
-            if app.client.profile and not app.unlocked:
+            if app.client.profile:
                 app.resume_display()
 
         self.task(restart, quiet=True)
@@ -129,8 +131,10 @@ class Health:
                 pages._selection = None
                 refresh_pages(app.site.installation, pages)
             if app.display and not app.display.stopped.is_set():
-                if app.display.thread and not app.display.thread.is_alive():
+                if (app.display.thread and not app.display.thread.is_alive()
+                        or app.display.player and app.display.player.interrupted):
                     app.display.stop()
+                    app.close_playback()
                     app.display = None
                     app.resume_display()
                 else:
