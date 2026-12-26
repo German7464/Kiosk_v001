@@ -1,5 +1,21 @@
 # Server and browser checks
 
+## Embedded Windows client
+
+Use the [pinned Qt environment and clean LAB build](BUILD_AND_RELEASE.md). Keep all prior profiles and deliveries. Run with an unused lab name. The disposable setup and publication cases require a real desktop.
+
+```powershell
+python -B -m unittest tests.test_desktop_core tests.test_qt_view tests.test_qt_delivery tests.test_display_session tests.test_display_supervision
+python -B -m tools.browser_checks --scenario smoke --script tests/desktop_ui.cjs
+python -B -m tools.build_display_lab QtCheck1
+python -B -m tests.desktop_qt QtCheck1
+python -B -m tests.desktop_qt QtCheck1 --posts --software
+```
+
+The Chrome runner is a development check for the shared HTML. The Qt runner uses PySide6 directly, simulated clicks, a real management connection, generated media and fresh screen registrations. It writes local screenshots under `build/qt-ui-checks`. File input via DataTransfer tests the editor pipeline. Check the native picker separately. The clean LAB build tests the frozen program with laboratory trust. For a deep-path check use a disposable installation whose private editor profile would exceed 128 UTF-16 code units. Verify local IndexedDB storage and a real server draft, then close management and check that another session requires authentication.
+
+For an EXE test, supervise only the isolated process tree. Check the launcher and renderer before interacting. Count the complete Job Object and keep trial data separate from owner kits. Verify that close hides only configured launchers. Reopen three times, confirm one display, stop its own helper, then its view, and finally its controller. Compare the applied generation, device, publication and version after reconnection. Stop a test listener with a verified cache, restart the TV, check the cached image and status, then reconnect and deliver a different image. Use only a disposable copy to corrupt `screen.json` or omit a Qt file. Never transfer registrations or profile data between PCs. Record physical machine results separately from source, hidden desktop and VM tests. See [the complete matrix](LAUNCHER_PLAN.md).
+
 ## Guided practice
 
 In a normal LAB installation open **Training** in authorized management. Check the dismissible invitation, catalogue and one complete post using a built-in sample. Without a practice site, delivery remains unverified. Restart with the same account and approved device to confirm style and cursor persistence. Repeat on another approved device to distinguish shared achievements from per-device settings. Keep the ordinary editor open with unsaved text during the exercise. Do not use the owner's existing history as a test fixture.

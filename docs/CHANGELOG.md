@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Embed the offline Windows LAB launcher, approved management, editor, kiosk and TV in role-isolated Qt WebEngine windows. Retain the shared Web interface and Android WebView. Bundle a frameless setup, launcher lessons and signed presentation settings.
+- Supervise configured clients and servers independently of the visible launcher. Add bounded view recovery, verified ordinary settings recovery, a Qt-independent rescue window and a short-lived device approval session.
+
 - Expand guided practice to 58 steps with private sample media, editor and ordering exercises, an isolated player, safe device and maintenance demonstrations and a per-run summary. Preserve v1 credit separately from new exercises.
 - Add per-device and account training styles, live preview, staged help and dialog-aware Back. Show the previous cached picture on the delayed LAB player and correlate the two delivery confirmations.
 

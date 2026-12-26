@@ -1,5 +1,9 @@
 # Device registration
 
+## Windows approval session
+
+The Windows launcher can obtain the current pending requests and an in-memory approval callback from `review_pending` after authenticating the owner. Each decision rechecks the owner credential stamp, the two-minute expiry, reviewed request, displayed proof and pairing code in the original registration transaction. One successful approval consumes the grant. Closing the form discards it. New requests require another review. There is no new external endpoint or password store.
+
 ## Purpose
 
 Set up the local site identity, authorize local management and approve display devices on verified schema 2. The schema-1 server keeps its existing access rules. [Device transport](../../device_transport/README.md) provides the separate HTTPS service, key storage and device authentication.

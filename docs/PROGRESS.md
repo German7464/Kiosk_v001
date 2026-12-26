@@ -35,8 +35,11 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ### Windows modernization
 
-[Seven stages and evidence](LAUNCHER_PLAN.md) · [===-----------------] 1/7 verified gates. Integration from `175a34a5`. Win11 Qt source UI, setup, lessons, two offline displays, 31 focused tests and frozen crash recovery passed. Discovery could leave the unconfigured core alive after closing the frame. Fixed with a regression. Continue L7 with fresh offline LAB installer, Portable, PC4 recovery after VM timing failure and full regression. Preserve the earlier training station, its history and acceptance checks.
+[Seven stages and evidence](LAUNCHER_PLAN.md) · [==============------] 82/115 packaged matrix cases passed across the identified LAB builds, 32 blocked and one inapplicable. Main acceptance stays at 21/23. No change to checks 21 or 22.
 
+- From `175a34a5` to `2032dc9` integrate the supervised Qt runtime, offline setup, build checks and desktop lessons. `83a3df9` resolves review findings. `45aa866` fixes deep-path IndexedDB storage and playback status after protected exit. Final regression passed 466 tests. Browser checks, Node suites, real Qt, LAB update, damaged candidate fallback and visual Web-only styling rollback are recorded in the matrix.
+- Windows 11 build 26300. Verified four fresh installs from `dist/lab/20261226-201945-38a0133c/ScreenAxisSetup.exe` and a separate extraction of `dist/portable/20261226-201945-38a0133c/ScreenAxisPortable.zip`. Use a new LAB directory. The old teaching station and its history remain separate. Selected local screenshots are in `build/qt-lab/OwnerReview`.
+- PC4 Windows 10 build 19045.5737 reached the offline combined setup with an earlier frozen build. Restored the original snapshot after VirtualBox instability. Resume with the exact final installer only when the guest is stable. The assigned phone was absent from ADB. No full guest, physical Android, production upgrade or independent participant claim.
 
 ### Practical training revision (separate assignment)
 

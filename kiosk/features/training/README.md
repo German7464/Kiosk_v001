@@ -4,6 +4,12 @@
 
 Offer one course on approved management devices. Both staff and administrators use the existing post list, editor, preview and delivery workflow. The short route starts at **My first publication**. Introduction, devices, delivery, media, materials, kiosk/TV and maintenance can also be opened individually. The eight modules contain 58 steps. An administrator can finish 50 exercises and eight interactive demonstrations on a fully equipped LAB. Staff see a demonstration in place of administrator log access. Discovery, approval, changes to permissions, player exit and maintenance use safe simulations. No step requires reading a notice for credit.
 
+## Windows onboarding
+
+The [desktop launcher](../../windows_client/README.md#desktop-host) loads the same Driver.js, spotlight, help, settings and journal validators before a site exists. `desktop_training.js` lists five topics with 14 role-filtered steps. Appearance and window state use real UI signals. The other actions use an isolated example, including network and approval decisions. The journal distinguishes demonstration from completion. Keep the step IDs aligned with `DESKTOP_STEPS` and provide all three translations in `desktop_text.py`. Safe text changes to existing instructions can use the [signed presentation contract](../../../docs/BUILD_AND_RELEASE.md).
+
+`desktop_lessons.py` validates the version 1 cursor, skipped steps and appearance in the private Windows profile. The launcher can open the account course through the ordinary management login. The launcher does not award publication credit or import an anonymous run into another person's record. The two sets of progress remain separate. Existing owner results, practice stores, course versioning and public display routes are unchanged.
+
 ## Related files
 
 - `chapters/*.py` and `course.py` define the ordered chapters and steps. `routes.py` owns the catalogue and checks the outer management session.

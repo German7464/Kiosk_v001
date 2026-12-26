@@ -1,6 +1,6 @@
 # SCREEN AXIS
 
-SCREEN AXIS is a local Windows-hosted server for publishing photo posts and stories to kiosk and TV browsers. Administration, editing and display playback run in the browser.
+SCREEN AXIS is a local Windows-hosted server for publishing photo posts and stories to kiosk and TV browsers. Administration, editing and playback share HTML, CSS and JavaScript. The [Windows LAB client](kiosk/windows_client/README.md#desktop-host) runs them inside its own PySide6 and Qt WebEngine processes. Android retains WebView. The published .14 installer below is a different distribution. See the [modernization ledger](docs/LAUNCHER_PLAN.md) for tested builds and remaining gaps.
 
 ## Install on Windows
 

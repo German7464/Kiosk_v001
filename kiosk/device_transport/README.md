@@ -2,6 +2,8 @@
 
 ## Purpose and related files
 
+On Windows the [embedded client](../windows_client/README.md#desktop-host) still goes through ManagementHost. The two allowed entry destinations are the post list and the course. The entry cookie, device binding, personal authentication and request allowlist apply to both. Closing the Qt editor ends the host session. The launcher loopback has no path to forward arbitrary requests or to grant a public browser management access.
+
 Connect one schema-2 installation to approved display clients on a separate HTTPS listener. The existing public Flask app and Waitress routes remain independent. [Server](server.py) calls [registration](../features/devices/README.md) and [synchronization](../features/devices/sync.py). The [Windows client](client.py) checks the selected site before calling the [cache](../display_cache/README.md). [Identity storage](identity.py) and the [wire contract](protocol.py) are shared by both Windows roles.
 
 The site creates its own P-256 certificate authority. Its TLS leaf uses the fixed DNS subject alternative name `screenaxis.local`, independent of the actual TCP destination. No certificate goes into the system trust store. Each launch generates a fresh leaf key and seven-day certificate. The running server checks hourly and rotates them within one day of expiry. `server.renew(force=True)` rotates the leaf immediately. A different root requires new trust. Do not silently replace a lost or compromised site identity.

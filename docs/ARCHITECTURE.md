@@ -7,7 +7,8 @@ SCREEN AXIS is one deployable Flask application with SQLite storage. The Windows
 | Entry | Where it goes |
 | --- | --- |
 | Source development | [run.py](../run.py) starts Flask. [serve.py](../serve.py) starts Waitress or the optional source launcher. |
-| Managed Windows | [update_entry.py](../update_entry.py) selects the active program/data slot. The runtime starts [launcher/window.py](../kiosk/launcher/window.py) and its [Waitress worker](../kiosk/launcher/service.py), or runs a technical CLI command. |
+| SCREEN AXIS Windows LAB | [screen_axis.py](../screen_axis.py) starts a supervisor and a [GUI-independent controller](../kiosk/windows_client/desktop_core.py). Isolated Qt WebEngine child processes own launcher, management and playback windows. [Windows lifecycle](../kiosk/windows_client/README.md#desktop-host) |
+| Managed Windows .14 | [update_entry.py](../update_entry.py) selects the active program/data slot. The runtime starts [launcher/window.py](../kiosk/launcher/window.py) and its [Waitress worker](../kiosk/launcher/service.py), or runs a technical CLI command. |
 | HTTP application | [create_app](../kiosk/app.py) configures the app, session key, SQLite, request hooks and static routes, then registers the [admin](../kiosk/features/admin/README.md) and [API](../kiosk/features/api/README.md) blueprints. Find the route, browser script and test in the [scenario map](README.md#task-map). |
 
 ## Separation rules
