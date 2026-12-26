@@ -28,7 +28,7 @@ async function step(name) {
 
 async function click(selector) {
     checking = "click_" + selector.replace(/[^a-z0-9]/gi, "_");
-    const point = await observe(`(async () => {
+    const pointFor = async () => observe(`(async () => {
         const node = document.querySelector(${JSON.stringify(selector)});
         if (document.readyState !== "complete" || !node || node.disabled || !node.getClientRects().length ||
             node.closest("[inert]")) return false;
@@ -47,12 +47,9 @@ async function click(selector) {
         }
         return { x, y };
     })()`, 8);
+    let point = await pointFor();
     await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point, button: "none" });
-    await observe(`(() => {
-        const node = document.querySelector(${JSON.stringify(selector)});
-        return node && !node.disabled && !node.closest("[inert]") &&
-            node.contains(document.elementFromPoint(${point.x}, ${point.y}));
-    })()`, 4);
+    point = await pointFor();
     await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
     await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
 }
@@ -241,6 +238,7 @@ async function rest() {
     if (phase === "early") {
         await command("refresh");
         await observe('document.querySelector("[data-training-result]").textContent.includes("2 / 2")');
+        assert.equal(await page.run('document.querySelector(".training-card [data-note]").hidden'), true);
         await capture("delivered");
     } else {
         await capture("delivered");

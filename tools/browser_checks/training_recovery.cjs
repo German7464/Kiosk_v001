@@ -17,7 +17,7 @@ async function until(tab, condition, seconds = 12) {
 
 async function click(selector, tab = page, touch = false) {
     phase = "click " + selector;
-    const point = await until(tab, `(async () => {
+    const pointFor = () => until(tab, `(async () => {
         const node = document.querySelector(${JSON.stringify(selector)});
         if (document.readyState !== "complete" || !node || !node.getClientRects().length
                 || node.disabled || node.closest("[inert]")) return false;
@@ -33,11 +33,14 @@ async function click(selector, tab = page, touch = false) {
         node.scrollIntoView({block: "center", behavior: "instant"});
         return false;
     })()`);
+    let point = await pointFor();
     if (touch) {
         await tab.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
         await tab.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         return;
     }
+    await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point, button: "none" });
+    point = await pointFor();
     for (const type of ["mousePressed", "mouseReleased"]) {
         await tab.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
     }

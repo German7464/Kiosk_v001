@@ -45,8 +45,10 @@
         button(foot, "refresh", t.retryResult, async () => {
             const actual = await status();
             if (!same()) return;
-            if (actual.post !== state.post || actual.version !== state.version) return failure("conflict");
+            if (!actual.active || actual.selected !== 2 || actual.post !== state.post ||
+                actual.version !== state.version) return failure("conflict");
             anchor.textContent = t.status + " " + actual.applied + " / " + actual.selected;
+            explain(actual.applied < actual.selected ? t.awaiting : "");
         });
         spotlight(anchor);
     }
