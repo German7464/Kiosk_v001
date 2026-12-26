@@ -1,4 +1,5 @@
 import hashlib
+import os
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -17,6 +18,18 @@ from .portable import profile_folder
 from .session import DisplaySession
 from .management import companion
 from .site import ScreenSite, open_device, private_folder
+
+
+def view_folder(folder, kind, device):
+    default = folder / ("engine-" + kind + "-" + device)
+    if kind != "editor" or len(str(default).encode("utf-16-le")) <= 256 or default.exists():
+        return private_folder(default)
+    local = Path(os.environ.get("LOCALAPPDATA", ""))
+    require(local.is_absolute() and local.resolve() == local and local.is_dir(), "invalid_profile_path")
+    identity = hashlib.sha256(os.fsencode(os.path.normcase(default))).hexdigest()[:32]
+    for part in ("ScreenAxis", "Editor", identity):
+        local = private_folder(local / part)
+    return local
 
 
 def installation_folder():
@@ -168,7 +181,7 @@ class Desktop:
             if self.views[name].live():
                 self.activate(name)
                 return
-            profile = private_folder(self.folder / ("engine-" + name + "-" + device))
+            profile = view_folder(self.folder, name, device)
             url = entry.entry_url(getattr(self, "destination", "/admin/posts")) if manager else entry.entry_url()
             self.views.open(name, url, profile)
             return

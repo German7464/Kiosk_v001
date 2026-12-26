@@ -7,7 +7,7 @@ import time
 from kiosk.database import get_database
 from kiosk.device_transport.discovery import discover
 from kiosk.features.devices.receipts import screen_statuses
-from kiosk.updates.storage import require
+from kiosk.updates.storage import UpdateError, require
 
 from .desktop_settings import save_settings
 from .relocation import save_address
@@ -98,6 +98,15 @@ class Health:
             details.append("Web " + app.site.app.extensions["display_pages"].active)
             if app.site.discovery_error:
                 details.append(self.t(app.site.discovery_error))
+        display = app.display
+        if not app.site and display:
+            details.append("Server " + display.profile["server_version"])
+            snapshot = display.snapshot
+            if snapshot:
+                try:
+                    details.append("Web " + snapshot.version["web_version"])
+                except (UpdateError, OSError):
+                    details.append(self.t("verification_failed"))
         if app.display and app.display.error:
             details.append(self.t(app.display.error))
         if self.missing:

@@ -40,6 +40,25 @@ class Controls(unittest.TestCase):
         self.assertIn("kiosk/templates/desktop.html", resources(self.root))
         self.assertFalse(resources(self.root, launcher=False))
 
+    def test_short_editor_paths_preserve_existing_profiles_and_isolate_installations(self):
+        from kiosk.windows_client.desktop import view_folder
+
+        first = self.root / ("a" * 72)
+        second = self.root / ("b" * 72)
+        first.mkdir()
+        second.mkdir()
+        device = "a" * 32
+        with patch.dict("os.environ", LOCALAPPDATA=str(self.root)):
+            selected = view_folder(first, "editor", device)
+            self.assertTrue(selected.is_relative_to(self.root / "ScreenAxis" / "Editor"))
+            self.assertEqual(selected, view_folder(first, "editor", device))
+            self.assertNotEqual(view_folder(second, "editor", device), selected)
+            self.assertNotEqual(view_folder(first, "editor", "b" * 32), selected)
+            self.assertEqual(view_folder(first, "playback", device).parent, first)
+            legacy = second / ("engine-editor-" + "c" * 32)
+            legacy.mkdir()
+            self.assertEqual(view_folder(second, "editor", "c" * 32), legacy)
+
     def test_isolate_failed_callback(self):
         observations = []
         loop = Scheduler(lambda key, value: observations.append(key), lambda exc: observations.append("error"))
@@ -219,6 +238,24 @@ class SetupFlow(unittest.TestCase):
             display.stopped.is_set.return_value = True
             core.watch_sync(time.monotonic() + 180)
             self.assertFalse(core.working)
+
+    def test_cached_notice_requires_live_confirmed_playback(self):
+        core = DesktopCore(self.assets, self.root / "notice", "Test")
+        self.addCleanup(core.shutdown)
+        display = Mock(profile={"server_version": "v1"}, error="offline")
+        display.snapshot.generation = "current"
+        display.snapshot.version = {"web_version": "v2"}
+        display.player.displayed.return_value = ("current", 1)
+        core.desktop.display = display
+        core.dispatch("error", "offline")
+        playback = core.views["playback"]
+        with patch.object(playback, "live", return_value=True):
+            playback.loaded = True
+            self.assertEqual(core.snapshot()["notice"], core.t("offline_cached"))
+            display.player.displayed.return_value = ("old", 1)
+            self.assertEqual(core.snapshot()["notice"], core.t("offline"))
+        display.player.displayed.return_value = ("current", 1)
+        self.assertEqual(core.snapshot()["notice"], core.t("offline"))
 
     def test_scan_closed_during_discovery_exits_after_the_worker(self):
         core = DesktopCore(self.assets, self.root / "scan", "Test")

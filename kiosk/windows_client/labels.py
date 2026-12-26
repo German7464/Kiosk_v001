@@ -3,6 +3,7 @@ LABELS = {
     "port_busy": ("Порт занят. Выберите предложенный свободный порт.", "Port in use. Choose the suggested port.",
                   "Port belegt. Vorgeschlagenen freien Port wählen."),
     "damaged_runtime": ("Не хватает файлов программы.", "Program files missing.", "Programmdateien fehlen."),
+    "check_exit_code": ("Проверить код", "Check code", "Code prüfen"),
     "offline_cached": ("Сервер недоступен. Продолжаем автономный показ.", "Server offline. Playing saved content.",
                        "Server offline. Gespeicherte Inhalte werden weiter angezeigt."),
     "recovering": ("Восстанавливаем воспроизведение…", "Restoring playback…", "Wiedergabe wird wiederhergestellt…"),

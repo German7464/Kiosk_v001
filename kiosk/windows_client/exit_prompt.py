@@ -42,6 +42,7 @@ def exit_prompt(window, *, shutdown=False):
 
     def result(outcome):
         if outcome != "accepted":
+            window.message.set("")
             feedback.configure(text=text(outcome))
             code.focus_set()
             return
@@ -56,7 +57,7 @@ def exit_prompt(window, *, shutdown=False):
         code.delete(0, "end")
         window.task(lambda: desktop.leave_kiosk(supplied), result)
 
-    window.actions(("confirm", submit), ("cancel", cancel))
+    window.actions(("check_exit_code", submit), ("cancel", cancel))
     code.bind("<Return>", lambda _event: submit())
     code.bind("<Escape>", lambda _event: cancel())
     code.focus_set()

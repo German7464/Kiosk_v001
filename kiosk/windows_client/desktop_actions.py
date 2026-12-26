@@ -174,17 +174,21 @@ class Actions(Forms):
         playback = self.views["playback"]
         generation = display.player.displayed()[0] if display and display.player else None
         current = bool(generation and display.snapshot and generation == display.snapshot.generation)
+        playing = bool(playback.live() and playback.loaded and current)
+        notice = self.message.value
+        if notice == self.t("offline") and playing:
+            notice = self.t("offline_cached")
         software = display and display.software
         phase = software and software.phase
         web = site.app.extensions["display_pages"].active if server else ""
         if not site and display and display.snapshot:
             web = display.snapshot.generation
         return dict(web=web, role=self.role, language=self.language, configured=self.configured, busy=self.working or self.closing,
-                    notice=self.message.value, host=app.options.get("host", ""), port=app.options.get("port", self.suggested_port),
+                    notice=notice, host=app.options.get("host", ""), port=app.options.get("port", self.suggested_port),
                     addresses=self.addresses, name=app.options.get("name") or profile.get("name", ""),
                     startup=self.startup, autostartAvailable=self.autostart_available, servers=self.servers,
                     pending=pending, registered=bool(profile), server=server,
-                    playback=bool(playback.live() and playback.loaded and current),
+                    playback=playing,
                     synced=bool(display and display.snapshot and display.snapshot.applied and self.online),
                     mode=profile.get("mode", "tv"), volume=profile.get("volume", 75), locked=app.exit_locked(),
                     discovery=bool(site and site.discovery_allowed), progress=self.progress,

@@ -207,7 +207,7 @@ class DesktopCore(Actions, Health):
         elif kind == "error":
             self.online = False
             if not self.working:
-                self.message.set(self.t("offline_cached" if value == "offline" and app.display and app.display.snapshot else value))
+                self.message.set(self.t(value))
         elif kind == "current":
             self.progress = None
             self.online = True
