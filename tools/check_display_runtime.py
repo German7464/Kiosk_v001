@@ -62,11 +62,18 @@ def close_window(directory, job):
     require(len(handles) == 1 and post_message(handles[0], 0x0010, 0, 0), "ambiguous_trial_window")
 
 
-def approve(window, site, archive, role):
+def approve(window, site, archive, role, *, qt=False, migrating=False):
     desktop = window.desktop
     credentials = {"username": "admin", "password": secrets.token_urlsafe(24)}
     site.setup("Local", **credentials, language="en", host="127.0.0.1", port=0)
-    desktop.configure(role, "en", *site.address, "chrome")
+    if migrating:
+        from kiosk.updates.storage import write
+
+        with patch("kiosk.windows_client.desktop.save_settings", write), patch(
+                "kiosk.windows_client.desktop.available_browsers", return_value={"chrome": "legacy"}):
+            desktop.configure(role, "en", *site.address, "chrome")
+    else:
+        desktop.configure(role, "en", *site.address, "qt" if qt else "chrome")
     profile = site.pair_local(desktop.client, **credentials, mode="tv", language="en", volume=0)
     review = inspect_update(site.installation, archive)
     with site.app.app_context(), get_database() as database:
@@ -77,9 +84,22 @@ def approve(window, site, archive, role):
     desktop.display = display = DisplaySession(desktop.client, desktop.folder / "screens", desktop.keys)
     display.software = updates = SoftwareUpdates(desktop.program, desktop.resources)
     display.synchronize()
-    wait(lambda: not updates.thread.is_alive(), "download_incomplete", 90)
+    wait(lambda: not updates.thread.is_alive(), "download_incomplete", 240)
     require(updates.phase == "software_approval", updates.phase or "missing_approval")
     print("Verified", updates.total, "bytes", flush=True)
+    if qt:
+        from kiosk.windows_client.software_panel import automatic_install
+
+        automatic_install(window)
+
+        def accepted():
+            window.root.cycle()
+            return not window.working
+
+        wait(accepted, "approval_incomplete", 90)
+        require(window.closing and window.outcome == RESTART, "restart_not_requested")
+        require(updates.runtime.state()["pending"]["phase"] == "restart", "missing_approval")
+        return profile["device_id"]
     for language in ("ru", "de", "en"):
         window.language = language
         window.dashboard()
@@ -105,11 +125,10 @@ def approve(window, site, archive, role):
     return profile["device_id"]
 
 
-def launch(site, exe, device, job):
+def launch(site, exe, device, job, *, qt=False):
     runtime = ClientRuntime(exe.parent)
     trial = runtime.state()["pending"]
     profile = runtime.home.parent / ("playback-" + device)
-    browser = available_browsers()["chrome"]
 
     def start(name):
         return job.start([exe], cwd=exe.parent, env=os.environ.copy(), log=exe.parent.parent / name, visible=True)
@@ -131,7 +150,25 @@ def launch(site, exe, device, job):
                     and service["devices"][device]["state"] == "launched")
 
         wait(confirmed, "no_launch_receipt", 100)
-    require(runtime.launch().slot == trial["slot"], "selected_runtime_changed")
+    selected = runtime.launch()
+    require(selected.slot == trial["slot"], "selected_runtime_changed")
+    if qt:
+        from kiosk.updates.platform import running_programs
+        from tools.check_clean_lab import qt_frames
+
+        helper = selected.path.parent / "_internal/PySide6/QtWebEngineProcess.exe"
+        require(running_programs([helper]) & job.pids(), "missing_engine_process")
+        playback, = qt_frames(job)
+        duplicate = start("second.log")
+        wait(lambda: duplicate.poll() is not None, "duplicate_running")
+        require(duplicate.poll() == 0 and child.poll() is None and playback in qt_frames(job), "duplicate_window")
+        ports = {port for port, owners in listening_ports().items() if job.pids() & owners}
+        job.terminate()
+        wait(lambda: not job.pids(), "leftover_processes")
+        wait(lambda: not ports.intersection(listening_ports()), "listener_after_exit")
+        print("Trial display confirmed with packaged Qt WebEngine. Duplicate reused session. Test job stopped.", flush=True)
+        return
+    browser = available_browsers()["chrome"]
     pid = browser_profile_pid(profile, browser)
     require(pid and browser_window(pid), "missing_chrome_window")
     print("Launched", trial["version"], "with full-screen Chrome", flush=True)
@@ -147,24 +184,35 @@ def launch(site, exe, device, job):
     print("Second launch reused the window. Clean shutdown.", flush=True)
 
 
-def managed_pair(source):
+def managed_pair(source, previous=None):
     from tools.build_display_lab import LabSigner, build, client_update, prepare
 
     source.mkdir(parents=True)
-    issuer = LabSigner()
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     print("Source base", revision, flush=True)
-    assets = prepare(source, revision, issuer=issuer)
-    build(source, assets, "ScreenAxis", ROOT / "screen_axis.py", "--windowed")
-    client_update(source, revision, "1.0.0-light.17", issuer, entry=ROOT / "tools/browser_checks/managed_trial.py")
+    if previous:
+        from tools.build_lab_identity import resume
+        from tools.build_runner import WORK, original
+
+        base, record = original("lab", previous)
+        require(record["android_variant"] == "lab" and record["result"] == "lab_verified", "wrong_lab_identity")
+        issuer = resume(WORK / previous)
+        require(issuer.key == record["update_key_id"], "wrong_lab_identity")
+    else:
+        base = None
+        issuer = LabSigner()
+        assets = prepare(source, revision, issuer=issuer)
+        build(source, assets, "ScreenAxis", ROOT / "screen_axis.py", "--windowed")
+    client_update(source, revision, "1.0.0-light.17", issuer)
+    return base
 
 
-def exercise(name, *, managed=False, portable=False):
+def exercise(name, *, managed=False, portable=False, previous=None):
     require(name.isalnum(), "invalid_build")
     source = ROOT / "build" / "display-lab" / name
     require(source.resolve() == source, "invalid_build")
-    if managed:
-        managed_pair(source)
+    require(not previous or managed, "missing_lab_base")
+    base = managed_pair(source, previous) if managed else None
     directory = ROOT / "build" / "browser-checks" / ("runtime-" + uuid4().hex[:12])
     directory.mkdir(parents=True)
     print(directory, flush=True)
@@ -173,19 +221,34 @@ def exercise(name, *, managed=False, portable=False):
         private.mkdir()
         print("Isolated portable profile root", private.name, flush=True)
         with patch.dict(os.environ, {"LOCALAPPDATA": str(private)}):
-            check_trial(source, directory, "portable")
+            check_trial(source, directory, "portable", previous=base)
     else:
-        check_trial(source, directory, "display")
+        check_trial(source, directory, "display", previous=base)
 
 
-def check_trial(source, directory, role):
+def check_trial(source, directory, role, *, previous=None):
     archive = source / "windows.kiosk-update"
     print("Bundle", digest(archive), flush=True)
-    require((source / "ScreenAxis/_internal/_tkinter.pyd").is_file(), "missing_tk_runtime")
-    package(source / "ScreenAxis", directory / "baseline")
+    base = previous or source
+    require((base / "ScreenAxis/_internal/_tkinter.pyd").is_file(), "missing_tk_runtime")
+    package(base / "ScreenAxis", directory / "baseline")
     exe = install(directory / "baseline", directory / "pc", role, "en")
     resources = exe.parent / "_internal/display-lab"
     site = ScreenSite(directory / "site", resources)
+    if (source / "candidate/ScreenAxis/_internal/PySide6/QtWebEngineProcess.exe").is_file():
+        from kiosk.windows_client.desktop_core import DesktopCore
+
+        core = DesktopCore(resources, exe.parent / "ScreenAxisData", "Check_" + uuid4().hex)
+        try:
+            device = approve(core, site, archive, role, qt=True, migrating=bool(previous))
+            with Job() as job:
+                launch(site, exe, device, job, qt=True)
+            if role == "portable":
+                require(not (exe.parent / "ScreenAxisData").exists(), "unexpected_portable_profile")
+        finally:
+            core.shutdown()
+            site.stop()
+        return
     root = tk.Tk()
     root.withdraw()
     window = SetupWindow(root, resources, exe.parent / "ScreenAxisData", "Check_" + uuid4().hex)
@@ -206,9 +269,10 @@ def check_trial(source, directory, role):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Exercise signed Windows app delivery with isolated Chrome playback.")
+    parser = argparse.ArgumentParser(description="Exercise signed Windows app delivery with isolated playback.")
     parser.add_argument("name")
     parser.add_argument("--build-managed", action="store_true")
+    parser.add_argument("--previous-lab", metavar="ID", help="Use a verified previous Build_Lab as the disposable starter.")
     parser.add_argument("--portable", action="store_true")
     options = parser.parse_args()
-    exercise(options.name, managed=options.build_managed, portable=options.portable)
+    exercise(options.name, managed=options.build_managed, portable=options.portable, previous=options.previous_lab)

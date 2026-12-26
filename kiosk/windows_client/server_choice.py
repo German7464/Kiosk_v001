@@ -1,5 +1,3 @@
-import tkinter as tk
-from tkinter import ttk
 
 from kiosk.device_transport.discovery import discover
 
@@ -51,10 +49,7 @@ def show_transfer(window, transfer):
     window.text(ticket.code + "   " + groups(ticket.verification), "Code.TLabel")
     window.text(window.t("switch_help"))
     window.text(expiry(window, {"expires_at": transfer.expires_at}))
-    compared = tk.BooleanVar(window.root)
-    agreed = ttk.Checkbutton(window.body, variable=compared, text=window.t("groups_verified"))
-    agreed.grid(row=window.row, column=0, columnspan=2, sticky="w", pady=6)
-    window.row += 1
+    compared, agreed = window.checkbox("groups_verified")
 
     def done(saved):
         window.dashboard()
@@ -92,10 +87,7 @@ def review_transfers(window):
         selector = window.field("device", names[0], names)
         destination = window.text("")
         proof = window.text("", "Code.TLabel")
-        compared = tk.BooleanVar(window.root)
-        agreed = ttk.Checkbutton(window.body, variable=compared, text=window.t("groups_verified"))
-        agreed.grid(row=window.row, column=0, columnspan=2, sticky="w", pady=6)
-        window.row += 1
+        compared, agreed = window.checkbox("groups_verified")
         window.credentials(username)
 
         def select(_event=None):

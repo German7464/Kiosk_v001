@@ -1,5 +1,12 @@
 LANGUAGES = {"ru": "Русский", "en": "English", "de": "Deutsch"}
 LABELS = {
+    "port_busy": ("Порт занят. Выберите предложенный свободный порт.", "Port in use. Choose the suggested port.",
+                  "Port belegt. Vorgeschlagenen freien Port wählen."),
+    "damaged_runtime": ("Не хватает файлов программы.", "Program files missing.", "Programmdateien fehlen."),
+    "offline_cached": ("Сервер недоступен. Продолжаем автономный показ.", "Server offline. Playing saved content.",
+                       "Server offline. Gespeicherte Inhalte werden weiter angezeigt."),
+    "recovering": ("Восстанавливаем воспроизведение…", "Restoring playback…", "Wiedergabe wird wiederhergestellt…"),
+    "exit_required": ("Сначала выйдите из киоска с кодом.", "Use the kiosk exit code first.", "Zuerst Kiosk mit Code verlassen."),
     "software": ("Обновление приложения", "App update", "App-Update"),
     "software_ready": ("Обновление готово", "Update ready", "Update bereit"),
     "software_idle": ("Нет предложенных обновлений. Проверка выполняется при связи с сервером.",

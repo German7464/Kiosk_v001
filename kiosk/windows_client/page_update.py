@@ -67,8 +67,12 @@ def show_updates(window):
         window.password.focus_set()
 
     def choose():
-        filename = filedialog.askopenfilename(parent=window.root, title=window.t("choose_pages"),
-                                              filetypes=[("SCREEN AXIS", "*.kiosk-update")])
+        if hasattr(window, "choose_update"):
+            return window.choose_update(chosen)
+        chosen(filedialog.askopenfilename(parent=window.root, title=window.t("choose_pages"),
+                                          filetypes=[("SCREEN AXIS", "*.kiosk-update")]))
+
+    def chosen(filename):
         if not filename:
             return
         path = Path(filename)

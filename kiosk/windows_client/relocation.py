@@ -4,6 +4,7 @@ from uuid import uuid4
 from kiosk.device_transport import DeviceClient, TransportError
 from kiosk.updates.storage import UpdateError, load, require, write
 
+from .desktop_settings import save_settings
 from .session import DisplaySession
 
 
@@ -29,7 +30,7 @@ def save_address(desktop):
     profile = desktop.client.profile
     desktop.options.update(host=profile["host"], port=profile["port"])
     try:
-        write(desktop.settings, desktop.options)
+        save_settings(desktop.settings, desktop.options)
     except (OSError, UpdateError):
         return False
     return True

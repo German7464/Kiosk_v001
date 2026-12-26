@@ -38,6 +38,7 @@ class DisplaySession:
         self.received = self.total = 0
         self.error = None
         self.stopped = threading.Event()
+        self.wake = threading.Event()
         self.thread = None
         self.deadline = 0
         self.software = None
@@ -174,7 +175,11 @@ class DisplaySession:
             self.notify("error", "storage_failed")
         failures = 0
         delay = random.uniform(0, PERIOD if self.player else 2)
-        while not self.stopped.wait(delay):
+        while not self.stopped.is_set():
+            self.wake.wait(delay)
+            self.wake.clear()
+            if self.stopped.is_set():
+                return
             try:
                 self.synchronize()
                 failures = 0
@@ -190,6 +195,7 @@ class DisplaySession:
 
     def stop(self):
         self.stopped.set()
+        self.wake.set()
         if self.software:
             self.software.stop()
         if self.thread:

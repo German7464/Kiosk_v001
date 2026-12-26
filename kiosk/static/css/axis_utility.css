@@ -1,0 +1,10 @@
+.desktop-utility {
+    max-width: 46rem;
+    margin: 0 auto;
+    overflow-wrap: anywhere;
+}
+.desktop-utility img { width: min(250px, 100%); margin-inline: auto; }
+.desktop-utility strong { font: 600 1.15rem Consolas, monospace; letter-spacing: .035em; }
+.desktop-utility pre { max-height: 12rem; white-space: pre-wrap; overflow: auto; font: inherit; }
+.desktop-utility .row { align-items: center; }
+.desktop-utility label { min-width: 0; }

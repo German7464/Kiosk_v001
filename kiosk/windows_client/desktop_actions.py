@@ -1,0 +1,193 @@
+import sys
+import time
+
+from kiosk.device_transport.discovery import discover
+from kiosk.launcher.windows import local_ipv4_addresses, set_startup, startup_enabled
+from kiosk.updates.storage import require
+
+from .desktop_forms import Forms
+from .desktop_settings import proposed_port, save_settings
+from .exit_prompt import exit_prompt, manage
+from .labels import LANGUAGES, label
+from .management import remote_access
+from .pairing import enter_invitation, issue_invitation, show_qr
+from .rotation import rotate_key
+from .server_choice import choose_server
+from .software_panel import show_software
+
+
+class Actions(Forms):
+    def t(self, key):
+        return label(self.language, key)
+
+    @property
+    def autostart_available(self):
+        return bool(getattr(sys, "frozen", False) and self.role != "portable"
+                    and self.desktop.folder.parent == self.desktop.program)
+
+    def toggle(self, enabled):
+        require(self.autostart_available and type(enabled) is bool, "invalid_mode")
+        set_startup(self.identity, enabled, executable=self.starter)
+        self.startup = startup_enabled(self.identity, executable=self.starter)
+
+    def configure(self, data):
+        app = self.desktop
+        require(not self.configured and not (app.client and (app.client.profile or app.client.pending)), "already_approved")
+        role, language = data["role"], data["language"]
+        host, port = data["host"].strip(), int(data["port"])
+        require(language in LANGUAGES, "invalid_mode")
+        settings = dict(role=role, language=language, host=host, port=port, browser="qt")
+        local = role in ("server", "combined")
+        if local:
+            require(host == "127.0.0.1" or host in local_ipv4_addresses(), "invalid_address")
+            if not (app.site and app.site.address):
+                self.port = proposed_port(host, port)
+                require(port == self.port, "port_busy")
+            settings.update(username=data.get("username", "admin").strip(), name=data["name"].strip(),
+                            password=data["password"])
+            if role == "combined":
+                settings.update(mode=data["mode"], volume=int(data["volume"]))
+        self.role, self.language = role, language
+        startup = data.get("startup") is True
+
+        def create():
+            app.configure(**settings)
+            if local and host != "127.0.0.1":
+                app.site.announce()
+
+        def created(_):
+            self.configured = True
+            if startup and self.autostart_available:
+                try:
+                    self.toggle(True)
+                except (OSError, ValueError):
+                    self.journal.record("settings_write_failed", "storage")
+            self.resume()
+
+        self.task(create, created)
+
+    def discover(self):
+        def found(results):
+            self.servers = [dict(name=item.name, host=item.host, port=item.port) for item in results]
+            if not results:
+                self.message.set(self.t("none"))
+
+        self.task(discover, found)
+
+    def register(self):
+        app = self.desktop
+        require(app.client and not app.client.profile and not app.client.pending and not app.site, "invalid_mode")
+        if app.display:
+            app.display.stop()
+            app.display = None
+        app.client = app.device(new=True)
+        self.configured = False
+        self.dashboard()
+
+    def control(self, data):
+        action = data["action"]
+        app, site = self.desktop, self.desktop.site
+        if action == "lesson":
+            return self.lessons.record(data)
+        require(not self.working and not self.closing, "busy")
+        if self.form_id:
+            require(action == "form" and self.file_action is None, "busy")
+            return self.form_action(data)
+        if action == "language":
+            require(data["language"] in LANGUAGES, "invalid_mode")
+            if app.options:
+                settings = dict(app.options, language=data["language"])
+                save_settings(app.settings, settings)
+                app.options = settings
+            self.language = self.views.language = data["language"]
+            self.message.set("")
+            return
+        if action == "exit":
+            return self.exit()
+        if not self.configured:
+            if action == "discover":
+                return self.discover()
+            require(action == "configure", "invalid_mode")
+            return self.configure(data)
+
+        client = app.client
+        if client and client.pending:
+            ticket = client.pending
+            if action == "confirm":
+                return self.task(lambda: client.confirm(ticket.verification), self.resume)
+            if action == "cancel":
+                return self.task(client.cancel, lambda _: self.register())
+            if action == "enter_invitation":
+                return enter_invitation(self)
+            if action == "show_qr":
+                return show_qr(self)
+        if action == "open":
+            require(app.display and app.display.player and not app.display.stopped.is_set(), "display_not_ready")
+            if self.runtime_available():
+                return self.task(app.open)
+            return
+        if action in ("manage", "course"):
+            if site:
+                app.destination = "/admin/training" if action == "course" else "/admin/posts"
+                return manage(self, lambda: self.task(lambda: app.open(manager=True)))
+            require(client and client.profile, "management_denied")
+            return manage(self, lambda: remote_access(self))
+        if action == "repair":
+            return self.repair()
+        if action == "register":
+            return self.register()
+        if app.exit_locked() and not site:
+            return exit_prompt(self)
+        if action == "startup":
+            require(not app.exit_locked(), "exit_required")
+            return self.toggle(data["enabled"])
+        if site and site.address:
+            if action == "pending":
+                return self.requests()
+            if action == "invitation":
+                return issue_invitation(self)
+            if action == "rotate":
+                return rotate_key(self)
+            if action == "updates":
+                return self.pages_update()
+            if action == "discovery":
+                require(not app.exit_locked() and type(data["enabled"]) is bool, "exit_required")
+                return self.task(site.announce if data["enabled"] else site.disable_discovery)
+        if not site and client and client.profile:
+            if action == "connection":
+                return choose_server(self)
+            if action == "software" and app.display and app.display.software:
+                return show_software(self)
+        raise ValueError("invalid_mode")
+
+    def snapshot(self):
+        app, site, display = self.desktop, self.desktop.site, self.desktop.display
+        client = app.client
+        ticket = client.pending if client else None
+        pending = None
+        if ticket:
+            pending = dict(code=ticket.code, name=ticket.name, verification=ticket.verification,
+                           remaining=max(0, ticket.expires_at - int(time.time())))
+        profile = client and client.profile or {}
+        server = bool(site and site.address and not site.server.interrupted)
+        playback = self.views["playback"]
+        generation = display.player.displayed()[0] if display and display.player else None
+        current = bool(generation and display.snapshot and generation == display.snapshot.generation)
+        software = display and display.software
+        phase = software and software.phase
+        web = site.app.extensions["display_pages"].active if server else ""
+        if not site and display and display.snapshot:
+            web = display.snapshot.generation
+        return dict(web=web, role=self.role, language=self.language, configured=self.configured, busy=self.working or self.closing,
+                    notice=self.message.value, host=app.options.get("host", ""), port=app.options.get("port", self.port),
+                    addresses=self.addresses, name=app.options.get("name") or profile.get("name", ""),
+                    startup=self.startup, autostartAvailable=self.autostart_available, servers=self.servers,
+                    pending=pending, registered=bool(profile), server=server,
+                    playback=bool(playback.live() and playback.loaded and current),
+                    synced=bool(display and display.snapshot and display.snapshot.applied and self.online),
+                    mode=profile.get("mode", "tv"), volume=profile.get("volume", 75), locked=app.exit_locked(),
+                    discovery=bool(site and site.discovery_allowed), progress=self.progress,
+                    diagnostics=self.diagnostics(), training=self.lessons.progress,
+                    maximized=bool(self.views["launcher"].status.get("maximized")),
+                    form=self.form(), version=self.version, updates=self.t(phase) if phase else "",
+                    portableOnly=app.folder.parent != app.program, empty=self.empty)

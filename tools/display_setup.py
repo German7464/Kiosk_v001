@@ -3,9 +3,7 @@ import os
 import queue
 import sys
 import threading
-import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, ttk
 from zipfile import BadZipFile
 
 from kiosk.updates.platform import launcher_process
@@ -18,9 +16,14 @@ COPY = {
     "title": ("Установка", "Installation", "Installation"),
     "folder": ("Выбрать папку…", "Choose folder…", "Ordner auswählen…"),
     "start": ("Установить и открыть", "Install and open", "Installieren und öffnen"),
-    "intro": ("Программа и страницы установятся без интернета. Для показа нужен Chrome или Edge.",
-              "The app and pages install offline. Playback requires Chrome or Edge.",
-              "App und Seiten werden offline installiert. Für die Anzeige wird Chrome oder Edge benötigt."),
+    "intro": ("Всё для работы уже в комплекте. Интернет не нужен.",
+              "Everything you need is included. No internet required.",
+              "Alles Nötige ist enthalten. Kein Internet erforderlich."),
+    "shortcut": ("Создать ярлык на рабочем столе", "Create a desktop shortcut", "Desktopverknüpfung erstellen"),
+    "shortcut_failed": ("Установлено. Не удалось создать ярлык. Откройте ScreenAxis.exe в выбранной папке.",
+                        "Installed. Could not create a shortcut. Open ScreenAxis.exe in the chosen folder.",
+                        "Installiert. Keine Verknüpfung erstellt. ScreenAxis.exe im gewählten Ordner öffnen."),
+    "close": ("Закрыть", "Close", "Schließen"),
     "location": ("Новая папка программы", "New application folder", "Neuer Programmordner"),
     "install": ("Установка файлов", "Installing files", "Dateien werden installiert"),
     "fresh_folder_required": ("Выберите другую папку. Нужен новый каталог на локальном диске.",
@@ -35,59 +38,99 @@ COPY = {
 }
 
 
-def setup(root, assets, language, role):
-    root.title("SCREEN AXIS")
-    root.resizable(False, False)
-    body = ttk.Frame(root, padding=24)
-    body.pack()
-    body.columnconfigure(0, weight=1)
-    title = ttk.Label(body, font=("Segoe UI", 16))
-    title.grid(row=0, column=0, sticky="w")
-    locale = ttk.Combobox(body, values=list(LANGUAGES.values()), state="readonly", width=13)
-    locale.current(list(LANGUAGES).index(language))
-    locale.grid(row=0, column=1, sticky="e")
-    subtitle = ttk.Label(body, wraplength=480)
-    subtitle.grid(row=1, column=0, columnspan=2, sticky="w", pady=12)
-    mode = ttk.Label(body)
-    mode.grid(row=2, column=0, columnspan=2, sticky="w")
-    selection = ttk.Combobox(body, state="readonly")
-    selection.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(4, 14))
-    location = ttk.Label(body)
-    location.grid(row=4, column=0, sticky="w")
+def setup(assets, language, role):
+    from PySide6.QtCore import QFile, QLocale, QStandardPaths, QTimer
+    from PySide6.QtGui import QFont, QIcon
+    from PySide6.QtWidgets import (
+        QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
+        QLineEdit, QProgressBar, QPushButton, QVBoxLayout,
+    )
+
+    class Installer(QDialog):
+        def reject(self):
+            if start.isEnabled():
+                super().reject()
+
+    app = QApplication([])
+    app.setStyle("Fusion")
+    app.setWindowIcon(QIcon(str(assets / "screen-axis.ico")))
+    app.setFont(QFont("Segoe UI", 10))
+    root = Installer()
+    root.setWindowTitle("SCREEN AXIS")
+    body = QVBoxLayout(root)
+    body.setContentsMargins(26, 22, 26, 22)
+    body.setSpacing(10)
+
+    def row(*items):
+        layout = QHBoxLayout()
+        for item, stretch in items:
+            layout.addWidget(item, stretch)
+        body.addLayout(layout)
+
+    icon = QLabel()
+    icon.setPixmap(app.windowIcon().pixmap(32, 32))
+    title = QLabel()
+    title.setFont(QFont("Segoe UI Semibold", 14))
+    locale = QComboBox()
+    locale.addItems(list(LANGUAGES.values()))
+    detected = QLocale.system().name().split("_")[0]
+    locale.setCurrentIndex(list(LANGUAGES).index(language or (detected if detected in LANGUAGES else "ru")))
+    row((icon, 0), (title, 1), (locale, 0))
+    subtitle = QLabel()
+    body.addWidget(subtitle)
+    body.addSpacing(6)
+    mode = QLabel()
+    body.addWidget(mode)
+    selection = QComboBox()
+    mode.setBuddy(selection)
+    body.addWidget(selection)
+    location = QLabel()
+    body.addWidget(location)
     folder_name = "ScreenAxis" if (assets / "release").is_file() else "ScreenAxisLab"
-    path = tk.StringVar(value=str(Path(os.environ["LOCALAPPDATA"]) / folder_name))
-    destination = ttk.Entry(body, textvariable=path, width=52)
-    destination.grid(row=5, column=0, sticky="ew", pady=6, padx=(0, 8))
-    choose = ttk.Button(body)
-    choose.grid(row=5, column=1, sticky="ew")
-    progress = ttk.Progressbar(body)
-    progress.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(10, 4))
-    status = ttk.Label(body, wraplength=460)
-    status.grid(row=7, column=0, columnspan=2, sticky="w")
-    start = ttk.Button(body)
-    start.grid(row=8, column=0, columnspan=2, sticky="e", pady=(12, 0))
+    initial = Path(os.environ["LOCALAPPDATA"]) / folder_name
+    destination = QLineEdit(str(initial))
+    destination.setMinimumWidth(310)
+    location.setBuddy(destination)
+    choose = QPushButton()
+    choose.setAutoDefault(False)
+    row((destination, 1), (choose, 0))
+    link = QCheckBox()
+    body.addWidget(link)
+    status = QLabel()
+    status.setWordWrap(True)
+    status.setMinimumHeight(40)
+    body.addWidget(status)
+    progress = QProgressBar()
+    progress.hide()
+    start = QPushButton()
+    start.setDefault(True)
+    row((progress, 1), (start, 0))
+    for widget in (start, choose, destination, selection, locale):
+        widget.setMinimumHeight(34)
 
     def text(key):
-        return COPY[key][locale.current()]
+        return COPY[key][locale.currentIndex()]
 
-    def translate(_event=None):
+    def translate():
         nonlocal language
-        language = list(LANGUAGES)[locale.current()]
-        index = selection.current()
-        selection.configure(values=[label(language, item) for item in ROLES])
-        selection.current(index if index >= 0 else ROLES.index(role))
-        title.configure(text="SCREEN AXIS  ·  " + text("title"))
-        subtitle.configure(text=text("intro"))
-        mode.configure(text=label(language, "mode"))
-        location.configure(text=text("location"))
-        choose.configure(text=text("folder"))
-        start.configure(text=text("start"))
-        status.configure(text="")
+        language = list(LANGUAGES)[locale.currentIndex()]
+        index = selection.currentIndex()
+        selection.clear()
+        selection.addItems([label(language, item) for item in ROLES])
+        selection.setCurrentIndex(index if index >= 0 else ROLES.index(role))
+        title.setText("SCREEN AXIS  ·  " + text("title"))
+        subtitle.setText(text("intro"))
+        mode.setText(label(language, "mode"))
+        location.setText(text("location"))
+        choose.setText(text("folder"))
+        link.setText(text("shortcut"))
+        start.setText(text("start"))
+        status.clear()
 
     def browse():
-        parent = filedialog.askdirectory(parent=root, mustexist=True)
+        parent = QFileDialog.getExistingDirectory(root, text("folder"), str(initial.parent))
         if parent:
-            path.set(str(Path(parent) / folder_name))
+            destination.setText(str(Path(parent) / folder_name))
 
     events = queue.SimpleQueue()
 
@@ -95,67 +138,89 @@ def setup(root, assets, language, role):
         try:
             executable = install(assets, folder, selected, language,
                                  progress=lambda done, total: events.put(("progress", done * 100 // total)))
-            try:
-                launcher_process([str(executable)], cwd=executable.parent,
-                                 env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"))
-            except OSError:
-                events.put(("failed", "launch_failed"))
-                return
-            events.put(("done", None))
+            events.put(("done", executable))
         except (OSError, ValueError, UpdateError, BadZipFile) as error:
             events.put(("failed", str(error)))
+        except Exception:
+            events.put(("failed", "failed"))
+
+    def launch(executable):
+        if link.isEnabled() and link.isChecked():
+            desktop = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
+            shortcut = Path(desktop) / ("SCREEN AXIS" + ("" if folder_name == "ScreenAxis" else " LAB") + ".lnk")
+            if not desktop or os.path.lexists(shortcut) or not QFile.link(str(executable), str(shortcut)):
+                return "shortcut_failed"
+        env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+        for key in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"):
+            env.pop(key, None)
+        try:
+            launcher_process([str(executable)], cwd=executable.parent, env=env)
+        except OSError:
+            return "launch_failed"
+        return None
 
     def busy(active):
-        root.protocol("WM_DELETE_WINDOW", (lambda: None) if active else root.destroy)
         for widget in (start, choose, destination, selection, locale):
-            widget.state(["disabled"] if active else ["!disabled"])
+            widget.setEnabled(not active)
+        link.setEnabled(not active and ROLES[selection.currentIndex()] != "portable")
+        progress.setVisible(active)
 
     def update():
         while not events.empty():
             kind, value = events.get()
+            if kind == "progress":
+                progress.setValue(value)
+                status.setText(text("install"))
+                continue
+            timer.stop()
+            busy(False)
             if kind == "done":
-                root.destroy()
-                return
-            if kind == "failed":
-                busy(False)
-                message = label(language, value) if value == "insufficient_disk_space" else text(
-                    value if value in COPY else "failed")
-                progress.configure(value=0)
-                status.configure(text=message)
-                return
-            progress.configure(value=value)
-            status.configure(text=f"{text('install')}  {value}%")
-        root.after(80, update)
+                value = launch(value)
+                if value is None:
+                    root.accept()
+                    return
+                start.clicked.disconnect(submit)
+                start.setText(text("close"))
+                start.clicked.connect(root.accept)
+                for widget in (choose, destination, selection, locale, link):
+                    widget.setEnabled(False)
+            status.setText(label(language, value) if value == "insufficient_disk_space" else
+                           text(value if value in COPY else "failed"))
+            return
 
     def submit():
         busy(True)
-        status.configure(text=text("install"))
-        threading.Thread(target=worker, args=(Path(path.get()), ROLES[selection.current()])).start()
-        root.after(80, update)
+        progress.setValue(0)
+        status.setText(text("install"))
+        threading.Thread(target=worker, args=(Path(destination.text()), ROLES[selection.currentIndex()])).start()
+        timer.start()
 
-    locale.bind("<<ComboboxSelected>>", translate)
-    choose.configure(command=browse)
-    start.configure(command=submit)
+    timer = QTimer(root)
+    timer.setInterval(80)
+    timer.timeout.connect(update)
+    locale.currentIndexChanged.connect(translate)
+    selection.currentIndexChanged.connect(lambda index: link.setEnabled(index >= 0 and ROLES[index] != "portable"))
+    choose.clicked.connect(browse)
+    start.clicked.connect(submit)
     translate()
+    root.show()
+    return app.exec()
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--destination", type=Path)
     parser.add_argument("--role", choices=ROLES, default="combined")
-    parser.add_argument("--language", choices=LANGUAGES, default="ru")
+    parser.add_argument("--language", choices=LANGUAGES)
     options = parser.parse_args()
     assets = Path(sys._MEIPASS) / "setup-assets"
     if options.destination:
         try:
-            install(assets, options.destination, options.role, options.language)
+            install(assets, options.destination, options.role, options.language or "ru")
             return 0
         except (ValueError, OSError, UpdateError, BadZipFile):
             return 1
-    root = tk.Tk()
-    setup(root, assets, options.language, options.role)
-    root.mainloop()
-    return 0
+    return setup(assets, options.language, options.role)
 
 
 if __name__ == "__main__":

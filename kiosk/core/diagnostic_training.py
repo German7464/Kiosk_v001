@@ -3,6 +3,11 @@ import re
 
 RUN = re.compile(r"[0-9a-f]{16}")
 RETIRED_STEPS = frozenset()
+DESKTOP_STEPS = {
+    "launcher": ("style", "window"), "site": ("role", "site_name", "network", "display_mode"),
+    "pairing": ("find", "verify"), "playback": ("startup", "play"),
+    "support": ("status", "outage", "repair", "publish"),
+}
 REQUIRED = {
     "event", "time", "version", "component", "mode", "run", "chapter", "step", "chapter_version",
     "step_version", "platform", "action", "result", "confirmation", "attempt",
@@ -81,9 +86,11 @@ def valid_details(record):
     if not REQUIRED <= record.keys() <= REQUIRED | OPTIONAL:
         return False
     if not (
-        record["component"] == "server" and record["mode"] == "training" and RUN.fullmatch(record["run"])
-        and (record["step"] in CHAPTERS.get(record["chapter"], {}).get("steps", {})
-             or (record["chapter"], record["step"]) in RETIRED_STEPS)
+        ((record["component"] == "server" and (record["step"] in CHAPTERS.get(record["chapter"], {}).get("steps", {})
+             or (record["chapter"], record["step"]) in RETIRED_STEPS))
+         or (record["component"] == "launcher" and record["platform"] == "windows"
+             and record["step"] in DESKTOP_STEPS.get(record["chapter"], ()) and record["confirmation"] == "ui"))
+        and record["mode"] == "training" and RUN.fullmatch(record["run"])
         and record["platform"] in {"windows", "android", "browser"}
         and record["action"] in ACTIONS and record["result"] in RESULTS
         and record["confirmation"] in CONFIRMATIONS

@@ -1,19 +1,23 @@
+import ctypes
+import json
 import os
 import secrets
 import socket
 import tempfile
-import tkinter as tk
+from ctypes import wintypes as wt
 from pathlib import Path
-from uuid import uuid4
+from unittest.mock import patch
 
 from kiosk.database import get_database
 from kiosk.device_transport.discovery import discover
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION
-from kiosk.launcher.windows import find_window, installation_id
-from kiosk.updates.storage import UpdateError, digest, files, load, require
+from kiosk.launcher.windows import (
+    EnumProc, api, find_window, installation_id, is_visible, post_message, user, window_pid,
+)
+from kiosk.updates.storage import HEX, UpdateError, digest, files, load, require, valid_id
 from kiosk.windows_client.desktop import Desktop
+from kiosk.windows_client.portable import profile_folder
 from kiosk.windows_client.session import DisplaySession
-from kiosk.windows_client.setup import SetupWindow
 from kiosk.windows_client.site import ScreenSite
 from tools.browser_checks.windows import Job, listening_ports
 from tools.check_display_runtime import close_window, wait
@@ -43,6 +47,42 @@ def close(job, folder, process):
     require(process.poll() == 0, "unexpected_exit")
 
 
+def qt_frames(job):
+    pids = job.pids()
+    frames = []
+    get_class = api(user, "GetClassNameW", ctypes.c_int, wt.HWND, wt.LPWSTR, ctypes.c_int)
+    get_title = api(user, "GetWindowTextW", ctypes.c_int, wt.HWND, wt.LPWSTR, ctypes.c_int)
+
+    @EnumProc
+    def inspect(hwnd, _):
+        pid = wt.DWORD()
+        window_pid(hwnd, ctypes.byref(pid))
+        if pid.value in pids and is_visible(hwnd):
+            name = ctypes.create_unicode_buffer(80)
+            title = ctypes.create_unicode_buffer(80)
+            get_class(hwnd, name, len(name))
+            get_title(hwnd, title, len(title))
+            if name.value.startswith("Qt6") and title.value == "SCREEN AXIS":
+                frames.append(hwnd)
+        return True
+
+    api(user, "EnumWindows", wt.BOOL, EnumProc, wt.LPARAM)(inspect, 0)
+    return frames
+
+
+def fresh_setup(job, folder):
+    log = profile_folder(folder) / "logs/launcher.log"
+    process = launch(job, folder)
+    wait(lambda: log.is_file() and b'"event":"launcher_ready"' in log.read_bytes()
+         and len(qt_frames(job)) == 1, "missing_qt_window", 45)
+    frame, = qt_frames(job)
+    require(post_message(frame, 0x0010, 0, 0), "ambiguous_trial_window")
+    wait(lambda: process.poll() is not None and not job.pids(), "shutdown_timeout")
+    require(process.poll() == 0, "unexpected_exit")
+    require([json.loads(line)["event"] for line in log.read_bytes().splitlines()] ==
+            ["launcher_started", "launcher_ready"], "unexpected_launch_events")
+
+
 def install(setup, work, role, hashes):
     folder = work / role
     with Job() as job:
@@ -51,12 +91,19 @@ def install(setup, work, role, hashes):
         wait(lambda: process.poll() is not None and not job.pids(), "installer_timeout", 60)
         require(process.poll() == 0, "setup_failed")
         preset = folder / "first-run.json"
-        require(load(preset) == {"role": role, "language": "en"}, "unexpected_preset")
+        options = load(preset)
+        if role == "portable":
+            require(valid_id(options.pop("portable_id", None), HEX), "missing_portable_id")
+        require(options == {"role": role, "language": "en"}, "unexpected_preset")
         require({path.relative_to(folder): digest(path) for path in files(folder) if path != preset} == hashes,
                 "unexpected_setup_output")
-        close(job, folder, launch(job, folder))
-        data = folder / "ScreenAxisData"
-        require(data.is_dir() and all(path.suffix == ".lock" for path in files(data)), "unexpected_first_run_data")
+        fresh_setup(job, folder)
+        data = profile_folder(folder)
+        if role == "portable":
+            require(not (folder / "ScreenAxisData").exists(), "unexpected_portable_profile")
+        allowed = {data / "engine-launcher/window.json", data / "logs/launcher.log"}
+        require(data.is_dir() and all(path.suffix == ".lock" or path in allowed for path in files(data)),
+                "unexpected_first_run_data")
         print(role, "verified all installed files and fresh setup launch", flush=True)
     return folder
 
@@ -65,34 +112,12 @@ def resources(folder):
     return folder / "_internal/display-lab"
 
 
-def submit(window, port):
-    window.port.delete(0, "end")
-    window.port.insert(0, str(port))
-    window.buttons[0].invoke()
-    if window.role == "server":
-        require(not window.password.get(), "password_not_cleared")
-
-    def finished():
-        window.root.update()
-        return not window.working
-
-    wait(finished, "first_run_timeout", 40)
-    require(window.desktop.options.get("role") == window.role, "first_run_failed")
-
-
 def enroll(server, display):
-    root = tk.Tk()
-    root.withdraw()
-    other = tk.Toplevel(root)
-    other.withdraw()
-    local = SetupWindow(root, resources(server), server / "ScreenAxisData", uuid4().hex)
-    remote = SetupWindow(other, resources(display), display / "ScreenAxisData", uuid4().hex)
+    local = Desktop(resources(server), server / "ScreenAxisData", lambda *_: None)
+    remote = Desktop(resources(display), display / "ScreenAxisData", lambda *_: None)
     try:
-        require(local.role == "server" and not local.name.get() and not local.password.get(), "unexpected_site")
-        require(remote.role == "display" and not remote.host.get() and remote.port.get() == "5443"
-                and not remote.desktop.options and not remote.desktop.client and not remote.desktop.display,
-                "unexpected_enrollment")
-        local.desktop.site = site = ScreenSite(local.desktop.folder / "site", local.desktop.resources)
+        require(not local.options and not remote.options and not remote.client and not remote.display, "unexpected_site")
+        local.site = site = ScreenSite(local.folder / "site", local.resources)
         with site.app.app_context():
             db = get_database()
             for table in ("users", "events", "post_drafts", "devices", "pairing_requests"):
@@ -104,27 +129,18 @@ def enroll(server, display):
             host, port = reserve.getsockname()
         owner = "owner" + secrets.token_hex(4)
         password = secrets.token_urlsafe(27)
-        local.name.insert(0, "Initial setup")
-        local.user.delete(0, "end")
-        local.user.insert(0, owner)
-        local.password.insert(0, password)
-        submit(local, port)
+        local.configure("server", "en", host, port, "qt", "Initial setup", owner, password)
+        require(not {"password", "username"}.intersection(load(local.settings)), "unexpected_credentials")
         require(site.manager.status()["mode"] == "management", "missing_management")
         require(not site.discovery_allowed and not site.broadcast, "unexpected_discovery")
-        next(button for button in local.buttons if button["text"] == local.t("announce")).invoke()
-
-        def announced():
-            root.update()
-            return not local.working and site.discovery_allowed and site.broadcast
-
-        wait(announced, "discovery_consent_failed")
+        site.announce()
+        require(site.discovery_allowed and site.broadcast, "discovery_consent_failed")
         found = discover(timeout=4, interface=host)
         require(any((item.server_id, item.host, item.port) == (site.server.server_id, host, port)
                     for item in found), "missing_discovery")
-        remote.host.set(host)
-        submit(remote, port)
-        device = remote.desktop.client
-        require(device.pending and not device.profile and not remote.desktop.display, "unexpected_approval")
+        remote.configure("display", "en", host, port, "qt")
+        device = remote.client
+        require(device.pending and not device.profile and not remote.display, "unexpected_approval")
         profile = site.pair_local(device, owner, password, "tv", "en", 50)
         require(site.server.public_key != device.public_key and device.public_key != site.manager.public_key,
                 "shared_device_identity")
@@ -135,9 +151,8 @@ def enroll(server, display):
         print("Empty database, owner, local management, loopback discovery and manual pairing passed", flush=True)
         return profile, site.server.server_id
     finally:
-        remote.desktop.stop()
-        local.desktop.stop()
-        root.destroy()
+        remote.stop()
+        local.stop()
 
 
 def reconnect(server, display, profile, server_id):
@@ -160,8 +175,10 @@ def reconnect(server, display, profile, server_id):
                     and not session.snapshot.display["events"], "unexpected_content")
         finally:
             session.stop()
-        close(job, server, process)
-        require(port not in listening_ports(), "remaining_listener")
+        require(process.poll() is None, "unexpected_exit")
+        job.terminate()
+        wait(lambda: process.poll() is not None and not job.pids(), "remaining_test_processes")
+        wait(lambda: port not in listening_ports(), "remaining_listener")
         print("Packaged server resumed, discovery and registration restored, signed empty display received", flush=True)
 
 
@@ -172,6 +189,11 @@ def check_delivery(directory, apk, keys, revision):
     with tempfile.TemporaryDirectory(dir=directory) as temp:
         server = install(setup, Path(temp), "server", hashes)
         display = install(setup, Path(temp), "display", hashes)
+        install(setup, Path(temp), "combined", hashes)
+        storage = Path(temp) / "local"
+        storage.mkdir()
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(storage)}):
+            install(setup, Path(temp), "portable", hashes)
         profile, server_id = enroll(server, display)
         reconnect(server, display, profile, server_id)
     return {"windows_files": len(hashes), "android_files": count, "windows_setup_and_pairing": "passed",

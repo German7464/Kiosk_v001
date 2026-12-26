@@ -1,0 +1,203 @@
+import base64
+import io
+import secrets
+
+from kiosk.updates.storage import require
+
+from .labels import LANGUAGES
+from .setup import SetupWindow, groups
+
+
+class Control:
+    def __init__(self, owner, kind, text="", value="", choices=None, **extra):
+        self.owner = owner
+        self.options = dict(kind=kind, text=text, value=value, choices=choices, **extra)
+        self.value = value
+        self.selected = None
+        owner.controls.append(self)
+
+    def get(self):
+        return self.value
+
+    def current(self):
+        return self.options["choices"].index(self.value)
+
+    def configure(self, **params):
+        self.options.update(params)
+
+    def delete(self, *_):
+        self.set("")
+
+    def set(self, value):
+        self.value = value
+        if not self.options.get("show"):
+            self.options["value"] = value
+
+    def winfo_exists(self):
+        return self in self.owner.controls
+
+    def winfo_manager(self):
+        return not self.options.get("hidden")
+
+    def state(self, flags):
+        self.configure(disabled="disabled" in flags)
+
+    def pack(self, **_):
+        self.configure(hidden=False)
+
+    grid = pack
+
+    def pack_forget(self):
+        self.configure(hidden=True)
+
+    grid_remove = pack_forget
+
+    def bind(self, event, action):
+        if event == "<<ComboboxSelected>>":
+            self.selected = action
+            self.configure(change=True)
+
+    def focus_set(self):
+        self.owner.focus = self.owner.controls.index(self)
+
+
+class Message:
+    def __init__(self):
+        self.value = ""
+
+    def set(self, text):
+        self.value = text
+
+
+class Forms:
+    requests = SetupWindow.requests
+    preferences = SetupWindow.preferences
+    selection = SetupWindow.selection
+    credentials = SetupWindow.credentials
+    get_credentials = SetupWindow.get_credentials
+    pages_update = SetupWindow.pages_update
+
+    def dashboard(self, _result=None):
+        self.controls = []
+        self.buttons = []
+        self.focus = self.approval = self.file_action = None
+        self.message.set("")
+        self.form_id = None
+
+    def reset(self):
+        self.dashboard()
+        self.form_id = secrets.token_hex(8)
+
+    def text(self, value, style=""):
+        return Control(self, {"Title.TLabel": "title", "Code.TLabel": "code"}.get(style, "text"), value)
+
+    def details(self, lines):
+        return Control(self, "lines", "\n".join(lines))
+
+    def checkbox(self, key):
+        node = Control(self, "check", self.t(key), False)
+        return node, node
+
+    def picture(self, image):
+        stream = io.BytesIO()
+        image.save(stream, format="PNG")
+        return Control(self, "qr", base64.b64encode(stream.getvalue()).decode("ascii"))
+
+    def field(self, key, value="", choices=None, *, editable=False):
+        return Control(self, "select" if choices and not editable else "input", self.t(key), str(value),
+                       choices=choices, show=key in {"code", "invitation", "password"})
+
+    def actions(self, *commands):
+        for key, command in commands:
+            node = Control(self, "button", self.t(key), key=key, primary=not self.buttons)
+            node.command = command
+            self.buttons.append(node)
+
+    def form(self):
+        if not self.form_id:
+            return None
+        return dict(id=self.form_id, focus=self.focus, items=[dict(item.options) for item in self.controls])
+
+    def form_action(self, data):
+        require(self.form_id and self.form_id == data.get("id"), "request_closed")
+        index = data["index"]
+        require(type(index) is int and 0 <= index < len(self.controls), "invalid_mode")
+        node = self.controls[index]
+        require(node.winfo_manager() and not node.options.get("disabled"), "invalid_mode")
+        controls = list(self.controls)
+        try:
+            for i, item in enumerate(controls):
+                if item.options["kind"] not in {"input", "select", "check"} or not item.winfo_manager():
+                    continue
+                value = data["values"][str(i)]
+                if item.options["kind"] == "check":
+                    require(type(value) is bool, "invalid_mode")
+                else:
+                    require(isinstance(value, str) and len(value) <= 1024, "invalid_mode")
+                    if item.options["kind"] == "select":
+                        require(value in item.options["choices"], "invalid_mode")
+                if item.selected and item.get() != value:
+                    require(node is item, "invalid_mode")
+                item.value = value
+            if node.selected:
+                node.options["value"] = node.value
+                node.selected(None)
+            else:
+                require(node in self.buttons, "invalid_mode")
+                node.command()
+        finally:
+            for item in controls:
+                if item.options.get("show"):
+                    item.value = ""
+
+    def choose_update(self, callback):
+        require(self.views["launcher"].send("choose", kind="update"), "page_check_failed")
+        self.file_action = callback
+
+    def found(self, results):
+        if not results:
+            self.message.set(self.t("none"))
+            return
+        self.host.configure(choices=[item.host for item in results])
+
+    def read_requests(self):
+        credentials = self.get_credentials()
+        self.task(lambda: self.desktop.site.server.review_pending(**credentials), self.review)
+
+    def review(self, result):
+        entries, grant = result
+        if entries:
+            self.reset()
+            self.text(self.t("verify"))
+            self.entries = entries
+            names = [item["platform"] + " · " + groups(item["verification"]) for item in entries]
+            self.request = self.field("pending", names[0], names)
+            self.code = self.field("code")
+            self.device = self.field("device")
+            self.preferences()
+            self.screen_language = self.field("language", LANGUAGES[self.language], list(LANGUAGES.values()))
+            self.compare, _ = self.checkbox("groups_verified")
+            self.request.bind("<<ComboboxSelected>>", lambda _: self.compare.set(False))
+            self.approval = grant
+            self.actions(("approve", self.approve), ("cancel", self.dashboard))
+            self.code.focus_set()
+        else:
+            self.message.set(self.t("no_display_requests"))
+
+    choose = SetupWindow.choose
+    registration = SetupWindow.registration
+
+    def approve(self):
+        require(self.compare.get(), "verify")
+        entry = self.entries[self.request.current()]
+        code = self.code.get().strip()
+        name = self.device.get().strip()
+        language = list(LANGUAGES)[self.screen_language.current()]
+        settings = self.selection()
+        grant = self.approval
+
+        def done(_device):
+            self.dashboard()
+            self.message.set(self.t("approved"))
+
+        self.task(lambda: grant(entry["id"], code, entry["verification"], name=name, language=language, **settings), done)

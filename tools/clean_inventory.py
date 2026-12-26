@@ -10,6 +10,7 @@ from zipfile import ZipFile
 from PyInstaller.archive.readers import CArchiveReader
 
 from android import build as android
+from kiosk.core.branding import WINDOWS_ICON
 from kiosk.display_cache import signed_pages
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION
 from kiosk.updates.page_install import checked_controls
@@ -17,6 +18,7 @@ from kiosk.updates.storage import decode, digest, files, load, require
 from kiosk.windows_client.runtime_package import transfer, version
 from kiosk.windows_client.site import LAB_VERSION
 from tools.build_display_lab import ROOT, web_resources
+from tools.qt_delivery import check_dependency, check_layout, notices, verify_x64
 
 
 SITE_CONTENT = re.compile(
@@ -29,7 +31,7 @@ LOCAL_PATHS = {value.encode(encoding).lower() for location in (ROOT, Path.home()
 LIBRARIES = {
     "PIL", "_distutils_hack", "blinker", "cheroot", "click", "cryptography", "flask", "ifaddr", "itsdangerous",
     "jaraco", "jinja2", "kiosk", "markupsafe", "more_itertools", "packaging", "setuptools", "waitress", "werkzeug",
-    "zeroconf", "zxingcpp",
+    "zeroconf", "zxingcpp", "PySide6", "shiboken6",
 }
 TCL = {"_tcl_data": "tcl8.6", "_tk_data": "tk8.6", "tcl8": "tcl8"}
 
@@ -40,7 +42,7 @@ def check_content(data, *, application=True):
     require(not application or not SITE_CONTENT.search(data), "private_build_data")
 
 
-def dependency(path, data):
+def dependency(path, data, *, qt=False):
     require(not path.anchor and ".." not in path.parts, "unexpected_runtime_data")
     check_content(data, application=False)
     if path == Path("base_library.zip"):
@@ -50,6 +52,9 @@ def dependency(path, data):
                 check_content(archive.read(name), application=False)
         return
     folder = path.parts[0]
+    if qt and folder in ("PySide6", "shiboken6"):
+        check_dependency(path, data)
+        return
     if folder in TCL:
         source = Path(sys.base_prefix) / "tcl" / TCL[folder] / path.relative_to(folder)
     elif path.suffix.lower() in (".dll", ".pyd"):
@@ -68,6 +73,8 @@ def dependency(path, data):
 
 
 def executable(path, embedded=None):
+    with path.open("rb") as stream:
+        verify_x64(stream.read(4096))
     check_content(path.read_bytes(), application=False)
     archive = CArchiveReader(str(path))
     expected = dict(embedded or {})
@@ -77,14 +84,15 @@ def executable(path, embedded=None):
             modules = archive.open_embedded_archive(name)
             for module in modules.toc:
                 root = module.split(".")[0]
-                require(root in sys.stdlib_module_names or root in LIBRARIES, "unexpected_module")
+                require(root in sys.stdlib_module_names or root in LIBRARIES or
+                        module in {"_pyi_rth_utils", "_pyi_rth_utils.qt"}, "unexpected_module")
                 check_content(modules.extract(module, raw=True) or b"", application=root == "kiosk")
         elif entry[-1] in ("m", "s"):
             check_content(data, application=name in ("screen_axis", "display_setup"))
         elif Path(name) in expected:
             require(hashlib.sha256(data).hexdigest() == expected.pop(Path(name)), "embedded_package_changed")
         else:
-            dependency(Path(name), data)
+            dependency(Path(name), data, qt=True)
     require(not expected, "missing_setup_assets")
 
 
@@ -112,6 +120,7 @@ def check_runtime(program, keys, release, *, pending_pages=None):
     assets = internal / "display-lab"
     require(load(assets / "lab.json") == release, "wrong_release")
     require(load(assets / "update-trust.json") == keys, "wrong_windows_trust")
+    check_layout(internal)
     pages = assets / "baseline.kiosk-update"
     if pending_pages is None:
         raw = signed_pages(keys, {"server": release["version"]})(pages.read_bytes(), BUNDLED_WEB_VERSION)
@@ -121,6 +130,7 @@ def check_runtime(program, keys, release, *, pending_pages=None):
     controls = checked_controls(BytesIO(raw), BUNDLED_WEB_VERSION)
     require(controls == (ROOT / "kiosk/static/css/display_controls.css").read_bytes(), "wrong_baseline")
     expected = {internal / name: ROOT / name for name in web_resources()}
+    expected.update({internal / "licenses" / name: source for name, source in notices().items()})
     metadata = {assets / name for name in ("update-trust.json", "lab.json")}
     if pending_pages is None:
         metadata.add(pages)
@@ -135,7 +145,7 @@ def check_runtime(program, keys, release, *, pending_pages=None):
             check_content(data)
         elif path not in metadata:
             require(path.is_relative_to(internal), "unexpected_runtime_data")
-            dependency(path.relative_to(internal), path.read_bytes())
+            dependency(path.relative_to(internal), path.read_bytes(), qt=True)
     require(not expected and (program / "ScreenAxis.exe").is_file(), "missing_web_resources")
     return hashes
 
@@ -153,6 +163,7 @@ def check_windows(directory, keys, revision, *, release=False):
     checksum = package.with_suffix(".sha256")
     require(checksum.read_text(encoding="ascii") == part["sha256"], "damaged_runtime")
     expected = {file.relative_to(directory): digest(file) for file in (package, checksum)}
+    expected[Path("setup-assets/screen-axis.ico")] = digest(ROOT / "kiosk/static" / WINDOWS_ICON)
     if release:
         expected[Path("setup-assets/release")] = hashlib.sha256(b"ScreenAxis").hexdigest()
     executable(directory / "ScreenAxisSetup.exe", expected)

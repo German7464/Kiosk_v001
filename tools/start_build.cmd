@@ -13,7 +13,7 @@ set "PYTHONNOUSERSITE=1"
 set "PYTHONPATH="
 set "PYTHONHOME="
 if not defined VIRTUAL_ENV set "VIRTUAL_ENV=.venv"
-for %%P in (".venv\Scripts\python.exe" "build\screen-axis14\venv\Scripts\python.exe" "venv\Scripts\python.exe" "%VIRTUAL_ENV%\Scripts\python.exe") do (
+for %%P in ("build\qt-env\Scripts\python.exe" ".venv\Scripts\python.exe" "build\screen-axis14\venv\Scripts\python.exe" "venv\Scripts\python.exe" "%VIRTUAL_ENV%\Scripts\python.exe") do (
     if not defined runtime if exist "%%~fP" (
         "%%~fP" -B -X utf8 -m tools.build_runner probe >nul 2>nul
         if errorlevel 10 set "compatible=%%~fP"
@@ -26,7 +26,7 @@ set "result=%errorlevel%"
 goto finish
 :missing
 if defined compatible "%compatible%" -B -X utf8 -m tools.build_runner probe
-echo Нужен CPython 3.14.5 x64 в .venv с зависимостями из requirements.txt.
+echo Нужен CPython 3.14.5 x64 в build\qt-env или .venv с зависимостями из requirements.txt.
 echo Инструкция — docs\BUILD_AND_RELEASE.md
 :finish
 if defined interactive pause

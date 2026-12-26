@@ -1,0 +1,219 @@
+{% macro icon(name) -%}
+<svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-{{ name }}"/></svg>
+{%- endmacro %}
+{% macro startup(id) -%}
+<label class="toggle" data-startup hidden><input type="checkbox" id="{{ id }}">{{ text.autostart }}</label>
+{%- endmacro %}
+<!doctype html>
+<html lang="{{ language }}" data-theme-standard-decor data-theme-tone="light" data-theme-background="decorative">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="axis" content="{{ token }}">
+    <meta name="csrf-token" content="{{ token }}">
+    <title>SCREEN AXIS</title>
+    {% for style in ('base', 'driver', 'training_spotlight', 'training', 'training_settings', 'desktop', 'axis_utility') %}
+    <link rel="stylesheet" href="/static/css/{{ style }}.css">
+    {% endfor %}
+    <link rel="stylesheet" href="/presentation.css">
+</head>
+<body>
+<svg aria-hidden="true" class="icons" width="0" height="0">
+    <defs>
+        <symbol id="i-screen" viewBox="0 0 24 24"><rect x="2" y="4" rx="2" width="20" height="14"/><path d="M12 18v3m-4 0h8M10 8l5 3-5 3Z"/></symbol>
+        <symbol id="i-site" viewBox="0 0 24 24"><rect x="2" y="3" rx="2" width="20" height="18"/><path d="M2 8h20M8 8v13M12 12h6m-6 4h3"/></symbol>
+        <symbol id="i-guide" viewBox="0 0 24 24"><path d="M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1Zm10 1v14"/></symbol>
+        <symbol id="i-join" viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2m2 5a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M3 12h5l3-9 4 18 2-9h4"/></symbol>
+        <symbol id="i-options" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></symbol>
+        <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v9m-5-6a9 9 0 1 0 10 0"/></symbol>
+        <symbol id="i-back" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></symbol>
+        <symbol id="i-next" viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></symbol>
+        <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></symbol>
+    </defs>
+</svg>
+<div id="shell" class="desktop">
+    <header class="row mast">
+        <strong id="role"></strong>
+        <button id="guide" class="quiet">{{ icon("guide") }}{{ text.title }}</button>
+        <label id="locale">{{ icon("globe") }}
+            <select id="language" aria-label="{{ text.language }}">
+                {% for code, name in languages.items() %}
+                <option value="{{ code }}"{% if code == language %} selected{% endif %}>{{ name }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </header>
+    <div id="toast" role="status" hidden>
+        <span id="notice"></span>
+        <progress id="progress" max="100" hidden></progress>
+        <button id="refresh" hidden>{{ text.retry_discovery }}</button>
+    </div>
+    <main>
+        <section id="setup" class="stack" hidden>
+            <div class="row spread">
+                <h1 id="setupHeading"></h1>
+                <button id="changeRole" type="button" class="quiet">{{ icon("back") }}{{ text.another }}</button>
+            </div>
+            <section id="tourOffer" class="row panel">
+                <div class="stamp">{{ icon("guide") }}</div>
+                <p>{{ text.tourPitch }}</p>
+                <button id="takeTour">{{ text.learn }}</button>
+                <button id="noTour" class="quiet">{{ text.alone }}</button>
+            </section>
+            <div class="pair" id="choices" hidden>
+                {% for id, symbol in [('create','site'),('join','screen')] %}
+                <button id="{{ id }}" class="choice panel">
+                    <span class="stamp">{{ icon(symbol) }}</span>
+                    <strong>{{ text[id] }}</strong>
+                    <span class="muted">{{ text[id + 'About'] }}</span>
+                    {{ icon("next") }}
+                </button>
+                {% endfor %}
+            </div>
+            <form class="stack panel" id="local" autocomplete="off" hidden>
+                <div class="pair">
+                    <label>{{ text.name }}<input required id="siteName" maxlength="80" value="{{ text.siteName }}"></label>
+                    <label>{{ text.password }}<input type="password" id="password" required minlength="12" maxlength="128"
+                        aria-describedby="hintPassword" autocomplete="new-password">
+                        <small class="muted" id="hintPassword">{{ text.hintPassword }}</small>
+                    </label>
+                </div>
+                <div class="stack group">
+                    <div class="row spread">
+                        <label class="toggle"><input type="checkbox" id="showHere">{{ text.showHere }}</label>
+                        <select id="mode" aria-label="{{ text.screen }}">
+                            <option value="tv">{{ text.tv }}</option><option value="kiosk">{{ text.kiosk }}</option>
+                        </select>
+                    </div>
+                    <div class="row spread">
+                        <label class="toggle"><input type="checkbox" id="lan">{{ text.network }}</label>
+                        <span class="muted" id="localOnly">{{ text.localOnly }}</span>
+                        <select id="address" hidden required aria-label="{{ text.address }}"></select>
+                    </div>
+                    <span class="muted" id="missing" hidden>{{ text.noAddress }}</span>
+                </div>
+                {{ startup('serverStartup') }}
+                <details id="advanced">
+                    <summary>{{ text.advanced }}</summary>
+                    <div class="row">
+                        <label>{{ text.username }}<input id="username" required value="admin" maxlength="80" autocomplete="off"></label>
+                        <label>{{ text.port }}<input id="port" type="number" min="1" max="65535" required></label>
+                        <label id="loudness">{{ text.volume }}<span class="row"><input type="range" min="0" max="100" value="75" id="volume"><output for="volume">75%</output></span></label>
+                    </div>
+                </details>
+                <p id="portTaken" hidden>{{ text.portTaken }} <strong></strong></p>
+                <div class="row end"><button id="saveSite" class="primary">{{ text.createNow }}{{ icon("next") }}</button></div>
+            </form>
+            <section class="stack panel" id="remote" hidden>
+                <div class="row spread">
+                    <h2>{{ text.search }}</h2>
+                    <button id="discover" data-action="discover">{{ text.retry_discovery }}</button>
+                </div>
+                <div class="stack" id="servers" role="status"></div>
+                <details id="manual">
+                    <summary>{{ text.manual }}</summary>
+                    <form id="pair" class="stack" autocomplete="off">
+                        <div class="pair">
+                            <label>{{ text.host }}<input id="host" required maxlength="255" spellcheck="false"></label>
+                            <label>{{ text.port }}<input id="remotePort" type="number" min="1" max="65535" value="5443" required></label>
+                        </div>
+                        <div class="row spread"><span class="muted">{{ text.manualHint }}</span><button class="primary">{{ text.connect }}</button></div>
+                    </form>
+                </details>
+                <label class="toggle"><input type="checkbox" id="portable">{{ text.portable }}</label>
+                <p class="muted" id="portableHint" hidden>{{ text.portableHint }}</p>
+                {{ startup('clientStartup') }}
+            </section>
+        </section>
+        <section id="pending" class="panel stack" hidden>
+            <h1>{{ text.checkPair }}</h1>
+            <h2 id="target"></h2>
+            <p>{{ text.sent }}</p>
+            <div class="row spread"><strong id="code"></strong><strong id="remaining"></strong></div>
+            <p class="fingerprint" id="verification"></p>
+            <p class="muted">{{ text.verify }}</p>
+            <div class="row">
+                <button data-action="confirm" class="primary">{{ text.confirm }}</button>
+                <button data-action="show_qr">{{ text.show_qr }}</button>
+                <button data-action="enter_invitation">{{ text.invite_enter }}</button>
+                <button data-action="cancel" class="quiet">{{ text.cancel }}</button>
+            </div>
+        </section>
+        <section id="home" class="stack" hidden>
+            <div class="panel hero stack">
+                <h1 id="siteTitle"></h1>
+                <div class="row" id="quick">
+                    <button class="primary" data-action="manage">{{ icon("site") }}<span></span></button>
+                    <button data-action="open">{{ icon("screen") }}{{ text.open }}</button>
+                    <button data-action="pending">{{ icon("join") }}{{ text.attach }}</button>
+                    <button data-action="register" class="primary">{{ text.reset }}</button>
+                </div>
+            </div>
+            <div class="panel" id="metrics"></div>
+            <button id="repairNow" data-action="repair" hidden>{{ icon("check") }}{{ text.repair }}</button>
+            <nav class="tabs row" aria-label="{{ text.choices }}">
+                {% for tab, symbol in [('settings','options'),('diagnostics','check'),('service','site')] %}
+                <button data-tab="{{ tab }}" class="quiet">{{ icon(symbol) }}{{ text[tab] }}</button>
+                {% endfor %}
+            </nav>
+            <section class="stack panel" id="settings" hidden>
+                {{ startup('startup') }}
+                <div class="row" id="siteNetwork">
+                    <strong id="hostInfo"></strong>
+                    <button id="discovery"></button>
+                </div>
+                <button data-action="connection">{{ text.connection }}</button>
+            </section>
+            <section class="stack panel" id="diagnostics" hidden>
+                <div class="row spread"><strong>{{ text.status }}</strong><button data-action="repair">{{ text.repair }}</button></div>
+                <ul id="technical"></ul>
+            </section>
+            <section class="row panel" id="service" hidden>
+                <button data-action="updates">{{ text.pages_update }}</button>
+                <button data-action="software">{{ text.software }}</button>
+                <button data-action="invitation">{{ text.invitation }}</button>
+                <button data-action="rotate">{{ text.tls_key }}</button>
+            </section>
+        </section>
+        <section id="utility" hidden></section>
+        <section id="lessons" class="stack" hidden>
+            <div class="row spread"><h1>{{ text.title }}</h1><button id="leave">{{ icon("back") }}{{ text.back }}</button></div>
+            <div id="catalogue" class="panel stack">
+                <p id="courseStats" class="muted"></p>
+                <div class="row">
+                    <button id="continue" class="primary">{{ text.resume }}</button>
+                    <button id="trainingStyle">{{ training.appearanceLabels.title }}</button>
+                    <button id="skipAll" class="quiet">{{ text.all }}</button>
+                </div>
+                <div id="chapters" class="pair"></div>
+                <p id="onDevice" class="muted">{{ text.beforeLogin }}</p>
+                <button id="editorCourse" class="primary" data-action="course">{{ text.firstCourse }}{{ icon("next") }}</button>
+            </div>
+            <div id="practice" class="stack panel" hidden></div>
+        </section>
+    </main>
+    <footer class="row spread">
+        <span id="version"></span>
+        <button id="quit" class="quiet">{{ icon("power") }}{{ text.exit }}</button>
+    </footer>
+    <dialog id="confirmExit" class="panel">
+        <div class="stack">
+            <h2>{{ text.exitConfirm }}</h2>
+            <p id="consequences"></p>
+            <p class="muted" id="hideNote">{{ text.hideInstead }}</p>
+            <div class="row end">
+                <button id="stay" autofocus>{{ text.cancel }}</button>
+                <button id="stop" class="danger">{{ text.exit }}</button>
+            </div>
+        </div>
+    </dialog>
+</div>
+{% include 'training_settings.html' %}
+<script type="application/json" id="training-data">{{ training|tojson }}</script>
+<script type="application/json" id="desktop-data">{{ text|tojson }}</script>
+{% for script in ('driver', 'training_spotlight', 'training_settings', 'training_help', 'desktop', 'desktop_training', 'axis_utility') %}
+<script src="/static/js/{{ script }}.js"></script>
+{% endfor %}
+</body>
+</html>

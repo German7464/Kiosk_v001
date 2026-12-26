@@ -35,11 +35,13 @@ class ServerTrial:
                 window.outcome = 1
                 window.task(window.desktop.stop)
                 return
-            if window.desktop.site and window.desktop.site.address and (window.role == "server" or rendered):
+            visible = not hasattr(window, "views") or window.views["launcher"].loaded
+            if visible and window.desktop.site and window.desktop.site.address and (window.role == "server" or rendered):
                 self.deadline = 0
 
                 def finished(_):
                     self.deadline = None
+                    window.trial = False
                     window.pages_update()
 
                 window.task(self.verify, finished)

@@ -2,7 +2,9 @@ import time
 from tkinter import messagebox
 
 from kiosk.updates.platform import Busy, file_lock
-from kiosk.updates.storage import UpdateError, load
+from kiosk.updates.storage import UpdateError
+
+from .desktop_settings import read_settings
 
 
 DELAYS = (5, 15, 30)
@@ -32,7 +34,7 @@ def failure(language, code, *, service=False):
 
 def configured_server(folder):
     try:
-        settings = load(folder / "ScreenAxisData" / "screen.json")
+        settings = read_settings(folder / "ScreenAxisData" / "screen.json")
     except (OSError, ValueError, UpdateError):
         return None
     if isinstance(settings, dict) and settings.get("role") in ("server", "combined"):
@@ -79,8 +81,14 @@ def launch(folder):
         return run_client(ServerRuntime(folder), SESSION)
 
     try:
+        def configured():
+            try:
+                return read_settings(runtime.home.parent / "screen.json").get("language") or configured_server(folder)
+            except (OSError, ValueError, UpdateError):
+                return None
+
         with file_lock(runtime.home / "supervisor.lock"):
-            return supervise(start, lambda: configured_server(folder), lambda text: messagebox.showerror("SCREEN AXIS", text))
+            return supervise(start, configured, lambda text: messagebox.showerror("SCREEN AXIS", text))
     except (UpdateError, ValueError, KeyError, TypeError):
         language = configured_server(folder)
         messagebox.showerror("SCREEN AXIS", START_FAILED.get(language, START_FAILED["en"]))
@@ -158,5 +166,8 @@ class ServiceWatch:
         self.exhausted = True
         self.site.address = None
         self.window.show()
+        if hasattr(self.window, "service_failed"):
+            self.window.service_failed(self.reason)
+            return
         messagebox.showerror("SCREEN AXIS", failure(self.window.language, self.reason, service=True),
                              parent=self.window.root)

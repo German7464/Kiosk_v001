@@ -128,7 +128,7 @@ class Registration:
         return self._digest(b"owner", str(owner["id"]) + ":" + owner["password_hash"])
 
     @contextmanager
-    def _owner(self, database, username, password, *, setup=False):
+    def _owner(self, database, username, password, *, setup=False, initial_language=None):
         require(not database.in_transaction, "transaction_in_progress")
         require(isinstance(username, str) and USERNAME_PATTERN.fullmatch(username)
                 and isinstance(password, str) and 0 < len(password) <= 128, "invalid_credentials")
@@ -158,6 +158,11 @@ class Registration:
                     "INSERT INTO users (username, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?)",
                     (username, password_hash, stamp, stamp),
                 ).lastrowid
+                if initial_language is not None:
+                    require(isinstance(initial_language, str) and initial_language in SUPPORTED_LANGUAGES,
+                            "invalid_language")
+                    database.execute("UPDATE settings SET value=?, updated_at=? WHERE key='interface_language'",
+                                     (initial_language, stamp))
             else:
                 owner = original["id"]
             if setup:
@@ -167,10 +172,10 @@ class Registration:
                     "owner_required")
             yield site, owner
 
-    def configure(self, database, *, username, password, name, public_key):
+    def configure(self, database, *, username, password, name, public_key, initial_language=None):
         name = display_name(name)
         check_key(public_key)
-        with self._owner(database, username, password, setup=True) as (site, _):
+        with self._owner(database, username, password, setup=True, initial_language=initial_language) as (site, _):
             if site["public_key"] is None:
                 database.execute("UPDATE site_identity SET name=?, public_key=? WHERE singleton=1", (name, public_key))
             else:
@@ -255,10 +260,34 @@ class Registration:
 
     def pending(self, database, *, username, password):
         with self._owner(database, username, password):
-            self._expire(database, int(self._clock()))
-            rows = database.execute("SELECT * FROM pairing_requests WHERE status='pending' ORDER BY created_at, id")
-            return [{"id": row["id"], "platform": row["platform"], "expires_at": row["expires_at"],
-                     "key_fingerprint": hashlib.sha256(row["public_key"]).hexdigest()} for row in rows]
+            return self._pending(database)
+
+    def _pending(self, database):
+        self._expire(database, int(self._clock()))
+        rows = database.execute("SELECT * FROM pairing_requests WHERE status='pending' ORDER BY created_at, id")
+        return [{"id": row["id"], "platform": row["platform"], "expires_at": row["expires_at"],
+                 "key_fingerprint": hashlib.sha256(row["public_key"]).hexdigest()} for row in rows]
+
+    def review_pending(self, database, *, username, password):
+        with self._owner(database, username, password) as (_, owner):
+            rows = self._pending(database)
+            stamp = self.owner_stamp(database)
+            deadline = time.monotonic() + 120
+            allowed = {row["id"] for row in rows}
+
+        def review(db, ticket_id, code, **settings):
+            require(ticket_id in allowed and not db.in_transaction, "request_closed")
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                require(time.monotonic() < deadline and hmac.compare_digest(stamp, self.owner_stamp(db)),
+                        "permission_expired")
+                result = self._check_code(db, ticket_id, code, owner, **settings)
+            if isinstance(result, str) and result in ("invalid_code", "request_closed"):
+                raise RegistrationError(result)
+            allowed.clear()
+            return result
+
+        return rows, review
 
     def cancel(self, database, ticket_id, cancel_token):
         require(not database.in_transaction, "transaction_in_progress")
@@ -275,12 +304,19 @@ class Registration:
 
     def approve(self, database, ticket_id, code, *, username, password, name, mode, language, volume):
         with self._owner(database, username, password) as (_, owner):
-            row = self.open_request(database, ticket_id, optional=True)
-            if row:
-                if hmac.compare_digest(self._digest(b"code", normalize_code(code)), row["code_digest"]):
-                    return self.finish_request(database, row, owner, name=name, mode=mode, language=language, volume=volume)
-                self.reject_code(database, ticket_id)
-        raise RegistrationError("invalid_code" if row else "request_closed")
+            result = self._check_code(database, ticket_id, code, owner, name=name, mode=mode, language=language,
+                                      volume=volume)
+        if isinstance(result, str) and result in ("invalid_code", "request_closed"):
+            raise RegistrationError(result)
+        return result
+
+    def _check_code(self, database, ticket_id, code, owner, **settings):
+        row = self.open_request(database, ticket_id, optional=True)
+        if row:
+            if hmac.compare_digest(self._digest(b"code", normalize_code(code)), row["code_digest"]):
+                return self.finish_request(database, row, owner, **settings)
+            self.reject_code(database, ticket_id)
+        return "invalid_code" if row else "request_closed"
 
     def open_request(self, database, ticket_id, *, optional=False):
         require(database.in_transaction, "transaction_required")

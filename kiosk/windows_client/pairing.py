@@ -1,6 +1,4 @@
 import time
-import tkinter as tk
-from tkinter import ttk
 
 from PIL import ImageTk
 
@@ -13,11 +11,16 @@ def show_qr(window):
     ticket = window.desktop.client.pending
     window.reset()
     window.text(window.t("qr_details"))
-    photo = ImageTk.PhotoImage(image(ticket))
-    view = ttk.Label(window.body, image=photo)
-    view.image = photo
-    view.grid(row=window.row, column=0, columnspan=2, pady=5)
-    window.row += 1
+    if hasattr(window, "picture"):
+        view = window.picture(image(ticket))
+    else:
+        from tkinter import ttk
+
+        photo = ImageTk.PhotoImage(image(ticket))
+        view = ttk.Label(window.body, image=photo)
+        view.image = photo
+        view.grid(row=window.row, column=0, columnspan=2, pady=5)
+        window.row += 1
     window.text(expiry(window, {"expires_at": ticket.expires_at}))
     window.actions(("back", window.dashboard))
 
@@ -37,10 +40,7 @@ def enter_invitation(window):
     window.text(window.t("invite_enter"), "Title.TLabel")
     window.text(window.t("verify"))
     window.text(groups(ticket.verification), "Code.TLabel")
-    compared = tk.BooleanVar(window.root)
-    agreed = ttk.Checkbutton(window.body, variable=compared, text=window.t("groups_verified"))
-    agreed.grid(row=window.row, column=0, columnspan=2, sticky="w", pady=6)
-    window.row += 1
+    compared, agreed = window.checkbox("groups_verified")
     invitation = window.field("invitation")
 
     def submit():

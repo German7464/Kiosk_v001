@@ -8,6 +8,8 @@ from kiosk.updates.storage import require, version_order
 
 
 def details(window, lines, height=6):
+    if hasattr(window, "details"):
+        return window.details(lines)
     frame = ttk.Frame(window.body)
     frame.grid(row=window.row, column=0, columnspan=2, sticky="ew", pady=4)
     window.row += 1

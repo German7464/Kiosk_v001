@@ -53,7 +53,7 @@ MAX_BYTES = 2 * 1024 * 1024
 BACKUPS = 2
 COMPONENTS = ("launcher", "server")
 EVENTS = frozenset({
-    "launcher_started", "worker_started", "server_start_requested", "server_ready",
+    "launcher_started", "launcher_ready", "worker_started", "server_start_requested", "server_ready",
     "server_stop_requested", "server_stopped", "server_exited", "server_start_failed",
     "settings_read_failed", "settings_write_failed", "database_failed", "file_write_failed",
     "browser_start_failed", "ui_callback_failed", "pipe_failed", "server_stop_failed",

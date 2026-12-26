@@ -139,11 +139,12 @@ def startup_name(identity):
     return "Kiosk_v001_" + identity
 
 
-def startup_command(directory=None, *, executable=None):
+def startup_command(directory=None, *, executable=None, background=False):
     executable = executable or (directory / "Kiosk_v001.exe" if directory is not None else (
         Config.INSTALL_DIR / "Kiosk_v001.exe" if Config.INSTALL_DIR is not None else sys.executable
     ))
-    return subprocess.list2cmdline([str(executable)])
+    flags = ["--autostart"] if background and Path(executable).name.lower() == "screenaxis.exe" else []
+    return subprocess.list2cmdline([str(executable), *flags])
 
 
 def startup_enabled(identity, *, executable=None):
@@ -152,7 +153,8 @@ def startup_enabled(identity, *, executable=None):
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
             command, kind = winreg.QueryValueEx(key, startup_name(identity))
-            return kind == winreg.REG_SZ and command == startup_command(executable=executable)
+            return kind == winreg.REG_SZ and command in {startup_command(executable=executable),
+                                                       startup_command(executable=executable, background=True)}
     except FileNotFoundError:
         return False
 
@@ -161,7 +163,7 @@ def set_startup(identity, enabled, *, executable=None):
     if not getattr(sys, "frozen", False):
         raise ValueError("Автозагрузка доступна в собранном EXE.")
     if enabled:
-        command = startup_command(executable=executable)
+        command = startup_command(executable=executable, background=True)
         if len(command) > 260:
             raise ValueError("Путь к EXE слишком длинный для автозагрузки Windows.")
         with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, access=winreg.KEY_SET_VALUE) as key:

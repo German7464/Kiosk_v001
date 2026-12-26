@@ -49,6 +49,8 @@ def run_client(runtime, session):
     while True:
         selection = runtime.launch()
         command = [str(selection.path), session]
+        if "--autostart" in sys.argv[1:]:
+            command.append("--autostart")
         if selection.challenge:
             command.extend([TRIAL, selection.challenge])
         env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
@@ -99,6 +101,7 @@ class TrialWatch:
             except (UpdateError, OSError):
                 self.deadline = 0
             else:
+                window.trial = False
                 if active.software:
                     active.software.check(active)
                 return

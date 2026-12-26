@@ -11,6 +11,7 @@ from kiosk.launcher.settings import available_browsers
 from kiosk.launcher.windows import browser_profile_pid, browser_uses_profile, browser_window, foreground
 from kiosk.updates.storage import HEX, load, require, valid_id, write
 
+from .desktop_settings import read_settings, save_settings
 from .installation import ROLES, portable_preset
 from .portable import profile_folder
 from .session import DisplaySession
@@ -32,10 +33,11 @@ class Desktop:
         self.program = folder.parent
         self.folder = private_folder(profile_folder(self.program) if folder.name == "ScreenAxisData" else folder)
         self.settings = self.folder / "screen.json"
-        self.options = load(self.settings) if self.settings.exists() else {}
+        self.options = read_settings(self.settings)
+        self.views = None
         self.notify = notify
         self.site = self.client = self.display = self.management = None
-        self.browser = KioskBrowser()
+        self.browser = None
         self.profiles = {}
         self.unlocked = None
         self.transfer = None
@@ -43,7 +45,7 @@ class Desktop:
     def configure(self, role, language, host, port, browser, name="", username="", password="", mode="tv", volume=75):
         require(role in ROLES and language in {"de", "ru", "en"}, "invalid_mode")
         require(type(port) is int and 1 <= port <= 65535, "invalid_address")
-        require(browser in available_browsers(), "browser_unavailable")
+        require(browser == "qt" or browser in available_browsers(), "browser_unavailable")
         if self.folder.parent != self.program:
             require(role == "portable", "invalid_mode")
         elif role == "portable" and self.folder.name == "ScreenAxisData" and not self.settings.exists():
@@ -64,7 +66,7 @@ class Desktop:
             if role in ("portable", "display") and not self.client.profile and not self.client.pending:
                 self.client.begin(host, port)
         self.options = options
-        write(self.settings, options)
+        save_settings(self.settings, options)
 
     def device_selection(self):
         machine = hashlib.sha256(machine_binding()).hexdigest()[:32]
@@ -162,13 +164,24 @@ class Desktop:
             entry = self.display.player
             device = self.display.profile["device_id"]
         name = "editor" if manager else "playback"
+        if self.views:
+            if self.views[name].live():
+                self.activate(name)
+                return
+            profile = private_folder(self.folder / ("engine-" + name + "-" + device))
+            url = entry.entry_url(getattr(self, "destination", "/admin/posts")) if manager else entry.entry_url()
+            self.views.open(name, url, profile)
+            return
         profile = self.profile(name, device)
         browser = self.options["browser"]
         self.profiles[name] = browser, profile
+        self.browser = self.browser or KioskBrowser()
         self.browser.open(browser, entry.entry_url(), fullscreen=not manager, replace_display=not manager,
                           private_profile=profile)
 
     def window(self, name):
+        if self.views:
+            return self.views[name].live()
         if name not in self.profiles:
             return False
         browser, profile = self.profiles[name]
@@ -179,10 +192,14 @@ class Desktop:
         return browser_window(pid, fullscreen=False)
 
     def activate(self, name):
+        if self.views:
+            return self.views[name].send("show")
         hwnd = self.window(name)
         return bool(hwnd and foreground(hwnd))
 
     def close_playback(self):
+        if self.views:
+            self.views["playback"].stop()
         if "playback" in self.profiles:
             browser, profile = self.profiles["playback"]
             self.browser.release_display(profile, available_browsers().get(browser), browser)

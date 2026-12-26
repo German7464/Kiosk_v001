@@ -18,6 +18,7 @@ from tools import build_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROLS = (ROOT / "kiosk/static/css/display_controls.css").read_bytes() + (
+    b":root{--axis-desktop-contract:1;--axis-desktop-button:#00675a;--axis-desktop-button-end:#064e41;}"
     b"[data-tv-fullscreen],[data-repeat-post]{border-radius:17px!important}"
 )
 
@@ -110,6 +111,8 @@ def client_update(directory, revision, version, issuer, *, entry=None):
 
 
 def installer(directory, *, release=False):
+    from tools.qt_delivery import runtime_arguments
+
     assets = directory / "setup-assets"
     if release:
         from tools.build_policy import require_trust
@@ -124,6 +127,7 @@ def installer(directory, *, release=False):
         sys.executable, "-B", "-m", "PyInstaller", "--log-level", "ERROR", "--onefile", "--windowed", "--noupx", "--name", "ScreenAxisSetup",
         "--distpath", str(directory), "--specpath", str(directory), "--workpath", str(directory / "work"),
         "--icon", str(ROOT / "kiosk/static" / WINDOWS_ICON), "--paths", str(ROOT),
+        "--add-data", f"{ROOT / 'kiosk/static' / WINDOWS_ICON}:setup-assets",
         "--add-data", f"{assets / 'runtime.zip'}:setup-assets",
         "--add-data", f"{assets / 'runtime.sha256'}:setup-assets", str(ROOT / "tools/display_setup.py"),
     ]
@@ -131,6 +135,7 @@ def installer(directory, *, release=False):
         marker = assets / "release"
         marker.write_bytes(b"ScreenAxis")
         args[-1:-1] = ["--add-data", f"{marker}:setup-assets"]
+    args[-1:-1] = runtime_arguments()
     subprocess.run(args, check=True, cwd=ROOT, timeout=360)
     print("ScreenAxisSetup.exe", digest(directory / "ScreenAxisSetup.exe"))
 
@@ -164,11 +169,29 @@ def build(directory, assets, name, entry, mode, *, pending_pages=False, training
         require(name == "ScreenAxisTraining" and entry == ROOT / "tools/training_launcher.py", "training_only")
         for item in (training_phone, training_phone.with_suffix(".sha256")):
             args.extend(["--add-data", f"{item}:display-lab"])
+    if name == "ScreenAxis":
+        from tools.qt_delivery import check_layout, notices, runtime_arguments, versions
+
+        print("Embedded engine", versions(), flush=True)
+        args.extend(runtime_arguments())
+        args.extend(["--hidden-import", "PySide6.QtWebEngineWidgets", "--hidden-import", "PySide6.QtWebChannel"])
     for path in web_resources():
         args.extend(["--add-data", f"{ROOT / path}:{path.parent.as_posix()}"])
     subprocess.run([*args, str(entry)], check=True, cwd=ROOT, timeout=360)
     if mode == "--windowed":
         internal = directory / name / "_internal"
+        if name == "ScreenAxis":
+            import shutil
+
+            documentation = internal / "licenses"
+            documentation.mkdir()
+            for title, source in notices().items():
+                shutil.copyfile(source, documentation / title)
+            for path in (internal / "PySide6/resources").glob("*.debug.*"):
+                safe_node(path)
+                require(path.resolve() == path and path.suffix in (".pak", ".bin"), "unexpected_qt_extension")
+                path.unlink()
+            check_layout(internal)
         require((internal / "_tkinter.pyd").is_file() and (internal / "_tk_data/tk.tcl").is_file()
                 and (internal / "_tcl_data/init.tcl").is_file(), "missing_tk_runtime")
     print(name + ".exe", digest(directory / name / (name + ".exe")))

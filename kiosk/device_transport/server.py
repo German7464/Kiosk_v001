@@ -70,10 +70,10 @@ class DeviceServer:
         self._renew_lock = threading.Lock()
         self.renewal_error = None
 
-    def configure(self, *, username, password, name):
+    def configure(self, *, username, password, name, initial_language=None):
         with self.app.app_context():
             return self.registration.configure(get_database(), username=username, password=password,
-                                               name=name, public_key=self.public_key)
+                                               name=name, public_key=self.public_key, initial_language=initial_language)
 
     def _checked_database(self):
         database = get_database()
@@ -93,6 +93,21 @@ class DeviceServer:
             database, _ = self._checked_database()
             rows = self.registration.pending(database, username=username, password=password)
             return [{**row, "verification": self._verification(database, row["id"])} for row in rows]
+
+    def review_pending(self, *, username, password):
+        with self.app.app_context():
+            database, _ = self._checked_database()
+            rows, review = self.registration.review_pending(database, username=username, password=password)
+            entries = [{**row, "verification": self._verification(database, row["id"])} for row in rows]
+
+        def approve(ticket_id, code, verification, **settings):
+            with self.app.app_context():
+                db, _ = self._checked_database()
+                if not matches(verification, self._verification(db, ticket_id)):
+                    raise RegistrationError("verification_mismatch")
+                return review(db, ticket_id, code, **settings)
+
+        return entries, approve
 
     def approve(self, ticket_id, code, *, verification, username, password, name, mode, language, volume):
         with self.app.app_context():

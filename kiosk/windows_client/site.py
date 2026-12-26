@@ -189,7 +189,7 @@ class ScreenSite:
 
     def setup(self, name, username, password, language, host, port):
         credentials = dict(username=username, password=password)
-        self.server.configure(name=name, **credentials)
+        self.server.configure(name=name, initial_language=language, **credentials)
         if not self.address:
             self.start(host, port)
         manager = self.local_manager()

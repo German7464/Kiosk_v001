@@ -33,6 +33,9 @@ class DisplaySiteTests(unittest.TestCase):
         self.addCleanup(site.stop)
         credentials = "admin", secrets.token_urlsafe(24)
         site.setup("Local", *credentials, "de", "127.0.0.1", 0)
+        language_query = "SELECT value FROM settings WHERE key='interface_language'"
+        with site.app.app_context():
+            self.assertEqual(get_database().execute(language_query).fetchone()[0], "de")
         self.assertEqual(site.manager.status()["mode"], "management")
         device = open_device(folder / "display")
         profile = site.pair_local(device, *credentials, "kiosk", "de", 25)
@@ -60,7 +63,9 @@ class DisplaySiteTests(unittest.TestCase):
         self.addCleanup(reopened.stop)
         with self.assertRaisesRegex(RegistrationError, "invalid_credentials"):
             reopened.setup("Local", "admin", "wrong", "de", "127.0.0.1", 0)
-        reopened.setup("Local", *credentials, "de", "127.0.0.1", profile["port"])
+        reopened.setup("Local", *credentials, "ru", "127.0.0.1", profile["port"])
+        with reopened.app.app_context():
+            self.assertEqual(get_database().execute(language_query).fetchone()[0], "de")
         cold.synchronize()
         self.assertEqual(cold.snapshot.generation, 2)
 

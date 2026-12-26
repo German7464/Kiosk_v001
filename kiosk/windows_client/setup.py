@@ -87,7 +87,9 @@ class SetupWindow:
         self.language = list(LANGUAGES)[self.locale.current()]
         if self.desktop.options:
             self.desktop.options["language"] = self.language
-            write(self.desktop.settings, self.desktop.options)
+            from .desktop_settings import save_settings
+
+            save_settings(self.desktop.settings, self.desktop.options)
             self.dashboard()
         else:
             self.setup()
@@ -125,6 +127,13 @@ class SetupWindow:
             button = ttk.Button(group, text=self.t(key), command=command, style="TButton" if index else "Action.TButton")
             button.pack(side="left", padx=(0, 8))
             self.buttons.append(button)
+
+    def checkbox(self, key):
+        compared = tk.BooleanVar(self.root)
+        agreed = ttk.Checkbutton(self.body, variable=compared, text=self.t(key))
+        agreed.grid(row=self.row, column=0, columnspan=2, sticky="w", pady=6)
+        self.row += 1
+        return compared, agreed
 
     def preferences(self):
         self.mode = self.field("screen", self.t("tv"), [self.t("tv"), self.t("kiosk")])

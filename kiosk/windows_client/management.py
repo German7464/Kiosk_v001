@@ -1,6 +1,4 @@
 import time
-import tkinter as tk
-from tkinter import ttk
 from uuid import uuid4
 
 from kiosk.device_transport import DeviceClient
@@ -89,10 +87,7 @@ def review_access(window):
         choice = window.field("device", names[0], names)
         words = window.text("", "Code.TLabel")
         instruction = window.text("")
-        compared = tk.BooleanVar(window.root)
-        agreed = ttk.Checkbutton(window.body, variable=compared, text=window.t("permission_verified"))
-        agreed.grid(row=window.row, column=0, columnspan=2, sticky="w", pady=6)
-        window.row += 1
+        compared, agreed = window.checkbox("permission_verified")
         window.credentials()
 
         def finish(_result):

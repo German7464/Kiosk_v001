@@ -33,6 +33,11 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+### Windows modernization
+
+[Seven stages and evidence](LAUNCHER_PLAN.md) · [===-----------------] 1/7 verified gates. Integration from `175a34a5`. Win11 Qt source UI, setup, lessons, two offline displays, 31 focused tests and frozen crash recovery passed. Discovery could leave the unconfigured core alive after closing the frame. Fixed with a regression. Continue L7 with fresh offline LAB installer, Portable, PC4 recovery after VM timing failure and full regression. Preserve the earlier training station, its history and acceptance checks.
+
+
 ### Practical training revision (separate assignment)
 
 Base `5327f23d`. Preserve the owner's existing station and training ledger. Use disposable profiles only. Guided training leaves checks 21 and 22 open.

@@ -79,9 +79,11 @@ class ManagementHost:
             check(not self._thread.is_alive(), "shutdown_timeout")
         self._site_cookie = self._entry = self._secret = None
 
-    def entry_url(self):
+    def entry_url(self, destination="/admin/posts"):
+        check(destination in ("/admin/posts", "/admin/training"), "management_denied", 403)
         with self._lock:
             check(self._thread and not self._closed.is_set() and self.client.profile, "host_unavailable")
+            self._destination = destination
             self._entry = secrets.token_urlsafe(32)
             self._expires = time.monotonic() + 60
             return self.origin + "/open/" + self._entry
@@ -141,7 +143,7 @@ class ManagementHost:
                         or time.monotonic() >= self._expires):
                     abort(403)
                 self._entry = None
-                response = redirect("/admin/posts", code=303)
+                response = redirect(self._destination, code=303)
                 response.set_cookie(self._cookie, self._secret, httponly=True, samesite="Strict")
                 return response
 

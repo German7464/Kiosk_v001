@@ -58,7 +58,7 @@ def admin_required(route_handler):
                 return {"error": "sign_in"}, 401, {"Cache-Control": "no-store"}
             session.clear()
             if request.method == "GET" and request.endpoint in {
-                "admin.admin_events", "admin.create_event", "admin.edit_event", "admin.edit_event_tags", "admin.post_preview",
+                "admin.admin_events", "admin.training", "admin.create_event", "admin.edit_event", "admin.edit_event_tags", "admin.post_preview",
             }:
                 options = {"published": "1"} if request.endpoint == "admin.post_preview" and request.args.get("published") == "1" else {}
                 session["admin_return"] = url_for(request.endpoint, **request.view_args, **options)

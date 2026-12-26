@@ -1,0 +1,381 @@
+import locale
+import subprocess
+import sys
+import threading
+import time
+
+from kiosk.config import Config
+from kiosk.core.diagnostics import DiagnosticJournal
+from kiosk.database import get_database
+from kiosk.launcher.windows import local_ipv4_addresses, startup_enabled
+from kiosk.updates.storage import load, require
+
+from .desktop import Desktop
+from .desktop_actions import Actions
+from .desktop_forms import Message
+from .desktop_host import LauncherHost
+from .desktop_lessons import Lessons
+from .desktop_loop import Scheduler
+from .desktop_repair import Health, resources
+from .desktop_settings import proposed_port, save_settings
+from .exit_prompt import exit_prompt
+from .labels import LANGUAGES
+from .runtime_launch import TRIAL, TrialWatch
+from .site import private_folder
+from .site_trial import ServerTrial
+from .software_panel import automatic_install
+from .supervision import ServiceWatch
+from .view_process import Views, child_command
+
+
+class DesktopCore(Actions, Health):
+    def __init__(self, resources_path, folder, identity):
+        self.identity = identity
+        self.root = Scheduler(self.dispatch, self.failed)
+        self.notify = self.root.notify
+        self.desktop = app = Desktop(resources_path, folder, self.notify)
+        self.views = app.views = Views(app)
+        self.journal = DiagnosticJournal(app.folder / "logs", "launcher")
+        self.lessons = Lessons(app.folder / "onboarding.json", self.journal)
+        self.configured = bool(app.options)
+        self.version = load(app.resources / "lab.json")["version"]
+        preset = app.program / "first-run.json"
+        defaults = app.options or (load(preset) if preset.exists() else {})
+        system = (locale.getlocale()[0] or "").lower()[:2]
+        self.language = defaults.get("language", system if system in LANGUAGES else "ru")
+        self.views.language = self.language
+        self.role = defaults.get("role", "")
+        self.port = app.options.get("port") or proposed_port("127.0.0.1")
+        self.starter = app.program / "ScreenAxis.exe"
+        self.startup = startup_enabled(identity, executable=self.starter)
+        try:
+            self.addresses = list(local_ipv4_addresses())
+        except OSError:
+            self.addresses = []
+        self.discovery_due = 0
+        self.last_sync = 0
+        self.last_sync_start = 0
+        self.sync_restarts = 0
+        self.sync_retry_at = 0
+        self.servers = []
+        self.empty = self.working = self.closing = self.online = False
+        self.outcome = self.network_due = self.network_failures = self.receipt_due = 0
+        self.progress = self.host = self.free = self.emergency = None
+        self.missing = []
+        self.message = Message()
+        self.dashboard()
+        self.watch = ServiceWatch(self)
+        self.deferred = set()
+        self.hidden = False
+        self.trial = TRIAL in sys.argv[1:]
+        self.in_background = False
+        self.device_count = None
+
+    def start(self):
+        self.journal.record("launcher_started")
+        self.watch.poll()
+        self.root.after(500, self.tick)
+        if self.configured:
+            self.resume()
+        if self.trial:
+            watch = ServerTrial if self.role in ("server", "combined") else TrialWatch
+            if watch is ServerTrial:
+                self.show()
+            watch(self, sys.argv[sys.argv.index(TRIAL) + 1]).poll()
+        if not self.trial and not (self.configured and self.startup and "--autostart" in sys.argv):
+            self.show()
+
+    def resume(self, _result=None):
+        def start():
+            app = self.desktop
+            if not app.display:
+                app.resume_display()
+            app.resume_server()
+            if app.site:
+                with app.site.app.app_context():
+                    self.empty = not get_database().execute("SELECT 1 FROM events LIMIT 1").fetchone()
+                if getattr(sys, "frozen", False):
+                    from .site_update import ServerRuntime
+
+                    runtime = ServerRuntime(app.program)
+                    runtime.continue_delivery(app.site.server.software)
+                    return runtime.state()
+
+        def done(state):
+            self.dashboard()
+            self.views.language = self.language
+            if state and state["error"]:
+                self.message.set(self.t(state["error"]))
+            if self.desktop.options and not self.desktop.settings.with_name("screen.valid.sha256").exists():
+                save_settings(self.desktop.settings, self.desktop.options)
+
+        self.task(start, done)
+
+    def task(self, action, then=None, *, quiet=False):
+        if self.working:
+            return
+        self.working = True
+        self.in_background = quiet
+
+        def worker():
+            try:
+                result = action()
+            except Exception as error:
+                self.notify("failed", error)
+            else:
+                self.notify("done", (then, result))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def failed(self, error):
+        self.journal.record("ui_callback_failed", "unexpected")
+        self.message.set(self.t(str(error)))
+
+    def request(self, command, values, future, token):
+        if not future.set_running_or_notify_cancel():
+            return
+        try:
+            require(self.host and self.host.csrf == token, "permission_expired")
+            if command == "state":
+                return future.set_result(self.snapshot())
+            if command == "page":
+                return future.set_result((self.language, self.lessons.appearance))
+            if command == "appearance":
+                self.lessons.appearance = values
+                self.lessons.persist()
+            elif command == "action":
+                self.control(values)
+            else:
+                raise ValueError("invalid_mode")
+            future.set_result({"ok": True})
+        except Exception as error:
+            self.failed(error)
+            future.set_result({"ok": False, "error": self.message.value})
+
+    def dispatch(self, kind, value):
+        app = self.desktop
+        if kind == "request":
+            return self.request(*value)
+        if kind == "view":
+            return self.view_event(*value)
+        if kind in ("done", "failed"):
+            quiet = self.in_background
+            self.working = self.in_background = False
+            if self.closing:
+                self.outcome = 1 if kind == "failed" else self.outcome
+                self.root.running = False
+                return
+            if self.hidden and not self.configured and not app.options:
+                self.exit()
+                return
+            if kind == "failed":
+                self.failed(value)
+            else:
+                then, result = value
+                if not quiet:
+                    self.message.set(self.t("ready"))
+                if then:
+                    then(result)
+            return
+        if self.closing:
+            return
+        if kind in ("ready", "revoked", "reopen", "exit_prompt") and self.working:
+            self.deferred.add(kind)
+        elif kind == "revoked":
+            self.online = False
+            app.close_playback()
+            self.views["editor"].stop()
+            self.dashboard()
+            self.message.set(self.t("revoked"))
+            self.show()
+        elif kind == "exit_prompt":
+            if value is None or app.display and app.display.player is value:
+                if app.exit_locked():
+                    exit_prompt(self)
+                else:
+                    app.close_playback()
+                    self.show()
+        elif kind == "reopen":
+            app.close_playback()
+        elif kind == "ready":
+            if app.display and app.display.player and not app.display.stopped.is_set() and not app.unlocked:
+                if self.runtime_available():
+                    self.task(app.open, quiet=True)
+        elif kind == "error":
+            self.online = False
+            if not self.working:
+                self.message.set(self.t("offline_cached" if value == "offline" and app.display and app.display.snapshot else value))
+        elif kind == "current":
+            self.progress = None
+            self.online = True
+            self.last_sync = time.monotonic()
+            if self.message.value in (self.t("offline"), self.t("offline_cached"), self.t("recovering")):
+                self.message.set(self.t("ready"))
+        elif kind == "transfer":
+            received, total = value
+            self.progress = int(received * 100 / total) if total else None
+        elif kind == "restart":
+            self.restart(value)
+        elif kind == "exhausted":
+            self.journal.record("browser_start_failed", "browser_exited")
+            self.rescue()
+        elif kind == "show":
+            self.show()
+        elif kind == "tray_exit":
+            self.confirm_exit()
+
+    def view_event(self, view, process, data):
+        event = view.accept(process, data)
+        if event == "ready" and view.kind == "launcher":
+            self.journal.record("launcher_ready")
+            self.discovery_due = 0
+        elif event == "close" and view.kind == "launcher":
+            if self.configured or self.working:
+                self.hidden = True
+                if self.host:
+                    self.host.invalidate()
+                self.dashboard()
+                view.stop()
+            else:
+                self.exit()
+        elif event == "close" and view.kind == "editor" and self.desktop.site:
+            with self.desktop.site.app.app_context():
+                self.empty = not get_database().execute("SELECT 1 FROM events LIMIT 1").fetchone()
+        elif event == "exit_prompt" and view.kind == "playback":
+            self.notify("exit_prompt")
+        elif event == "chosen" and view.kind == "launcher" and self.file_action:
+            action, self.file_action = self.file_action, None
+            if data.get("kind") == "update" and data.get("path"):
+                action(data["path"])
+        elif event == "failed":
+            self.file_action = None
+            self.journal.record("browser_start_failed", "browser_exited")
+
+    def runtime_available(self):
+        if getattr(sys, "frozen", False) and resources(Config.RESOURCE_DIR):
+            self.rescue()
+            return False
+        return True
+
+    def show(self):
+        if self.closing or not self.runtime_available():
+            return
+        self.hidden = False
+        if self.views["launcher"].send("show"):
+            return
+        try:
+            if not self.host or self.host.closed.is_set():
+                self.host = LauncherHost(self)
+            profile = private_folder(self.desktop.folder / "engine-launcher")
+            self.views.open("launcher", self.host.entry_url(), profile)
+        except Exception as error:
+            self.failed(error)
+            self.rescue()
+
+    def restart(self, kind):
+        if kind == "launcher":
+            if not self.hidden:
+                self.show()
+            return
+        if kind == "playback":
+            self.message.set(self.t("recovering"))
+            self.notify("ready")
+        elif kind == "editor":
+            self.views["editor"].wanted = False
+            self.show()
+            self.message.set(self.t("close_editor"))
+
+    def tick(self):
+        if self.closing:
+            return
+        self.root.after(1000, self.tick)
+        now = time.monotonic()
+        for view in self.views.items.values():
+            view.poll(now)
+        if self.emergency and self.emergency.poll() is not None:
+            code = self.emergency.returncode
+            self.emergency = None
+            self.rescue_action(code)
+        if self.working:
+            return
+        if self.views["launcher"].loaded and now >= self.discovery_due:
+            self.discovery_due = now + 15
+            self.addresses = list(local_ipv4_addresses())
+            self.refresh_devices()
+        self.watch_sync(now)
+        for kind in ("revoked", "reopen", "ready", "exit_prompt"):
+            if kind in self.deferred:
+                self.deferred.remove(kind)
+                self.notify(kind)
+                return
+        display = self.desktop.display
+        view = self.views["playback"]
+        if display and display.player and view.loaded and not display.stopped.is_set():
+            if display.player.displayed()[0] is not None:
+                self.receipt_due = now + 90
+            elif now > max(self.receipt_due, view.started + 95):
+                self.receipt_due = now + 100
+                view.failed(now)
+        if getattr(sys, "frozen", False) and not self.trial:
+            automatic_install(self)
+        if not self.working:
+            self.watch_network()
+
+    def confirm_exit(self):
+        if self.working or self.closing:
+            return
+        if not self.desktop.site:
+            return self.exit()
+        from .desktop_text import labels
+
+        self.show()
+        self.reset()
+        text = labels(self.language)
+        self.text(text["exitServer"])
+        self.actions(("exit", self.exit), ("cancel", self.dashboard))
+
+    def exit(self):
+        if self.working or self.closing:
+            return
+        if self.desktop.exit_locked():
+            return exit_prompt(self, shutdown=True)
+        if self.desktop.window("editor"):
+            self.show()
+            self.message.set(self.t("close_editor"))
+            return
+        self.closing = True
+        self.task(self.desktop.stop)
+
+    def rescue(self):
+        if self.trial or self.emergency and self.emergency.poll() is None:
+            return
+        self.missing = resources(Config.RESOURCE_DIR) if getattr(sys, "frozen", False) else []
+        self.emergency = subprocess.Popen([*child_command("--axis-recovery"), self.language,
+                                           "server" if self.desktop.site else "client",
+                                           "locked" if self.desktop.exit_locked() else "free",
+                                           *self.missing], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                          stderr=subprocess.DEVNULL)
+
+    def rescue_action(self, code):
+        if code in (11, 12, 13):
+            for view in self.views.items.values():
+                view.failures = 0
+                if code == 12:
+                    view.software = True
+            if code == 13:
+                self.repair()
+            self.show()
+            if not self.views["playback"].live():
+                self.notify("ready")
+        if code == 14 and not self.desktop.exit_locked():
+            self.exit()
+
+    def shutdown(self):
+        self.views.stop()
+        if self.emergency and self.emergency.poll() is None:
+            self.emergency.terminate()
+        if self.host:
+            self.host.stop()
+        if not self.closing:
+            self.desktop.stop()
+        self.journal.close()

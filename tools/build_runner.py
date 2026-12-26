@@ -219,7 +219,8 @@ def finish(args):
             Steps(work, sdk_path(), record, base).verify()
             checkpoint.deliver(work, stage, record, destination)
             return build_finish.readiness(record, args.batch)
-        ensure_space(work, 512 * 1024**2)
+        ensure_space(work, (4096 if not record.get("parts") or {"server", "windows"} & record["parts"].keys()
+                            else 512) * 1024**2)
         return build_finish.complete(work, sdk_path(), record, base, destination, until_outer=args.until_outer)
 
 
@@ -251,7 +252,6 @@ def select(args):
 
 def run(work, report, args, selected):
     from android import build as android
-    from kiosk.launcher.settings import available_browsers
     from tools.build_components import Components
     from tools.build_versions import START, describe, update_plan
 
@@ -262,7 +262,7 @@ def run(work, report, args, selected):
     report["tools"] = environment()
     report["tools"]["git"] = git("--version").decode("ascii").strip()
     report["host"] = platform.platform()
-    report["external"] = {"windows": "Chrome or Edge for browser roles", "found": sorted(available_browsers()),
+    report["external"] = {"windows": "Bundled Qt WebEngine, no external browser",
                           "android": "Android 11+ with functioning system WebView and media codecs"}
     versions = START
     require(not args.trial or mode == "lab", "invalid_mode")
@@ -291,9 +291,12 @@ def run(work, report, args, selected):
         print("Есть локальные правки исходников. Перед выпуском повторите сборку из проверенного коммита.")
     print("Версии", ", ".join(f"{key} {value}" for key, value in versions.items()), flush=True)
     windows = not selected or set(selected) & {"server", "windows"}
-    ensure_space(work, (1024 if windows else 180 if "android" in selected else 48) * 1024**2)
+    ensure_space(work, (5120 if windows else 180 if "android" in selected else 48) * 1024**2)
     if windows:
         import tkinter
+        from tools.qt_delivery import versions
+
+        report["tools"]["engine"] = versions()
 
         try:
             tkinter.Tcl().eval("info patchlevel")
