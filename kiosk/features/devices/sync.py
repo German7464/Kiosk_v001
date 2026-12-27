@@ -185,8 +185,10 @@ class DeviceSync:
         refresh_pages(installation, pages)
         version = pages.active
         active = installation.active()
-        selected = page_state(installation)
-        identities = (None,) if version == BUNDLED_WEB_VERSION else (selected["current"], selected["previous"])
+        identities = (None,)
+        if version != BUNDLED_WEB_VERSION:
+            selected = page_state(installation)
+            identities = (selected["current"], selected["previous"])
         trust = trust_keys(installation)
         for identity in identities:
             path = installation.state / "pages" / (identity + SUFFIX) if identity else self._bundled

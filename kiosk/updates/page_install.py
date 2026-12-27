@@ -1,9 +1,9 @@
 import hashlib
 import os
-import re
 import tempfile
 import threading
 import uuid
+from contextlib import suppress
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
@@ -11,10 +11,10 @@ from zipfile import ZipFile
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, DOCUMENTS, STYLE, build_pages, metadata, verify_pages
 from kiosk.updates.bundle import BUNDLE_FORMAT, Delivery, dependency_order
 from kiosk.updates.data import database_path, read_database
-from kiosk.updates.desktop_contract import desktop_contract
+from kiosk.updates.desktop_contract import controls_ready, desktop_contract
 from kiosk.updates.package import SUFFIX, ensure_space, open_package, trust_keys
 from kiosk.updates.platform import file_lock, replace_durable
-from kiosk.updates.storage import SHA, TRIAL_ENV, UpdateError, decode, require, safe_node, valid_id, version_order, write
+from kiosk.updates.storage import SHA, TRIAL_ENV, UpdateError, canonical, decode, require, safe_node, valid_id, version_order, write
 
 
 MAX_PAGE_PACKAGE = 40 * 1024**2
@@ -22,21 +22,92 @@ REFRESH_LOCK = threading.Lock()
 EMPTY = {"current": None, "previous": None, "highest": BUNDLED_WEB_VERSION}
 
 
-def page_state(installation):
-    root = installation.state / "pages"
-    try:
-        safe_node(root)
-        path = root / "current.json"
-        require(safe_node(path).st_size <= 1024, "invalid_page_selection")
-        selected = decode(path.read_bytes())
-    except FileNotFoundError:
-        return EMPTY.copy()
-    except (ValueError, RecursionError) as error:
-        raise UpdateError("invalid_page_selection") from error
+def checked_selection(selected):
     require(isinstance(selected, dict) and selected.keys() == EMPTY.keys()
             and all(selected[name] is None or valid_id(selected[name], SHA) for name in ("current", "previous"))
             and version_order(selected["highest"]) >= version_order(BUNDLED_WEB_VERSION), "invalid_page_selection")
     return selected
+
+
+def recovery_record(selected, pending=None):
+    state = {"selected": selected, "pending": pending}
+    return {**state, "sha256": hashlib.sha256(canonical(state)).hexdigest()}
+
+
+def read_selection(path, *, recovery=False):
+    info = safe_node(path)
+    require(info.st_nlink == 1 and info.st_size <= 1024, "invalid_page_selection")
+    record = decode(path.read_bytes())
+    if not recovery:
+        return checked_selection(record)
+    require(isinstance(record, dict) and record.keys() == {"selected", "pending", "sha256"}
+            and record == recovery_record(record["selected"], record["pending"]), "invalid_page_selection")
+    checked_selection(record["selected"])
+    if record["pending"] is not None:
+        checked_selection(record["pending"])
+    return record
+
+
+def page_state(installation):
+    root = installation.state / "pages"
+    try:
+        safe_node(root)
+    except FileNotFoundError:
+        return EMPTY.copy()
+    current = recovery = None
+    damaged = False
+    try:
+        current = read_selection(root / "current.json")
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, RecursionError, UpdateError):
+        damaged = True
+    try:
+        recovery = read_selection(root / "selection.json", recovery=True)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, RecursionError, UpdateError):
+        damaged = True
+    if recovery:
+        selected, pending = recovery["selected"], recovery["pending"]
+        if pending and current == pending:
+            return pending
+        highest = max(selected["highest"], (pending or selected)["highest"], key=version_order)
+        if current and version_order(current["highest"]) > version_order(highest):
+            return current
+        if pending and current != selected:
+            return {**selected, "highest": highest}
+        return selected
+    if current:
+        return current
+    require(not damaged and not any(root.glob("*" + SUFFIX)), "invalid_page_selection")
+    return EMPTY.copy()
+
+
+def save_page_state(installation, selected, *, previous=None):
+    root = installation.state / "pages"
+    safe_node(root)
+    current, recovery = root / "current.json", root / "selection.json"
+    for path in (current, recovery):
+        if os.path.lexists(path):
+            require(safe_node(path).st_nlink == 1 and path.is_file(), "invalid_page_selection")
+    checked_selection(selected)
+    if previous is None:
+        write(current, selected)
+        write(recovery, recovery_record(selected))
+        return
+    checked_selection(previous)
+    selected = {**selected, "highest": max(previous["highest"], selected["highest"], key=version_order)}
+    try:
+        committed = read_selection(current)
+    except (OSError, ValueError, RecursionError, UpdateError):
+        committed = None
+    if committed != previous:
+        write(current, previous)
+    write(recovery, recovery_record(previous, selected))
+    write(current, selected)
+    with suppress(OSError):
+        write(recovery, recovery_record(selected))
 
 
 def selection_id(active, selected):
@@ -71,9 +142,7 @@ def checked_controls(source, version, app=None, *, baseline=None):
     manifest = verify_pages(source, version)
     with ZipFile(source) as archive:
         controls = archive.read(STYLE)
-    require(0 < len(controls) <= 256 * 1024
-            and re.search(rb":root\s*\{[^}]*--display-controls-ready\s*:\s*1\s*[;}]", controls),
-            "incompatible_display_pages")
+    require(controls_ready(controls), "incompatible_display_pages")
     desktop_contract(controls)
     if baseline is not None:
         expected = candidate_reference(baseline, version, controls)
@@ -155,6 +224,8 @@ def activate_pages(installation, active, selected, payload, manifest):
     root = installation.state / "pages"
     root.mkdir(exist_ok=True)
     safe_node(root)
+    if not os.path.lexists(root / "current.json"):
+        write(root / "current.json", selected)
     identity = hashlib.sha256(payload).hexdigest()
     pending = root / (uuid.uuid4().hex + ".tmp")
     try:
@@ -167,7 +238,7 @@ def activate_pages(installation, active, selected, payload, manifest):
     finally:
         pending.unlink(missing_ok=True)
     _, previous = verified_selection(installation, active, selected)
-    write(root / "current.json", {"current": identity, "previous": previous, "highest": version})
+    save_page_state(installation, {"current": identity, "previous": previous, "highest": version}, previous=selected)
     return version
 
 
@@ -189,8 +260,7 @@ def rollback_pages(installation, expected, username, password):
             with read_database(database_path(installation.data(active["slot"]))) as db:
                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='devices'").fetchone():
                     compatible_pages(db, version)
-        write(installation.state / "pages/current.json",
-              {**selected, "current": selected["previous"], "previous": None})
+        save_page_state(installation, {**selected, "current": selected["previous"], "previous": None}, previous=selected)
         return version
 
 
@@ -224,4 +294,6 @@ def refresh_pages(installation, pages):
             pages.active, _ = verified_selection(installation, active, selected, pages)
             pages._selection = marker
         except (OSError, ValueError, UpdateError):
+            pages.active = BUNDLED_WEB_VERSION
+            pages._selection = None
             return

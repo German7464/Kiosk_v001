@@ -16,7 +16,7 @@ from kiosk.database import increase_content_version
 from kiosk.updates.data import database_path, identifiers, inspect_media, projection, quoted, read_database
 from kiosk.updates.device_schema import validate_devices
 from kiosk.updates.package import SUFFIX, ensure_space, validate_keys
-from kiosk.updates.page_install import page_state, read_release
+from kiosk.updates.page_install import page_state, read_release, save_page_state
 from kiosk.updates.platform import file_lock, private_directory
 from kiosk.updates.storage import HEX, SHA, Installation, canonical, load, require, safe_node, valid_id, write
 
@@ -123,7 +123,7 @@ def restore_files(installation, archive, metadata, data):
     require(not expected, "missing_backup_pages")
     root = installation.state / "pages"
     root.mkdir(exist_ok=True)
-    write(root / "current.json", pages)
+    save_page_state(installation, pages)
     require(page_state(installation) == pages, "invalid_page_selection")
     for key in ("current", "previous"):
         read_release(installation, installation.active(), pages[key])

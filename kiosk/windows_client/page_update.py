@@ -8,18 +8,19 @@ from kiosk.updates.platform import file_lock
 from kiosk.updates.storage import UpdateError, require
 
 
-def summary(installation):
+def summary(installation, *, details=False):
     with file_lock(installation.gate):
         active = installation.active()
         selected = page_state(installation)
-        current, _ = verified_selection(installation, active, selected)
+        current, identity = verified_selection(installation, active, selected)
         previous = None
         if selected["current"]:
             try:
                 previous, _ = read_release(installation, active, selected["previous"])
             except (OSError, ValueError, UpdateError):
                 pass
-        return current, previous, selection_id(active, selected)
+        result = current, previous, selection_id(active, selected)
+        return (*result, identity != selected["current"]) if details else result
 
 
 def inspect_package(installation, path):
@@ -28,7 +29,7 @@ def inspect_package(installation, path):
 
         return inspect_update(installation, path, site_server=inspect_server)
     except UpdateError as error:
-        if str(error) in ("downgrade_or_same_version", "insufficient_disk_space", "missing_bundle_dependency",
+        if str(error) in ("invalid_page_selection", "downgrade_or_same_version", "insufficient_disk_space", "missing_bundle_dependency",
                           "unsupported_component", "unsupported_source_release", "invalid_bundle_dependencies"):
             raise
         raise UpdateError("page_check_failed") from error
@@ -43,7 +44,7 @@ def inspect_pages(installation, path):
 
 
 def show_updates(window):
-    from .rollout_panel import recipients, review_clients, show_status, target_lines
+    from .rollout_panel import recipients, requirements, review_clients, show_status, storage_amount, target_lines
 
     site = window.desktop.site
     installation = site.installation
@@ -89,19 +90,21 @@ def show_updates(window):
                 review_clients(window, path, inspection, rows, targets)
                 return
             part = inspection.manifest["parts"]["pages"]
-            requires = ", ".join(f"{key} ≥ {value}" for key, value in part["requires"].items()) or "—"
+            requires = requirements(window, part) or "—"
             description = window.t("pages_checked").format(
-                file=path.name, version=part["version"], space=f"{inspection.required_bytes:,}", needs=requires,
+                file=path.name, version=part["version"], space=storage_amount(window, inspection.required_bytes), needs=requires,
             )
             confirm(description, lambda **owner: install_pages(installation, path, inspection, **owner))
 
         window.task(inspect, review)
 
     def options(state):
-        (current, previous, expected), plan = state
+        (current, previous, expected, fallback), plan = state
         window.reset()
         window.text(window.t("pages_update"), "Title.TLabel")
         window.text(window.t("current_pages").format(version=current))
+        if fallback:
+            window.text(window.t("pages_fallback"))
         if plan:
             window.actions(("rollout_title", lambda: show_status(window, plan)))
         available = not plan or plan["closed"]
@@ -117,6 +120,6 @@ def show_updates(window):
 
     def overview():
         with site.app.app_context():
-            return summary(installation), site.server.software.status(get_database())
+            return summary(installation, details=True), site.server.software.status(get_database())
 
     window.task(overview, options)

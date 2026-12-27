@@ -2,7 +2,7 @@ import sys
 import time
 from pathlib import Path
 
-from kiosk.updates.storage import load, require
+from kiosk.updates.storage import UpdateError, load, require
 
 from .runtime import Launch
 from .site_update import ServerRuntime
@@ -13,30 +13,54 @@ class ServerTrial:
         self.window = window
         self.runtime = ServerRuntime(window.desktop.program)
         self.deadline = time.monotonic() + 55
+        self.expected_web = None
         path = Path(sys.executable).resolve()
         release = load(window.desktop.resources / "lab.json")
         self.launch = Launch(path, release["version"], path.parents[1].name, challenge)
+
+    def rendered_web(self):
+        display = self.window.desktop.display
+        snapshot = display and display.snapshot
+        player = display and display.player
+        try:
+            if (snapshot and player and display.profile["server_version"] == self.launch.version
+                    and snapshot.applied and player.displayed()[0] == snapshot.generation
+                    and snapshot is display.snapshot):
+                return snapshot.version["web_version"]
+        except (OSError, UpdateError):
+            pass
+        return None
 
     def verify(self):
         site = self.window.desktop.site
         status = site.local_manager().status()
         require(status["mode"] == "management" and status["server_version"] == self.launch.version, "wrong_trial")
-        self.runtime.acknowledge(self.launch, site.server.software)
+        rendered = self.rendered_web if self.window.role == "combined" else None
+        self.runtime.acknowledge(self.launch, site.server.software, rendered=rendered)
 
     def poll(self):
         window = self.window
         if window.closing or self.deadline is None:
             return
         if not window.working:
-            display = window.desktop.display
-            rendered = display and display.player and display.player.displayed()[0] is not None
             if time.monotonic() >= self.deadline:
                 window.closing = True
                 window.outcome = 1
                 window.task(window.desktop.stop)
                 return
             visible = not hasattr(window, "views") or window.views["launcher"].loaded
-            if visible and window.desktop.site and window.desktop.site.address and (window.role == "server" or rendered):
+            ready = visible and window.desktop.site and window.desktop.site.address
+            if ready and window.role == "combined" and not self.expected_web:
+                deadline, self.deadline = self.deadline, 0
+
+                def prepared(version):
+                    self.expected_web = version
+                    self.deadline = deadline
+                    if window.desktop.display:
+                        window.desktop.display.wake.set()
+
+                window.task(lambda: self.runtime.prepare_trial(self.launch), prepared)
+            elif ready and (window.role == "server" or self.rendered_web() == self.expected_web):
                 self.deadline = 0
 
                 def finished(_):

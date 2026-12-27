@@ -14,7 +14,25 @@ ORDERS = {
 STEPS = frozenset(step for group in DESKTOP_STEPS.values() for step in group)
 RESERVED = re.compile(r"--axis-(?:desktop|hint|text)-")
 CONTRACT = re.compile(r"--axis-desktop-contract\s*:\s*([^;\s]+)\s*;")
+ROOT_BLOCK = re.compile(r"(?:\A|(?<=}))\s*:root\s*\{([^{}]*)\}")
+CSS_LITERAL = re.compile(r'''/\*.*?(?:\*/|\Z)|"(?:[^"\\]|\\.)*(?:"|\Z)|'(?:[^'\\]|\\.)*(?:'|\Z)''', re.S)
 INVALID = "incompatible_display_pages"
+
+
+@lru_cache(maxsize=8)
+def stylesheet(style):
+    require(isinstance(style, bytes) and len(style) <= 256 * 1024, INVALID)
+    text = style.decode("utf-8", "replace")
+    source = CSS_LITERAL.sub(lambda match: " " if match[0].startswith("/*") else match[0], text)
+    syntax = CSS_LITERAL.sub(lambda match: " " * len(match[0]), source)
+    return source, syntax
+
+
+def controls_ready(style):
+    syntax = stylesheet(style)[1]
+    declarations = [field.strip() for block in ROOT_BLOCK.findall(syntax) for field in block.split(";")
+                    if field.partition(":")[0].strip() == "--display-controls-ready"]
+    return len(declarations) == 1 and declarations[0].partition(":")[2].strip() == "1"
 
 
 def setting(result, name, value):
@@ -67,19 +85,18 @@ def legacy(text):
 
 @lru_cache(maxsize=8)
 def desktop_contract(style):
-    require(isinstance(style, bytes) and len(style) <= 256 * 1024, INVALID)
-    if b"--axis-desktop-contract" not in style:
+    text, syntax = stylesheet(style)
+    if "--axis-desktop-contract" not in syntax:
         return {}
-    text = style.decode("utf-8", "replace")
-    require(text.count("--axis-desktop-contract") == 1, INVALID)
-    versions = CONTRACT.findall(text)
+    require(syntax.count("--axis-desktop-contract") == 1, INVALID)
+    versions = CONTRACT.findall(syntax)
     if versions == ["1"]:
         return legacy(text)
     require(versions == ["2"] and "\ufffd" not in text, INVALID)
-    blocks = [block for block in re.findall(r":root\s*\{([^{}]*)\}", text) if "--axis-desktop-contract" in block]
-    require(len(blocks) == 1 and len(blocks[0]) <= 16384, INVALID)
-    block = blocks[0]
-    require(len(RESERVED.findall(text)) == len(RESERVED.findall(block)), INVALID)
+    blocks = [match for match in ROOT_BLOCK.finditer(syntax) if "--axis-desktop-contract" in match[1]]
+    require(len(blocks) == 1 and len(blocks[0][1]) <= 16384, INVALID)
+    block = text[blocks[0].start(1):blocks[0].end(1)]
+    require(len(RESERVED.findall(syntax)) == len(RESERVED.findall(blocks[0][1])), INVALID)
     result, seen = {}, set()
     for field in block.split(";"):
         if not field.strip():

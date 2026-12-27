@@ -4,6 +4,7 @@ import secrets
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
@@ -16,6 +17,7 @@ from kiosk.windows_client.page_update import inspect_package
 from kiosk.windows_client.rollout_panel import recipients, target_lines
 from kiosk.windows_client.runtime_package import RELEASE
 from kiosk.windows_client.site import LAB_VERSION, ScreenSite, open_device
+from kiosk.windows_client.site_trial import ServerTrial
 from kiosk.windows_client.site_update import ServerRuntime
 from kiosk.windows_client.software_panel import automatic_install
 from tools import build_bundle
@@ -191,6 +193,11 @@ class SiteUpdateTests(unittest.TestCase):
         self.assertEqual(self.installation.active(), self.source)
         site = self.start(self.resources)
         self.assertEqual(verified_selection(self.installation, self.source, page_state(self.installation))[0], BASE)
+        self.assertEqual(page_state(self.installation)["highest"], WEB)
+        (self.installation.state / "pages/current.json").unlink()
+        self.assertEqual(page_state(self.installation)["highest"], WEB)
+        with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
+            self.bundle(("pages",))
         with site.app.app_context():
             self.assertEqual(get_database().execute("SELECT title FROM events").fetchone()[0], "Later")
         self.assertEqual(self.device.status()["volume"], 29)
@@ -217,6 +224,21 @@ class SiteUpdateTests(unittest.TestCase):
         (launch.path.parent.parent / "runtime.zip").write_bytes(b"damaged")
         with self.assertRaisesRegex(UpdateError, "payload_hash_mismatch"):
             self.runtime.launch()
+
+    def test_trial_can_restore_the_server_without_overwriting_two_damaged_web_records(self):
+        self.spec["server"]["requires"] = {"pages": WEB}
+        self.stage(self.bundle(("server", "pages")))
+        self.site.stop()
+        launch = self.runtime.launch()
+        for name in ("current.json", "selection.json"):
+            (self.installation.state / "pages" / name).write_bytes(b"damaged")
+        self.assertTrue(self.runtime.failed_launch(launch))
+        self.assertEqual(self.runtime.launch(), self.runtime.original)
+        self.assertEqual(self.installation.active(), self.source)
+        self.start(self.resources)
+        self.assertEqual(self.device.heartbeat()["web_version"], BASE)
+        with self.assertRaisesRegex(UpdateError, "invalid_page_selection"):
+            self.bundle(("pages",))
 
     def test_server_first_rejects_signed_pages_for_another_renderer(self):
         from kiosk.features.api.pages import metadata
@@ -270,7 +292,13 @@ class SiteUpdateTests(unittest.TestCase):
             launch = self.runtime.launch()
             self.assertIsNone(page_state(self.installation)["current"])
         site = self.start(launch.path.parent / Path(RELEASE).parent)
-        self.runtime.acknowledge(launch, site.server.software)
+        self.assertEqual(self.runtime.prepare_trial(launch), WEB)
+        self.assertEqual(self.device.heartbeat()["web_version"], WEB)
+        with self.assertRaisesRegex(UpdateError, "wrong_trial"):
+            self.runtime.acknowledge(launch, site.server.software, rendered=lambda: BASE)
+        self.assertEqual(self.runtime.state()["pending"]["phase"], "trial")
+        self.assertFalse(site.server.software.available)
+        self.runtime.acknowledge(launch, site.server.software, rendered=lambda: WEB)
         self.assertEqual(self.device.heartbeat()["web_version"], WEB)
 
     def test_server_only_refuses_unintended_web_fallback(self):
@@ -355,6 +383,41 @@ class SiteUpdateTests(unittest.TestCase):
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_combined_trial_waits_for_the_selected_web_and_a_current_render_receipt(self):
+        trial = ServerTrial.__new__(ServerTrial)
+        trial.runtime = Mock()
+        trial.runtime.prepare_trial.return_value = WEB
+        trial.launch = SimpleNamespace(version=NEXT)
+        trial.deadline = float("inf")
+        trial.expected_web = None
+        display, site = Mock(), Mock()
+        display.snapshot = SimpleNamespace(generation=7, applied=True, version={"web_version": BASE})
+        display.player.displayed.return_value = (7, 1)
+        display.profile = {"server_version": LAB_VERSION}
+        site.local_manager.return_value.status.return_value = {"mode": "management", "server_version": NEXT}
+        trial.window = SimpleNamespace(role="combined", desktop=SimpleNamespace(display=display, site=site),
+                                       trial=True, closing=False, working=False, root=Mock(),
+                                       task=lambda action, done: done(action()), pages_update=Mock())
+        trial.poll()
+        trial.runtime.prepare_trial.assert_called_once_with(trial.launch)
+        display.wake.set.assert_called_once()
+        trial.poll()
+        display.profile["server_version"] = NEXT
+        trial.poll()
+        display.snapshot.version["web_version"] = WEB
+        display.snapshot.generation += 1
+        trial.poll()
+        display.player.displayed.return_value = (8, 1)
+        display.snapshot.applied = False
+        trial.poll()
+        self.assertTrue(trial.window.trial)
+        trial.runtime.acknowledge.assert_not_called()
+        display.snapshot.applied = True
+        trial.poll()
+        trial.runtime.acknowledge.assert_called_once_with(trial.launch, site.server.software, rendered=trial.rendered_web)
+        self.assertFalse(trial.window.trial)
+        trial.window.pages_update.assert_called_once()
+
     def test_signed_restart_preserves_exit_lock_and_defers_for_editor(self):
         window = Mock()
         desktop = window.desktop

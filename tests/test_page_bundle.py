@@ -13,8 +13,9 @@ from kiosk.display_cache import DisplayCache, signed_pages
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, DisplayPages, build_pages, metadata
 from kiosk.updates.bundle import BRIDGE, inspect_update
 from kiosk.updates.page_install import install_pages, page_state, refresh_pages, rollback_pages, selection_id
-from kiosk.updates.storage import Installation, UpdateError, canonical, digest, write
+from kiosk.updates.storage import Installation, UpdateError, canonical, digest, load, write
 from kiosk.windows_client.desktop_skin import presentation, presentation_css
+from kiosk.windows_client.page_update import summary
 from tests import test_update_bundle
 from tools import build_bundle
 
@@ -131,10 +132,105 @@ class PageInstallTests(unittest.TestCase):
         cold = DisplayPages(self.app)
         refresh_pages(self.site, cold)
         self.assertEqual(cold.active, version)
+        self.assertTrue(summary(self.site, details=True)[3])
         self.trust.unlink()
         cold = DisplayPages(self.app)
         refresh_pages(self.site, cold)
         self.assertEqual(cold.active, BUNDLED_WEB_VERSION)
+
+    def test_selection_recovery_preserves_signed_version_and_rollback_floor(self):
+        first = self.install(19)
+        root = self.site.state / "pages"
+        pointer, copy = root / "current.json", root / "selection.json"
+        stale = pointer.read_bytes()
+        stale_copy = copy.read_bytes()
+        second = self.install(20)
+        expected = page_state(self.site)
+        self.assertFalse(summary(self.site, details=True)[3])
+        latest = copy.read_bytes()
+        copy.write_bytes(stale_copy)
+        self.assertEqual(page_state(self.site), expected)
+        copy.write_bytes(latest)
+        for damage in (b"{", b"x" * 2048, stale, None):
+            with self.subTest(damage=damage and len(damage)):
+                if damage is None:
+                    pointer.unlink()
+                else:
+                    pointer.write_bytes(damage)
+                cold = DisplayPages(self.app)
+                refresh_pages(self.site, cold)
+                self.assertEqual(cold.active, second)
+                self.assertEqual(page_state(self.site), expected)
+                with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
+                    inspect_update(self.site, self.root / "20.kiosk-update")
+        key = selection_id(self.site.active(), expected)
+        self.assertEqual(rollback_pages(self.site, key, *self.credentials), first)
+        saved = page_state(self.site)
+        self.assertEqual(saved["highest"], second)
+        pointer.unlink()
+        self.assertEqual(page_state(self.site), saved)
+        with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
+            inspect_update(self.site, self.root / "20.kiosk-update")
+        write(pointer, saved)
+        invalid = load(copy)
+        invalid["selected"]["highest"] = first
+        write(copy, invalid)
+        self.assertEqual(page_state(self.site), saved)
+        pointer.unlink()
+        with self.assertRaisesRegex(UpdateError, "invalid_page_selection"):
+            inspect_update(self.site, self.root / "20.kiosk-update")
+        copy.unlink()
+        with self.assertRaisesRegex(UpdateError, "invalid_page_selection"):
+            inspect_update(self.site, self.root / "20.kiosk-update")
+
+    def test_interruption_on_either_side_of_page_commit_keeps_a_consistent_selection(self):
+        first = self.install(19)
+        path = self.candidate(20)
+        review = inspect_update(self.site, path)
+        root = self.site.state / "pages"
+        pointer, copy = root / "current.json", root / "selection.json"
+
+        def interrupted(target, value):
+            if target == pointer or target == copy and value["pending"] is None:
+                raise OSError("interrupted")
+            write(target, value)
+
+        with patch("kiosk.updates.page_install.write", interrupted), self.assertRaises(OSError):
+            install_pages(self.site, path, review, *self.credentials)
+        self.assertEqual(page_state(self.site)["highest"], first)
+
+        def crash_after_commit(target, value):
+            if target == copy and value["pending"] is None:
+                raise SystemExit
+            write(target, value)
+
+        with patch("kiosk.updates.page_install.write", crash_after_commit), self.assertRaises(SystemExit):
+            install_pages(self.site, path, review, *self.credentials)
+        self.assertEqual(page_state(self.site)["current"], digest(path))
+        interrupted_copy = copy.read_bytes()
+        pointer.unlink()
+        self.assertEqual(page_state(self.site)["highest"], "1.0.0-light.20")
+        with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
+            inspect_update(self.site, path)
+        next_version = self.install(21)
+        copy.write_bytes(interrupted_copy)
+        self.assertEqual(page_state(self.site)["highest"], next_version)
+
+    def test_linked_selection_is_never_used_as_a_recovery_record_or_overwritten(self):
+        version = self.install(19)
+        root = self.site.state / "pages"
+        recovery = root / "selection.json"
+        other = self.root / "other.json"
+        recovery.rename(other)
+        original = digest(other)
+        os.link(other, recovery)
+        with self.assertRaisesRegex(UpdateError, "invalid_page_selection"):
+            self.install(20)
+        self.assertEqual(digest(other), original)
+        self.assertEqual(page_state(self.site)["highest"], version)
+        (root / "current.json").unlink()
+        with self.assertRaisesRegex(UpdateError, "invalid_page_selection"):
+            page_state(self.site)
 
     def test_running_launcher_applies_one_signed_model_and_rolls_back_without_a_display_poll(self):
         desktop = SimpleNamespace(site=SimpleNamespace(app=self.app, installation=self.site))
@@ -216,3 +312,20 @@ class PageInstallTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(UpdateError, "incompatible_display_pages"):
                 inspect_update(self.site, self.candidate(number, name))
         self.assertIsNone(page_state(self.site)["current"])
+
+    def test_signed_controls_need_active_readiness_and_ignore_disabled_launcher_settings(self):
+        readiness = b":root{--display-controls-ready:1;}"
+        contract = b":root{--axis-desktop-contract:2;--axis-desktop-guide:resume;}"
+        invalid = (b"/*" + readiness + b"*/" + contract, b'body{content:"' + readiness + b'"}' + contract,
+                   readiness + b"body" + contract, b"body" + readiness + contract,
+                   readiness + b":root{--display-controls-ready:0;}" + contract)
+        for number, controls in enumerate(invalid, 23):
+            with self.subTest(controls=controls), self.assertRaisesRegex(UpdateError, "incompatible_display_pages"):
+                inspect_update(self.site, self.candidate(number, controls=controls))
+        desktop = SimpleNamespace(site=SimpleNamespace(app=self.app, installation=self.site))
+        for number, controls, expected in ((20, readiness + b"/*" + contract + b"*/", {}),
+                                           (21, readiness + b'body{content:"' + contract + b'"}', {}),
+                                           (22, readiness + contract, {"guide": "resume"})):
+            path = self.candidate(number, controls=controls)
+            version = install_pages(self.site, path, inspect_update(self.site, path), *self.credentials)
+            self.assertEqual(presentation(desktop, "ru"), (version, expected))

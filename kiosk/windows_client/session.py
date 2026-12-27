@@ -34,7 +34,7 @@ class DisplaySession:
         self.directory = Path(directory) / profile["device_id"]
         self.cache = self._cache(profile["mode"])
         self.notify = notify
-        self.player = self.snapshot = None
+        self.player = self.snapshot = self._player_preferences = None
         self.received = self.total = 0
         self.error = None
         self.stopped = threading.Event()
@@ -44,10 +44,11 @@ class DisplaySession:
         self.software = None
         self.selection_lock = threading.Lock()
 
-    def _cache(self, mode):
-        return DisplayCache(self.directory / mode, server_id=self.profile["server_id"],
-                            device_id=self.profile["device_id"], screen=mode,
-                            verify_pages=signed_pages(self.keys, {"server": self.profile["server_version"]}))
+    def _cache(self, mode, profile=None):
+        profile = profile or self.profile
+        return DisplayCache(self.directory / mode, server_id=profile["server_id"],
+                            device_id=profile["device_id"], screen=mode,
+                            verify_pages=signed_pages(self.keys, {"server": profile["server_version"]}))
 
     def _select(self, snapshot):
         with self.selection_lock:
@@ -60,17 +61,21 @@ class DisplaySession:
             if self.player:
                 self.player.revoke()
                 self.player.stop()
-                self.player = None
-        elif self.player:
+                self.player = self.snapshot = self._player_preferences = None
+                self.notify("reopen", None)
+            return
+        if self.player:
             self.player.replace(snapshot)
-        else:
-            player = OfflinePlayer(snapshot, screen=self.profile["mode"], language=self.profile["language"],
-                                   volume=self.profile["volume"], exit_access=self.client.exit_access,
-                                   request_exit=lambda owner: self.notify("exit_prompt", owner))
-            player.start()
-            self.player = player
-            self.notify("ready", snapshot.generation)
+            self.snapshot = snapshot
+            return
+        player = OfflinePlayer(snapshot, screen=self.profile["mode"], language=self.profile["language"],
+                               volume=self.profile["volume"], exit_access=self.client.exit_access,
+                               request_exit=lambda owner: self.notify("exit_prompt", owner))
+        player.start()
+        self.player = player
+        self._player_preferences = self.profile
         self.snapshot = snapshot
+        self.notify("ready", snapshot.generation)
 
     def restore(self):
         require(not self.player and not self.stopped.is_set(), "invalid_player_state")
@@ -130,21 +135,23 @@ class DisplaySession:
             manifest = self._heartbeat(generation)
             preferences = self.client.profile
             require(preferences and not self.stopped.is_set(), "session_closed")
-            restart = any(preferences[key] != self.profile[key] for key in ("mode", "language", "volume"))
-            if restart:
+            if preferences["mode"] != self.profile["mode"]:
                 self._select(None)
-                self.notify("reopen", None)
             if preferences != self.profile:
+                self.cache = self._cache(preferences["mode"], preferences)
                 self.profile = preferences
-                self.cache = self._cache(self.profile["mode"])
+            restart = self._player_preferences and any(
+                preferences[key] != self._player_preferences[key] for key in ("language", "volume"))
             if manifest.get("unchanged"):
-                if restart:
-                    self._select(self.cache.current())
+                updated = self.cache.current() if restart else None
             else:
                 updated = self.cache.apply(
                     manifest, lambda *args: self._fetch(manifest["generation"], *args),
                     cancelled=self.stopped.is_set, progress=self._progress, withdrawn=self._withdrawn,
                 )
+            if restart:
+                self._select(None)
+            if updated is not None:
                 self._select(updated)
             require(not self.stopped.is_set(), "session_closed")
             self.error = None
@@ -198,7 +205,7 @@ class DisplaySession:
         self.wake.set()
         if self.software:
             self.software.stop()
-        if self.thread:
+        if self.thread and self.thread.is_alive():
             self.thread.join(15)
             require(not self.thread.is_alive(), "session_shutdown_timeout")
         if self.player:

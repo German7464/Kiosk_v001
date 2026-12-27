@@ -129,6 +129,86 @@ class DisplaySessionTests(unittest.TestCase):
         with self.assertRaisesRegex(UpdateError, "display_registration_required"):
             self.screen()
 
+    def test_interrupted_download_preserves_the_player_until_new_preferences_can_be_applied(self):
+        session = self.screen()
+        session.synchronize()
+        player = session.player
+        previous_media = session.snapshot.media(self.lab.other).read_bytes()
+        self.apply_in_browser(session, 1)
+        notices = []
+        session.notify = lambda kind, value: notices.append(kind)
+        with self.lab.db as database:
+            database.execute("UPDATE devices SET language='de', volume=20 WHERE id=?", (self.profile["device_id"],))
+            self.lab.path(self.lab.other).write_bytes(b"edited")
+            increase_content_version(database)
+        with patch.object(session.client, "fetch", side_effect=TransportError("offline")), self.assertRaises(TransportError):
+            session.synchronize()
+        self.assertIs(session.player, player)
+        self.assertEqual(session.snapshot.media(self.lab.other).read_bytes(), previous_media)
+        self.assertFalse(session.snapshot.applied)
+        self.assertEqual(player.displayed(), (None, None))
+        self.assertNotIn("reopen", notices)
+        session.synchronize()
+        self.assertIsNot(session.player, player)
+        self.assertEqual((session.player._language, session.player._volume), ("de", 20))
+        self.assertEqual(session.snapshot.media(self.lab.other).read_bytes(), b"edited")
+        self.assertEqual(session.player.displayed(), (None, None))
+        self.assertEqual([kind for kind in notices if kind in ("reopen", "ready")], ["reopen", "ready"])
+        self.apply_in_browser(session, 1)
+
+    def test_preferences_only_restart_once_without_downloading_again(self):
+        session = self.screen()
+        session.synchronize()
+        previous = session.player
+        ready = []
+        session.notify = lambda kind, value: ready.append(session.snapshot) if kind == "ready" else None
+        with self.lab.db as database:
+            database.execute("UPDATE devices SET volume=20 WHERE id=?", (self.profile["device_id"],))
+        with patch.object(session.client, "fetch", side_effect=AssertionError):
+            session.synchronize()
+            session.synchronize()
+        self.assertIsNot(session.player, previous)
+        self.assertEqual(session.player._volume, 20)
+        self.assertEqual(ready, [session.snapshot])
+
+    def test_worker_creation_failure_still_allows_session_cleanup(self):
+        session = self.screen()
+        with patch("threading.Thread.start", side_effect=RuntimeError("worker unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "worker unavailable"):
+                session.start()
+        session.stop()
+        self.assertTrue(session.stopped.is_set())
+
+    def test_pending_preferences_cannot_restore_withdrawn_posts_or_a_previous_mode(self):
+        session = self.screen()
+        session.synchronize()
+        player = session.player
+        self.apply_in_browser(session, 1)
+        with self.lab.db as database:
+            database.execute("UPDATE devices SET volume=20 WHERE id=?", (self.profile["device_id"],))
+            database.execute("UPDATE events SET status='hidden' WHERE id=1")
+            self.lab.path(self.lab.other).write_bytes(b"edited")
+            increase_content_version(database)
+        with patch.object(session.client, "fetch", side_effect=TransportError("offline")):
+            with self.assertRaises(TransportError):
+                session.synchronize()
+            self.assertIs(session.player, player)
+            self.assertEqual([event["id"] for event in session.snapshot.display["events"]], [2])
+            self.assertFalse(session.snapshot.applied)
+            self.assertEqual(session.player.displayed(), (None, None))
+            with self.lab.db as database:
+                database.execute("UPDATE devices SET mode='kiosk' WHERE id=?", (self.profile["device_id"],))
+            with self.assertRaises(TransportError):
+                session.synchronize()
+            self.assertIsNone(session.player)
+            self.assertIsNone(session.snapshot)
+        self.site.server.revoke(self.profile["device_id"], **self.site.owner)
+        with self.assertRaisesRegex(TransportError, "revoked_device"):
+            session.synchronize()
+        self.assertTrue(session.stopped.is_set())
+        self.assertIsNone(session._cache("tv").current())
+        self.assertIsNone(session._cache("kiosk").current())
+
     def test_retry_respects_server_delay_and_stays_bounded(self):
         self.assertEqual(retry_delay(2, 60), 60)
         self.assertLessEqual(90, retry_delay(30))

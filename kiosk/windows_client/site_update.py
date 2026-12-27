@@ -16,7 +16,7 @@ from kiosk.updates.data import database_path, read_database
 from kiosk.updates.migrations import validate_schema
 from kiosk.updates.package import MAX_MANIFEST, PLATFORM, ensure_space, open_package
 from kiosk.updates.page_install import (
-    MAX_PAGE_PACKAGE, activate_pages, compatible_pages, page_state, read_payload, selection_id, verified_selection,
+    MAX_PAGE_PACKAGE, activate_pages, compatible_pages, page_state, read_payload, save_page_state, selection_id, verified_selection,
 )
 from kiosk.updates.platform import file_lock
 from kiosk.updates.storage import (
@@ -199,8 +199,14 @@ class ServerRuntime(ClientRuntime):
     def restore(self, state, reason):
         item = state["pending"]
         self.select(item["source"])
-        if page_state(self.site) != item["pages"]:
-            write(self.site.state / "pages/current.json", item["pages"])
+        try:
+            selected = page_state(self.site)
+        except UpdateError as error:
+            if str(error) != "invalid_page_selection":
+                raise
+        else:
+            if selected != item["pages"]:
+                save_page_state(self.site, item["pages"], previous=selected)
         write(self.path, {**state, "pending": None, "error": reason})
 
     def launch(self):
@@ -234,21 +240,30 @@ class ServerRuntime(ClientRuntime):
                 return True
             return False
 
-    def acknowledge(self, launch, service):
+    def trial_pages(self, launch, item):
+        require(item and item["phase"] == "trial" and item["challenge"] == launch.challenge
+                and item["slot"] == launch.slot and launch.version == self.site.active()["version"]
+                and launch.path == self._folder(launch.slot) / "program/ScreenAxis.exe", "wrong_trial")
+        _, parts = self.pending_parts(item)
+        self.apply_pages(item, parts)
+        active = self.site.active()
+        selected, _ = verified_selection(self.site, active, page_state(self.site))
+        expected = parts["pages"]["version"] if "pages" in parts else item.get("web_version")
+        require(selected == expected, "invalid_page_selection")
+        with read_database(database_path(self.site.data(active["slot"]))) as database:
+            compatible_pages(database, selected)
+        return selected
+
+    def prepare_trial(self, launch):
+        with file_lock(self.gate, timeout=1):
+            return self.trial_pages(launch, self.state()["pending"])
+
+    def acknowledge(self, launch, service, *, rendered=None):
         with file_lock(self.gate, timeout=1):
             state = self.state()
             item = state["pending"]
-            require(item and item["phase"] == "trial" and item["challenge"] == launch.challenge
-                    and item["slot"] == launch.slot and launch.version == self.site.active()["version"]
-                    and launch.path == self._folder(launch.slot) / "program/ScreenAxis.exe", "wrong_trial")
-            _, parts = self.pending_parts(item)
-            self.apply_pages(item, parts)
-            active = self.site.active()
-            selected, _ = verified_selection(self.site, active, page_state(self.site))
-            expected = parts["pages"]["version"] if "pages" in parts else item.get("web_version")
-            require(selected == expected, "invalid_page_selection")
-            with read_database(database_path(self.site.data(active["slot"]))) as database:
-                compatible_pages(database, selected)
+            selected = self.trial_pages(launch, item)
+            require(rendered is None or rendered() == selected, "wrong_trial")
             item["phase"] = "delivery"
             write(self.path, {**state, "active": item["slot"]})
         self.continue_delivery(service)

@@ -52,6 +52,8 @@ def check_storage(folder):
 
 
 class Health:
+    sync_recovery = None
+
     def refresh_devices(self):
         site = self.desktop.site
         if site and site.address:
@@ -61,13 +63,40 @@ class Health:
                 self.device_count = (sum(row["online"] for row in rows), len(rows))
                 self.empty = not db.execute("SELECT 1 FROM events LIMIT 1").fetchone()
 
-    def watch_sync(self, now):
+    def sync_restart_needed(self):
         app = self.desktop
         display = app.display
-        if not display or display.stopped.is_set() or not display.thread or app.transfer:
+        if self.sync_recovery:
+            owner, previous = self.sync_recovery
+            if owner is app.client and previous is display and owner.profile:
+                return True
+            self.sync_recovery = None
+        return bool(display and not display.stopped.is_set() and (
+            display.thread and not display.thread.is_alive() or display.player and display.player.interrupted))
+
+    def restart_sync(self):
+        app = self.desktop
+        owner = app.client
+        try:
+            if app.display:
+                app.display.stop()
+            app.close_playback()
+            app.display = None
+            if owner is app.client and owner and owner.profile:
+                app.resume_display()
+        except Exception:
+            if owner and owner is app.client:
+                self.sync_recovery = owner, app.display
+            raise
+        self.sync_recovery = None
+
+    def watch_sync(self, now):
+        app = self.desktop
+        if app.transfer:
             return
-        if display.thread.is_alive() and not (display.player and display.player.interrupted):
-            if now - self.last_sync_start >= 150:
+        if not self.sync_restart_needed():
+            display = app.display
+            if display and display.thread and display.thread.is_alive() and now - self.last_sync_start >= 150:
                 self.sync_restarts = 0
             return
         self.online = False
@@ -77,15 +106,7 @@ class Health:
         self.last_sync_start = now
         self.sync_restarts += 1
         self.journal.record("display_connection_lost", "unexpected")
-
-        def restart():
-            display.stop()
-            app.close_playback()
-            app.display = None
-            if app.client.profile:
-                app.resume_display()
-
-        self.task(restart, quiet=True)
+        self.task(self.restart_sync, quiet=True)
 
     def diagnostics(self):
         launcher = self.views["launcher"]
@@ -144,25 +165,22 @@ class Health:
                 with app.site.app.app_context():
                     db = get_database()
                     require(db.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok", "storage_failed")
-                from kiosk.updates.page_install import refresh_pages
+                from kiosk.updates.page_install import page_state, refresh_pages
                 pages = app.site.app.extensions["display_pages"]
                 pages._selection = None
                 refresh_pages(app.site.installation, pages)
-            if app.display and not app.display.stopped.is_set():
-                if (app.display.thread and not app.display.thread.is_alive()
-                        or app.display.player and app.display.player.interrupted):
-                    app.display.stop()
-                    app.close_playback()
-                    app.display = None
-                    app.resume_display()
-                else:
-                    app.display.wake.set()
+                page_state(app.site.installation)
+            if not app.transfer and self.sync_restart_needed():
+                self.restart_sync()
+            elif app.display and not app.display.stopped.is_set():
+                app.display.wake.set()
             return True
 
         def done(_):
             self.network_due = 0
             self.watch_network()
-            if self.desktop.display and self.desktop.display.player and not self.desktop.unlocked:
+            display = self.desktop.display
+            if display and display.player and not display.stopped.is_set() and not self.desktop.unlocked:
                 view = self.views["playback"]
                 if not view.live() and not view.wanted:
                     view.failures = 0

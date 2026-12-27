@@ -12,7 +12,8 @@ from kiosk.display_cache.manifest import MAX_CHUNK
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, build_pages
 from kiosk.features.devices.sync import DeviceSync, SyncError
 from kiosk.updates.bundle import BRIDGE
-from kiosk.updates.storage import Installation, canonical, digest, write
+from kiosk.updates.page_install import page_state, save_page_state
+from kiosk.updates.storage import Installation, UpdateError, canonical, digest, write
 from tests import test_update_bundle
 from tools import build_bundle
 
@@ -246,6 +247,40 @@ class DeviceSyncTests(unittest.TestCase):
         with service._slots:
             with self.assertRaisesRegex(SyncError, "busy"):
                 service.fetch(self.tv, 1, sha, 0, 1)
+
+    def test_bad_selection_copies_keep_only_verified_and_compatible_pages_available(self):
+        root = self.site.state / "pages"
+        root.mkdir()
+        version = "1.0.0-light.20"
+        path = self.bundle(version, b":root{--display-controls-ready:1;--axis-desktop-contract:2;}")
+        identity = digest(path)
+        path.rename(root / (identity + ".kiosk-update"))
+        selected = {"current": identity, "previous": None, "highest": version}
+        save_page_state(self.site, selected)
+        first = self.service.heartbeat(self.tv)
+        self.assertEqual(first["web_version"], version)
+        (root / "current.json").write_bytes(b"bad")
+        self.assertEqual(self.service.heartbeat(self.tv)["pages"], first["pages"])
+        with self.db:
+            self.db.execute("INSERT INTO settings VALUES (?, ?, 'now')", ("software_pages." + self.tv, version))
+        (root / "selection.json").write_bytes(b"bad")
+        with self.assertRaisesRegex(UpdateError, "invalid_page_selection"):
+            page_state(self.site)
+        with self.assertRaisesRegex(SyncError, "sync_unavailable"):
+            self.service.heartbeat(self.tv)
+        fallback = self.service.heartbeat(self.kiosk)
+        self.assertEqual(fallback["web_version"], BUNDLED_WEB_VERSION)
+        self.assertEqual(fallback["pages"]["sha256"], digest(self.baseline))
+        active = self.site.active()
+        self.site.commit({**active, "version": "1.0.0-light.14"})
+        with self.assertRaisesRegex(SyncError, "sync_unavailable"):
+            self.service.heartbeat(self.kiosk)
+        self.site.commit(active)
+        self.baseline.write_bytes(b"damaged")
+        with self.assertRaisesRegex(SyncError, "sync_unavailable"):
+            self.service.heartbeat(self.kiosk)
+        save_page_state(self.site, selected)
+        self.assertEqual(self.service.heartbeat(self.tv)["pages"], first["pages"])
 
     def test_simultaneous_reports_publish_one_revision(self):
         def report(_):

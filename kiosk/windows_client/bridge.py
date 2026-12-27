@@ -15,7 +15,7 @@ from kiosk.updates.device_schema import validate_devices
 from kiosk.updates.migrations import program_fixture
 from kiosk.updates.operations import administrator
 from kiosk.updates.package import MAX_MANIFEST, SUFFIX, ensure_space, trust_keys, validate_keys
-from kiosk.updates.page_install import MAX_PAGE_PACKAGE, page_state, read_payload, read_release, validate_payload
+from kiosk.updates.page_install import MAX_PAGE_PACKAGE, page_state, read_payload, read_release, save_page_state, validate_payload
 from kiosk.updates.platform import Busy, file_lock, private_directory
 from kiosk.updates.storage import (
     BUILD, Installation, UpdateError, files, load, require, safe_node, valid_id, version_order, write,
@@ -128,7 +128,7 @@ def adopt_managed(root, destination, resources, *, username, password):
                 copy_file(path, pages / path.name)
                 version, _ = read_release(target, target_release, identity)
                 require(version_order(version) <= version_order(selected["highest"]), "invalid_page_selection")
-            write(pages / "current.json", selected)
+            save_page_state(target, selected)
             copy_publications(data, target.data(active["slot"]))
             require(source.active() == active and page_state(source) == selected, "selection_changed")
             target.commit(target_release)
