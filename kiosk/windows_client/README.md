@@ -77,6 +77,8 @@ An older configured installation retains its original `ScreenAxisData` beside th
 
 ## Server address and site changes
 
+Only enable device connections on a trusted network. Windows can ask for access for `ScreenAxis.exe` after site creation, a switch to the LAN or installation of a new server component in a different folder. Check the program and installation location. Allow only the trusted private network. Keep public access off. If the prompt was dismissed, an administrator can review the matching [Windows Firewall rules](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules) on the server. An existing explicit block may take precedence over a later allow rule. The app does not change Windows policy. A working local display alone cannot confirm incoming access from another device.
+
 On a remote or portable display choose **Server**. Close the editor first and obtain an authorized exit on a protected kiosk. Use **Verify and save** for a new address of the same installation. A matching name alone cannot authorize a change. The app verifies the original site identity, certificate authority and display key.
 
 To move to a different site, enter its address, then choose **Change server**. Keep the existing server available. Its owner opens **Display requests → Server changes** and checks the destination. On the destination server follow the [display approval procedure](../device_transport/README.md#approving-a-new-display). Compare all six groups at both servers. On the display confirm the match and choose **Switch now**. Cancelling leaves the previous profile selected. If the destination already approved a cancelled request, have its owner revoke that unused display.
@@ -120,6 +122,10 @@ Install and run under the Windows account that will operate the display, with or
 The older sign-in harness targets external Chrome profiles. For the embedded client, verify the installed executable and its `--autostart` argument, then use an actual Windows sign-in on an isolated machine. Do not enable startup for Portable.
 
 ## Windows application updates
+
+The dashboard and update panel show the percentage of received bytes. Server pause, user pause, loss of contact, server identity errors and waiting for an open editor have separate messages. Save work and close the editor before the automatic restart. Resuming a download does not approve an old offer. The server must still offer the same verified component to the registered device.
+
+The client checks both extraction and final program paths against the [Windows path limit](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation) before writing an extracted tree or marking it pending. New paths count UTF-16 code units. Verification of an existing slot preserves the earlier path check and full byte comparison. A path error keeps the previous version and the registered profile. It does not imply a corrupt download. Use a package with shorter relative names. Do not copy a profile between machines or change Windows policies.
 
 The [retained server check](retained_server.py) compares the selected runtime, active site and display records before launching, repairing or staging an upgrade. It can replace one missing record when the surviving records, database, matching signed update and local trust support one choice. Inconsistent records or an unverifiable replacement stop startup. Keep the data folder and the original installer for recovery. Never copy a slot from an unrelated installation. A newer delivery plan without a server component may leave too little evidence to reconstruct a lost server selection.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Explain the Windows firewall prompt when a site uses the LAN. Show received bytes as a percentage and distinguish local pause, server pause, lost contact, trust errors and waiting for the editor during screen updates.
+- Check the final Windows update path before extracting any program files. Store the complete vendored importlib metadata license under the shorter notices path so deep Portable profiles can finish a verified update.
 - Resume the editor when a short network interruption ends. Keep sign-in, draft recovery and maintenance prompts separate. Explain a stalled editor load and offer a retry before accepting input.
 - Return an expired display review to sign-in and require a new comparison. Retain the screen settings only when the administrator and request still match.
 - Explain the first local playback wait, show when a screen choice is removed by a filter and make preview audio and fullscreen controls reflect their actual states. Correct the Portable course instructions.

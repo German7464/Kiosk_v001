@@ -47,6 +47,11 @@ def signed_part(raw, signature, keys, installed=None, *, component="windows"):
     return part
 
 
+def validate_destination(target, entries):
+    for item in entries:
+        require(len(str(target / item.filename).encode("utf-16-le")) // 2 < 260, "software_path")
+
+
 def archive_files(archive, target, keys, release, *, component="windows"):
     entries = archive.infolist()
     require(0 < len(entries) <= MAX_FILES, "invalid_file_list")
@@ -57,10 +62,11 @@ def archive_files(archive, target, keys, release, *, component="windows"):
     for item in entries:
         path = checked_path(target, item)
         name = item.filename
-        require(len(name) < 225 and len(str(path)) < 260 and not item.is_dir()
+        require(len(name) < 225 and not item.is_dir()
                 and stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG)
                 and not (item.external_attr & 0x400 or item.flag_bits & 1)
                 and item.compress_type in (ZIP_STORED, ZIP_DEFLATED), "unsafe_archive_member")
+        require(len(str(path)) < 260, "software_path")
         pieces = name.split("/")
         for n in range(1, len(pieces) + 1):
             part = "/".join(pieces[:n])
@@ -92,11 +98,14 @@ def checked_archive(source, target, part, keys, *, component="windows"):
 
 
 def transfer(source, target, part, keys, *, verify_only=False, progress=lambda *_: None, cancelled=lambda: False,
-             component="windows"):
+             component="windows", destination=None):
     with checked_archive(source, target, part, keys, component=component) as (archive, entries, total):
         if verify_only:
             require(set(files(target)) == {target / item.filename for item in entries}, "damaged_runtime")
         else:
+            validate_destination(target, entries)
+            if destination is not None:
+                validate_destination(destination, entries)
             ensure_space(target, total + 64 * BLOCK)
         count = 0
         for item in entries:

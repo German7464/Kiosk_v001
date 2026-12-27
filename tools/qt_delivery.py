@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import shutil
 import struct
 import sys
 import sysconfig
@@ -7,13 +8,15 @@ from functools import cache
 from importlib.metadata import distribution
 from pathlib import Path
 
-from kiosk.updates.storage import digest, require
+from kiosk.updates.storage import digest, require, safe_node
 
 
 QT = "6.11.3"
 CHROMIUM = "140.0.7339.264"
 PATCH = "155.0.8059.85"
 WHEELS = ("PySide6", "PySide6_Addons", "PySide6_Essentials", "shiboken6")
+VENDOR_FILE = Path("setuptools/_vendor/importlib_metadata-8.7.1.dist-info/licenses/LICENSE")
+VENDOR_NOTICE = "importlib_metadata-8.7.1.txt"
 CRT = {"msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "vcruntime140.dll", "vcruntime140_1.dll"}
 ENGINE = {
     "QtWebEngineProcess.exe", "Qt6WebEngineCore.dll", "Qt6WebEngineWidgets.dll", "Qt6WebChannel.dll",
@@ -28,13 +31,31 @@ ENGINE = {
 } | CRT
 
 
-def notices():
+def notices(internal=None):
     source = Path(__file__).parent / "qt_notices"
     result = {name: source / name for name in (
         "LGPL-2.1.txt", "LGPL-3.0.txt", "GPL-3.0.txt", "Chromium.txt", "Components.txt",
     )}
     result["Python.txt"] = Path(sys.base_prefix) / "LICENSE.txt"
+    vendor = Path(sysconfig.get_path("purelib")) / VENDOR_FILE
+    if internal is not None and (internal / VENDOR_FILE).is_file():
+        require(digest(internal / VENDOR_FILE) == digest(vendor), "dependency_changed")
+    else:
+        result[VENDOR_NOTICE] = vendor
     return result
+
+
+def place_notices(internal):
+    documentation = internal / "licenses"
+    original = internal / VENDOR_FILE
+    require(original.resolve() == original.absolute() and safe_node(original).st_nlink == 1, "dependency_changed")
+    documentation.mkdir()
+    for name, source in notices().items():
+        if name == VENDOR_NOTICE:
+            require(digest(original) == digest(source), "dependency_changed")
+            original.rename(documentation / name)
+        else:
+            shutil.copyfile(source, documentation / name)
 
 
 def runtime_arguments():
@@ -99,6 +120,6 @@ def check_layout(internal):
     require(not (qt / "qml").exists() and not any((qt / name).exists() for name in (
         "Qt6Charts.dll", "Qt6Pdf.dll", "Qt6VirtualKeyboard.dll", "Qt6Graphs.dll", "Qt6Multimedia.dll",
     )), "unexpected_qt_extension")
-    for name, reference in notices().items():
+    for name, reference in notices(internal).items():
         target = internal / "licenses" / name
         require(target.is_file() and digest(target) == digest(reference), "missing_qt_notices")

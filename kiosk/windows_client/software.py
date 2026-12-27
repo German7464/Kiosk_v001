@@ -19,6 +19,8 @@ def installed(display):
 
 
 def failure(error):
+    if str(error) == "software_path":
+        return "software_path"
     if str(error) == "insufficient_disk_space":
         return "low_space"
     if str(error) in {"unsatisfied_dependency", "downgrade_or_same_version"}:
@@ -56,14 +58,24 @@ class SoftwareUpdates:
         try:
             self.sync(display)
         except TransportError as error:
-            if error.status == 403 and error.code == "revoked_device":
-                display.revoke()
-                return
-            self.phase = "software_paused" if error.status == 409 else "software_offline"
-            self.next_attempt = time.monotonic() + (error.retry_after or 0)
+            self._transport_error(display, error)
         except (OSError, ValueError, UpdateError) as error:
             if not self.interrupted():
                 self.phase = failure(error)
+
+    def _transport_error(self, display, error):
+        if error.status == 403 and error.code == "revoked_device":
+            display.revoke()
+            return
+        if error.code in ("server_untrusted", "wrong_server", "rate_limited"):
+            self.phase = error.code
+        elif error.status == 409 or error.code == "unknown_operation":
+            self.phase = "software_paused"
+        elif error.code == "offline":
+            self.phase = "software_offline"
+        else:
+            self.phase = "software_unavailable"
+        self.next_attempt = time.monotonic() + (error.retry_after or 0)
 
     def interrupted(self):
         return self.stopped.is_set() or self.paused.is_set()
@@ -192,11 +204,11 @@ class SoftwareUpdates:
         try:
             offer = display.client.software(self.version, versions["pages"])
         except TransportError as error:
-            if error.status == 403 and error.code == "revoked_device":
-                display.revoke()
+            self._transport_error(display, error)
             raise
-        require(offer and offer.get("id") == pending["operation"] and offer.get("part") == "windows",
-                "software_paused")
+        if not offer or offer.get("id") != pending["operation"] or offer.get("part") != "windows":
+            self.phase = "software_paused"
+            raise UpdateError("software_paused")
         require(pending == self.runtime.state()["pending"] and pending["device"] == display.profile["device_id"],
                 "selection_changed")
         try:

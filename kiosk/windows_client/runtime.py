@@ -139,7 +139,8 @@ class ClientRuntime:
                     write_bytes(work / "runtime.zip", stream, part["size"], cancelled)
                 target = work / "program"
                 target.mkdir()
-                transfer(work / "runtime.zip", target, part, self.keys, progress=progress, cancelled=cancelled)
+                transfer(work / "runtime.zip", target, part, self.keys, progress=progress, cancelled=cancelled,
+                         destination=self.home / slot / "program")
                 require(not cancelled(), "transfer_cancelled")
                 work.rename(self.home / slot)
             pending = {"slot": slot, "version": part["version"], "size": part["size"], "operation": operation,

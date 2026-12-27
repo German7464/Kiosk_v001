@@ -130,7 +130,7 @@ def check_runtime(program, keys, release, *, pending_pages=None):
     controls = checked_controls(BytesIO(raw), BUNDLED_WEB_VERSION)
     require(controls == (ROOT / "kiosk/static/css/display_controls.css").read_bytes(), "wrong_baseline")
     expected = {internal / name: ROOT / name for name in web_resources()}
-    expected.update({internal / "licenses" / name: source for name, source in notices().items()})
+    expected.update({internal / "licenses" / name: source for name, source in notices(internal).items()})
     metadata = {assets / name for name in ("update-trust.json", "lab.json")}
     if pending_pages is None:
         metadata.add(pages)

@@ -175,7 +175,7 @@ def build(directory, assets, name, entry, mode, *, pending_pages=False, training
         for item in (training_phone, training_phone.with_suffix(".sha256")):
             args.extend(["--add-data", f"{item}:display-lab"])
     if name == "ScreenAxis":
-        from tools.qt_delivery import check_layout, notices, runtime_arguments, versions
+        from tools.qt_delivery import check_layout, place_notices, runtime_arguments, versions
 
         print("Embedded engine", versions(), flush=True)
         args.extend(runtime_arguments())
@@ -186,12 +186,7 @@ def build(directory, assets, name, entry, mode, *, pending_pages=False, training
     if mode == "--windowed":
         internal = directory / name / "_internal"
         if name == "ScreenAxis":
-            import shutil
-
-            documentation = internal / "licenses"
-            documentation.mkdir()
-            for title, source in notices().items():
-                shutil.copyfile(source, documentation / title)
+            place_notices(internal)
             for path in (internal / "PySide6/resources").glob("*.debug.*"):
                 safe_node(path)
                 require(path.resolve() == path and path.suffix in (".pak", ".bin"), "unexpected_qt_extension")

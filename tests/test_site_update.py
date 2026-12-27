@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from kiosk.database import get_database
+from kiosk.device_transport import TransportError
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION
 from kiosk.updates.bundle import BRIDGE, COMPONENTS
 from kiosk.updates.page_install import install_pages, page_state, verified_selection
@@ -504,6 +505,29 @@ class MaintenanceTests(unittest.TestCase):
         self.assertFalse(trial.window.trial)
         trial.window.pages_update.assert_not_called()
         self.assertEqual(trial.window.form_id, "exit")
+
+    def test_interrupted_automatic_install_shows_the_same_reason_without_stopping_the_display(self):
+        window = Mock()
+        desktop = window.desktop
+        desktop.options = {"role": "display"}
+        desktop.site = desktop.transfer = None
+        desktop.window.return_value = None
+        updates = desktop.display.software
+        updates.phase = "software_approval"
+        updates.interrupted.return_value = False
+        updates.thread = None
+        updates.runtime.state.return_value = {"pending": {"phase": "approval"}}
+
+        def disconnected(display, pending):
+            updates.phase = "software_paused"
+            raise TransportError("unknown_operation", 404)
+
+        updates.approve.side_effect = disconnected
+        window.task.side_effect = lambda action, then: action()
+        with self.assertRaisesRegex(UpdateError, "software_paused"):
+            automatic_install(window)
+        desktop.stop.assert_not_called()
+        window.exit.assert_not_called()
 
     def test_signed_restart_preserves_exit_lock_and_defers_for_editor(self):
         window = Mock()

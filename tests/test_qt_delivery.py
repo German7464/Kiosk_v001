@@ -12,6 +12,26 @@ from tools.qt_delivery import ENGINE, check_dependency, check_layout, notices, v
 
 
 class QtDelivery(unittest.TestCase):
+    def test_vendored_notice_uses_a_short_path_and_keeps_older_builds_verifiable(self):
+        from tools.qt_delivery import VENDOR_FILE, VENDOR_NOTICE, place_notices
+
+        with tempfile.TemporaryDirectory() as area:
+            root = Path(area)
+            source = notices()[VENDOR_NOTICE]
+            old = root / VENDOR_FILE
+            old.parent.mkdir(parents=True)
+            old.write_bytes(source.read_bytes())
+            self.assertNotIn(VENDOR_NOTICE, notices(root))
+            place_notices(root)
+            target = root / "licenses" / VENDOR_NOTICE
+            self.assertEqual(target.read_bytes(), source.read_bytes())
+            self.assertFalse(old.exists())
+            self.assertIn(VENDOR_NOTICE, notices(root))
+            self.assertLess(len(str(target)), len(str(old)))
+            old.write_bytes(b"changed")
+            with self.assertRaisesRegex(UpdateError, "dependency_changed"):
+                notices(root)
+
     def test_only_the_packaged_engine_can_add_a_helper(self):
         area = tempfile.TemporaryDirectory()
         self.addCleanup(area.cleanup)

@@ -7,6 +7,8 @@ from kiosk.device_transport.rollout import participants
 from kiosk.features.devices.receipts import screen_statuses
 from kiosk.updates.storage import require, version_order
 
+from .site_network import LOOPBACK
+
 
 def details(window, lines, height=6):
     if hasattr(window, "details"):
@@ -94,6 +96,8 @@ def review_clients(window, path, inspection, rows, targets):
     details(window, lines, 5)
     restarting = "server" in inspection.order
     window.text(window.t("server_restart" if restarting else "rollout_first"))
+    if restarting and site.address and site.address[0] != LOOPBACK:
+        window.text(window.t("network_private"))
     window.credentials()
 
     def start():
@@ -141,7 +145,7 @@ def status_lines(window, plan):
         if state == "error":
             reason = item["reason"]
             if reason in {"low_space", "software_storage", "software_damaged", "software_compatibility", "software_rollback",
-                          "rollout_file_error", "permission_denied"}:
+                          "software_path", "rollout_file_error", "permission_denied"}:
                 message = window.t(reason)
         if item["offline"] and state not in {"revoked", "launched", "current"}:
             message = window.t("rollout_offline") + " · " + message

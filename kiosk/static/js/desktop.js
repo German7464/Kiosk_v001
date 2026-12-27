@@ -207,7 +207,9 @@
         show("pickAddress", network && multiple);
         show("selectedAddress", network && available.length === 1);
         set("selectedAddress", multiple || !network ? "" : state.networkLabels?.[available[0]] || available[0] || "");
-        set("networkHelp", multiple ? text.networkHelp : text.singleNetwork);
+        const guidance = multiple ? text.networkHelp : text.singleNetwork;
+        const privateNetwork = network && available.length && !exercise;
+        set("networkHelp", privateNetwork ? guidance + " " + text.network_private : guidance);
         byId("address").disabled = !network || !multiple;
         byId("saveSite").disabled = network && !available.length;
     }

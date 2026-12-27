@@ -96,6 +96,7 @@ class Forms:
                 addresses.insert(0, "")
             self.network_address = self.field("network_address", addresses[0], addresses)
             self.network_address.configure(labels={**networks, "": self.t("network_placeholder")}, required=True)
+            self.text(self.t("network_private"))
             self.credentials()
             self.user.configure(required=True)
             self.password.configure(required=True)

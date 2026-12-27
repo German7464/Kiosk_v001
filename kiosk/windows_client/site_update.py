@@ -25,7 +25,7 @@ from kiosk.updates.storage import (
 
 from .retained_server import ERROR as RETAINED_ERROR, read_selection, record, retained_server
 from .runtime import ClientRuntime, Launch
-from .runtime_package import BLOCK, RELEASE, archive_files, signed_part, transfer
+from .runtime_package import BLOCK, RELEASE, archive_files, signed_part, transfer, validate_destination
 from .site import private_folder
 
 
@@ -44,7 +44,8 @@ def inspect_server(installation, active, stream, parts, keys):
         require(all(part["requires"].keys() <= {"server", "pages"} for part in parts.values()),
                 "invalid_bundle_dependencies")
         target = installation.root.parent / "runtime" / ("0" * 32) / "program"
-        _, expanded = archive_files(archive, target, keys, parts["server"]["version"], component="server")
+        entries, expanded = archive_files(archive, target, keys, parts["server"]["version"], component="server")
+        validate_destination(target, entries)
         baseline = None
         if "pages" in parts and version_order(parts["pages"]["requires"]["server"]) > version_order(active["version"]):
             resource = "_internal/display-lab/baseline.kiosk-update"

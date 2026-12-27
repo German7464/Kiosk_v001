@@ -12,7 +12,7 @@ from kiosk.updates.storage import UpdateError, canonical, write
 from kiosk.windows_client.runtime import ClientRuntime
 from kiosk.windows_client.installation import portable_preset
 from kiosk.windows_client.runtime_launch import PORTABLE_ROOT, RESTART, TrialWatch, child_result, original_folder, run_client
-from kiosk.windows_client.runtime_package import RELEASE, TRUST
+from kiosk.windows_client.runtime_package import RELEASE, TRUST, archive_files
 from kiosk.windows_client.site import LAB_VERSION
 from tools import build_bundle
 from tools.build_display_lab import LabSigner
@@ -101,6 +101,28 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(UpdateError, "untrusted_signing_key"):
             self.stage(trust=LabSigner().keys)
         self.assertIsNone(self.runtime.state()["pending"])
+
+    def test_final_slot_path_is_checked_before_extracting_and_committing(self):
+        destination = self.runtime.home / ("0" * 32) / "program" / "_internal"
+        used = len(str(destination).encode("utf-16-le")) // 2 + 1
+        for prefix in ("", "🎵"):
+            remaining = 260 - used - len(prefix.encode("utf-16-le")) // 2
+            member = "_internal/" + prefix + "x" * remaining
+            with self.subTest(prefix=prefix), self.assertRaisesRegex(UpdateError, "software_path"):
+                self.stage(extra=(member,))
+            self.assertIsNone(self.runtime.state()["pending"])
+            self.assertFalse(any(path.is_dir() for path in self.runtime.home.iterdir()))
+        slot = self.stage(extra=("_internal/" + "x" * (259 - used),))
+        self.assertEqual(self.runtime.state()["pending"]["slot"], slot)
+
+    def test_old_archive_inspection_still_accepts_previously_allowed_unicode_names(self):
+        destination = self.runtime.home / ("0" * 32) / "program"
+        count = 259 - len(str(destination / "_internal" / "🎵"))
+        member = "_internal/🎵" + "x" * count
+        package(self.zip, self.issuer, extra=(member,))
+        with ZipFile(self.zip) as archive:
+            entries, _ = archive_files(archive, destination, self.issuer.keys, VERSION)
+        self.assertIn(member, [item.filename for item in entries])
 
     def test_pending_needs_local_approval_for_this_device(self):
         slot = self.stage()

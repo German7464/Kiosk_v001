@@ -86,6 +86,7 @@ async function test() {
         await picture("launcher-welcome");
         await run("click('#create'); one('#siteName').value='Пример'; click('#showHere'); click('#lan')");
         await picture("launcher-site");
+        assert.match(await run("one('#networkHelp').textContent"), /ScreenAxis\.exe.*частн/);
         assert.match(await run("one('#createHint').textContent"), /Только сервер · Локальная сеть/);
         assert.deepEqual(await run("[one('#displayOptions').hidden,one('#mode').disabled,one('#volume').disabled,one('#address').value,one('#pickAddress').hidden]"),
             [true,true,true,"192.168.10.8",true]);
@@ -143,6 +144,7 @@ async function test() {
         ]) {
             await run(perform);
             await ready(step);
+            if (step === "auto_start") assert.doesNotMatch(await run("one('#networkHelp').textContent"), /ScreenAxis\.exe/);
             if (["level", "verify", "approval"].includes(step)) {
                 await picture("launcher-target-" + step);
                 const gap = await run(`(() => {

@@ -2,6 +2,7 @@ import json
 import secrets
 import socket
 import tempfile
+import threading
 import time
 import unittest
 from concurrent.futures import Future
@@ -450,8 +451,10 @@ class SetupFlow(unittest.TestCase):
             with patch("kiosk.launcher.windows.local_networks", return_value={}):
                 core.control({"action": "pending"})
                 self.assertEqual(core.buttons[0].options["key"], "network_refresh")
+                self.assertNotIn(core.t("network_private"), [item["text"] for item in core.form()["items"]])
             with patch("kiosk.launcher.windows.local_networks", return_value=addresses):
                 core.buttons[0].command()
+                self.assertIn(core.t("network_private"), [item["text"] for item in core.form()["items"]])
                 self.assertEqual(core.network_address.get(), "")
                 self.assertTrue(core.network_address.options["labels"][""])
                 self.assertEqual(core.network_address.options["labels"]["192.0.2.1"], addresses["192.0.2.1"])
@@ -736,10 +739,59 @@ class SetupFlow(unittest.TestCase):
             core.watch_sync(time.monotonic() + 180)
             self.assertFalse(core.working)
 
+    def test_windows_network_hint_only_for_lan_server_replacement(self):
+        from kiosk.windows_client.rollout_panel import review_clients
+
+        core = DesktopCore(self.assets, self.root / "lan-hint", "Test")
+        self.addCleanup(core.shutdown)
+        site = Mock()
+        with patch.object(core.desktop, "site", site):
+            for language in ("ru", "en", "de"):
+                core.language = language
+                hint = core.t("network_private")
+                self.assertIn("ScreenAxis.exe", hint)
+                for host, part, expected in (("127.0.0.1", "server", False), ("192.0.2.1", "windows", False),
+                                             ("192.0.2.1", "server", True)):
+                    site.address = (host, 5443)
+                    entry = dict(requires={}, size=1048576, version="1.0.0-light.20")
+                    inspection = SimpleNamespace(order=[part], required_bytes=2097152, manifest={"parts": {part: entry}})
+                    review_clients(core, Path("trial.kiosk-update"), inspection, [], [])
+                    items = core.form()["items"]
+                    self.assertEqual(sum(item["text"] == hint for item in items), int(expected))
+
+    def test_automatic_update_status_tracks_received_bytes_and_waits_for_editor(self):
+        core = DesktopCore(self.assets, self.root / "download", "Test")
+        self.addCleanup(core.shutdown)
+        display = Mock(profile={"server_version": "v1"}, error=None, snapshot=None, player=None)
+        core.desktop.display = display
+        software = display.software
+        for language in ("ru", "en", "de"):
+            core.language = language
+            with self.subTest(language=language):
+                software.paused = threading.Event()
+                software.phase = "downloading"
+                for received, total, expected in ((0, 0, ""), (0, 100, " 0%"), (45, 182, " 24%"),
+                                                  (1819, 1820, " 99%"), (182, 182, " 100%")):
+                    software.received, software.total = received, total
+                    self.assertEqual(core.snapshot()["updates"], core.t("loading") + expected)
+                software.paused.set()
+                self.assertEqual(core.snapshot()["updates"], core.t("software_stopped"))
+                software.paused.clear()
+                software.phase = "software_offline"
+                self.assertEqual(core.snapshot()["updates"], core.t("software_offline"))
+                software.phase = "software_approval"
+                self.assertEqual(core.snapshot()["updates"], core.t("software_ready"))
+                with patch.object(core.views["editor"], "live", return_value=True):
+                    self.assertEqual(core.snapshot()["updates"], core.t("software_wait_editor"))
+                    self.assertNotEqual(core.snapshot()["updates"], core.t("error"))
+                software.phase = ""
+                self.assertEqual(core.snapshot()["updates"], "")
+
     def test_recovered_update_has_one_message_for_storage_and_launch_failures(self):
         core = DesktopCore(self.assets, self.root / "rollback", "Test")
         self.addCleanup(core.shutdown)
         display = Mock(profile={"server_version": "v1"}, error=None, snapshot=None, player=None)
+        display.software.paused = threading.Event()
         core.desktop.display = display
         for reason in ("damaged_runtime", "launch_failed", "launch_interrupted", "software_storage"):
             display.software.phase = reason

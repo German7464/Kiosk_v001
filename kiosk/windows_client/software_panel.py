@@ -1,3 +1,4 @@
+from kiosk.device_transport import TransportError
 from kiosk.updates.storage import UpdateError, require
 
 from .relocation import registered_display
@@ -23,6 +24,26 @@ def restart_updated(window, runtime):
     window.task(window.desktop.stop)
 
 
+def download_percentage(updates):
+    total = updates.total
+    return f"{min(100, updates.received * 100 // total)}%" if total else ""
+
+
+def approve_update(updates, display, selected):
+    try:
+        updates.approve(display, selected)
+    except TransportError as error:
+        if error.code == "revoked_device":
+            raise
+        raise UpdateError(updates.phase) from None
+    except (ValueError, OSError, UpdateError) as error:
+        if str(error) == "software_paused":
+            raise
+        if str(error) == "selection_changed":
+            raise UpdateError("page_selection_changed") from None
+        raise UpdateError(failure(error)) from None
+
+
 def automatic_install(window):
     desktop = window.desktop
     display = desktop.display
@@ -35,8 +56,8 @@ def automatic_install(window):
     def approve():
         registered_display(desktop)
         pending = updates.runtime.state()["pending"]
-        require(pending and pending["phase"] == "approval", "selection_changed")
-        updates.approve(display, pending)
+        require(pending and pending["phase"] == "approval", "page_selection_changed")
+        approve_update(updates, display, pending)
 
     def restart(_):
         restart_updated(window, updates.runtime)
@@ -62,12 +83,7 @@ def show_software(window):
     def install():
         registered_display(desktop)
         require(not desktop.transfer and desktop.display is display, "switch_in_progress")
-        try:
-            updates.approve(display, selected)
-        except (ValueError, OSError, UpdateError) as error:
-            if str(error) == "software_paused":
-                raise
-            raise UpdateError(failure(error)) from None
+        approve_update(updates, display, selected)
 
     def toggle():
         if updates.paused.is_set():
@@ -112,8 +128,8 @@ def show_software(window):
             pause.configure(text=window.t("software_resume" if updates.paused.is_set() else "software_pause"))
             if not pause.winfo_manager():
                 pause.pack(side="left", before=back, padx=(0, 8))
-            if phase == "downloading" and updates.total:
-                message = f"{100 * updates.received / updates.total:.0f}%"
+            if phase == "downloading":
+                message = download_percentage(updates)
                 phase = "loading"
         else:
             pause.pack_forget()

@@ -76,6 +76,7 @@ class SoftwareTests(unittest.TestCase):
         self.service.control(self.database, self.operation, "pause", **self.live.owner)
         with self.assertRaisesRegex(UpdateError, "software_paused"):
             self.software.approve(self.display, pending)
+        self.assertEqual(self.software.phase, "software_paused")
         self.assertEqual(self.runtime.launch(), self.runtime.original)
         self.service.control(self.database, self.operation, "resume", **self.live.owner)
         self.software.approve(self.display, pending)
@@ -92,6 +93,39 @@ class SoftwareTests(unittest.TestCase):
         self.assertEqual(self.status()["state"], "launched")
         self.assertIsNone(self.runtime.state()["report"])
         self.assertTrue(self.service.status(self.database)["closed"])
+
+    def test_final_offer_check_reports_disconnect_and_can_resume_without_downloading(self):
+        self.software.sync(self.display)
+        pending = self.runtime.state()["pending"]
+        for error, expected in ((TransportError("offline"), "software_offline"),
+                                (TransportError("paused", 409), "software_paused"),
+                                (TransportError("unknown_operation", 404), "software_paused"),
+                                (TransportError("rate_limited", 429, 5), "rate_limited"),
+                                (TransportError("service_unavailable", 503), "software_unavailable"),
+                                (TransportError("server_untrusted"), "server_untrusted"),
+                                (TransportError("wrong_server"), "wrong_server")):
+            with self.subTest(reason=expected):
+                self.software.phase = "software_verifying"
+                with patch.object(self.client, "software", side_effect=error), self.assertRaises(TransportError):
+                    self.software.approve(self.display, pending)
+                self.assertEqual(self.software.phase, expected)
+                self.assertEqual(self.runtime.state()["pending"], pending)
+                self.assertTrue(self.display.snapshot.applied)
+        with patch.object(self.client, "software_chunk") as download:
+            self.software.sync(self.display)
+            self.assertEqual(self.software.phase, "software_approval")
+            self.software.approve(self.display, pending)
+            download.assert_not_called()
+        self.assertEqual(self.runtime.launch().version, VERSION)
+
+    def test_long_target_path_retains_the_current_screen_and_reports_a_path_error(self):
+        with patch.object(self.software.runtime, "stage", side_effect=UpdateError("software_path")):
+            self.software.sync(self.display)
+        self.assertEqual(self.software.phase, "software_path")
+        self.assertEqual(self.status()["reason"], "software_path")
+        self.assertIsNone(self.runtime.state()["pending"])
+        self.assertEqual(self.runtime.launch(), self.runtime.original)
+        self.assertTrue(self.display.snapshot.applied)
 
     def test_bad_chunk_pauses_rollout_and_retry_after_failed_launch(self):
         with patch.object(self.client, "software_chunk", lambda operation, offset, length: bytes(length)):

@@ -16,7 +16,7 @@ from .pairing import enter_invitation, issue_invitation, show_qr
 from .rotation import rotate_key
 from .runtime import software_reason
 from .server_choice import choose_server
-from .software_panel import show_software
+from .software_panel import download_percentage, show_software
 
 
 class Actions(Forms):
@@ -197,6 +197,16 @@ class Actions(Forms):
                 return show_software(self)
         raise ValueError("invalid_mode")
 
+    def update_status(self, software, editor_open):
+        if software and software.paused.is_set():
+            return self.t("software_stopped")
+        phase = software and software_reason(software.phase)
+        if phase == "downloading":
+            return f"{self.t('loading')} {download_percentage(software)}".rstrip()
+        if phase == "software_approval":
+            return self.t("software_wait_editor" if editor_open else "software_ready")
+        return self.t(phase) if phase else ""
+
     def snapshot(self):
         app, site, display = self.desktop, self.desktop.site, self.desktop.display
         client = app.client
@@ -218,8 +228,7 @@ class Actions(Forms):
             notice = ""
         if notice == self.t("offline") and playing:
             notice = self.t("offline_cached")
-        software = display and display.software
-        phase = software and software_reason(software.phase)
+        editor_open = self.views["editor"].live()
         web, selected = presentation(app, self.language)
         return dict(web=web, presentation=selected, role=self.role, language=self.language, configured=self.configured,
                     busy=self.working or self.closing, trial=self.trial,
@@ -229,12 +238,13 @@ class Actions(Forms):
                     startup=self.startup, autostartAvailable=self.autostart_available, servers=self.servers,
                     pending=pending, registered=bool(profile), server=server,
                     playback=playing, playbackPaused=self.playback_paused, waitingForPost=self.waiting_for_post,
-                    editorOpen=self.views["editor"].live(),
+                    editorOpen=editor_open,
                     synced=bool(display and display.snapshot and display.snapshot.applied and self.online),
                     mode=profile.get("mode", "tv"), volume=profile.get("volume", 75), locked=app.exit_locked(),
                     discovery=bool(site and site.broadcast), progress=self.progress,
                     diagnostics=self.diagnostics(), training=self.lessons.progress,
                     maximized=bool(self.views["launcher"].status.get("maximized")),
-                    form=self.form(), version=self.version, updates=self.t(phase) if phase else "",
+                    form=self.form(), version=self.version,
+                    updates=self.update_status(display and display.software, editor_open),
                     portableOnly=app.folder.parent != app.program,
                     installed=(app.program / "windows-install.json").is_file(), empty=self.empty)
