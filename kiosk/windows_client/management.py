@@ -47,11 +47,27 @@ def remote_access(window):
                 manager.cancel_management(desktop.device())
 
             def confirm():
-                manager.confirm_management(ticket["words"])
-                desktop.open(manager=True)
+                from kiosk.device_transport import TransportError
 
-            window.actions(("confirm", lambda: window.task(confirm, window.dashboard)),
-                           ("cancel", lambda: window.task(cancel, window.dashboard)))
+                try:
+                    manager.confirm_management(ticket["words"])
+                except TransportError as error:
+                    if error.code != "permission_expired":
+                        raise
+                    return False
+                desktop.open(manager=True)
+                return True
+
+            def done(accepted):
+                if accepted:
+                    window.dashboard()
+                else:
+                    show(manager)
+                    window.message.set(window.t("permission_expired"))
+
+            window.text(window.t("waiting_access"))
+            window.access_request = (manager, lambda: window.task(confirm, done))
+            window.actions(("cancel", lambda: window.task(cancel, window.dashboard)))
             window.actions(("back", window.dashboard))
         else:
             window.text(window.t("separate_access"))

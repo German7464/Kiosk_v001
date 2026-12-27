@@ -66,6 +66,49 @@ def current_selection(database, actor, event_id, devices=None):
     return {"version": row["version"], "devices": [entry[0] for entry in recipients], "shared": bool(row["shared"])}
 
 
+def assigned_counts(database):
+    return dict(database.execute(
+        """SELECT r.device_id, COUNT(*) FROM post_recipients r
+           JOIN post_access a ON a.event_id=r.event_id AND a.version=r.version
+           JOIN events e ON e.id=r.event_id AND e.status='active'
+           JOIN devices d ON d.id=r.device_id AND d.revoked_at IS NULL
+           LEFT JOIN post_presentation p ON p.event_id=e.id
+           WHERE (d.mode='kiosk' AND COALESCE(p.screens,3) & 1)
+              OR (d.mode='tv' AND COALESCE(p.screens,3) & 2)
+           GROUP BY r.device_id""",
+    ))
+
+
+def available_posts(database, device):
+    return database.execute(
+        """SELECT e.id, e.short_description, e.title, a.version, r.device_id IS NOT NULL AS assigned
+           FROM events e JOIN post_access a ON a.event_id=e.id
+           LEFT JOIN post_presentation p ON p.event_id=e.id
+           JOIN devices d ON d.id=? AND d.revoked_at IS NULL
+           LEFT JOIN post_recipients r ON r.event_id=e.id AND r.version=a.version AND r.device_id=d.id
+           WHERE e.status='active' AND ((d.mode='kiosk' AND COALESCE(p.screens,3) & 1)
+              OR (d.mode='tv' AND COALESCE(p.screens,3) & 2))
+           ORDER BY e.sort_order,e.id""", (device,),
+    ).fetchall()
+
+
+def add_recipient(database, actor, device, selected):
+    from kiosk.database import increase_content_version
+
+    actor.check(database, admin=True)
+    candidates = {f"{row['id']}.{row['version']}": row for row in available_posts(database, device)
+                  if not row["assigned"]}
+    if not selected or len(set(selected)) != len(selected) or not candidates.keys() >= set(selected):
+        raise SelectionError("conflict", 409)
+    for value in selected:
+        post = candidates[value]["id"]
+        selection = current_selection(database, actor, post)
+        selection["devices"].append(device)
+        validated_selection(selection)
+        assign(database, actor, post, selection)
+    increase_content_version(database)
+
+
 def validated_selection(value):
     if (not isinstance(value, dict) or value.keys() != {"version", "devices", "shared"}
             or type(value["shared"]) is not bool or type(value["version"]) is not int

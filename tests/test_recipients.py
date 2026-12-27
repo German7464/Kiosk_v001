@@ -75,6 +75,32 @@ class RecipientTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return response.json
 
+    def test_existing_post_can_be_added_once_without_losing_recipients(self):
+        self.assertEqual(self.publish(self.draft(selected=[self.tv])).status_code, 200)
+        page = self.owner.get("/admin/screens?assign=" + self.separate)
+        self.assertIn('name="publication" value="1.1"', page.text)
+        self.assertIn("No publications assigned", page.text)
+        fields = {"action": "assign", "device_id": self.separate, "publication": "1.1"}
+        self.assertEqual(self.client.post("/admin/screens", data=fields).status_code, 403)
+        self.assertEqual(self.owner.post("/admin/screens", data=fields).status_code, 302)
+        self.assertEqual(self.owner.post("/admin/screens", data=fields).status_code, 409)
+        self.assertEqual(self.db.execute("SELECT version FROM post_access").fetchone()[0], 2)
+        self.assertEqual({r[0] for r in self.db.execute("SELECT device_id FROM post_recipients WHERE version=2")},
+                         {self.tv, self.separate})
+        self.assertNotIn('name="publication"', self.owner.get("/admin/screens?assign=" + self.separate).text)
+
+    def test_only_administrator_sets_idle_timeout(self):
+        fields = {"action": "session", "minutes": "15"}
+        self.assertEqual(self.client.post("/admin/screens", data=fields).status_code, 403)
+        self.assertEqual(self.owner.post("/admin/screens", data={**fields, "minutes": "0"}).status_code, 400)
+        self.assertEqual(self.owner.post("/admin/screens", data=fields).status_code, 302)
+        with self.db:
+            self.db.execute("UPDATE admin_sessions SET seen_at=seen_at-610,issued_at=issued_at-610")
+        self.assertEqual(self.client.get("/admin/posts").status_code, 200)
+        with self.db:
+            self.db.execute("UPDATE admin_sessions SET seen_at=seen_at-910,issued_at=issued_at-910")
+        self.assertEqual(self.client.get("/admin/posts").status_code, 302)
+
     def test_first_text_draft_previews_before_an_explicit_destination(self):
         self.client = self.owner
         form = self.client.get("/admin/posts/create")

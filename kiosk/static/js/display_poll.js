@@ -1,5 +1,32 @@
+function setupLocalExit() {
+    const localExit = document.querySelector("[data-local-exit]");
+    if (localExit) {
+        const error = document.querySelector("[data-local-exit-error]");
+        localExit.addEventListener("click", async () => {
+            localExit.disabled = true;
+            error.hidden = true;
+            try {
+                const result = await fetch("/api/local-exit", {
+                    method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+                    body: "{}", signal: AbortSignal.timeout(4000),
+                });
+                error.hidden = result.status === 202;
+            } catch {
+                error.hidden = false;
+            } finally {
+                window.setTimeout(() => { localExit.disabled = false; }, 3000);
+            }
+        });
+    }
+    return data => {
+        if (localExit) localExit.hidden = data.local_exit !== true;
+    };
+}
+
 function watchDisplay(settings, { apply, snapshot = false, initialVersion = null, onError = () => {}, onFailure = () => {},
     onSuccess = () => {}, pages = null, playback = null, onLocalCapabilities = null }) {
+    if (!onLocalCapabilities && document.documentElement?.hasAttribute?.("data-portable-display")
+            && settings.displayScreen === "kiosk" && document.querySelector) onLocalCapabilities = setupLocalExit();
     let localGeneration;
     let nativeReport = false;
     let sending = false;

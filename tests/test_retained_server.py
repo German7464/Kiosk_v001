@@ -223,7 +223,7 @@ class RetainedServerTests(unittest.TestCase):
         case.service = case.site.server.software
         candidate = case.root / "later"
         candidate.mkdir()
-        version = "1.0.0-light.21"
+        version = "1.0.0-light.24"
         inventory = case.runtime_files(candidate, version)
         package = case.root / "later.zip"
         build_bundle.pack_site(candidate, package, [lab.NEXT], inventory)

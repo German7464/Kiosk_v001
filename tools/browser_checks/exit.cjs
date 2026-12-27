@@ -49,6 +49,12 @@ async function verify(editor, kiosk, { ready, launch, command }) {
     await kiosk.send("Page.bringToFront");
     await ready(kiosk, "kioskStory?.snapshot()?.image.state === 'loaded'");
     assert.ok(await kiosk.run("location.pathname === '/kiosk/feed'"));
+    await ready(kiosk, "document.querySelector('[data-settings-panel] [data-local-exit]')?.hidden === false");
+    await kiosk.run("showChrome();document.querySelector('[data-open-settings]').click()", true);
+    await ready(kiosk, "document.querySelector('[data-local-exit]').getClientRects().length > 0");
+    await kiosk.saveImage("feed-exit");
+    await kiosk.run("document.querySelector('[data-local-exit]').click()", true);
+    await wait(async () => (await sync("prompt")).requested);
     assert.deepEqual(await command("kiosk", "check", first), { outcome: "accepted" });
     await sync("sync");
     assert.deepEqual(await command("kiosk", "check", first), { outcome: "renew" });

@@ -35,6 +35,18 @@
     </header>
     {% if not g.scoped %}<h2>{{ t("screens.exit") }}</h2>{% endif %}
     {% if error %}<p role="alert" class="form-error">{{ t(error) }}</p>{% endif %}
+    {% if g.scoped and not g.staff and not event %}
+    <details>
+        <summary>{{ t("screens.session") }} · {{ idle_minutes }} {{ t("screens.minutes") }}</summary>
+        <form method="post" class="workspace-form">
+            {{ token("session") }}
+            <label>{{ t("screens.timeout") }}
+                <input type="number" min="1" max="120" required name="minutes" value="{{ idle_minutes }}">
+            </label>
+            <button type="submit" class="workspace-button">{{ t("common.save") }}</button>
+        </form>
+    </details>
+    {% endif %}
     {% if not devices %}<p>{{ t("screens.empty") }}</p>{% endif %}
     {% for device in devices %}
     <article data-screen>
@@ -43,6 +55,30 @@
             <strong class="connection" data-online="{{ 'yes' if device.online else 'no' }}">{{ t("screens.online" if device.online else "screens.offline") }}</strong>
         </header>
         <p>{{ device.platform|capitalize }} · {{ t('editor.' ~ device.mode) }}</p>
+        {% if device.assigned_count is defined %}
+        {% if not device.assigned_count %}<strong>{{ t("screens.unassigned") }}</strong>{% endif %}
+        {% if device.choices is defined %}
+        {% if device.choices %}
+        <form method="post" class="workspace-form">
+            {{ token("assign", device) }}
+            <fieldset class="screen-options">
+                <legend>{{ t("screens.choose_posts") }}</legend>
+                {% for post in device.choices %}
+                <label><input type="checkbox" name="publication" value="{{ post.id }}.{{ post.version }}">
+                    <span dir="auto">#{{ post.id }} · {{ (post.short_description or post.title or "")|truncate(120) }}</span>
+                </label>
+                {% endfor %}
+            </fieldset>
+            <button type="submit" class="workspace-button workspace-primary">{{ t("screens.assign") }}</button>
+        </form>
+        {% else %}
+        <p>{{ t("screens.no_candidates") }}</p>
+        <a href="{{ url_for('admin.create_event') }}">{{ t("screens.create_post") }}</a>
+        {% endif %}
+        {% else %}
+        <a class="workspace-button" href="{{ url_for('admin.screen_status', assign=device.id) }}">{{ t("screens.choose_posts") }}</a>
+        {% endif %}
+        {% endif %}
         {% if event %}<strong>{{ t("screens.applied" if device.applied_at is not none else "screens.pending") }}</strong>{% endif %}
         {% if first_playback and first_playback.device == device.id %}
         <p data-first-playback data-version="{{ first_playback.version }}"

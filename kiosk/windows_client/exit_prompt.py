@@ -31,6 +31,10 @@ def exit_prompt(window, *, shutdown=False):
     window.reset()
     window.text(text("title"), "Title.TLabel")
     window.text(text("prompt"))
+    if desktop.client and not desktop.client.exit_access.active:
+        window.text(text("renew"))
+        if desktop.display:
+            desktop.display.wake.set()
     code = window.field("code")
     code.configure(show="•")
     feedback = window.text("")
@@ -38,7 +42,10 @@ def exit_prompt(window, *, shutdown=False):
     def cancel():
         if not window.working:
             window.dashboard()
-            desktop.activate("playback")
+            if desktop.activate("playback") and hasattr(window, "hide_launcher"):
+                if not desktop.window("editor"):
+                    desktop.close_management()
+                window.hide_launcher()
 
     def result(outcome):
         if outcome != "accepted":
@@ -58,6 +65,12 @@ def exit_prompt(window, *, shutdown=False):
         window.task(lambda: desktop.leave_kiosk(supplied), result)
 
     window.actions(("check_exit_code", submit), ("cancel", cancel))
+    if desktop.site and hasattr(window, "control"):
+        def screens():
+            window.dashboard()
+            window.control({"action": "screens"})
+
+        window.actions(("exit_codes", screens))
     code.bind("<Return>", lambda _event: submit())
     code.bind("<Escape>", lambda _event: cancel())
     code.focus_set()
@@ -70,6 +83,12 @@ def manage(window, action):
         return
     if not desktop.site:
         exit_prompt(window)
+        return
+    from .desktop_login import active_owner
+
+    owner = active_owner(desktop, touch=True)
+    if owner:
+        window.task(lambda: desktop.open(manager=True, credentials=owner))
         return
     window.reset()
     window.text(window.t("manage"), "Title.TLabel")

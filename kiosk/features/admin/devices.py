@@ -7,13 +7,15 @@ from werkzeug.security import generate_password_hash
 
 from kiosk.core.credentials import USERNAME_PATTERN, admin_password_matches, validate_password
 from kiosk.core.request_security import reserve_password_work, security_error
-from kiosk.core.security import admin_session_is_current
+from kiosk.core.security import admin_session_is_current, idle_seconds
 from kiosk.database import get_database
 from kiosk.features.admin.enrollment import pairing_panel
 from kiosk.features.devices import exit_code
 from kiosk.features.devices.management import approved_management, personal_user, revoke_device
 from kiosk.features.devices.receipts import delivery_totals, screen_statuses
-from kiosk.features.devices.recipients import SelectionError, allowed_screens, current_selection
+from kiosk.features.devices.recipients import (
+    SelectionError, add_recipient, allowed_screens, assigned_counts, available_posts, current_selection,
+)
 from kiosk.features.devices.registration import display_name
 
 
@@ -49,6 +51,18 @@ def save_assignment(database, actor, action, credentials):
 def update_device(database, actor, credentials):
     action = request.form.get("action")
     actor.check(database, admin=True)
+    if action == "session":
+        minutes = request.form.get("minutes", type=int)
+        if minutes is None or not 1 <= minutes <= 120:
+            raise SelectionError()
+        database.execute("DELETE FROM admin_sessions WHERE seen_at<=?",
+                         (int(time.time()) - min(idle_seconds(database), minutes * 60),))
+        database.execute(
+            """INSERT INTO settings (key,value,updated_at) VALUES ('management_idle_minutes',?,?)
+               ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at""",
+            (str(minutes), datetime.now(timezone.utc).isoformat()),
+        )
+        return
     if action in ("group", "grants", "create"):
         save_assignment(database, actor, action, credentials)
         return
@@ -57,7 +71,9 @@ def update_device(database, actor, credentials):
             "SELECT 1 FROM devices WHERE id=? AND revoked_at IS NULL AND mode IN ('tv','kiosk')", (device,),
     ).fetchone():
         raise SelectionError()
-    if action == "edit":
+    if action == "assign":
+        add_recipient(database, actor, device, request.form.getlist("publication"))
+    elif action == "edit":
         name = display_name(request.form.get("name"))
         mode = request.form.get("mode")
         if mode not in ("tv", "kiosk"):
@@ -156,13 +172,20 @@ def panel(actor, event=None, error=None):
                 if screen["mode"] == "kiosk":
                     screen["exit_code"] = exit_code.status(db, screen["id"])
         if actor and staff is None and not event:
+            target = request.args.get("assign")
+            screens.sort(key=lambda screen: screen["id"] != target)
+            counts = assigned_counts(db)
+            for screen in screens:
+                screen["assigned_count"] = counts.get(screen["id"], 0)
+                if screen["id"] == target:
+                    screen["choices"] = [post for post in available_posts(db, target) if not post["assigned"]]
             for user in db.execute(
                 "SELECT id,username FROM users JOIN user_roles ON id=user_id WHERE role='staff' ORDER BY username",
             ):
                 ids = db.execute("SELECT device_id FROM device_grants WHERE user_id=?", (user["id"],))
                 accounts.append({**user, "devices": [row[0] for row in ids]})
     return render_template("admin_devices.html", devices=screens, accounts=accounts, event=post, error=error,
-                           first_playback=first_playback)
+                           first_playback=first_playback, idle_minutes=idle_seconds(db) // 60)
 
 
 def register_device_routes(blueprint, admin_required, managed_actor):
@@ -202,7 +225,9 @@ def register_device_routes(blueprint, admin_required, managed_actor):
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 update_device(db, actor, credentials)
-        except (ValueError, sqlite3.IntegrityError):
+        except (ValueError, sqlite3.IntegrityError) as error:
+            if isinstance(error, SelectionError) and error.status == 409:
+                return panel(actor, error="screens.assignment_changed"), 409
             return panel(actor, error="screens.invalid"), 400
         flash("screens." + request.form["action"] + "_saved")
         return redirect(url_for("admin.screen_status"))

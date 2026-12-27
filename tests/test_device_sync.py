@@ -183,7 +183,7 @@ class DeviceSyncTests(unittest.TestCase):
 
     def test_page_change_rollback_and_invalid_baseline(self):
         before = self.service.heartbeat(self.tv)
-        version = "1.0.0-light.19"
+        version = "1.0.0-light.22"
         path = self.bundle(version, b":root{--display-controls-ready:1}body{margin:0}")
         directory = self.site.state / "pages"
         directory.mkdir()
@@ -205,7 +205,7 @@ class DeviceSyncTests(unittest.TestCase):
         directory = self.site.state / "pages"
         directory.mkdir()
         releases = []
-        for version in ("1.0.0-light.19", "1.0.0-light.20"):
+        for version in ("1.0.0-light.22", "1.0.0-light.23"):
             path = self.bundle(version, b":root{--display-controls-ready:1;--axis-desktop-contract:2;--axis-desktop-guide:resume;}")
             releases.append(path.rename(directory / (digest(path) + ".kiosk-update")))
         previous, current = releases
@@ -222,7 +222,7 @@ class DeviceSyncTests(unittest.TestCase):
         self.assertEqual(fallback["pages"]["sha256"], previous.stem)
         self.assertEqual(fallback["display"], first["display"])
         with self.db:
-            self.db.execute("INSERT INTO settings VALUES (?, ?, 'now')", ("software_pages." + self.tv, "1.0.0-light.19"))
+            self.db.execute("INSERT INTO settings VALUES (?, ?, 'now')", ("software_pages." + self.tv, "1.0.0-light.22"))
         previous.unlink()
         with self.assertRaisesRegex(SyncError, "sync_unavailable"):
             self.service.heartbeat(self.tv, fallback["generation"])
@@ -251,7 +251,7 @@ class DeviceSyncTests(unittest.TestCase):
     def test_bad_selection_copies_keep_only_verified_and_compatible_pages_available(self):
         root = self.site.state / "pages"
         root.mkdir()
-        version = "1.0.0-light.20"
+        version = "1.0.0-light.23"
         path = self.bundle(version, b":root{--display-controls-ready:1;--axis-desktop-contract:2;}")
         identity = digest(path)
         path.rename(root / (identity + ".kiosk-update"))

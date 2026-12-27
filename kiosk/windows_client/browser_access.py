@@ -61,7 +61,7 @@ def recover_management(window):
     window.reset()
     window.text(window.t("restore_management"), "Title.TLabel")
     window.text(window.t("restore_management_warning"))
-    window.credentials()
+    window.credentials(fresh=True)
 
     def submit():
         owner = window.get_credentials()

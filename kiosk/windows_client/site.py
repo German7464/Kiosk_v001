@@ -19,7 +19,7 @@ from kiosk.updates.storage import BUILD, HEX, TRUST_ENV, Installation, UpdateErr
 
 
 MIN_SITE_VERSION = "1.0.0-light.16"
-LAB_VERSION = "1.0.0-light.19"
+LAB_VERSION = "1.0.0-light.22"
 
 
 def private_folder(path):

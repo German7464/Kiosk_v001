@@ -98,7 +98,7 @@ def review_clients(window, path, inspection, rows, targets):
     window.text(window.t("server_restart" if restarting else "rollout_first"))
     if restarting and site.address and site.address[0] != LOOPBACK:
         window.text(window.t("network_private"))
-    window.credentials()
+    window.credentials(fresh=True)
 
     def start():
         owner = window.get_credentials()
@@ -169,7 +169,7 @@ def show_status(window, plan):
         if action == "close":
             window.text(window.t("rollout_confirm_close"))
         details(window, status_lines(window, plan))
-        window.credentials()
+        window.credentials(fresh=True)
 
         def submit():
             owner = window.get_credentials()

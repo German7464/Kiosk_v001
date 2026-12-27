@@ -263,6 +263,11 @@ function renderEvent(prepared = null) {
     setPostText(event, isTextOnlyPost(event, playlist));
     if (!event) {
         stopKioskMedia();
+        if (emptyState.querySelector("p")) {
+            const prefix = allEvents.length && selectedTagId !== "all" ? "filter" : "empty";
+            emptyState.querySelector("h1").textContent = emptyState.dataset[prefix + "Title"];
+            emptyState.querySelector("p").textContent = emptyState.dataset[prefix + "Description"];
+        }
         eventCard.replaceChildren(emptyState);
         updateContext();
         updateSoundControls();

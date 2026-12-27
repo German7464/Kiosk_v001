@@ -16,7 +16,9 @@
         <input type="hidden" name="action" value="approve">
         <input type="hidden" name="review" value="{{ review.token }}">
         <p>{{ t("pair.verify") }}</p>
-        <strong dir="ltr">{{ review.platform|capitalize }} · {{ review.verification|batch(4)|map("join")|join(" ") }}</strong>
+        <strong dir="ltr" class="screen-proof">{{ review.platform|capitalize }}
+            {% for group in review.verification|batch(4) %}<span>{{ group|join }}</span> {% endfor %}
+        </strong>
         <label class="workspace-password-toggle">
             <input type="checkbox" name="match" required value="yes">{{ t("pair.match") }}
         </label>
@@ -44,7 +46,11 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="review">
         <label>{{ t("pair.code") }}
-            <input maxlength="7" type="text" name="code" placeholder="XXX-XXX" dir="ltr" spellcheck="false" autocapitalize="characters">
+            <input id="screen-code" maxlength="7" type="password" autocomplete="one-time-code" name="code" placeholder="XXX-XXX" dir="ltr" spellcheck="false" autocapitalize="characters">
+        </label>
+        <label class="workspace-password-toggle">
+            <input type="checkbox" data-password-toggle="screen-code" aria-controls="screen-code" autocomplete="off">
+            <span>{{ t("pair.show") }}</span>
         </label>
         <label>{{ t("pair.photo") }}<input type="file" name="qr" accept="image/*" capture="environment"></label>
         <button class="workspace-button workspace-primary">{{ t("pair.continue") }}</button>
@@ -53,5 +59,6 @@
 </section>
 {% endblock %}
 {% block scripts %}
+<script src="{{ url_for('static',filename='js/admin_password.js') }}"></script>
 <script src="{{ url_for('static',filename='js/admin_pairing.js') }}"></script>
 {% endblock %}

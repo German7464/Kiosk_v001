@@ -12,6 +12,7 @@ from kiosk.launcher.settings import available_browsers
 from kiosk.launcher.windows import browser_profile_pid, browser_uses_profile, browser_window, foreground
 from kiosk.updates.storage import HEX, load, require, valid_id, write
 
+from .desktop_login import management_login
 from .desktop_settings import read_settings, save_settings
 from .installation import ROLES, portable_preset
 from .portable import profile_folder
@@ -59,6 +60,7 @@ class Desktop:
         self.folder = private_folder(profile_folder(self.program) if folder.name == "ScreenAxisData" else folder)
         self.settings = self.folder / "screen.json"
         self.options = startup_options(self.folder, read_settings(self.settings))
+        self.login = None
         self.views = None
         self.notify = notify
         self.site = self.client = self.display = self.management = None
@@ -145,8 +147,10 @@ class Desktop:
         return path
 
     def exit_locked(self):
-        if not self.client or not self.client.exit_access.active:
+        if not self.client:
             return False
+        if not self.client.exit_access.active:
+            return bool(self.client.profile and self.client.profile.get("mode") == "kiosk" and self.window("playback"))
         return not self.unlocked or self.client.exit_access.receipt() != self.unlocked
 
     def leave_kiosk(self, code):
@@ -177,7 +181,8 @@ class Desktop:
                         and editor.live() and self.activate("editor")):
                     return
                 editor.stop()
-                self.close_management()
+                if self.management:
+                    self.close_management()
             elif self.management and not self.management.client.profile:
                 self.close_management()
             if not self.management:
@@ -187,7 +192,7 @@ class Desktop:
                     client = companion(self)
                     require(client.profile and client.profile["mode"] == "management", "management_denied")
                     client.status()
-                host = ManagementHost(client)
+                host = ManagementHost(client, management_login(self, client.profile))
                 host.start()
                 self.management = host
             entry = self.management
@@ -195,6 +200,8 @@ class Desktop:
         else:
             require(self.display and self.display.player, "display_not_ready")
             self.unlocked = None
+            if not self.management:
+                self.login = None
             entry = self.display.player
             device = self.display.profile["device_id"]
         name = "editor" if manager else "playback"
@@ -235,7 +242,9 @@ class Desktop:
         hwnd = self.window(name)
         return bool(hwnd and foreground(hwnd))
 
-    def close_management(self):
+    def close_management(self, *, remember=False):
+        if not remember:
+            self.login = None
         host, self.management = self.management, None
         if host:
             host.stop()

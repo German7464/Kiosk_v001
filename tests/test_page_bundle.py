@@ -75,7 +75,7 @@ class PageInstallTests(unittest.TestCase):
         verifier = signed_pages(self.fixture.keys, {"server": "1.0.0-light.16"})
         with self.assertRaisesRegex(UpdateError, "invalid_page_version"):
             verifier(self.candidate(14).read_bytes(), "1.0.0-light.14")
-        for number in (15, 16, 17, 18):
+        for number in (15, 16, 17, 18, 19, 20, 21):
             with self.subTest(number=number):
                 path = self.candidate(number)
                 self.assertEqual(verifier(path.read_bytes(), f"1.0.0-light.{number}"), path.with_suffix(".zip").read_bytes())
@@ -88,7 +88,7 @@ class PageInstallTests(unittest.TestCase):
         pages = self.app.extensions["display_pages"]
         refresh_pages(self.site, pages)
         self.assertEqual(pages.active, BUNDLED_WEB_VERSION)
-        version = self.install(19)
+        version = self.install(22)
         with patch.object(pages, "prepare", wraps=pages.prepare) as prepare:
             with ThreadPoolExecutor(max_workers=4) as threads:
                 list(threads.map(lambda _: refresh_pages(self.site, pages), range(8)))
@@ -97,8 +97,8 @@ class PageInstallTests(unittest.TestCase):
         client = self.app.test_client()
         self.assertEqual(client.get("/api/version").get_json()["web_version"], version)
         self.assertEqual(client.get(f"/web/{version}/static/css/display_controls.css").data,
-                         b":root{--display-controls-ready:1}button{border-radius:19px}")
-        second = self.install(20)
+                         b":root{--display-controls-ready:1}button{border-radius:22px}")
+        second = self.install(23)
         cold = DisplayPages(self.app)
         refresh_pages(self.site, cold)
         self.assertEqual(cold.active, second)
@@ -112,7 +112,7 @@ class PageInstallTests(unittest.TestCase):
         with self.assertRaisesRegex(UpdateError, "page_selection_changed"):
             rollback_pages(self.site, expected, *self.credentials)
         with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
-            inspect_update(self.site, self.root / "20.kiosk-update")
+            inspect_update(self.site, self.root / "23.kiosk-update")
         spec = self.fixture.specification(["windows"])
         spec["windows"]["requires"]["pages"] = second
         envelope = build_bundle.prepare(spec, self.fixture.key)
@@ -125,8 +125,8 @@ class PageInstallTests(unittest.TestCase):
         self.assertFalse(self.site.history.exists())
 
     def test_corruption_and_missing_trust_select_only_verified_pages(self):
-        version = self.install(19)
-        self.install(20)
+        version = self.install(22)
+        self.install(23)
         identity = page_state(self.site)["current"]
         (self.site.state / "pages" / (identity + ".kiosk-update")).write_bytes(b"damaged")
         cold = DisplayPages(self.app)
@@ -139,12 +139,12 @@ class PageInstallTests(unittest.TestCase):
         self.assertEqual(cold.active, BUNDLED_WEB_VERSION)
 
     def test_selection_recovery_preserves_signed_version_and_rollback_floor(self):
-        first = self.install(19)
+        first = self.install(22)
         root = self.site.state / "pages"
         pointer, copy = root / "current.json", root / "selection.json"
         stale = pointer.read_bytes()
         stale_copy = copy.read_bytes()
-        second = self.install(20)
+        second = self.install(23)
         expected = page_state(self.site)
         self.assertFalse(summary(self.site, details=True)[3])
         latest = copy.read_bytes()
@@ -162,7 +162,7 @@ class PageInstallTests(unittest.TestCase):
                 self.assertEqual(cold.active, second)
                 self.assertEqual(page_state(self.site), expected)
                 with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
-                    inspect_update(self.site, self.root / "20.kiosk-update")
+                    inspect_update(self.site, self.root / "23.kiosk-update")
         key = selection_id(self.site.active(), expected)
         self.assertEqual(rollback_pages(self.site, key, *self.credentials), first)
         saved = page_state(self.site)
@@ -170,7 +170,7 @@ class PageInstallTests(unittest.TestCase):
         pointer.unlink()
         self.assertEqual(page_state(self.site), saved)
         with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
-            inspect_update(self.site, self.root / "20.kiosk-update")
+            inspect_update(self.site, self.root / "23.kiosk-update")
         write(pointer, saved)
         invalid = load(copy)
         invalid["selected"]["highest"] = first
@@ -178,14 +178,14 @@ class PageInstallTests(unittest.TestCase):
         self.assertEqual(page_state(self.site), saved)
         pointer.unlink()
         with self.assertRaisesRegex(UpdateError, "invalid_page_selection"):
-            inspect_update(self.site, self.root / "20.kiosk-update")
+            inspect_update(self.site, self.root / "23.kiosk-update")
         copy.unlink()
         with self.assertRaisesRegex(UpdateError, "invalid_page_selection"):
-            inspect_update(self.site, self.root / "20.kiosk-update")
+            inspect_update(self.site, self.root / "23.kiosk-update")
 
     def test_interruption_on_either_side_of_page_commit_keeps_a_consistent_selection(self):
-        first = self.install(19)
-        path = self.candidate(20)
+        first = self.install(22)
+        path = self.candidate(23)
         review = inspect_update(self.site, path)
         root = self.site.state / "pages"
         pointer, copy = root / "current.json", root / "selection.json"
@@ -209,15 +209,15 @@ class PageInstallTests(unittest.TestCase):
         self.assertEqual(page_state(self.site)["current"], digest(path))
         interrupted_copy = copy.read_bytes()
         pointer.unlink()
-        self.assertEqual(page_state(self.site)["highest"], "1.0.0-light.20")
+        self.assertEqual(page_state(self.site)["highest"], "1.0.0-light.23")
         with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
             inspect_update(self.site, path)
-        next_version = self.install(21)
+        next_version = self.install(24)
         copy.write_bytes(interrupted_copy)
         self.assertEqual(page_state(self.site)["highest"], next_version)
 
     def test_linked_selection_is_never_used_as_a_recovery_record_or_overwritten(self):
-        version = self.install(19)
+        version = self.install(22)
         root = self.site.state / "pages"
         recovery = root / "selection.json"
         other = self.root / "other.json"
@@ -225,7 +225,7 @@ class PageInstallTests(unittest.TestCase):
         original = digest(other)
         os.link(other, recovery)
         with self.assertRaisesRegex(UpdateError, "invalid_page_selection"):
-            self.install(20)
+            self.install(23)
         self.assertEqual(digest(other), original)
         self.assertEqual(page_state(self.site)["highest"], version)
         (root / "current.json").unlink()
@@ -244,7 +244,7 @@ class PageInstallTests(unittest.TestCase):
             '--axis-desktop-repeat:outage;--axis-text-ru-guide:"Моё обучение";--axis-text-en-guide:"Training";'
             '--axis-hint-ru-outage:"Как продолжить показ?";--axis-hint-de-outage:"Was tun?";}'
         ).encode()
-        path = self.candidate(19, controls=controls)
+        path = self.candidate(22, controls=controls)
         version = install_pages(self.site, path, inspect_update(self.site, path), *self.credentials)
         web, selected = presentation(desktop, "ru")
         self.assertEqual(web, version)
@@ -266,10 +266,10 @@ class PageInstallTests(unittest.TestCase):
         self.assertEqual((digest(self.database), digest(self.site.active_path)), before)
 
     def test_signed_unsupported_launcher_actions_cannot_change_selection(self):
-        self.install(19)
+        self.install(22)
         before = page_state(self.site)
         controls = b":root{--display-controls-ready:1;--axis-desktop-contract:2;--axis-desktop-guide:updates;}"
-        invalid = self.candidate(20, controls=controls)
+        invalid = self.candidate(23, controls=controls)
         with self.assertRaisesRegex(UpdateError, "incompatible_display_pages"):
             inspect_update(self.site, invalid)
         self.assertEqual(page_state(self.site), before)
@@ -284,15 +284,15 @@ class PageInstallTests(unittest.TestCase):
                             web_version=f"1.0.0-light.{path.stem}")
             cache.apply(manifest, lambda _, offset, size: payload[offset:offset + size])
 
-        receive(1, self.root / "19.kiosk-update")
+        receive(1, self.root / "22.kiosk-update")
         with self.assertRaisesRegex(UpdateError, "incompatible_display_pages"):
             receive(2, invalid)
         self.assertEqual(cache.current().version["web_version"], before["highest"])
         self.assertFalse(cache.current().applied)
 
     def test_interruption_before_pointer_and_stale_review_leave_working_selection(self):
-        first = self.candidate(19)
-        second = self.candidate(20)
+        first = self.candidate(22)
+        second = self.candidate(23)
         review = inspect_update(self.site, first)
         other = inspect_update(self.site, second)
         with self.assertRaisesRegex(UpdateError, "invalid_credentials"):
@@ -305,10 +305,10 @@ class PageInstallTests(unittest.TestCase):
         install_pages(self.site, first, review, *self.credentials)
         with self.assertRaisesRegex(UpdateError, "page_selection_changed"):
             install_pages(self.site, second, other, *self.credentials)
-        self.assertEqual(page_state(self.site)["highest"], "1.0.0-light.19")
+        self.assertEqual(page_state(self.site)["highest"], "1.0.0-light.22")
 
     def test_signed_changes_outside_controls_need_a_compatible_player(self):
-        for number, name in enumerate(("ru/tv.html", "static/js/story_player.js"), 19):
+        for number, name in enumerate(("ru/tv.html", "static/js/story_player.js"), 22):
             with self.subTest(name=name), self.assertRaisesRegex(UpdateError, "incompatible_display_pages"):
                 inspect_update(self.site, self.candidate(number, name))
         self.assertIsNone(page_state(self.site)["current"])
@@ -319,13 +319,13 @@ class PageInstallTests(unittest.TestCase):
         invalid = (b"/*" + readiness + b"*/" + contract, b'body{content:"' + readiness + b'"}' + contract,
                    readiness + b"body" + contract, b"body" + readiness + contract,
                    readiness + b":root{--display-controls-ready:0;}" + contract)
-        for number, controls in enumerate(invalid, 23):
+        for number, controls in enumerate(invalid, 26):
             with self.subTest(controls=controls), self.assertRaisesRegex(UpdateError, "incompatible_display_pages"):
                 inspect_update(self.site, self.candidate(number, controls=controls))
         desktop = SimpleNamespace(site=SimpleNamespace(app=self.app, installation=self.site))
-        for number, controls, expected in ((20, readiness + b"/*" + contract + b"*/", {}),
-                                           (21, readiness + b'body{content:"' + contract + b'"}', {}),
-                                           (22, readiness + contract, {"guide": "resume"})):
+        for number, controls, expected in ((23, readiness + b"/*" + contract + b"*/", {}),
+                                           (24, readiness + b'body{content:"' + contract + b'"}', {}),
+                                           (25, readiness + contract, {"guide": "resume"})):
             path = self.candidate(number, controls=controls)
             version = install_pages(self.site, path, inspect_update(self.site, path), *self.credentials)
             self.assertEqual(presentation(desktop, "ru"), (version, expected))

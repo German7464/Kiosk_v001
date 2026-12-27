@@ -18,7 +18,7 @@ from tools import build_bundle
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTROLS_WEB_VERSION = "1.0.0-light.19"
+CONTROLS_WEB_VERSION = "1.0.0-light.22"
 CONTROLS = (ROOT / "kiosk/static/css/display_controls.css").read_bytes() + (
     b":root{--axis-desktop-contract:1;--axis-desktop-button:#00675a;--axis-desktop-button-end:#064e41;}"
     b"[data-tv-fullscreen],[data-repeat-post]{border-radius:17px!important}"

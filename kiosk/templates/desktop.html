@@ -36,6 +36,7 @@
     <header class="row mast">
         <strong id="role"></strong>
         <span id="practiceBanner" hidden>{{ text.safePractice }}</span>
+        <button hidden class="quiet" data-action="logout">{{ text.signOut }}</button>
         <button id="guide" class="quiet">{{ icon("guide") }}<span data-presentation-label>{{ text.title }}</span></button>
         <label id="locale">{{ icon("globe") }}
             <select id="language" aria-label="{{ text.language }}">
@@ -165,6 +166,7 @@
                 <p class="muted">{{ text.verify }}</p>
                 <p id="expiredHelp" role="status" hidden>{{ text.expiredHelp }}</p>
                 <div class="row">
+                    <button hidden data-action="renew" class="primary">{{ text.renew }}</button>
                     <button data-action="confirm" class="primary">{{ text.confirm }}</button>
                     <button data-action="show_qr">{{ text.show_qr }}</button>
                     <button data-action="enter_invitation">{{ text.invite_enter }}</button>
@@ -176,22 +178,40 @@
             <div class="panel hero stack">
                 <h1 id="siteTitle"></h1>
                 <p id="firstShow" class="muted" hidden>{{ text.firstShow }}</p>
+                <p hidden id="noPosts" role="status">{{ text.unassigned }}</p>
                 <div class="row" id="quick">
                     <button class="primary" data-action="manage">{{ icon("site") }}<span></span></button>
-                    <button data-action="open">{{ icon("screen") }}{{ text.open }}</button>
+                    <button data-action="open">{{ icon("screen") }}<span id="openLabel">{{ text.startShow }}</span></button>
                     <button data-action="pending">{{ icon("join") }}{{ text.attach }}</button>
+                    <button data-action="screens">{{ icon("options") }}{{ text.screens }}</button>
                     <button data-action="register" class="primary">{{ text.reset }}</button>
+                </div>
+                <div class="row" id="startTimer" hidden>
+                    <strong role="timer" id="seconds"></strong>
+                    <button data-action="cancel_start">{{ text.stopStart }}</button>
+                </div>
+                <div class="row" id="offerPosts" hidden>
+                    <strong id="assignmentHint">{{ text.offer }}</strong>
+                    <button data-action="assign" class="primary">{{ text.assign }}</button>
+                    <button class="quiet" data-action="later">{{ text.later }}</button>
                 </div>
             </div>
             <div class="panel" id="metrics"></div>
             <button id="repairNow" data-action="repair" hidden>{{ icon("check") }}{{ text.repair }}</button>
             <nav class="tabs row" aria-label="{{ text.choices }}">
-                {% for tab, symbol in [('settings','options'),('diagnostics','check'),('service','site')] %}
+                <button data-tab="settings" class="quiet">{{ icon("options") }}{{ text.settings }}</button>
+                <details id="moreTools"><summary>{{ text.tools }}</summary><div class="row">
+                {% for tab, symbol in [('diagnostics','check'),('service','site')] %}
                 <button data-tab="{{ tab }}" class="quiet">{{ icon(symbol) }}{{ text[tab] }}</button>
                 {% endfor %}
+                </div></details>
             </nav>
             <section class="stack panel" id="settings" hidden>
                 {{ startup('startup') }}
+                <form id="delayForm" class="row">
+                    <label>{{ text.delay }}<input required type="number" min="3" max="300" id="delay"></label>
+                    <button type="submit">{{ text.saveDelay }}</button>
+                </form>
                 <div class="row" id="siteNetwork">
                     <strong id="hostInfo"></strong>
                     <button id="enableNetwork">{{ text.network }}</button>
@@ -214,7 +234,7 @@
                 <button data-action="rotate">{{ text.tls_key }}</button>
             </section>
         </section>
-        <section id="utility" data-show-password="{{ text.showPassword }}" hidden></section>
+        <section id="utility" data-show-code="{{ text.showCode }}" data-show-password="{{ text.showPassword }}" hidden></section>
         <section id="lessons" class="stack" hidden>
             <div class="row spread"><h1>{{ text.title }}</h1><button id="leave">{{ icon("back") }}{{ text.back }}</button></div>
             <div id="catalogue" class="panel stack">

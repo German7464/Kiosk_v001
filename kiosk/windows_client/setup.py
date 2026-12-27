@@ -139,7 +139,7 @@ class SetupWindow:
         self.mode = self.field("screen", self.t("tv"), [self.t("tv"), self.t("kiosk")])
         self.volume = self.field("volume", "75%", [f"{i}%" for i in range(101)], editable=True)
 
-    def credentials(self, username="admin"):
+    def credentials(self, username="admin", *, fresh=False):
         self.user = self.field("username", username)
         self.password = self.field("password")
 

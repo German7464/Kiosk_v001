@@ -79,7 +79,7 @@ class BundleTests(unittest.TestCase):
             archive.writestr("manifest.sig", cls.sign(raw))
             for name in manifest["files"]:
                 archive.write(cls.root / "candidate" / name, "program/" + name)
-        build_pages(app, cls.paths["pages"], "1.0.0-light.20", b":root{--display-controls-ready:1}button{border-radius:8px}")
+        build_pages(app, cls.paths["pages"], "1.0.0-light.23", b":root{--display-controls-ready:1}button{border-radius:8px}")
         for name in ("windows", "android"):
             cls.paths[name].write_bytes(name.encode("ascii"))
 
@@ -90,7 +90,7 @@ class BundleTests(unittest.TestCase):
         return base64.b64decode(cls.signer.stdout.readline().strip(), validate=True)
 
     def specification(self, names):
-        versions = {"server": 16, "pages": 20, "windows": 18, "android": 19}
+        versions = {"server": 16, "pages": 23, "windows": 18, "android": 19}
         return {name: {"path": self.paths[name], "version": f"1.0.0-light.{versions[name]}",
                        "requires": {} if name == "server" else {"server": BRIDGE}} for name in names}
 
@@ -166,7 +166,7 @@ class BundleTests(unittest.TestCase):
         with self.assertRaisesRegex(UpdateError, "missing_bundle_dependency"):
             inspect_update(self.site, self.bundle(spec))
         spec.update(self.specification(["server"]))
-        spec["server"]["requires"]["pages"] = "1.0.0-light.20"
+        spec["server"]["requires"]["pages"] = "1.0.0-light.23"
         with self.assertRaisesRegex(UpdateError, "invalid_bundle_dependencies"):
             inspect_update(self.site, self.bundle(spec))
         path = self.bundle(self.specification(["android"]))

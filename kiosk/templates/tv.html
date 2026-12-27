@@ -45,8 +45,8 @@
     </article>
     <div class="tv-empty-state" data-tv-empty-state {% if has_active_events %}hidden{% endif %}>
         <p class="label">{{ t("tv.no_active_events") }}</p>
-        <h1>{{ t("tv.empty_title") }}</h1>
-        <p>{{ t("tv.empty_description") }}</p>
+        <h1>{{ t("screens.unassigned" if portable_display else "tv.empty_title") }}</h1>
+        <p>{{ t("screens.waiting" if portable_display else "tv.empty_description") }}</p>
     </div>
 </section>
 {% endblock %}

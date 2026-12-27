@@ -94,7 +94,7 @@
             busy();
         } finally {
             clearTimeout(cutoff);
-            if (generation === id) timer = setTimeout(read, offline ? 5000 : state?.busy ? 450 : 1500);
+            if (generation === id) timer = setTimeout(read, offline ? 5000 : state?.countdown != null ? 300 : state?.busy ? 450 : 1500);
         }
     }
 
@@ -296,12 +296,21 @@
             startup: role !== "portable" && checked("clientStartup") });
     }
 
+    function groups(node, value) {
+        if (node.dataset.value === value) return;
+        node.dataset.value = value;
+        const parts = value.replace(/\s/g, "").match(/.{1,4}/g) || [];
+        node.replaceChildren(...parts.map(part => make("span", part)));
+    }
+
     function pending() {
         const ticket = state.pending;
         const left = Math.max(0, Math.floor(ticket.remaining));
         set("target", ticket.name);
         set("code", ticket.code);
-        set("verification", ticket.verification.replace(/\s/g, "").match(/.{1,4}/g)?.join(" ") || "");
+        groups(byId("verification"), ticket.verification);
+        action("renew").hidden = !!left;
+        action("confirm").hidden = !exercise;
         set("remaining", left ? Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : text.expired);
         show("expiredHelp", !left);
         show("pendingCaption", !!left);
@@ -317,14 +326,31 @@
             status.push([text.connection, state.server ? text.running : text.unavailable, state.server]);
             status.push([text.connections, !state.server ? text.unavailable : restricted ? text.localOnly : text.networkAvailable]);
         }
-        const idle = state.waitingForPost || state.playbackPaused;
+        const counting = state.countdown != null;
+        const idle = state.waitingForPost || state.playbackPaused || counting;
+        const countdown = text.countdown.replace("{seconds}", state.countdown);
+        show("startTimer", counting);
+        set("seconds", countdown);
+        set("openLabel", counting ? text.startNow : state.playback ? text.returnShow : text.startShow);
+        show("delayForm", display);
+        if (byId("delay").dataset.saved !== String(state.delay)) {
+            byId("delay").dataset.saved = String(state.delay);
+            byId("delay").value = state.delay || 10;
+        }
+        show("noPosts", state.unassigned);
+        show("offerPosts", state.newScreen);
+        action("screens").hidden = !local || state.editorOpen;
+        action("screens").disabled = !!state.trial;
+        action("assign").disabled = !!state.trial || !!state.editorOpen;
+        set("assignmentHint", state.editorOpen ? text.resumeEditor : text.offer);
+        if (exercise) byId("moreTools").open = true;
         if (display) {
-            const playback = state.playback ? text.showing : state.waitingForPost ? text.waitingForPost
+            const playback = counting ? text.readyToShow : state.playback ? text.showing : state.waitingForPost ? text.waitingForPost
                 : state.playbackPaused ? text.pausedByUser : text.closed;
             status.push([text.here, playback, idle ? undefined : state.playback]);
             status.push([text.sync, state.synced ? text.synced : text.waiting, state.synced]);
         }
-        show("firstShow", state.waitingForPost);
+        show("firstShow", state.waitingForPost && (!state.unassigned || state.empty));
         if (state.updates) status.push([text.pages_update, state.updates]);
         const key = JSON.stringify([status, state.diagnostics]);
         set("checkScope", checkResult(state.notice) ? state.notice : text.checkScope);
@@ -354,6 +380,7 @@
             document.querySelector('[data-tab="' + tab + '"]').hidden = !local && !state.registered;
         }
         show("siteNetwork", local);
+        action("logout").hidden = state.editorOpen || !state.signedIn;
         set("hostInfo", restricted ? text.localOnly : (state.host || "") + " · " + state.port);
         show("enableNetwork", restricted && state.server);
         set("discovery", state.discovery ? text.disable_discovery : text.announce);
@@ -378,6 +405,7 @@
         for (const control of document.querySelectorAll("[data-startup]")) {
             control.hidden = !state.autostartAvailable || role === "portable";
         }
+        if (section !== "home") action("logout").hidden = true;
         if (section === "setup") setup();
         if (section === "home") dashboard();
         if (section === "pending") pending();
@@ -490,6 +518,19 @@
         }
     });
     byId("volume").addEventListener("input", event => { event.target.nextElementSibling.value = field("volume") + "%"; });
+    byId("delayForm").addEventListener("submit", event => {
+        event.preventDefault();
+        dispatch("delay", { seconds: Number(field("delay")) });
+    });
+    let touchedAt = 0;
+    for (const name of ["pointerdown", "keydown", "input", "wheel"]) {
+        document.addEventListener(name, event => {
+            if (!event.isTrusted || !state?.signedIn || !chosen(role) || exercise || Date.now() - touchedAt < 5000) return;
+            touchedAt = Date.now();
+            fetch("/action", { method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "activity" }) }).catch(() => {});
+        }, { capture: true, passive: true });
+    }
     byId("startup").addEventListener("change", () => dispatch("startup", { enabled: checked("startup") }));
     byId("discovery").addEventListener("click", () => dispatch("discovery", { enabled: !state.discovery }));
     byId("enableNetwork").addEventListener("click", () => dispatch("pending"));
@@ -636,7 +677,7 @@
 
     window.axisAction = dispatch;
     window.Desktop = {
-        byId, make, text, show, practice, course, confirmSetupExit, setupSummary,
+        byId, make, text, show, groups, practice, course, confirmSetupExit, setupSummary,
         get state() { return exercise?.state || state; },
         get role() { return exercise?.role ?? role; },
         get practicing() { return !!exercise; },

@@ -18,7 +18,7 @@ from tools import build_bundle
 from tools.build_display_lab import LabSigner
 
 
-VERSION = "1.0.0-light.20"
+VERSION = "1.0.0-light.23"
 VERSIONS = {"pages": BUNDLED_WEB_VERSION, "server": LAB_VERSION}
 DEVICE = "d" * 32
 OPERATION = "b" * 32
@@ -157,15 +157,15 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.runtime.launch().slot, first.slot)
         with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
             self.stage()
-        second = self.trial("1.0.0-light.21")
+        second = self.trial("1.0.0-light.24")
         with self.assertRaisesRegex(UpdateError, "wrong_trial"):
             self.runtime.acknowledge(first, DEVICE)
         self.assertTrue(self.runtime.failed_launch(second))
         self.assertEqual(self.runtime.launch().slot, first.slot)
-        self.trial("1.0.0-light.21")
+        self.trial("1.0.0-light.24")
         self.assertEqual(ClientRuntime(self.home).launch().slot, first.slot)
         self.assertEqual(self.runtime.state()["error"], "launch_interrupted")
-        current = self.trial("1.0.0-light.21")
+        current = self.trial("1.0.0-light.24")
         self.runtime.acknowledge(current, DEVICE)
         current.path.write_bytes(b"bad")
         self.assertEqual(self.runtime.launch().slot, first.slot)

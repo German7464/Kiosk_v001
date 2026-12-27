@@ -11,6 +11,8 @@ def checked(value):
     require(isinstance(value, dict) and value.get("role") in ROLES, "invalid_mode")
     require(value.get("language", "ru") in ("ru", "de", "en"), "invalid_mode")
     require(isinstance(value.get("name", ""), str), "invalid_mode")
+    delay = value.get("playback_delay", 10)
+    require(type(delay) is int and 3 <= delay <= 300, "invalid_mode")
     if "host" in value or "port" in value:
         port = value.get("port")
         require(type(port) is int and 1 <= port <= 65535, "invalid_address")
@@ -47,7 +49,7 @@ def read_settings(path):
 
 def save_settings(path, value):
     checked(value)
-    allowed = {"name", "language", "role", "host", "port", "browser"}
+    allowed = {"name", "language", "role", "host", "port", "browser", "playback_delay"}
     data = {key: value[key] for key in allowed if key in value}
     require("host" in data and "port" in data, "invalid_address")
     backup = path.with_name("screen.valid.json")

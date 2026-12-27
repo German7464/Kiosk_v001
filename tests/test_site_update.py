@@ -25,7 +25,7 @@ from tools import build_bundle
 from tools.build_display_lab import CONTROLS_WEB_VERSION, LabSigner, prepare
 
 
-NEXT = "1.0.0-light.20"
+NEXT = "1.0.0-light.23"
 BASE = BUNDLED_WEB_VERSION
 WEB = CONTROLS_WEB_VERSION
 
@@ -261,7 +261,7 @@ class SiteUpdateTests(unittest.TestCase):
         self.service = self.site.server.software
         self.runtime.acknowledge(current, self.service)
         active = self.installation.active()
-        later = "1.0.0-light.21"
+        later = "1.0.0-light.24"
         program = self.root / "later"
         program.mkdir()
         package = self.root / "later.zip"

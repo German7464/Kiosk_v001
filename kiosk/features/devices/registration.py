@@ -16,7 +16,8 @@ from kiosk.core.credentials import (
 )
 from kiosk.core.i18n import SUPPORTED_LANGUAGES
 from kiosk.core.request_security import AuthenticationLimiter
-from kiosk.features.devices.management import revoke_device
+from kiosk.core.security import valid_session
+from kiosk.features.devices.management import approved_management, revoke_device
 from kiosk.updates.data import schema_fingerprint, schema_version
 from kiosk.updates.device_schema import DEVICE_SCHEMA, DEVICE_SCHEMA_FINGERPRINT
 
@@ -24,6 +25,15 @@ from kiosk.updates.device_schema import DEVICE_SCHEMA, DEVICE_SCHEMA_FINGERPRINT
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 LIFETIME = 300
 MAX_ATTEMPTS = 5
+
+
+@dataclass(frozen=True)
+class OwnerSession:
+    device: str
+    identifier: str = field(repr=False)
+
+    def valid(self, database, owner):
+        return approved_management(database, self.device) and valid_session(database, self.identifier, owner)
 
 
 class RegistrationError(ValueError):
@@ -130,9 +140,11 @@ class Registration:
     @contextmanager
     def _owner(self, database, username, password, *, setup=False, initial_language=None):
         require(not database.in_transaction, "transaction_in_progress")
+        authenticated = not setup and isinstance(password, OwnerSession)
         require(isinstance(username, str) and USERNAME_PATTERN.fullmatch(username)
-                and isinstance(password, str) and 0 < len(password) <= 128, "invalid_credentials")
-        require(not self._owners.reserve("local", username), "rate_limited")
+                and (authenticated or isinstance(password, str) and 0 < len(password) <= 128), "invalid_credentials")
+        if not authenticated:
+            require(not self._owners.reserve("local", username), "rate_limited")
         site_record(database)
         original = owner_record(database)
         if original is None:
@@ -143,7 +155,7 @@ class Registration:
                 raise RegistrationError("invalid_password") from None
             password_hash = generate_password_hash(password)
         else:
-            require(original["username"] == username and admin_password_matches(original, password),
+            require(original["username"] == username and (authenticated or admin_password_matches(original, password)),
                     "invalid_credentials")
         with database:
             database.execute("BEGIN IMMEDIATE")
@@ -170,6 +182,8 @@ class Registration:
                 database.execute("INSERT OR IGNORE INTO user_roles (user_id, role) VALUES (?, 'admin')", (owner,))
             require(database.execute("SELECT 1 FROM user_roles WHERE user_id=? AND role='admin'", (owner,)).fetchone(),
                     "owner_required")
+            if authenticated:
+                require(password.valid(database, owner), "permission_expired")
             yield site, owner
 
     def configure(self, database, *, username, password, name, public_key, initial_language=None):
@@ -272,6 +286,7 @@ class Registration:
         with self._owner(database, username, password) as (_, owner):
             rows = self._pending(database)
             stamp = self.owner_stamp(database)
+            authorization = password if isinstance(password, OwnerSession) else None
             deadline = time.monotonic() + 120
             allowed = {row["id"] for row in rows}
 
@@ -279,7 +294,8 @@ class Registration:
             require(ticket_id in allowed and not db.in_transaction, "request_closed")
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                require(time.monotonic() < deadline and hmac.compare_digest(stamp, self.owner_stamp(db)),
+                current = authorization.valid(db, owner) if authorization else time.monotonic() < deadline
+                require(current and hmac.compare_digest(stamp, self.owner_stamp(db)),
                         "permission_expired")
                 result = self._check_code(db, ticket_id, code, owner, **settings)
             if isinstance(result, str) and result in ("invalid_code", "request_closed"):

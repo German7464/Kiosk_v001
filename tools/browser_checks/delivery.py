@@ -88,7 +88,9 @@ def run(directory):
                 abort(409)
             if os.environ.get("KIOSK_BROWSER_PLAYBACK") == "exit" and mode == "kiosk":
                 if action == "prompt":
-                    return {"requested": mode in prompts}
+                    requested = mode in prompts
+                    prompts.discard(mode)
+                    return {"requested": requested}
                 if action == "check":
                     return {"outcome": screen.client.exit_access.attempt(request.get_data(as_text=True))}
                 if action == "offline":

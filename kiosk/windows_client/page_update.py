@@ -58,7 +58,7 @@ def show_updates(window):
         window.text(window.t("pages_update"), "Title.TLabel")
         window.text(description)
         window.text(window.t("page_delivery"))
-        window.credentials()
+        window.credentials(fresh=True)
 
         def apply():
             owner = window.get_credentials()

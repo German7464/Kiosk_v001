@@ -27,11 +27,11 @@ def pairing_panel(check_owner):
         with database:
             database.execute("BEGIN IMMEDIATE")
             check_owner(database)
-            enrollment.approve(database, binding, g.admin_user["id"], form.get("review"),
-                               name=form.get("name"), mode=form.get("mode"), language=form.get("language"),
-                               volume=form.get("volume", type=int))
+            device = enrollment.approve(database, binding, g.admin_user["id"], form.get("review"),
+                                        name=form.get("name"), mode=form.get("mode"), language=form.get("language"),
+                                        volume=form.get("volume", type=int))
         flash("pair.approved")
-        return redirect(url_for("admin.screen_status"))
+        return redirect(url_for("admin.screen_status", assign=device))
     except RegistrationError as error:
         if str(error) == "rate_limited":
             return security_error("security.too_many_attempts", 429, 300)

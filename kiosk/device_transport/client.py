@@ -228,6 +228,24 @@ class DeviceClient:
         self._candidate = {**address, "ca": encode(ca)}
         remote = self._identify()
         self._candidate["server_id"] = remote["server_id"]
+        return self._begin_request(remote, comparison)
+
+    def renew_request(self):
+        ticket = self.pending
+        check(ticket, "request_closed")
+        try:
+            status = self._post("status", {})
+        except TransportError as error:
+            if error.code != "request_closed" or error.status != 403:
+                raise
+            return self._begin_request(self._identify(), ticket.verification)
+        check(status != {"pending": True}, "approval_pending")
+        return self.confirm(ticket.verification)
+
+    def approval_ready(self):
+        return self._post("status", {}) != {"pending": True}
+
+    def _begin_request(self, remote, comparison):
         request = self._post("begin", {"platform": "windows"})
         check(valid_id(request.get("request_id"), HEX) and type(request.get("expires_at")) is int
               and isinstance(request.get("code"), str) and re.fullmatch(r"[A-Z2-9]{3}-[A-Z2-9]{3}", request["code"])
@@ -430,6 +448,15 @@ class DeviceClient:
         check(type(length) is int and 0 < length <= MAX_CHUNK, "invalid_range")
         return self._post("fetch", {"generation": generation, "sha256": sha256, "offset": offset,
                                     "length": length}, length)
+
+    def management_reader(self):
+        from copy import copy
+
+        check(self.profile and self.profile["mode"] == "management", "management_denied", 403)
+        reader = copy(self)
+        reader._nonce = None
+        reader._requests = threading.RLock()
+        return reader
 
     def manage(self, session, method, path, query="", headers=None, body=b""):
         check(self.profile and self.profile["mode"] == "management", "management_denied", 403)

@@ -229,7 +229,7 @@ class OfflinePlayer:
                     "local_volume": self._volume, "local_generation": snapshot.generation, **exit_capability()}
 
         def exit_capability():
-            if self._screen == "kiosk" and self._exit_access and self._exit_access.active and self._request_exit:
+            if self._screen == "kiosk" and self._exit_access and self._request_exit:
                 return {"local_exit": True}
             return {}
 

@@ -69,6 +69,14 @@ class DesktopCore(Actions, Health):
         self.deferred = set()
         self.hidden = False
         self.hidden_after_ready = False
+        self.approval_check = False
+        self.closed_ticket = None
+        self.approval_due = 0
+        self.access_request = None
+        self.countdown = None
+        self.auto_pending = False
+        self.playback_started = False
+        self.hide_on_ready = False
         self.playback_paused = False
         self.waiting_for_post = False
         self.trial = TRIAL in sys.argv[1:]
@@ -86,7 +94,7 @@ class DesktopCore(Actions, Health):
             if watch is ServerTrial:
                 self.show()
             watch(self, sys.argv[sys.argv.index(TRIAL) + 1]).poll()
-        if not self.trial and not (self.configured and self.startup and "--autostart" in sys.argv):
+        if not self.trial and not (self.role == "server" and self.configured and self.startup and "--autostart" in sys.argv):
             self.show()
 
     def resume(self, _result=None):
@@ -173,6 +181,25 @@ class DesktopCore(Actions, Health):
 
     def dispatch(self, kind, value):
         app = self.desktop
+        if kind == "approval":
+            self.approval_check = False
+            client, ticket, form, result = value
+            if self.closing or self.working or form != self.form_id:
+                return
+            if form:
+                if self.access_request and self.access_request[0] is client and client.management_request == ticket:
+                    if result is True or result == "request_closed":
+                        self.access_request[1]()
+                    elif result:
+                        self.message.set(self.t(result))
+            elif client is app.client and client.pending == ticket:
+                if result is True:
+                    self.pairing_task(lambda: client.confirm(ticket.verification))
+                elif result == "request_closed":
+                    self.closed_ticket = ticket
+                elif result:
+                    self.message.set(self.t(result))
+            return
         if kind == "maintenance":
             return self.exit()
         if kind == "request":
@@ -206,6 +233,7 @@ class DesktopCore(Actions, Health):
         if kind in ("ready", "revoked", "reopen", "exit_prompt") and self.working:
             self.deferred.add(kind)
         elif kind == "revoked":
+            self.cancel_start()
             self.waiting_for_post = False
             self.online = False
             app.close_playback()
@@ -223,19 +251,18 @@ class DesktopCore(Actions, Health):
                     app.close_playback()
                     self.show()
         elif kind == "reopen":
+            self.countdown = None
+            self.auto_pending = False
             app.close_playback()
         elif kind == "ready":
             if self.waiting_for_post:
                 return
             if app.display and app.display.player and not app.display.stopped.is_set() and not app.unlocked and not self.playback_paused:
-                if self.runtime_available(launcher=False):
-                    player = app.display.player
-
-                    def opened(_result):
-                        if app.display and app.display.player is player and "reopen" not in self.deferred:
-                            self.deferred.discard("ready")
-
-                    self.task(app.open, opened, quiet=True)
+                if self.trial or self.playback_started:
+                    self.start_playback()
+                else:
+                    self.auto_pending = True
+                    self.advance_start(time.monotonic())
         elif kind == "error":
             self.online = False
             if not self.working:
@@ -261,6 +288,56 @@ class DesktopCore(Actions, Health):
         elif kind == "tray_exit":
             self.confirm_exit()
 
+    def cancel_start(self):
+        self.countdown = None
+        self.auto_pending = self.hide_on_ready = False
+        self.playback_paused = True
+
+    def advance_start(self, now):
+        if not self.auto_pending or self.working or self.closing:
+            return
+        if self.views["editor"].live() or self.form_id or not self.launcher_ready:
+            self.countdown = None
+            return
+        if self.countdown is None:
+            self.countdown = now + self.desktop.options.get("playback_delay", 10)
+        elif now >= self.countdown:
+            self.start_playback()
+
+    def start_playback(self):
+        app = self.desktop
+        self.auto_pending = False
+        self.countdown = None
+        if not app.display or not app.display.player or app.display.stopped.is_set() or self.playback_paused:
+            return
+        if not self.runtime_available(launcher=False):
+            return
+        self.waiting_for_post = self.playback_paused = False
+        self.hide_on_ready = not self.trial and not self.form_id
+        self.playback_started = True
+
+        def opened(_result):
+            if "reopen" not in self.deferred:
+                self.deferred.discard("ready")
+            if self.views["playback"].loaded:
+                self.playback_ready()
+
+        self.task(app.open, opened, quiet=True)
+
+    def hide_launcher(self):
+        view = self.views["launcher"]
+        self.hidden_after_ready = view.loaded
+        self.hidden = True
+        if self.launcher_host:
+            self.launcher_host.invalidate()
+        self.dashboard()
+        view.stop()
+
+    def playback_ready(self):
+        if self.hide_on_ready and not self.form_id and not self.hidden:
+            self.hide_launcher()
+        self.hide_on_ready = False
+
     @property
     def launcher_ready(self):
         return self.views["launcher"].loaded or self.hidden and self.hidden_after_ready
@@ -270,21 +347,20 @@ class DesktopCore(Actions, Health):
         if event == "ready" and view.kind == "launcher":
             self.journal.record("launcher_ready")
             self.discovery_due = 0
+        elif event in ("ready", "recovered") and view.kind == "playback":
+            self.playback_ready()
         elif event == "close" and view.kind == "launcher":
             if self.configured or self.working:
-                self.hidden_after_ready = view.loaded
-                self.hidden = True
-                if self.launcher_host:
-                    self.launcher_host.invalidate()
-                self.dashboard()
-                view.stop()
+                self.hide_launcher()
             else:
                 self.exit()
         elif view.kind == "editor" and event in ("close", "ended", "failed"):
-            self.desktop.close_management()
+            self.desktop.close_management(remember=event == "close" and not self.desktop.window("playback"))
             if self.desktop.site:
                 with self.desktop.site.app.app_context():
                     self.empty = not get_database().execute("SELECT 1 FROM events LIMIT 1").fetchone()
+                if getattr(self.desktop, "destination", "").startswith("/admin/screens?assign="):
+                    self.new_screen = None
             if event != "close":
                 self.journal.record("browser_start_failed", "browser_exited")
         elif event == "exit_prompt" and view.kind == "playback":
@@ -358,6 +434,28 @@ class DesktopCore(Actions, Health):
             self.deferred.discard("ready")
             self.dispatch("ready", snapshot.generation)
 
+    def watch_approval(self, now):
+        if self.approval_check or now < self.approval_due or not self.configured:
+            return
+        form = self.form_id
+        if form and not self.access_request:
+            return
+        client = self.access_request[0] if form else self.desktop.client
+        ticket = client and (client.management_request if form else client.pending)
+        if not ticket or not form and ticket == self.closed_ticket:
+            return
+        self.approval_due = now + 3
+        self.approval_check = True
+
+        def check():
+            try:
+                result = client.approval_ready()
+            except Exception as error:
+                result = str(error)
+            self.notify("approval", (client, ticket, form, result))
+
+        threading.Thread(target=check, daemon=True).start()
+
     def tick(self):
         if self.closing:
             return
@@ -383,10 +481,12 @@ class DesktopCore(Actions, Health):
             except OSError:
                 self.networks = {}
             self.refresh_devices()
+        self.watch_approval(now)
         self.watch_sync(now)
         if self.working:
             return
         self.first_playback()
+        self.advance_start(now)
         if self.working:
             return
         for kind in ("revoked", "reopen", "ready", "exit_prompt"):

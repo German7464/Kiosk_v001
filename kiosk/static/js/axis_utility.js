@@ -87,13 +87,16 @@
                 if (item.change) field.onchange = () => submit(index);
                 fields.set(index, field);
                 form.append(label);
-                if (item.show && item.key === "password" && window.AxisPassword && container.dataset.showPassword) {
-                    form.append(window.AxisPassword.control(field, container.dataset.showPassword, item.text));
+                if (item.show && (item.key === "password" || item.reveal) && window.AxisPassword && container.dataset.showPassword) {
+                    form.append(window.AxisPassword.control(field, item.reveal ? container.dataset.showCode : container.dataset.showPassword, item.text));
                 }
                 return;
             }
             const element = document.createElement(({title: "h2", code: "strong", qr: "img", lines: "pre"})[item.kind] || "p");
-            if (item.kind === "qr") {
+            if (item.groups) {
+                element.className = "fingerprint";
+                window.Desktop.groups(element, item.text);
+            } else if (item.kind === "qr") {
                 element.src = "data:image/png;base64," + item.text;
                 element.alt = "QR";
             } else element.textContent = item.text;

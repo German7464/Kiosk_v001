@@ -56,6 +56,23 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(self.request("/admin/login", form={**self.lab.owner, "csrf_token": token})[0], 302)
         self.assertEqual(self.request("/admin/posts")[0], 200)
 
+    def test_reopen_requires_fresh_browser_entry_and_rechecks_personal_session(self):
+        self.login()
+        login = self.host.login
+        self.assertTrue(login.authenticated)
+        self.host.stop()
+        self.host = ManagementHost(self.client, login)
+        self.entry = urlsplit(self.host.start())
+        self.addCleanup(self.host.stop)
+        self.assertEqual(self.request("/admin/posts")[0], 403)
+        self.assertEqual(self.request(self.entry.path)[0], 303)
+        self.assertEqual(self.request("/admin/posts")[0], 200)
+        with self.lab.lab.db as database:
+            database.execute("UPDATE admin_sessions SET seen_at=seen_at-600,issued_at=issued_at-600")
+        self.assertEqual(self.request("/admin/update/status", headers={"Accept": "application/json"})[0], 401)
+        self.assertFalse(login.authenticated)
+        self.assertEqual(self.request("/admin/posts")[0], 302)
+
     def test_isolated_browser_session_csrf_origin_and_stable_profile(self):
         self.assertEqual(self.request("/admin/login")[0], 403)
         self.assertEqual(self.request(self.entry.path, headers={"Host": "other.localhost"})[0], 403)

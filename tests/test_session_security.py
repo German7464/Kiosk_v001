@@ -111,9 +111,9 @@ class SessionSecurityTests(unittest.TestCase):
                                            headers={"Accept": "application/json"}).status_code, 204)
             self.assertEqual(other.get("/admin").status_code, 302)
             self.assertEqual(operator.post("/admin/login", data=login).status_code, 302)
-        with patch("kiosk.core.security.time", return_value=101799):
+        with patch("kiosk.core.security.time", return_value=100599):
             self.assertEqual(operator.get("/admin/update/status").status_code, 200)
-        with patch("kiosk.core.security.time", return_value=101800):
+        with patch("kiosk.core.security.time", return_value=100600):
             expired = operator.get("/admin/update/status", headers={"Accept": "application/json"})
             self.assertEqual(expired.status_code, 401)
             self.assertEqual(operator.get("/admin").status_code, 302)

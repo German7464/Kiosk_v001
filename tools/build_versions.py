@@ -7,7 +7,7 @@ from kiosk.windows_client.site import LAB_VERSION
 
 ADOPTED = {"server": "1.0.0-light.16", "pages": "1.0.0-light.15", "windows": "1.0.0-light.16", "android": "1.0.0-light.17"}
 START = {"server": LAB_VERSION, "pages": BUNDLED_WEB_VERSION, "windows": LAB_VERSION, "android": "1.0.0-light.17"}
-NEXT = {"server": "1.0.0-light.20", "pages": "1.0.0-light.20", "windows": "1.0.0-light.20", "android": "1.0.0-light.18"}
+NEXT = {"server": "1.0.0-light.23", "pages": "1.0.0-light.23", "windows": "1.0.0-light.23", "android": "1.0.0-light.18"}
 
 
 def describe(mode, versions):

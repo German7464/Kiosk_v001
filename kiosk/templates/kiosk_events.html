@@ -29,12 +29,17 @@
         aria-label="{{ t('kiosk.current_events') }}" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Space">
         <div class="post-feed-slot" data-feed-previous aria-hidden="true"></div>
         <article class="post-feed-slot" data-event-card>
-            <div class="post-feed-empty" data-empty-state>
+            <div class="post-feed-empty" data-empty-state
+                data-empty-title="{{ t('screens.unassigned' if portable_display else 'tv.empty_title') }}"
+                data-empty-description="{{ t('screens.waiting' if portable_display else 'tv.empty_description') }}"
+                {% if not appearance_sample or has_active_events %}
+                data-filter-title="{{ t('kiosk.empty_title') }}" data-filter-description="{{ t('kiosk.empty_description') }}"
+                {% endif %}>
                 {% if appearance_sample and not has_active_events %}
                 <h1>{{ t("appearance.no_published_posts") }}</h1>
                 {% else %}
-                <h1>{{ t("kiosk.empty_title") }}</h1>
-                <p>{{ t("kiosk.empty_description") }}</p>
+                <h1>{{ t("screens.unassigned" if portable_display else "tv.empty_title") }}</h1>
+                <p>{{ t("screens.waiting" if portable_display else "tv.empty_description") }}</p>
                 {% endif %}
             </div>
         </article>
@@ -69,6 +74,11 @@
             {% if not public_display and not portable_display %}
             {{ fullscreen_button("feed-action", menu=true) }}
             <button type="button" class="feed-action" data-open-admin aria-haspopup="dialog">{{ feed_icon("sign-in") }}<span>{{ t('kiosk.admin_sign_in') }}</span></button>
+            {% elif portable_display %}
+            <button type="button" class="feed-action" data-local-exit hidden>
+                {{ feed_icon("fullscreen-exit") }}<span>{{ t('kiosk.fullscreen_exit') }}</span>
+            </button>
+            <p data-local-exit-error role="alert" hidden>{{ t("kiosk.native_exit_unavailable") }}</p>
             {% endif %}
             <button type="button" class="feed-action" data-open-information aria-haspopup="dialog">
                 <span class="feed-information-icon" aria-hidden="true">i</span><span>{{ t('kiosk.information') }}</span>

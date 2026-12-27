@@ -10,9 +10,9 @@ from time import time
 from flask import session
 
 
-ADMIN_IDLE_SECONDS = 30 * 60
+ADMIN_IDLE_SECONDS = 10 * 60
 ADMIN_SESSION_SECONDS = 8 * 60 * 60
-ADMIN_TOUCH_SECONDS = 60
+ADMIN_TOUCH_SECONDS = 1
 LOCAL_CHALLENGE = "X-Kiosk-Local-Challenge"
 LOCAL_PROOF = "X-Kiosk-Local-Proof"
 
@@ -24,13 +24,20 @@ def local_server_proof(key, port, challenge):
     return hmac.new(secret, f"server-proof:{port}:{challenge}".encode("ascii"), hashlib.sha256).hexdigest()
 
 
+def idle_seconds(database):
+    row = database.execute("SELECT value FROM settings WHERE key='management_idle_minutes'").fetchone()
+    if row and isinstance(row[0], str) and len(row[0]) <= 3 and row[0].isdecimal() and 1 <= int(row[0]) <= 120:
+        return int(row[0]) * 60
+    return ADMIN_IDLE_SECONDS
+
+
 def create_admin_session(database, user_id):
     now = int(time())
     identifier = secrets.token_hex(32)
     with database:
         revoke_admin_session(database)
         database.execute("DELETE FROM admin_sessions WHERE issued_at <= ? OR seen_at <= ?",
-                         (now - ADMIN_SESSION_SECONDS, now - ADMIN_IDLE_SECONDS))
+                         (now - ADMIN_SESSION_SECONDS, now - idle_seconds(database)))
         database.execute("INSERT INTO admin_sessions VALUES (?, ?, ?, ?)", (identifier, user_id, now, now))
     return identifier
 
@@ -42,13 +49,16 @@ def revoke_admin_session(database):
 
 
 def admin_session_is_current(database, user_id, *, touch):
-    identifier = session.get("admin_session")
+    return valid_session(database, session.get("admin_session"), user_id, touch=touch)
+
+
+def valid_session(database, identifier, user_id, *, touch=False):
     if not isinstance(identifier, str):
         return False
     row = database.execute("SELECT issued_at, seen_at FROM admin_sessions WHERE id=? AND user_id=?",
                            (identifier, user_id)).fetchone()
     now = int(time())
-    if row is None or not 0 <= now - row["issued_at"] < ADMIN_SESSION_SECONDS or not 0 <= now - row["seen_at"] < ADMIN_IDLE_SECONDS:
+    if row is None or not 0 <= now - row["issued_at"] < ADMIN_SESSION_SECONDS or not 0 <= now - row["seen_at"] < idle_seconds(database):
         return False
     if touch and now - row["seen_at"] >= ADMIN_TOUCH_SECONDS:
         with database:

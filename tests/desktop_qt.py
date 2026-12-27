@@ -290,8 +290,10 @@ class DesktopFixture:
         assert self.core.desktop.options["host"] == "127.0.0.1"
         assert self.core.desktop.options["role"] == "server"
         assert self.javascript("Desktop.confirmSetupExit()") is False
-        self.click("[data-tab=diagnostics]")
         self.picture("server-dashboard")
+        if not self.javascript("document.querySelector('#moreTools').open"):
+            self.click("#moreTools summary")
+        self.click("[data-tab=diagnostics]")
         self.until("!document.querySelector('#technicalDetails').open", "technical details collapsed")
         self.click("#diagnostics [data-action=repair]")
         self.until("Desktop.state.notice === Desktop.text.site_checked && !Desktop.state.busy", "site checks")
@@ -320,10 +322,7 @@ class DesktopFixture:
             self.click("#editorCourse")
         self.open("editor")
         assert self.javascript("document.documentElement.lang") == "ru"
-        self.type("[name=username]", "admin")
-        self.type("[name=password]", password)
-        self.click("form button[type=submit]")
-        self.until("!document.querySelector('[name=password]')", "login")
+        assert not self.javascript("document.querySelector('[name=password]') !== null"), "Setup session was lost"
         if posts:
             self.publish()
             return

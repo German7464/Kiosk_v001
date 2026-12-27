@@ -505,6 +505,32 @@ class SetupFlow(unittest.TestCase):
             self.assertEqual(core.desktop.destination, "/admin/posts")
             self.assertEqual(gate.call_count, 3)
 
+    def test_countdown_can_be_cancelled_or_started_early(self):
+        core = DesktopCore(self.assets, self.root / "countdown", "Test")
+        self.addCleanup(core.shutdown)
+        core.configured = True
+        core.desktop.options = dict(role="display", host="127.0.0.1", port=5443)
+        core.desktop.display = Mock()
+        core.desktop.display.stopped.is_set.return_value = False
+        core.views["launcher"].loaded = True
+        core.control(dict(action="delay", seconds=24))
+        self.assertEqual(read_settings(core.desktop.settings)["playback_delay"], 24)
+        with patch.object(core.desktop, "open") as start, patch.object(core, "runtime_available", return_value=True):
+            core.dispatch("ready", None)
+            self.assertTrue(core.countdown)
+            core.control(dict(action="cancel_start"))
+            core.advance_start(time.monotonic() + 60)
+            core.dispatch("ready", None)
+            start.assert_not_called()
+            core.control(dict(action="open"))
+            self.wait(core)
+            start.assert_called_once()
+            self.assertFalse(core.hidden)
+            view = Mock(kind="playback")
+            view.accept.return_value = "ready"
+            core.view_event(view, None, {})
+            self.assertTrue(core.hidden)
+
     def test_trial_blocks_real_editor_and_course_without_disabling_exit(self):
         core = DesktopCore(self.assets, self.root / "trial-access", "Test")
         self.addCleanup(core.shutdown)
@@ -683,6 +709,15 @@ class SetupFlow(unittest.TestCase):
                 self.assertNotIn("ready", core.deferred)
                 self.assertFalse(core.empty)
                 core.first_playback()
+                self.assertTrue(core.auto_pending)
+                self.assertIsNone(core.countdown)
+                core.views["launcher"].loaded = True
+                core.advance_start(100)
+                self.assertEqual(core.countdown, 110)
+                core.advance_start(109)
+                start.assert_not_called()
+                core.advance_start(110)
+                self.wait(core)
                 start.assert_called_once_with()
 
     def test_remote_training_uses_the_approved_management_flow_and_resets_the_target(self):
@@ -913,6 +948,52 @@ class SetupFlow(unittest.TestCase):
         self.assertEqual(core.volume.get(), "75%")
         self.assertFalse(core.compare.get())
         self.assertEqual(core.code.get(), "")
+
+    def test_renew_and_auto_connect_after_one_owner_review(self):
+        from kiosk.database import get_database
+
+        server = DesktopCore(self.assets, self.root / "renew-site", "Test")
+        self.addCleanup(server.shutdown)
+        display = DesktopCore(self.assets, self.root / "renew-client", "Test")
+        self.addCleanup(display.shutdown)
+        address = dict(host="127.0.0.1", port=server.suggested_port)
+        server.control(dict(action="configure", role="server", language="ru", name="Lab",
+                            username="admin", password=secrets.token_urlsafe(27), **address))
+        self.wait(server)
+        self.assertTrue(server.snapshot()["signedIn"])
+        display.control(dict(action="configure", role="display", language="ru", **address))
+        self.wait(display)
+        client = display.desktop.client
+        previous = client.pending
+        with server.desktop.site.app.app_context(), get_database() as database:
+            database.execute("UPDATE pairing_requests SET created_at=created_at-310,expires_at=expires_at-310 WHERE id=?",
+                             (previous.request_id,))
+        display.control(dict(action="renew"))
+        self.wait(display)
+        ticket = client.pending
+        self.assertNotEqual(ticket.request_id, previous.request_id)
+        self.assertEqual(ticket.verification, previous.verification)
+        server.requests()
+        self.assertFalse(server.user.winfo_manager())
+        server.read_requests()
+        self.wait(server)
+        server.device.value = "Lobby"
+        server.code.value = ticket.code
+        server.compare.value = True
+        server.approve()
+        self.wait(server)
+        self.assertFalse(server.snapshot()["newScreen"])
+        display.watch_approval(time.monotonic())
+        deadline = time.monotonic() + 10
+        while (display.approval_check or display.working) and time.monotonic() < deadline:
+            display.root.cycle()
+            time.sleep(.025)
+        self.assertIsNone(client.pending)
+        self.assertEqual(client.profile["name"], "Lobby")
+        self.assertTrue(display.snapshot()["registered"])
+        server.control(dict(action="logout"))
+        server.requests()
+        self.assertTrue(server.user.winfo_manager())
 
     def test_approval_session_requires_identity_and_expires(self):
         root = self.root

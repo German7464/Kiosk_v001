@@ -23,7 +23,12 @@ function setupAdminMaintenance(dialog) {
     let waitingForConnection = false;
     let reloadRequired = false;
     let consecutiveFailures = 0;
-    let knownServer = false;
+    let interaction = false;
+    for (const name of ["pointerdown", "keydown", "input", "wheel"]) {
+        document.addEventListener(name, event => {
+            if (event.isTrusted && !dialog.open && !document.hidden) interaction = true;
+        }, { passive: true, capture: true });
+    }
     const observedKey = "kiosk-update-observed";
     let seenOperation;
     try { seenOperation = sessionStorage.getItem(observedKey); } catch {}
@@ -151,15 +156,17 @@ function setupAdminMaintenance(dialog) {
             const url = new URL(dialog.dataset.status, location.href);
             if (editor) url.searchParams.set("editor", tab);
             if (operation || seenOperation) url.searchParams.set("operation", operation || seenOperation);
+            const headers = { Accept: "application/json" };
+            if (interaction) headers["X-CSRF-Token"] = csrf;
+            interaction = false;
             const response = await fetch(url, {
-                cache: "no-store", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(1800),
+                cache: "no-store", headers, signal: AbortSignal.timeout(1800),
             });
             if (response.status === 401 || response.status === 403 || response.redirected) {
-                if (knownServer || waitingForConnection) requestReload(labels.signIn);
+                requestReload(labels.signIn);
             } else {
                 if (!response.ok) throw new Error();
                 const result = await response.json();
-                knownServer = true;
                 consecutiveFailures = 0;
                 await observe(result);
             }

@@ -205,6 +205,22 @@ body:has(> .desktop) { overflow-x: clip; }
 .desktop .choice strong { font-size: 1.35rem; color: var(--ink); }
 .desktop .choice > .symbol { justify-self: end; align-self: end; }
 .desktop #join .stamp { background: linear-gradient(135deg, #227be2, #008594); }
+.desktop .fingerprint { display: flex; flex-wrap: wrap; gap: .45rem; direction: ltr; }
+.desktop .fingerprint span, .screen-proof span {
+    display: inline-block;
+    border-radius: .55rem;
+    padding: .3rem .6rem;
+    border: 1px solid var(--edge);
+    background: color-mix(in srgb, var(--theme-accent) 9%, var(--panel));
+    font: bold 1.16rem/1.35 Consolas, monospace;
+    letter-spacing: .06em;
+}
+.desktop #startTimer, .desktop #offerPosts { border-block-start: 1px solid var(--edge); padding-top: .8rem; }
+.desktop #seconds { font-size: 1.2rem; font-variant-numeric: tabular-nums; color: var(--theme-link); }
+.desktop #delayForm { align-items: end; }
+.desktop #delay { max-width: 9rem; }
+.desktop #moreTools summary { padding: .7rem; }
+.desktop #moreTools[open] { display: flex; flex-wrap: wrap; }
 .desktop #code { letter-spacing: .15em; font-size: 1.85rem; }
 .desktop .fingerprint { font: 1.12rem/1.5 Consolas, monospace; color: var(--theme-link); }
 .desktop .hero {

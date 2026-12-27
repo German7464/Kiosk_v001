@@ -109,6 +109,7 @@ async function main() {
             try {
                 await open(origin + "/admin/posts/create", "!!document.querySelector('[data-story-editor][inert]')");
                 assert.equal(await run("document.querySelector('[data-publish-button]').disabled"), true);
+                await wait(() => run("!!document.querySelector('link[href*=post_editor]')?.sheet"));
                 assert.equal(await run("getComputedStyle(document.querySelector('[data-story-editor]')).visibility"), "hidden");
                 await wait(() => run("getComputedStyle(document.querySelector('.publication-reload a')).visibility === 'visible'"), 16);
                 assert.equal(await run("document.querySelector('.publication-reload a').pathname"), "/admin/posts/create");

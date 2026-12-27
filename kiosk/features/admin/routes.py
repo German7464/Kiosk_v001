@@ -48,7 +48,9 @@ def admin_required(route_handler):
     @wraps(route_handler)
     def wrapped_route(*args, **kwargs):
         delivery_read = request.endpoint == "admin.screen_status" and "delivery" in request.args
-        background = delivery_read or request.endpoint in {"admin.update_status", "admin.appearance_sample"}
+        background = delivery_read or request.endpoint == "admin.appearance_sample" or (
+            request.endpoint == "admin.update_status" and not valid_csrf(request.headers.get("X-CSRF-Token"))
+        )
         user = current_admin()
         token = session.get("credential_token")
         if (user is None or user["id"] != session.get("admin_user_id") or not isinstance(token, str)
@@ -60,9 +62,11 @@ def admin_required(route_handler):
                 return {"error": "sign_in"}, 401, {"Cache-Control": "no-store"}
             session.clear()
             if request.method == "GET" and request.endpoint in {
-                "admin.admin_events", "admin.training", "admin.create_event", "admin.edit_event", "admin.edit_event_tags", "admin.post_preview",
+                "admin.screen_status", "admin.admin_events", "admin.training", "admin.create_event", "admin.edit_event", "admin.edit_event_tags", "admin.post_preview",
             }:
                 options = {"published": "1"} if request.endpoint == "admin.post_preview" and request.args.get("published") == "1" else {}
+                if request.endpoint == "admin.screen_status" and valid_id(request.args.get("assign"), HEX):
+                    options["assign"] = request.args["assign"]
                 session["admin_return"] = url_for(request.endpoint, **request.view_args, **options)
             return redirect(url_for("admin.login"))
 

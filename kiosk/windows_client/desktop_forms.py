@@ -2,8 +2,11 @@ import base64
 import io
 import secrets
 
+from kiosk.database import get_database
+from kiosk.features.devices.recipients import available_posts
 from kiosk.updates.storage import require
 
+from .desktop_login import active_owner, sign_in
 from .labels import LANGUAGES
 from .setup import SetupWindow, groups
 
@@ -73,11 +76,36 @@ class Forms:
     last_login = ""
     preferences = SetupWindow.preferences
     selection = SetupWindow.selection
-    get_credentials = SetupWindow.get_credentials
     pages_update = SetupWindow.pages_update
 
-    def credentials(self, username=None):
-        SetupWindow.credentials(self, self.last_login if username is None else username)
+    def credentials(self, username=None, *, fresh=False):
+        self.fresh_credentials = fresh
+        current = None if fresh else active_owner(self.desktop)
+        SetupWindow.credentials(self, current["username"] if current else self.last_login if username is None else username)
+        if current:
+            self.user.grid_remove()
+            self.password.grid_remove()
+            self.text(self.t("signed_in").format(name=current["username"]))
+
+    def get_credentials(self):
+        if self.fresh_credentials:
+            return SetupWindow.get_credentials(self)
+        if not self.user.winfo_manager():
+            current = active_owner(self.desktop, touch=True)
+            if not current or current["username"] != self.user.get():
+                self.dashboard()
+                raise ValueError("session_expired")
+            return current
+        owner = SetupWindow.get_credentials(self)
+        current = active_owner(self.desktop, touch=True)
+        if current and current["username"] == owner["username"]:
+            return current
+        require(not self.desktop.window("editor"), "close_editor")
+        owner["password"] = sign_in(self.desktop, **owner)
+        self.last_login = owner["username"]
+        self.user.grid_remove()
+        self.password.grid_remove()
+        return owner
 
     def offer_network(self):
         from kiosk.launcher.windows import local_networks
@@ -153,6 +181,7 @@ class Forms:
         (self.password if self.last_login else self.user).focus_set()
 
     def dashboard(self, _result=None):
+        self.access_request = None
         self.controls = []
         self.buttons = []
         self.focus = self.approval = self.file_action = None
@@ -254,13 +283,17 @@ class Forms:
             resume = next((i for i, item in enumerate(entries)
                            if retry and retry[0] == (self.last_login, item["id"], item["verification"])), None)
             self.request = self.field("pending", names[resume or 0], names)
+            proof = self.text("", "Code.TLabel")
+            proof.configure(groups=True)
+            self.compare, _ = self.checkbox("groups_verified")
             self.code = self.field("code")
+            self.code.configure(reveal=True)
             self.device = self.field("device")
             self.preferences()
             self.screen_language = self.field("language", LANGUAGES[self.language], list(LANGUAGES.values()))
-            self.compare, _ = self.checkbox("groups_verified")
 
             def choose_request(_):
+                proof.configure(text=groups(entries[self.request.current()]["verification"]))
                 self.compare.set(False)
                 self.code.set("")
                 same_request = self.request.current() == resume
@@ -292,24 +325,26 @@ class Forms:
 
         def submit():
             try:
-                grant(entry["id"], code, entry["verification"], name=name, language=language, **settings)
+                return grant(entry["id"], code, entry["verification"], name=name, language=language, **settings)
             except RegistrationError as error:
                 if str(error) not in {"permission_expired", "request_closed"}:
                     raise
                 return str(error)
 
-        def done(failure):
-            if failure:
+        def done(result):
+            if result in ("permission_expired", "request_closed"):
                 values = (name, self.mode.get(), self.volume.get(), self.screen_language.get())
                 self.code.set("")
                 self.requests()
-                if failure == "permission_expired":
+                if result == "permission_expired":
                     self.review_retry = (self.last_login, entry["id"], entry["verification"]), values
                     self.message.set(self.t("review_expired"))
                 else:
                     self.message.set(self.t("review_closed"))
                 return
             self.dashboard()
+            with self.desktop.site.app.app_context():
+                self.new_screen = result if available_posts(get_database(), result) else None
             self.message.set(self.t("approved"))
 
         self.task(submit, done)

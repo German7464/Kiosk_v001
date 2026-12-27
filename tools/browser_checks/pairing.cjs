@@ -35,7 +35,13 @@ module.exports = async function pair(control) {
             await ready("!!document.querySelector('[name=qr]')");
             await width();
             if (mode === "tv") {
+                await ready("!!window.AxisPassword");
                 await saveImage("pair");
+                assert.equal(await run("document.querySelector('[name=code]').type"), "password");
+                for (const type of ["text", "password"]) {
+                    await run("document.querySelector('[data-password-toggle]').click()");
+                    assert.equal(await run("document.querySelector('[name=code]').type"), type);
+                }
                 await run("document.querySelector('[name=code]').value = " + JSON.stringify(ticket.code));
             } else {
                 await run(`(() => {

@@ -15,7 +15,7 @@ from tools import build_bundle
 
 
 OLD = "1.0.0-light.15"
-NEXT = "1.0.0-light.20"
+NEXT = "1.0.0-light.23"
 
 
 @unittest.skipUnless(os.name == "nt", "Device identities require Windows DPAPI")

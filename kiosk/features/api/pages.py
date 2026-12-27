@@ -16,7 +16,7 @@ from kiosk.updates.storage import VERSION, UpdateError, canonical, decode
 
 
 MIN_WEB_VERSION = "1.0.0-light.15"
-BUNDLED_WEB_VERSION = "1.0.0-light.18"
+BUNDLED_WEB_VERSION = "1.0.0-light.21"
 TEMPLATES = {"tv": "tv.html", "feed": "kiosk_events.html", "home": "kiosk_home.html"}
 DOCUMENTS = {f"{lang}/{name}.html" for lang in SUPPORTED_LANGUAGES for name in TEMPLATES}
 STYLE = "static/css/display_controls.css"

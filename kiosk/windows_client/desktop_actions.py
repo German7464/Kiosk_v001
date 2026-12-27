@@ -1,3 +1,4 @@
+import math
 import sys
 import time
 
@@ -7,6 +8,7 @@ from kiosk.launcher.windows import local_ipv4_addresses, set_startup, startup_en
 from kiosk.updates.storage import require
 
 from .desktop_forms import Forms
+from .desktop_login import active_owner, sign_in
 from .desktop_settings import proposed_port, save_settings
 from .desktop_skin import presentation
 from .exit_prompt import exit_prompt, manage
@@ -20,6 +22,8 @@ from .software_panel import download_percentage, show_software
 
 
 class Actions(Forms):
+    new_screen = None
+
     def t(self, key):
         return label(self.language, key)
 
@@ -58,6 +62,8 @@ class Actions(Forms):
 
         def create():
             app.configure(**settings)
+            if local:
+                sign_in(app, settings["username"], settings["password"])
             if local and host != "127.0.0.1":
                 app.site.announce()
 
@@ -122,6 +128,9 @@ class Actions(Forms):
         if action == "lesson":
             return self.lessons.record(data)
         require(not self.working and not self.closing, "busy")
+        if action == "activity":
+            active_owner(app, touch=True)
+            return
         if self.form_id:
             require(action == "form" and self.file_action is None, "busy")
             return self.form_action(data)
@@ -134,6 +143,11 @@ class Actions(Forms):
             self.language = self.views.language = data["language"]
             self.message.set("")
             return
+        if action == "logout":
+            require(not app.window("editor"), "close_editor")
+            app.close_management()
+            self.message.set(self.t("signed_out"))
+            return
         if action == "exit":
             return self.exit()
         if not self.configured:
@@ -145,6 +159,8 @@ class Actions(Forms):
         client = app.client
         if client and client.pending:
             ticket = client.pending
+            if action == "renew":
+                return self.task(client.renew_request, lambda _: self.resume() if client.profile else self.dashboard())
             if action == "confirm":
                 return self.pairing_task(lambda: client.confirm(ticket.verification))
             if action == "cancel":
@@ -155,19 +171,39 @@ class Actions(Forms):
                 return show_qr(self)
         if action == "open":
             require(app.display and app.display.player and not app.display.stopped.is_set(), "display_not_ready")
-            if self.runtime_available(launcher=False):
-                self.waiting_for_post = False
-                self.playback_paused = False
-                return self.task(app.open)
+            require(not app.window("editor"), "close_editor")
+            self.playback_paused = False
+            return self.start_playback()
+        if action == "cancel_start":
+            require(self.auto_pending, "display_not_ready")
+            self.cancel_start()
+            self.message.set("")
             return
-        if action in ("manage", "course"):
+        if action == "delay":
+            delay = data["seconds"]
+            require(not app.exit_locked() and type(delay) is int and 3 <= delay <= 300, "invalid_mode")
+            settings = dict(app.options, playback_delay=delay)
+            save_settings(app.settings, settings)
+            app.options = settings
+            if self.countdown is not None:
+                self.countdown = time.monotonic() + delay
+            self.message.set(self.t("ready"))
+            return
+        if action == "later":
+            self.new_screen = None
+            self.message.set("")
+            return
+        if action in ("manage", "course", "screens", "assign"):
             require(not self.trial, "checking_trial")
             if site:
-                app.destination = ("/admin/training" if action == "course" else
+                app.destination = ("/admin/screens" if action == "screens" else "/admin/training" if action == "course" else
                                    "/admin/posts/create" if self.empty else "/admin/posts")
+                if action == "assign":
+                    require(self.new_screen and not app.window("editor"), "close_editor")
+                    app.destination = "/admin/screens?assign=" + self.new_screen
                 return manage(self, lambda: self.task(lambda: app.open(manager=True)))
             require(client and client.profile, "management_denied")
-            app.destination = "/admin/training" if action == "course" else "/admin/posts"
+            app.destination = {"course": "/admin/training", "screens": "/admin/screens"}.get(action, "/admin/posts")
             return manage(self, lambda: remote_access(self))
         if action == "repair":
             return self.repair()
@@ -214,7 +250,7 @@ class Actions(Forms):
         pending = None
         if ticket:
             pending = dict(code=ticket.code, name=ticket.name, verification=ticket.verification,
-                           remaining=max(0, ticket.expires_at - int(time.time())))
+                           remaining=0 if ticket == self.closed_ticket else max(0, ticket.expires_at - int(time.time())))
         profile = client and client.profile or {}
         server = bool(site and site.address and not site.server.interrupted)
         playback = self.views["playback"]
@@ -237,8 +273,11 @@ class Actions(Forms):
                     name=app.options.get("name") or profile.get("name", ""),
                     startup=self.startup, autostartAvailable=self.autostart_available, servers=self.servers,
                     pending=pending, registered=bool(profile), server=server,
+                    delay=app.options.get("playback_delay", 10),
+                    countdown=max(0, math.ceil(self.countdown - time.monotonic())) if self.countdown else None,
+                    unassigned=bool(display and display.snapshot and not display.snapshot.has_posts and self.online),
                     playback=playing, playbackPaused=self.playback_paused, waitingForPost=self.waiting_for_post,
-                    editorOpen=editor_open,
+                    newScreen=bool(self.new_screen), editorOpen=editor_open, signedIn=bool(app.login and app.login.authenticated),
                     synced=bool(display and display.snapshot and display.snapshot.applied and self.online),
                     mode=profile.get("mode", "tv"), volume=profile.get("volume", 75), locked=app.exit_locked(),
                     discovery=bool(site and site.broadcast), progress=self.progress,

@@ -133,7 +133,9 @@ class EnrollmentTests(unittest.TestCase):
         status, page = self.console.request(PAIR, form={**data, "code": code.lower().replace("-", "")})
         self.assertEqual(status, 200)
         self.assertNotIn(code.encode(), page)
-        self.assertIn(self.ticket.verification, page.decode().replace(" ", ""))
+        groups = re.findall(r"<span>([0-9a-f]{4})</span>", page.decode())
+        self.assertEqual(len(groups), 6)
+        self.assertEqual("".join(groups), self.ticket.verification)
         self.approve(page)
 
     def photo(self, raw):
