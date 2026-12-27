@@ -19,6 +19,7 @@ from .desktop_loop import Scheduler
 from .desktop_repair import Health, resources
 from .desktop_settings import proposed_port, save_settings
 from .exit_prompt import exit_prompt
+from .installed_version import sync_installed_version
 from .labels import LANGUAGES
 from .runtime_launch import TRIAL, TrialWatch
 from .site import private_folder
@@ -101,8 +102,12 @@ class DesktopCore(Actions, Health):
                     from .site_update import ServerRuntime
 
                     runtime = ServerRuntime(app.program)
+                    if not self.trial:
+                        sync_installed_version(app, runtime)
                     runtime.continue_delivery(app.site.server.software)
                     return runtime.state()
+            elif not self.trial and app.display and app.display.software:
+                sync_installed_version(app, app.display.software.runtime)
 
         def done(state):
             self.dashboard()

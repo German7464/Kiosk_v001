@@ -139,6 +139,7 @@
                     <button id="discover" data-action="discover">{{ text.retry_discovery }}</button>
                 </div>
                 <div class="stack" id="servers" role="status"></div>
+                <p id="offlineSetup" hidden>{{ text.offlineSetup }}</p>
                 <details id="manual">
                     <summary>{{ text.manual }}</summary>
                     <form id="pair" class="stack" autocomplete="off" novalidate>
@@ -200,7 +201,11 @@
             </section>
             <section class="stack panel" id="diagnostics" hidden>
                 <div class="row spread"><strong>{{ text.status }}</strong><button data-action="repair">{{ text.repair }}</button></div>
-                <ul id="technical"></ul>
+                <p class="muted" id="checkScope" role="status">{{ text.checkScope }}</p>
+                <details id="technicalDetails">
+                    <summary>{{ text.technical }}</summary>
+                    <ul id="technical"></ul>
+                </details>
             </section>
             <section class="row panel" id="service" hidden>
                 <button data-action="updates">{{ text.pages_update }}</button>

@@ -92,9 +92,14 @@ def launch(folder):
 
         with file_lock(runtime.home / "supervisor.lock"):
             return supervise(start, configured, lambda text: messagebox.showerror("SCREEN AXIS", text))
-    except (UpdateError, ValueError, KeyError, TypeError):
+    except (UpdateError, ValueError, KeyError, TypeError) as error:
         language = configured_server(folder)
-        messagebox.showerror("SCREEN AXIS", START_FAILED.get(language, START_FAILED["en"]))
+        message = START_FAILED.get(language, START_FAILED["en"])
+        if str(error) == "retained_server_unverified":
+            from .setup_labels import COPY
+
+            message = COPY[str(error)][{"ru": 0, "de": 2}.get(language, 1)]
+        messagebox.showerror("SCREEN AXIS", message)
         return 1
     except Busy:
         hwnd = find_window("KioskLauncher_Display_" + installation_id(folder), None)

@@ -18,7 +18,9 @@ function node(tag) {
             return query === "details:not([open])" && this.tag === "details" && !this.open;
         },
         querySelectorAll(query) { return this.descendants().filter(item => item.matches(query)); },
+        getAttribute(name) { return this[name]; },
         setAttribute(name, value) { this[name] = value; },
+        removeAttribute(name) { delete this[name]; },
         setSelectionRange(start, end, direction) { this.selection = [start, end, direction]; },
     };
 }
@@ -49,6 +51,8 @@ const fields = utility.descendants().filter(item => item.type === "password");
 const [password, code] = fields;
 const [confirm, back] = utility.descendants().filter(item => item.tag === "button");
 const [toggle] = utility.querySelectorAll(selector);
+const activeForm = utility.children[0];
+password.form = toggle.form = activeForm;
 assert.equal(utility.querySelectorAll(selector).length, 1);
 assert.equal(toggle["aria-controls"], password.id);
 assert.equal(toggle["aria-label"], "Show password · Owner");
@@ -75,6 +79,14 @@ for (const event of ["visibilitychange", "submit", "pageshow", "reset"]) {
     handlers[event]({ target: utility.children[0] });
     masked("fixture");
 }
+reveal();
+handlers.submit({ target: activeForm });
+masked("fixture");
+activeForm.setAttribute("aria-busy", "true");
+toggle.checked = true;
+handlers.change({ target: toggle });
+masked("fixture");
+activeForm.removeAttribute("aria-busy");
 reveal();
 code.value = "1234";
 confirm.onclick();

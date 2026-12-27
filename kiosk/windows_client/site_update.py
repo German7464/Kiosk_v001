@@ -20,9 +20,10 @@ from kiosk.updates.page_install import (
 )
 from kiosk.updates.platform import file_lock
 from kiosk.updates.storage import (
-    HEX, TRUST_ENV, Installation, UpdateError, canonical, decode, digest, load, require, safe_node, valid_id, version_order, write,
+    TRUST_ENV, Installation, UpdateError, canonical, decode, digest, load, require, safe_node, version_order, write,
 )
 
+from .retained_server import ERROR as RETAINED_ERROR, read_selection, record, retained_server
 from .runtime import ClientRuntime, Launch
 from .runtime_package import BLOCK, RELEASE, archive_files, signed_part, transfer
 from .site import private_folder
@@ -66,25 +67,16 @@ class ServerRuntime(ClientRuntime):
         super().__init__(root)
         self.original = Launch(self.original.path, load(self.root / RELEASE)["version"])
         self.path = self.home / "server.json"
-        self.site = Installation(self.home.parent / "site")
+        site = self.home.parent / "site"
+        require(site.resolve() == site and (site / "store").resolve() == site / "store", RETAINED_ERROR)
+        self.site = Installation(site)
         self.gate = self.site.gate
         self.software = self.site.state / "software"
         if getattr(sys, "frozen", False):
             os.environ[TRUST_ENV] = canonical(self.keys).decode("ascii")
 
     def state(self):
-        if not self.path.exists():
-            return {"active": None, "pending": None, "error": None}
-        require(safe_node(self.path).st_size <= 8192, "invalid_selection")
-        state = load(self.path)
-        require(isinstance(state, dict) and state.keys() == {"active", "pending", "error"}
-                and (state["active"] is None or valid_id(state["active"], HEX)), "invalid_selection")
-        item = state["pending"]
-        if item is not None:
-            require(isinstance(item, dict) and {"phase", "slot", "source", "attempts", "order", "pages", "review"} <= item.keys()
-                    and item["phase"] in ("restart", "trial", "delivery") and valid_id(item["slot"], HEX)
-                    and item["attempts"] in (0, 1, 2), "invalid_selection")
-        return state
+        return read_selection(self.path) or {"active": None, "pending": None, "error": None}
 
     def stage_site(self, service, database, path, review, expected, **owner):
         site = self.site
@@ -92,7 +84,8 @@ class ServerRuntime(ClientRuntime):
         with file_lock(self.gate), service.lock:
             active = service.authorize(**owner)
             selected = page_state(site)
-            require(not self.state()["pending"] and not service.available, "rollout_active")
+            state = retained_server(self.home.parent, self.root).state
+            require(not state["pending"] and not service.available, "rollout_active")
             require(not site.intent.exists(), "recovery_required")
             require(review.source == selection_id(active, selected), "page_selection_changed")
             if service.path.is_file():
@@ -125,11 +118,15 @@ class ServerRuntime(ClientRuntime):
                     plan = {"id": slot, "manifest": encode(delivery.raw), "signature": encode(delivery.signature),
                             "paused": False, "closed": not expected, "devices": expected}
                     write(candidate / "plan.json", plan)
+                    retained = retained_server(self.home.parent, self.root)
+                    require(retained.state == state and retained.selected == active, "selection_changed")
+                    if retained.missing:
+                        retained.confirm(self.checked(state["active"]))
                     candidate.rename(self.home / slot)
                     target.rename(self.software / slot)
                 pending = {"slot": slot, "phase": "restart", "attempts": 0, "source": active,
                            "pages": selected, "web_version": current, "order": order, "review": review.review_id}
-                write(self.path, {**self.state(), "pending": pending, "error": None})
+                write(self.path, {**state, "pending": pending, "error": None})
 
     def checked(self, slot):
         if not slot:
@@ -164,14 +161,18 @@ class ServerRuntime(ClientRuntime):
 
     def plan(self, slot):
         source = self._folder(slot) / "plan.json"
-        require(safe_node(source).st_size <= 2 * MAX_MANIFEST, "invalid_rollout")
-        plan = load(source)
-        require(plan["id"] == slot, "invalid_rollout")
-        return plan, binary(plan["manifest"]), binary(plan["signature"])
+        try:
+            plan = record(source, 2 * MAX_MANIFEST)
+            require(plan.get("id") == slot, "invalid_rollout")
+            return plan, binary(plan.get("manifest")), binary(plan.get("signature"))
+        except (ValueError, RecursionError):
+            raise UpdateError("invalid_rollout") from None
 
     def pending_parts(self, item):
         plan, raw, signature = self.plan(item["slot"])
         signed_part(raw, signature, self.keys, component="server")
+        require(type(plan.get("paused")) is bool and type(plan.get("closed")) is bool
+                and isinstance(plan.get("devices"), dict), "invalid_rollout")
         require(hashlib.sha256(canonical(decode(raw))).hexdigest() == item["review"], "package_changed")
         parts = decode(raw)["parts"]
         root = self.software / item["slot"]
@@ -210,11 +211,13 @@ class ServerRuntime(ClientRuntime):
         write(self.path, {**state, "pending": None, "error": reason})
 
     def launch(self):
+        require(self.site.state.is_dir(), RETAINED_ERROR)
         with file_lock(self.gate):
-            state = self.state()
+            retained = retained_server(self.home.parent, self.root)
+            state = retained.state
             item = state["pending"]
             if not item or item["phase"] == "delivery":
-                return self.confirmed(state["active"])
+                return retained.confirm(self.confirmed(state["active"]))
             try:
                 require(item["attempts"] < 2, "launch_interrupted")
                 candidate = self.checked(item["slot"])
@@ -229,7 +232,7 @@ class ServerRuntime(ClientRuntime):
                 return Launch(candidate.path, candidate.version, candidate.slot, item["challenge"])
             except (OSError, ValueError, UpdateError):
                 self.restore(state, "software_rollback")
-                return self.confirmed(state["active"])
+                return retained.confirm(self.confirmed(state["active"]))
 
     def failed_launch(self, launch):
         with file_lock(self.gate, timeout=5):

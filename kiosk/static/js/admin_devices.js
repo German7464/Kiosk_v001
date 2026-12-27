@@ -51,12 +51,16 @@ for (const section of document.querySelectorAll("[data-exit-issue]")) {
         }
     });
 }
-for (const form of document.querySelectorAll(".screen-directory form:not([data-failure])")) {
-    form.addEventListener("submit", () => {
-        form.setAttribute("aria-busy", "true");
-        form.querySelector("button").disabled = true;
-    });
-}
+window.addEventListener("submit", event => {
+    const form = event.target;
+    if (event.defaultPrevented || !form.matches(".screen-directory form:not([data-failure])")) return;
+    if (form.getAttribute("aria-busy") === "true") {
+        event.preventDefault();
+        return;
+    }
+    form.setAttribute("aria-busy", "true");
+    form.querySelector("button").disabled = true;
+});
 window.addEventListener("pageshow", () => {
     for (const form of document.querySelectorAll(".screen-directory form[aria-busy]")) {
         form.removeAttribute("aria-busy");

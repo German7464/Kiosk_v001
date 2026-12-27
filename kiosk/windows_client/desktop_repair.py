@@ -121,7 +121,7 @@ class Health:
         if app.site:
             if self.device_count:
                 online, total = self.device_count
-                details.append(self.t("screen") + f" · {online} / {total}")
+                details.append(self.t("online_screens") + f" · {online} / {total}")
             details.append("Web " + app.site.app.extensions["display_pages"].active)
             if app.site.discovery_error:
                 details.append(self.t(app.site.discovery_error))
@@ -139,7 +139,7 @@ class Health:
         if self.missing:
             details.append(self.t("damaged_runtime") + " " + ", ".join(self.missing))
         if self.free is not None:
-            details.append(f"{self.free // (1024 ** 2):,} MiB")
+            details.append(self.t("disk_free") + f" · {self.free // (1024 ** 2)} MiB")
         return details
 
     def service_failed(self, reason):
@@ -161,6 +161,7 @@ class Health:
                     app.resume_server()
             elif app.options:
                 save_settings(app.settings, app.options)
+            checked = "storage_checked"
             if app.site and app.site.address:
                 with app.site.app.app_context():
                     db = get_database()
@@ -170,13 +171,15 @@ class Health:
                 pages._selection = None
                 refresh_pages(app.site.installation, pages)
                 page_state(app.site.installation)
+                checked = "site_checked"
             if not app.transfer and self.sync_restart_needed():
                 self.restart_sync()
             elif app.display and not app.display.stopped.is_set():
                 app.display.wake.set()
-            return True
+            return checked
 
-        def done(_):
+        def done(checked):
+            self.message.set(self.t(checked))
             self.network_due = 0
             self.watch_network()
             display = self.desktop.display

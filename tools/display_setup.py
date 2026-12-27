@@ -135,10 +135,15 @@ def setup(assets, language, role):
         if isinstance(widget, QPushButton) and widget != start:
             widget.setAutoDefault(False)
 
+    def restore_available():
+        return (not portable.isChecked() and current is None and last and Path(destination.text()) == last
+                and (last / "ScreenAxisData").is_dir())
+
     def refresh():
         portable_mode = portable.isChecked()
         manage = current is not None and not portable_mode
-        restored = not portable_mode and last and Path(destination.text()) == last and (last / "ScreenAxisData").is_dir()
+        restored = restore_available()
+        destination.setToolTip(destination.text())
         show_roles = not (portable_mode or manage or restored)
         mode.setVisible(show_roles)
         selection.setVisible(show_roles)
@@ -315,7 +320,8 @@ def setup(assets, language, role):
             kind = "new" if portable_mode else installation_type(folder, release)
             if not portable_mode:
                 check_shortcuts(folder, kind)
-            if kind != "new":
+            restore_offered = kind == "restore" and restore_available()
+            if kind != "new" and not restore_offered:
                 prompt = text({"repair": "repairPrompt", "restore": "restorePrompt", "legacy": "legacy"}[kind])
                 question = QMessageBox(QMessageBox.Icon.Question, name, prompt + "\n\n" + str(folder), parent=root)
                 question.setTextFormat(Qt.TextFormat.PlainText)

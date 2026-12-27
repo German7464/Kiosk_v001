@@ -271,6 +271,16 @@ class DesktopFixture:
         assert self.javascript("Desktop.confirmSetupExit()") is False
         self.click("[data-tab=diagnostics]")
         self.picture("server-dashboard")
+        self.until("!document.querySelector('#technicalDetails').open", "technical details collapsed")
+        self.click("#diagnostics [data-action=repair]")
+        self.until("Desktop.state.notice === Desktop.text.site_checked && !Desktop.state.busy", "site checks")
+        self.until("document.querySelector('#toast').hidden && "
+                   "document.querySelector('#checkScope').innerText === Desktop.text.site_checked", "one check result")
+        self.click("#technicalDetails summary")
+        self.until("document.querySelector('#technicalDetails').open && "
+                   "document.querySelector('#technical').innerText.includes(Desktop.text.disk_free)", "storage report")
+        self.picture("server-technical")
+        self.click("#technicalDetails summary")
         self.click("#home [data-action=pending]")
         self.until("document.querySelector('#utility [data-control=network_enable],#utility [data-control=network_refresh]')",
                    "explain local access")

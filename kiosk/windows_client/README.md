@@ -118,6 +118,12 @@ The older sign-in harness targets external Chrome profiles. For the embedded cli
 
 ## Windows application updates
 
+The [retained server check](retained_server.py) compares the selected runtime, active site and display records before launching, repairing or staging an upgrade. It can replace one missing record when the surviving records, database, matching signed update and local trust support one choice. Inconsistent records or an unverifiable replacement stop startup. Keep the data folder and the original installer for recovery. Never copy a slot from an unrelated installation. A newer delivery plan without a server component may leave too little evidence to reconstruct a lost server selection.
+
+[Registration refresh](installed_version.py) changes only the display version of the matching current-user installation after confirmation or when resuming the selected runtime. A pending trial, a different location or uninstaller, an unregistered copy and Portable cannot acquire a registration through this path. A registry write failure leaves the existing entry in place.
+
+Open **Diagnostics → Check and repair** to check local files and storage. An active site also checks its database and page selection. The result describes the checks performed. Use **Technical details** for exact versions, connected screens and available disk space. A local file check alone never certifies playback or LAN access.
+
 A frozen standalone or portable display checks for approved updates during synchronization. Open **App update** to inspect progress. The [download worker](software.py) uses the approved display connection to contact `POST /v1/software` and `POST /v1/software-chunk`. Each request fetches at most 1 MiB. Progress, approval, launch and failures return to the same server. Downloading and verification run separately from display synchronization. An interruption leaves a private partial file. **Pause** lasts until **Resume** or the next application start. A different server registration cannot approve the previous registration's download.
 
 Closing a rollout on the server withdraws the local approval prompt on the next successful heartbeat. The app removes the unapproved download if its contents still match the recorded file list. A confirmed device revocation during download or approval blocks playback and the saved display immediately.

@@ -12,7 +12,7 @@ from kiosk.database import get_database
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION
 from kiosk.updates.bundle import BRIDGE, COMPONENTS
 from kiosk.updates.page_install import install_pages, page_state, verified_selection
-from kiosk.updates.storage import UpdateError, canonical, digest, load
+from kiosk.updates.storage import UpdateError, canonical, digest, load, write
 from kiosk.windows_client.page_update import inspect_package
 from kiosk.windows_client.rollout_panel import recipients, target_lines
 from kiosk.windows_client.runtime_package import RELEASE
@@ -224,6 +224,66 @@ class SiteUpdateTests(unittest.TestCase):
         (launch.path.parent.parent / "runtime.zip").write_bytes(b"damaged")
         with self.assertRaisesRegex(UpdateError, "payload_hash_mismatch"):
             self.runtime.launch()
+
+    def test_damaged_candidate_plan_restores_source_before_and_during_trial(self):
+        self.stage(self.bundle(("server",)))
+        self.site.stop()
+        state = self.runtime.state()
+        slot = state["pending"]["slot"]
+        path = self.runtime.home / slot / "plan.json"
+        plan = load(path)
+        stamp = self.installation.root / "display-site.json"
+        for field in ("manifest", "signature", "closed", "paused", "devices", "null", "nested"):
+            with self.subTest(field=field):
+                self.installation.commit(self.source)
+                write(stamp, self.source)
+                write(self.runtime.path, state)
+                write(path, plan)
+                if field in ("signature", "null", "nested"):
+                    self.assertTrue(self.runtime.launch().challenge)
+                    self.assertEqual(self.installation.active()["version"], NEXT)
+                if field == "nested":
+                    path.write_bytes(b"[" * 2000 + b"]" * 2000)
+                else:
+                    write(path, None if field == "null" else {key: value for key, value in plan.items() if key != field})
+                self.assertEqual(self.runtime.launch(), self.runtime.original)
+                self.assertEqual(self.runtime.state(), {"active": None, "pending": None, "error": "software_rollback"})
+                self.assertEqual(self.installation.active(), self.source)
+                self.assertEqual(load(stamp), self.source)
+                self.assertEqual(self.runtime.launch(), self.runtime.original)
+
+    def test_staging_restores_missing_stamp_only_after_verifying_active_program(self):
+        self.stage(self.bundle(("server",)))
+        self.site.stop()
+        current = self.runtime.launch()
+        self.site = self.start(current.path.parent / Path(RELEASE).parent)
+        self.service = self.site.server.software
+        self.runtime.acknowledge(current, self.service)
+        active = self.installation.active()
+        later = "1.0.0-light.21"
+        program = self.root / "later"
+        program.mkdir()
+        package = self.root / "later.zip"
+        build_bundle.pack_site(program, package, [NEXT], self.runtime_files(program, later))
+        self.spec["server"].update(path=package, version=later)
+        review = self.bundle(("server",))
+        stamp = self.installation.root / "display-site.json"
+        stamp.unlink()
+        original = current.path.read_bytes()
+        current.path.write_bytes(b"damaged")
+        with self.assertRaisesRegex(UpdateError, "damaged_runtime"):
+            self.stage(review)
+        self.assertFalse(stamp.exists())
+        self.assertIsNone(self.runtime.state()["pending"])
+        current.path.write_bytes(original)
+        self.stage(review)
+        self.assertEqual(load(stamp), active)
+        self.site.stop()
+        trial = self.runtime.launch()
+        self.assertEqual(trial.version, later)
+        self.assertTrue(self.runtime.failed_launch(trial))
+        self.assertEqual(self.runtime.launch().slot, current.slot)
+        self.assertEqual(self.installation.active(), active)
 
     def test_trial_can_restore_the_server_without_overwriting_two_damaged_web_records(self):
         self.spec["server"]["requires"] = {"pages": WEB}

@@ -4,6 +4,7 @@ from pathlib import Path
 
 from kiosk.updates.storage import UpdateError, load, require
 
+from .installed_version import sync_installed_version
 from .runtime import Launch
 from .site_update import ServerRuntime
 
@@ -37,6 +38,7 @@ class ServerTrial:
         require(status["mode"] == "management" and status["server_version"] == self.launch.version, "wrong_trial")
         rendered = self.rendered_web if self.window.role == "combined" else None
         self.runtime.acknowledge(self.launch, site.server.software, rendered=rendered)
+        sync_installed_version(self.window.desktop, self.runtime)
 
     def poll(self):
         window = self.window

@@ -4,6 +4,7 @@
     function sync(toggle, clear = false) {
         const field = document.getElementById(toggle.dataset.passwordToggle);
         if (!field || field.form !== toggle.form || !["password", "text"].includes(field.type)) return;
+        if (toggle.checked && toggle.form?.getAttribute("aria-busy") === "true") toggle.checked = false;
         const type = toggle.checked ? "text" : "password";
         if (field.type !== type) {
             const { selectionStart, selectionEnd, selectionDirection } = field;

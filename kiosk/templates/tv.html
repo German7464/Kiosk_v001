@@ -19,14 +19,14 @@
     data-image-area="{{ t('common.image_area') }}">
     <header class="tv-header">
         <div class="tv-system-name">{{ settings.site_title }}</div>
-        <div class="tv-status">
+        <div class="tv-status"{% if preview_snapshot is defined %} hidden{% endif %}>
             <span class="tv-version" data-tv-version>{{ t("common.version_loading") }}</span>
             <span class="tv-post-status" data-tv-post-status hidden></span>
         </div>
         <button
             class="tv-fullscreen-button"
             type="button"
-            data-tv-fullscreen
+            data-tv-fullscreen{% if preview_snapshot is defined %} hidden{% endif %}
             {% if appearance_sample %}inert{% endif %}
             data-fullscreen-enter="{{ t('tv.fullscreen_enter') }}"
             data-fullscreen-exit="{{ t('tv.fullscreen_exit') }}"

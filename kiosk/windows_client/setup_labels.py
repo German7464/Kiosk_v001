@@ -62,6 +62,14 @@ COPY = {
     "in_use": ("Закройте редактор, завершите защищённый показ и повторите попытку после окончания обновлений.",
                "Close the editor and exit protected playback. Retry after updates finish.",
                "Editor und geschützte Wiedergabe schließen. Nach dem Update erneut versuchen."),
+    "retained_server_unverified": (
+        "Не удалось подтвердить сохранённую версию сервера. Программа не удаляла данные площадки. "
+        "Обратитесь к администратору для восстановления подписанного обновления. Не удаляйте папку ScreenAxisData.",
+        "The saved server version could not be verified. The app did not remove your site data. "
+        "Ask your administrator to restore the signed update. Keep the ScreenAxisData folder.",
+        "Die gespeicherte Serverversion konnte nicht geprüft werden. Die App hat keine Standortdaten gelöscht. "
+        "Bitten Sie die Administration, das signierte Update wiederherzustellen. Behalten Sie den Ordner ScreenAxisData.",
+    ),
     "different_kit": ("Этот комплект не подходит для сохранённых данных. Используйте исходный установщик. "
                       "Обновляйте программу из меню обслуживания.",
                       "This package does not match your saved data. Use the original installer and update in the app.",

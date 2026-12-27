@@ -237,6 +237,8 @@ body:has(> .desktop) { overflow-x: clip; }
 .desktop #metrics [data-ok=false] { border-color: #bf7400; }
 .desktop .tabs button[aria-expanded=true] { background: var(--panel); box-shadow: var(--shadow-soft); }
 .desktop #technical { white-space: pre-line; padding-left: 1.2rem; }
+.desktop #technicalDetails summary { cursor: pointer; min-height: 36px; line-height: 1.6; }
+.desktop #offlineSetup { border-left: 3px solid currentColor; padding-left: 1rem; }
 .desktop #confirmExit { width: min(94vw, 30rem); color: var(--ink); }
 .desktop #confirmExit::backdrop { background: #101b3366; }
 .desktop [hidden] { display: none !important; }

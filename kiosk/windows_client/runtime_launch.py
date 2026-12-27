@@ -7,6 +7,7 @@ from pathlib import Path
 from kiosk.updates.platform import launcher_process
 from kiosk.updates.storage import HEX, UpdateError, load, require, valid_id
 
+from .installed_version import sync_installed_version
 from .runtime import ClientRuntime, Launch
 from .runtime_package import version
 from .portable import profile_folder
@@ -102,6 +103,7 @@ class TrialWatch:
                 self.deadline = 0
             else:
                 window.trial = False
+                sync_installed_version(desktop, self.runtime)
                 if active.software:
                     active.software.check(active)
                 return

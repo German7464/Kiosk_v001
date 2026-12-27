@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from werkzeug.test import Client
 
@@ -82,6 +82,8 @@ class NetworkTests(unittest.TestCase):
     def health(self, desktop):
         state = Health()
         state.desktop = desktop
+        state.message = Mock()
+        state.t = str
         state.working = state.closing = False
         state.network_due = state.network_failures = 0
         state.watch = SimpleNamespace(exhausted=False)
@@ -373,5 +375,6 @@ class NetworkTests(unittest.TestCase):
         with patch.object(health, "watch_network"), patch.object(desktop.site.server, "stop", side_effect=AssertionError), \
                 patch.object(desktop.site.server, "start", side_effect=AssertionError):
             health.repair()
+        health.message.set.assert_called_once_with("site_checked")
         self.assert_local(desktop)
         self.advertise.assert_not_called()

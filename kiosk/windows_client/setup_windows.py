@@ -340,8 +340,11 @@ def prepare_record(root, payload, release, kind):
     preset = read_record(payload / PRESET)
     identifier = uuid4().hex
     if kind in ("restore", "repair"):
+        from .retained_server import retained_server
+
         old = check_record(root, release, retained=True)
         require(old["trust"] == trust and old["version"] == version and old["payload"] == signature, "different_kit")
+        retained_server(root / DATA, payload, installing=True)
         identifier = old["id"]
         preset = {key: old[key] for key in ("role", "language")}
     if kind == "legacy":

@@ -21,6 +21,8 @@ class PlayerRecoveryTests(unittest.TestCase):
         state.sync_restarts = state.sync_retry_at = state.last_sync_start = 0
         state.working = state.closing = False
         state.journal = Mock()
+        state.message = Mock()
+        state.t = str
         state.views = {"playback": Mock(wanted=False)}
         state.views["playback"].live.return_value = False
         state.notify = Mock()
@@ -99,3 +101,4 @@ class PlayerRecoveryTests(unittest.TestCase):
         self.app.resume_display.assert_not_called()
         self.display.stop.assert_not_called()
         self.health.notify.assert_not_called()
+        self.health.message.set.assert_called_once_with("storage_checked")

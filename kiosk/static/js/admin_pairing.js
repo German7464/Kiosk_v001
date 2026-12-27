@@ -3,7 +3,8 @@
     const form = panel.querySelector("form");
     const submit = form.querySelector("button");
     const label = submit.textContent;
-    form.addEventListener("submit", event => {
+    window.addEventListener("submit", event => {
+        if (event.defaultPrevented || event.target !== form) return;
         if (submit.disabled) {
             event.preventDefault();
             return;

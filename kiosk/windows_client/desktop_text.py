@@ -62,6 +62,13 @@ TEXT = {
     "portTaken": ("Обычный порт занят. Предлагаем свободный порт.", "The usual port is busy. A free port is suggested.",
                   "Der Standardport ist belegt. Ein freier Port wird vorgeschlagen."),
     "manual": ("Ввести адрес вручную", "Enter address manually", "Adresse manuell eingeben"),
+    "connectWait": ("Подключаемся к площадке…", "Connecting to the site…", "Verbindung zum Standort wird hergestellt…"),
+    "offlineSetup": ("На компьютере площадки откройте «Настройки». Проверьте, что подключения по локальной сети "
+                     "разрешены. Сверьте адрес и порт. Оба компьютера должны быть в одной сети.",
+                     "Open Settings on the site computer. Check that local network connections are allowed. "
+                     "Compare the address and port. Both computers must be on the same network.",
+                     "Öffnen Sie die Einstellungen am Standortrechner und prüfen Sie, ob lokale Verbindungen erlaubt "
+                     "sind. Vergleichen Sie Adresse und Port. Beide Computer müssen im selben Netzwerk sein."),
     "noSites": ("Площадки не найдены. Проверьте, что оба компьютера в одной сети, или введите адрес вручную.",
                 "No sites found. Check that both computers use the same network or enter an address manually.",
                 "Keine Standorte gefunden. Prüfen Sie, ob beide Computer im selben Netzwerk sind, oder geben Sie die Adresse ein."),
@@ -82,6 +89,10 @@ TEXT = {
     "service": ("Обслуживание", "Maintenance", "Wartung"),
     "diagnostics": ("Диагностика", "Diagnostics", "Diagnose"),
     "status": ("Состояние", "Status", "Status"),
+    "technical": ("Технические сведения", "Technical details", "Technische Informationen"),
+    "checkScope": ("Проверим файлы программы и доступ к диску. При сбое попробуем восстановить подключение и показ.",
+                   "Check app files and disk access. We’ll try to restore the connection and playback if needed.",
+                   "Programmdateien und Datenträgerzugriff prüfen. Bei Bedarf werden Verbindung und Wiedergabe erneut gestartet."),
     "settings": ("Настройки", "Settings", "Einstellungen"),
     "here": ("Этот экран", "This display", "Dieser Bildschirm"),
     "sync": ("Синхронизация", "Sync", "Synchronisation"),

@@ -30,8 +30,11 @@
     let formError = null;
     let lastFailure = "";
     let firstScreen = null;
+    let activeAction = "";
     let reading;
     let generation = 0;
+
+    const checkResult = value => value === text.storage_checked || value === text.site_checked;
 
     function busy() {
         if (exercise) return;
@@ -40,7 +43,10 @@
         const percent = state?.progress;
         if (typeof percent === "number") progress.value = percent;
         else progress.removeAttribute("value");
-        const notice = error || (offline ? text.offlineUI : "") || state?.notice || (waiting ? text.busy : "");
+        const connecting = activeAction === "configure" && !chosen(role) && waiting;
+        const inPanel = !byId("home").hidden && !byId("diagnostics").hidden && checkResult(state?.notice);
+        const notice = error || (offline ? text.offlineUI : "") ||
+            (connecting ? text.connectWait : waiting ? text.busy : inPanel ? "" : state?.notice || "");
         show("toast", notice || waiting || typeof percent === "number");
         set("notice", notice);
         show("refresh", offline);
@@ -73,6 +79,7 @@
                 return;
             }
             state = data;
+            if (!state.busy) activeAction = "";
             if (!state.trial && error === text.checking_trial) error = "";
             DesktopPresentation.apply(data.presentation);
             if (initial) initialize();
@@ -93,6 +100,7 @@
         if (state?.trial && (name === "manage" || name === "course")) return false;
         if (!lesson && (requesting || changing || state?.busy || courseOpen && name !== "course")) return false;
         if (!lesson) {
+            activeAction = name;
             requesting = true;
             error = "";
             generation++;
@@ -250,7 +258,9 @@
                 });
             }
             const list = state.servers || [];
-            const key = JSON.stringify([list, state.busy, !!exercise]);
+            const connecting = activeAction === "configure" && state.busy;
+            show("offlineSetup", !exercise && !state.busy && (error || state.notice) === text.offline);
+            const key = JSON.stringify([list, state.busy, connecting, !!exercise]);
             if (key === previousServers) return;
             previousServers = key;
             const entries = list.map(({ host, port, name, lesson }) => {
@@ -263,7 +273,7 @@
                 entry.append(details, button);
                 return entry;
             });
-            if (!entries.length) entries.push(make("p", state.busy ? text.discovering : text.noSites, "muted"));
+            if (!entries.length && !connecting) entries.push(make("p", state.busy ? text.discovering : text.noSites, "muted"));
             byId("servers").replaceChildren(...entries);
         }
     }
@@ -305,6 +315,7 @@
         show("firstShow", state.waitingForPost);
         if (state.updates) status.push([text.pages_update, state.updates]);
         const key = JSON.stringify([status, state.diagnostics]);
+        set("checkScope", checkResult(state.notice) ? state.notice : text.checkScope);
         if (previousStatus !== key) {
             previousStatus = key;
             byId("metrics").replaceChildren(...status.map(([label, value, ok]) => {
@@ -501,6 +512,7 @@
                 show(tab.dataset.tab, visible && button === tab);
                 tab.setAttribute("aria-expanded", String(visible && button === tab));
             }
+            busy();
             if (visible) byId(button.dataset.tab).scrollIntoView({ block: "nearest" });
         });
     }
