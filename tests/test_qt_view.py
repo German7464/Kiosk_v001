@@ -58,6 +58,25 @@ class WindowPipes(TestCase):
 
 @skipUnless(find_spec("PySide6"), "Requires the Windows Qt toolchain")
 class EmbeddedWindows(TestCase):
+    def test_editor_never_reports_a_failed_entry_as_ready_or_replays_a_form(self):
+        from PySide6.QtCore import QUrl
+        from kiosk.windows_client.qt_view_runtime import Host
+
+        host = Mock(kind="editor", closing=False, ready=False, origin=QUrl(EDITOR))
+        host.sender.return_value = host.page
+        host.page.url.return_value = QUrl(EDITOR + "/open/start")
+        Host.loaded(host, False)
+        host.fail.assert_called_once()
+        self.assertFalse(host.ready)
+        host.frame.reveal_view.assert_not_called()
+        host.ping.assert_not_called()
+        host.page.load.assert_not_called()
+        host.fail.reset_mock()
+        host.ready = True
+        Host.loaded(host, False)
+        host.fail.assert_not_called()
+        host.page.load.assert_not_called()
+
     def test_native_editor_media_picker_uses_one_filter_even_for_mixed_mime_and_extension(self):
         from PySide6.QtCore import QUrl
         from PySide6.QtWebEngineCore import QWebEnginePage

@@ -248,7 +248,9 @@ class DesktopCore(Actions, Health):
             received, total = value
             self.progress = int(received * 100 / total) if total else None
         elif kind == "restart":
-            self.restart(value)
+            name, ticket = value
+            if self.views[name].take_restart(ticket, busy=self.working and name != "launcher"):
+                self.restart(name)
         elif kind == "exhausted":
             self.journal.record("browser_start_failed", "browser_exited")
             self.rescue()

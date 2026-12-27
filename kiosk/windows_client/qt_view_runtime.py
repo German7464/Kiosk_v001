@@ -187,8 +187,11 @@ class Host(QObject):
         if not same_origin(self.page.url(), self.origin):
             self.fail("origin")
             return
-        if not ok and self.kind != "editor":
-            QTimer.singleShot(500, self.recover)
+        if not ok:
+            if self.kind != "editor":
+                QTimer.singleShot(500, self.recover)
+            elif not self.ready:
+                self.fail("initial_load")
             return
         self.ready = True
         self.frame.reveal_view(self.view)

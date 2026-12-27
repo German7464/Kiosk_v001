@@ -49,14 +49,14 @@ The ready-to-open extraction is `dist/portable/Ready-20261226-201945-38a0133c/Sc
 
 ## L7 scenario matrix
 
-[==================--] 102/115 passed (89%). 12 blocked, 1 not applicable. The .19 trial passed the native MP3 picker, sign-in startup and tray tests. IDs use the owner's A–G numbering. Prefix each two-digit number with the row letter. A pass records the observed LAB scenario across the identified builds. It does not certify every OS, input method or the final binary for all 115 scenarios. Source-only evidence is distinguished below.
+[==================--] 104/115 passed (90%). 10 blocked, 1 not applicable. The .19 trial passed the native MP3 picker, sign-in startup and tray tests. IDs use the owner's A–G numbering. Prefix each two-digit number with the row letter. A pass records the observed LAB scenario across the identified builds. It does not certify every OS, input method or the final binary for all 115 scenarios. Source-only evidence is distinguished below.
 
 | Group | Passed | PASS | FAIL | BLOCKED | NOT APPLICABLE |
 | --- | ---: | --- | --- | --- | --- |
 | A | 14/15 | 01 02 03 04 05 06 07 08 09 10 11 12 13 14 | - | 15 | - |
 | B | 15/15 | 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 | - | - | - |
 | C | 17/20 | 01 02 03 04 06 07 08 10 11 13 14 15 16 17 18 19 20 | - | 05 09 12 | - |
-| D | 13/15 | 01 02 03 05 06 07 09 10 11 12 13 14 15 | - | 04 08 | - |
+| D | 15/15 | 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 | - | - | - |
 | E | 18/20 | 01 02 03 04 05 06 07 08 09 10 11 12 13 14 16 17 18 19 | - | 15 20 | - |
 | F | 14/15 | 01 02 03 04 05 06 07 09 10 11 12 13 14 15 | - | 08 | - |
 | G | 11/15 | 01 02 03 05 06 07 08 09 11 13 15 | - | 10 12 14 | 04 |
@@ -66,12 +66,16 @@ The ready-to-open extraction is `dist/portable/Ready-20261226-201945-38a0133c/Sc
 | A · Installation | 15 needs a second stable PC to move the clean Portable kit and reapprove. |
 | B · Daily use | 01, 04 and 07 passed on the interactive PC5 desktop, including foreground switching between a live editor and playback. |
 | C · Recovery | 05 needs a real GPU fault. 09 needs genuinely constrained storage. 10–11 passed on the isolated PC5 site. A guest power loss during a virtual machine stall after LAB .20 was followed by cold boot, sign-in startup, both posts visibly rotating, two receipts and recovery of the saved draft. 12 still needs sleep and wake. 14 passed on `f2ccb6a`. An exclusive write conflict on a disposable `onboarding.json` yielded `ui_callback_failed`, identical file hash, a working Retry and exactly one saved action. The following 25 actions completed. A separate stale banner required correction. |
-| D · Network | 01 on PC5 started with both guest cables off. Captures at 126 and 144 seconds show the two different cached posts. At 178 seconds the photo still played. After reconnection the dashboard confirmed synchronization. 02 kept the combined TV picture on PC5 through 48 seconds with the guest cables disconnected and after reconnect. No host adapter was changed. 03 used a restarted local endpoint. 04 address change used fixtures. 11 rejected another site of the same name over TLS. 06–07 used loopback. 08 requires two discoverable LAN sites. 15 covers successful offline operation, without an external traffic audit. |
+| D · Network | 01 on PC5 started with both guest cables off. Captures at 126 and 144 seconds show the two different cached posts. At 178 seconds the photo still played. After reconnection the dashboard confirmed synchronization. 02 kept the combined TV picture on PC5 through 48 seconds with the guest cables disconnected and after reconnect. No host adapter was changed. 03 used a restarted local endpoint. 04 and 08 used two real loopback sites, a saved registration, discovery and the packaged Windows client. 11 rejected another site of the same name over TLS. 06–07 used loopback. A cross-PC LAN result is still required by U6. 15 covers successful offline operation, without an external traffic audit. |
 | E · Interface | 08 passed with a new combined site on Windows 11. 11–14 cover inspected language variants and layouts. 15 physical touch and 20 multiple monitors still require physical input or suitable hardware. |
 | F · Updates | 05 resumed the interrupted Windows package on a disposable installed profile. 08 used the Android 16 emulator for pairing, publication, offline restart, edits and withdrawal. Physical USB verification remains open. 09–10 use build checks and unchanged trust pins. 14 covers the supported presentation contract. |
 | G · Media | 04 has no video feature to exercise. 10 lacks hardware telemetry. 12 and 14 need prolonged playback and memory sampling beyond this bounded run. |
 
 ## Evidence and limits
+
+`8b70253`, LAB `20261227-061539-922bf87c`. Both installed and Portable windows listed two test sites. In `build/ux-lab/SwitchLive-move.log` the registered site moved from 127.0.0.1 to 127.0.0.2. The same client saved the new address in 9.79 s, reported the picture at 39.91 s and displayed it after restarting. Both server receipts and all three sets of 1,144 image samples matched. These are Windows process tests on an isolated loopback network. PC5 did not send these frames.
+
+U5/U7, P1. On the first attempt to open the editor on Windows 11 the controller treated the child as dead while Windows was still starting it. A queued retry could close the management endpoint of its replacement. A second attempt reached the editor. Gate monitoring on the launch handshake, bind recovery to the failed attempt and never reuse a closed editor session. The source trial held process creation for 4.5 s, polled 30 times and reached a real Qt login at 6.33 s without restarting. Recheck the installed editor and recovery on the next kit. U2, P2. On PC5, Settings covered the removal confirmation until the taskbar was used. Return focus to the calling uninstaller on Continue using [the Windows foreground handoff](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-allowsetforegroundwindow). Verify the next dialog on the guest desktop.
 
 The `9e91a07` trial used LAB `20261227-032252-dcb84560` and update `20261227-032815-bcc690d2`. Windows 11 and PC5 each displayed their own new story. They did not exchange it over the LAN. The confirmation source on each machine was a local display, an actual story frame and an independent 1/1 site receipt. PC5 also published a second text item without an explicit draft. On Windows 11 all 26 setup actions ran through native input and all eight first-publication actions survived reinstall. Browser automation independently completed all 58 account steps. Keep the two course histories separate.
 

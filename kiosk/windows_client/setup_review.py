@@ -147,6 +147,13 @@ def remove_data(root, release):
                 winreg.DeleteValue(key, product_id(release))
 
 
+def return_to_uninstaller():
+    with suppress(OSError):
+        parent = os.getppid()
+        if 0 < parent < 0xffffffff:
+            ctypes.windll.user32.AllowSetForegroundWindow(parent)
+
+
 def ask(root, title, server, text):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QFont
@@ -176,9 +183,14 @@ def ask(root, title, server, text):
     description(text("details") + "\n" + str(root / DATA))
     delete = QRadioButton(text("all"))
     box.addWidget(delete)
+
+    def proceed():
+        return_to_uninstaller()
+        dialog.accept()
+
     row = QHBoxLayout()
     row.addStretch()
-    for key, action in (("cancel", dialog.reject), ("continue", dialog.accept)):
+    for key, action in (("cancel", dialog.reject), ("continue", proceed)):
         button = QPushButton(text(key))
         button.clicked.connect(action)
         button.setMinimumSize(120, 36)

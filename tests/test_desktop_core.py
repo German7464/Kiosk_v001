@@ -165,6 +165,80 @@ class Controls(unittest.TestCase):
         self.assertEqual(restored.progress["done"], ["style", "network"])
         self.assertEqual(load(path)["version"], 2)
 
+    def test_view_survives_supervision_while_windows_is_creating_its_process(self):
+        for kind in ("launcher", "editor", "playback"):
+            with self.subTest(kind=kind):
+                announce = Mock()
+                item = View(kind, announce)
+                child = Mock()
+                child.poll.return_value = None
+
+                def slow_start(*args, **kwargs):
+                    now = time.monotonic()
+                    item.poll(now + 1)
+                    item.poll(now + 4)
+                    return child
+
+                with patch("subprocess.Popen", side_effect=slow_start), patch("threading.Thread"):
+                    item.open("http://127.0.0.1:8080/", self.root, "en")
+                announce.assert_not_called()
+                self.assertEqual((item.due, item.failures), (0, 0))
+                child.stdin.write.assert_called_once()
+                self.assertEqual(item.accept(child, {"event": "ready"}), "ready")
+                self.assertTrue(item.live() and item.loaded)
+
+    def test_close_cannot_route_rapid_reopen_to_a_dying_editor(self):
+        item = View("editor", Mock())
+        old, new = Mock(), Mock()
+        old.poll.return_value = new.poll.return_value = None
+        item.process, item.wanted = old, True
+        item.accept(old, {"event": "close"})
+        self.assertFalse(item.live())
+        with patch("subprocess.Popen", return_value=new), patch("threading.Thread"):
+            item.open("http://127.0.0.1:8080/", self.root, "en")
+        self.assertIs(item.process, new)
+        old.wait.assert_called_once()
+        self.assertIsNone(item.accept(old, {"event": "ended"}))
+        self.assertTrue(item.live())
+
+    def test_broken_initial_pipe_closes_only_its_child_and_schedules_recovery(self):
+        item = View("editor", Mock())
+        child = Mock()
+        child.poll.return_value = None
+        child.stdin.write.side_effect = BrokenPipeError()
+        with patch("subprocess.Popen", return_value=child), patch("threading.Thread"):
+            with self.assertRaises(OSError):
+                item.open("http://127.0.0.1:8080/", self.root, "en")
+        self.assertFalse(item.live())
+        self.assertEqual(item.failures, 1)
+        self.assertGreater(item.due, 0)
+        child.wait.assert_called_once()
+
+    def test_failed_spawn_retries_after_busy_action_with_a_fresh_ticket(self):
+        notify = Mock()
+        item = View("playback", notify)
+        with patch("subprocess.Popen", side_effect=OSError("cannot_start")):
+            with self.assertRaises(OSError):
+                item.open("http://127.0.0.1:8080/", self.root, "en")
+        self.assertIsNone(item.process)
+        self.assertTrue(item.wanted)
+        self.assertGreater(item.due, 0)
+        item.poll(item.due - 1)
+        notify.assert_not_called()
+        item.poll(item.due)
+        item.poll(item.due + 1)
+        notify.assert_called_once_with("restart", ("playback", item.restart_ticket))
+        first = item.restart_ticket
+        self.assertFalse(item.take_restart(first, busy=True))
+        item.poll(item.due + 2)
+        self.assertEqual(notify.call_count, 2)
+        second = item.restart_ticket
+        self.assertIsNot(first, second)
+        self.assertFalse(item.take_restart(first, busy=False))
+        self.assertTrue(item.take_restart(second, busy=False))
+        self.assertEqual(item.due, 0)
+        self.assertFalse(item.take_restart(second, busy=False))
+
     def test_native_dialog_allows_time_to_choose_a_file_but_cannot_hide_a_crash(self):
         item = View("editor", Mock())
         item.wanted = item.loaded = True
@@ -456,6 +530,70 @@ class SetupFlow(unittest.TestCase):
                 core.control({"action": "course"})
                 self.assertEqual(core.desktop.destination, "/admin/training")
                 gate.assert_called_once()
+
+    def test_late_restart_cannot_disconnect_a_reopened_editor(self):
+        core = DesktopCore(self.assets, self.root / "late-restart", "Test")
+        self.addCleanup(core.shutdown)
+        view = core.views["editor"]
+        event = Mock()
+        view.event = event
+        view.wanted = True
+        view.failed(time.monotonic())
+        view.poll(view.due + 1)
+        self.assertEqual(event.call_args.args[0], "restart")
+        child = Mock()
+        child.poll.return_value = None
+        with patch("subprocess.Popen", return_value=child), patch("threading.Thread"):
+            view.open("http://127.0.0.1:8080/", self.root, "en")
+        with patch.object(core.desktop, "close_management") as closed, patch.object(core, "show"):
+            core.dispatch(*event.call_args.args)
+            self.assertTrue(view.live() and view.wanted)
+            closed.assert_not_called()
+
+    def test_editor_reuses_a_session_only_for_a_successfully_reactivated_window(self):
+        core = DesktopCore(self.assets, self.root / "restart-session", "Test")
+        self.addCleanup(core.shutdown)
+        app = core.desktop
+        view = core.views["editor"]
+        app.site = Mock()
+        app.site.local_manager.return_value.profile = {"device_id": "a" * 32}
+        for result in ("alive", "exited", "pipe", "interrupted"):
+            with self.subTest(result=result):
+                old = app.management = Mock()
+                old.client.profile = {"device_id": "a" * 32}
+                old.entry_url.return_value = "http://127.0.0.1:8081/"
+                old.interrupted = result == "interrupted"
+                child = view.process = Mock()
+                view.wanted = True
+                child.poll.return_value = 1 if result == "exited" else None
+                if result == "exited":
+                    view.poll(time.monotonic())
+                    self.assertGreater(view.due, 0)
+                if result == "pipe":
+                    child.stdin.write.side_effect = BrokenPipeError()
+                fresh = Mock()
+                fresh.poll.return_value = None
+                with patch("kiosk.windows_client.desktop.ManagementHost") as make_host, \
+                        patch("subprocess.Popen", return_value=fresh) as spawn, patch("threading.Thread"), \
+                        patch.object(app, "exit_locked", return_value=False):
+                    host = make_host.return_value
+                    host.client.profile = {"device_id": "a" * 32}
+                    host.entry_url.return_value = "http://127.0.0.1:8080/"
+                    app.open(manager=True)
+                    if result == "alive":
+                        self.assertIs(app.management, old)
+                        old.stop.assert_not_called()
+                        spawn.assert_not_called()
+                    else:
+                        old.stop.assert_called_once()
+                        host.start.assert_called_once()
+                        self.assertIs(app.management, host)
+                        self.assertIs(view.process, fresh)
+                        core.view_event(view, child, {"event": "ended"})
+                        self.assertIs(app.management, host)
+                        self.assertEqual(view.due, 0)
+                view.stop()
+                app.close_management()
 
     def test_trial_remembers_only_a_loaded_launcher_hidden_by_the_user(self):
         core = DesktopCore(self.assets, self.root / "trial-launcher", "Test")

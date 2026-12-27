@@ -32,6 +32,14 @@ class SetupTests(unittest.TestCase):
         write(path / setup.PRESET, {"language": "de", "role": "display"})
         (path / setup.PROGRAM).write_bytes(b"fixture")
 
+    def test_confirmation_returns_focus_only_to_the_calling_uninstaller(self):
+        with patch.object(review.ctypes, "windll", create=True) as system:
+            allow = system.user32.AllowSetForegroundWindow
+            with patch.object(os, "getppid", side_effect=[0, -1, 0xffffffff, 1456, OSError()]):
+                for _ in range(5):
+                    review.return_to_uninstaller()
+            allow.assert_called_once_with(1456)
+
     def record(self):
         record = setup.prepare_record(self.root, self.payload, False, "new")
         self.data.mkdir(parents=True)

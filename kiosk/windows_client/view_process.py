@@ -21,6 +21,8 @@ class View:
         self.event = event
         self.process = None
         self.write_lock = threading.Lock()
+        self.lifecycle = threading.RLock()
+        self.restart_ticket = None
         self.status = {}
         self.due = self.started = self.last = self.failures = 0
         self.wanted = False
@@ -29,27 +31,31 @@ class View:
         self.choosing = False
 
     def live(self):
-        return self.process is not None and self.process.poll() is None
+        child = self.process
+        return self.wanted and child is not None and child.poll() is None
 
     def open(self, url, profile, language):
-        if self.live():
-            self.send("show")
-            return
-        if self.process is not None:
+        with self.lifecycle:
+            if self.live() and self.send("show"):
+                return
             self.stop()
-        self.wanted = True
-        self.choosing = False
-        self.due = 0
-        self.started = self.last = time.monotonic()
-        self.loaded = False
-        self.status = {}
-        args = dict(kind=self.kind, url=url, profile=str(profile), language=language, software=self.software)
-        process = subprocess.Popen(child_command("--axis-view"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
-                                   env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"))
-        self.process = process
-        threading.Thread(target=self.listen, args=(process,), daemon=True).start()
-        self.write(process, args)
+            self.choosing = False
+            self.status = {}
+            args = dict(kind=self.kind, url=url, profile=str(profile), language=language, software=self.software)
+            try:
+                child = subprocess.Popen(child_command("--axis-view"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
+                                         env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"))
+                self.process = child
+                threading.Thread(target=self.listen, args=(child,), daemon=True).start()
+                if not self.write(child, args):
+                    raise OSError("browser_exited")
+            except (OSError, RuntimeError):
+                self.wanted = True
+                self.failed(time.monotonic())
+                raise
+            self.started = self.last = time.monotonic()
+            self.wanted = True
 
     def listen(self, child):
         try:
@@ -76,16 +82,22 @@ class View:
                 return False
 
     def send(self, command, **values):
-        return self.live() and self.write(self.process, dict(command=command, **values))
+        child = self.process
+        return self.wanted and child is not None and child.poll() is None and self.write(child, dict(command=command, **values))
 
     def stop(self):
+        with self.lifecycle:
+            self._stop()
+
+    def _stop(self):
         self.wanted = self.loaded = False
+        self.restart_ticket = None
         self.due = 0
         child = self.process
         if child is None:
             return
         if child.poll() is None:
-            self.send("close")
+            self.write(child, {"command": "close"})
             try:
                 child.wait(timeout=4)
             except subprocess.TimeoutExpired:
@@ -98,6 +110,10 @@ class View:
             pass
 
     def failed(self, now):
+        with self.lifecycle:
+            self._failed(now)
+
+    def _failed(self, now):
         if not self.wanted or self.due:
             return
         self.stop()
@@ -110,18 +126,39 @@ class View:
         self.due = now + (2, 6, 15)[self.failures - 1]
 
     def poll(self, now):
-        if not self.wanted:
+        if not self.lifecycle.acquire(blocking=False):
             return
-        if self.due:
-            if now >= self.due:
-                self.due = 0
-                self.event("restart", self.kind)
-        elif not self.live() or (not self.choosing and now - self.last > 105):
-            self.failed(now)
-        elif self.loaded and now - self.started > 150:
-            self.failures = 0
+        try:
+            if not self.wanted or self.restart_ticket is not None:
+                return
+            if self.due:
+                if now >= self.due:
+                    self.restart_ticket = object()
+                    self.event("restart", (self.kind, self.restart_ticket))
+            elif not self.live() or (not self.choosing and now - self.last > 105):
+                self.failed(now)
+            elif self.loaded and now - self.started > 150:
+                self.failures = 0
+        finally:
+            self.lifecycle.release()
+
+    def take_restart(self, ticket, *, busy):
+        with self.lifecycle:
+            if ticket is None or self.restart_ticket is not ticket:
+                return False
+            self.restart_ticket = None
+            if busy:
+                return False
+            self.due = 0
+            return self.wanted and self.process is None
 
     def accept(self, process, data):
+        if self.process is not process:
+            return None
+        with self.lifecycle:
+            return self._accept(process, data)
+
+    def _accept(self, process, data):
         if self.process is not process or not self.wanted:
             return None
         name = data.get("event")

@@ -171,9 +171,15 @@ class Desktop:
                     database, _ = server._checked_database()
                     with server.registration._owner(database, **credentials):
                         pass
-            if self.management and not self.management.client.profile:
-                self.management.stop()
-                self.management = None
+            if self.views:
+                editor = self.views["editor"]
+                if (self.management and self.management.client.profile and not self.management.interrupted
+                        and editor.live() and self.activate("editor")):
+                    return
+                editor.stop()
+                self.close_management()
+            elif self.management and not self.management.client.profile:
+                self.close_management()
             if not self.management:
                 if self.site:
                     client = self.site.local_manager()
@@ -193,12 +199,16 @@ class Desktop:
             device = self.display.profile["device_id"]
         name = "editor" if manager else "playback"
         if self.views:
-            if self.views[name].live():
-                self.activate(name)
+            if not manager and self.views[name].live() and self.activate(name):
                 return
-            profile = view_folder(self.folder, name, device)
-            url = entry.entry_url(getattr(self, "destination", "/admin/posts")) if manager else entry.entry_url()
-            self.views.open(name, url, profile)
+            try:
+                profile = view_folder(self.folder, name, device)
+                url = entry.entry_url(getattr(self, "destination", "/admin/posts")) if manager else entry.entry_url()
+                self.views.open(name, url, profile)
+            except Exception:
+                if manager and self.management is entry:
+                    self.close_management()
+                raise
             return
         profile = self.profile(name, device)
         browser = self.options["browser"]
