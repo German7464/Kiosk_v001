@@ -70,10 +70,13 @@ def launch(folder):
     from .runtime import ClientRuntime
     from .runtime_launch import RESTART, run_client
     from .site_update import ServerRuntime
+    from .setup_windows import maintenance_active
 
     runtime = ClientRuntime(folder)
 
     def start():
+        if maintenance_active(folder):
+            return 0
         if not configured_server(folder):
             code = run_client(runtime, SESSION)
             if code != RESTART or not configured_server(folder):

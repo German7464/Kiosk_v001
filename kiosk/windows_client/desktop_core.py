@@ -155,6 +155,8 @@ class DesktopCore(Actions, Health):
 
     def dispatch(self, kind, value):
         app = self.desktop
+        if kind == "maintenance":
+            return self.exit()
         if kind == "request":
             return self.handle_request(*value)
         if kind == "view":

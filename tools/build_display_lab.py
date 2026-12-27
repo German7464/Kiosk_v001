@@ -111,6 +111,7 @@ def client_update(directory, revision, version, issuer, *, entry=None):
 
 
 def installer(directory, *, release=False):
+    from tools.build_shell import build_registration
     from tools.qt_delivery import runtime_arguments
 
     assets = directory / "setup-assets"
@@ -123,12 +124,14 @@ def installer(directory, *, release=False):
         program = directory / "ScreenAxis"
         check_runtime(program, require_trust(program / TRUST, "release"), load(program / RELEASE))
     package(directory / "ScreenAxis", assets)
+    registration = build_registration(directory, release)
     args = [
         sys.executable, "-B", "-m", "PyInstaller", "--log-level", "ERROR", "--onefile", "--windowed", "--noupx", "--name", "ScreenAxisSetup",
         "--distpath", str(directory), "--specpath", str(directory), "--workpath", str(directory / "work"),
         "--icon", str(ROOT / "kiosk/static" / WINDOWS_ICON), "--paths", str(ROOT),
         "--add-data", f"{ROOT / 'kiosk/static' / WINDOWS_ICON}:setup-assets",
         "--add-data", f"{assets / 'runtime.zip'}:setup-assets",
+        "--add-data", f"{registration}:setup-assets",
         "--add-data", f"{assets / 'runtime.sha256'}:setup-assets", str(ROOT / "tools/display_setup.py"),
     ]
     if release:

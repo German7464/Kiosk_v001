@@ -75,6 +75,7 @@ window_pid = api(user, "GetWindowThreadProcessId", wt.DWORD, wt.HWND, ctypes.POI
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 TRAY_MESSAGE = 0x8001
 SHOW_MESSAGE = 0x8002
+MAINTENANCE_MESSAGE = 0x8003
 
 
 def inherited_stream(stream_id, mode, buffering=-1):
@@ -195,7 +196,8 @@ class NotifyIcon(ctypes.Structure):
 
 
 class Tray:
-    def __init__(self, identity, open_window, exit_window, *, tooltip=None):
+    def __init__(self, identity, open_window, exit_window, *, tooltip=None, maintenance=None):
+        self.maintenance = maintenance
         self.open_window = open_window
         self.exit_window = exit_window
         self.class_name = "KioskLauncher_" + identity
@@ -225,6 +227,9 @@ class Tray:
         self.available = bool(self.notify(0, ctypes.byref(self.notification)))
 
     def dispatch(self, hwnd, message, wparam, lparam):
+        if message == MAINTENANCE_MESSAGE and self.maintenance:
+            self.maintenance()
+            return 0
         if message == SHOW_MESSAGE:
             self.open_window()
             return 0

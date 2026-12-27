@@ -4,205 +4,327 @@ import queue
 import sys
 import threading
 from pathlib import Path
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile
 
 from kiosk.updates.platform import launcher_process
-from kiosk.updates.storage import UpdateError
+from kiosk.updates.storage import UpdateError, decode, digest, require
 from kiosk.windows_client.installation import ROLES, install
 from kiosk.windows_client.labels import LANGUAGES, label
-
-
-COPY = {
-    "title": ("Установка", "Installation", "Installation"),
-    "folder": ("Выбрать папку…", "Choose folder…", "Ordner auswählen…"),
-    "start": ("Установить и открыть", "Install and open", "Installieren und öffnen"),
-    "intro": ("Всё для работы уже в комплекте. Интернет не нужен.",
-              "Everything you need is included. No internet required.",
-              "Alles Nötige ist enthalten. Kein Internet erforderlich."),
-    "shortcut": ("Создать ярлык на рабочем столе", "Create a desktop shortcut", "Desktopverknüpfung erstellen"),
-    "shortcut_failed": ("Установлено. Не удалось создать ярлык. Откройте ScreenAxis.exe в выбранной папке.",
-                        "Installed. Could not create a shortcut. Open ScreenAxis.exe in the chosen folder.",
-                        "Installiert. Keine Verknüpfung erstellt. ScreenAxis.exe im gewählten Ordner öffnen."),
-    "close": ("Закрыть", "Close", "Schließen"),
-    "location": ("Новая папка программы", "New application folder", "Neuer Programmordner"),
-    "install": ("Установка файлов", "Installing files", "Dateien werden installiert"),
-    "fresh_folder_required": ("Выберите другую папку. Нужен новый каталог на локальном диске.",
-                              "Select a different folder. A new local directory is required.",
-                              "Wählen Sie einen anderen Ordner. Ein neues lokales Verzeichnis ist erforderlich."),
-    "failed": ("Установка не завершена. Проверьте файл и права на запись.",
-               "Installation incomplete. Check the setup file and write permissions.",
-               "Installation unvollständig. Prüfen Sie die Datei und Ihre Schreibrechte."),
-    "launch_failed": ("Установлено. Откройте ScreenAxis.exe в указанной папке.",
-                      "Installation complete. Open ScreenAxis.exe in the chosen folder.",
-                      "Installiert. Öffnen Sie ScreenAxis.exe im gewählten Ordner."),
-}
+from kiosk.windows_client.setup_labels import COPY
+from kiosk.windows_client.setup_windows import (
+    PROGRAM, RELEASE, check_record, checked_root, installation_type, integrate, previous, product_id, product_name, registered,
+    setup_environment, uninstaller,
+)
 
 
 def setup(assets, language, role):
-    from PySide6.QtCore import QFile, QLocale, QStandardPaths, QTimer
+    from PySide6.QtCore import QFileInfo, QLocale, QStandardPaths, Qt, QTimer
     from PySide6.QtGui import QFont, QIcon
     from PySide6.QtWidgets import (
-        QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
-        QLineEdit, QProgressBar, QPushButton, QVBoxLayout,
+        QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
+        QMessageBox, QProgressBar, QPushButton, QRadioButton, QVBoxLayout, QWidget,
     )
 
     class Installer(QDialog):
         def reject(self):
-            if start.isEnabled():
-                super().reject()
+            if timer.isActive():
+                if not committed.is_set():
+                    cancelled.set()
+                return
+            super().reject()
 
     app = QApplication([])
     app.setStyle("Fusion")
     app.setWindowIcon(QIcon(str(assets / "screen-axis.ico")))
     app.setFont(QFont("Segoe UI", 10))
+    release = (assets / "release").is_file()
+    name = product_name(release)
+    with ZipFile(assets / "runtime.zip") as archive:
+        version = decode(archive.read(RELEASE))["version"]
     root = Installer()
-    root.setWindowTitle("SCREEN AXIS")
+    root.setWindowTitle(name)
+    root.setMinimumWidth(min(550, app.primaryScreen().availableGeometry().width() - 48))
     body = QVBoxLayout(root)
-    body.setContentsMargins(26, 22, 26, 22)
+    body.setContentsMargins(24, 20, 24, 20)
     body.setSpacing(10)
+    timer = QTimer(root)
+    timer.setInterval(65)
+    committed = threading.Event()
+    cancelled = threading.Event()
+    events = queue.SimpleQueue()
+    local = Path(os.environ["LOCALAPPDATA"])
+    current = registered(release)
+    default = local / "Programs" / product_id(release)
+    last = previous(release)
+    initial = current or (last if last and last.is_dir() else default)
+    folders = [str(initial), str(Path.home() / "ScreenAxisPortable")]
+    done = None
+    opened = False
 
-    def row(*items):
-        layout = QHBoxLayout()
-        for item, stretch in items:
-            layout.addWidget(item, stretch)
-        body.addLayout(layout)
+    def text(key):
+        return COPY[key][locale.currentIndex()]
+
+    def row(layout, *items):
+        line = QHBoxLayout()
+        line.setSpacing(10)
+        for widget, stretch in items:
+            line.addWidget(widget, stretch)
+        layout.addLayout(line)
+
+    def note(parent, *, heading=False):
+        result = QLabel()
+        result.setWordWrap(True)
+        result.setTextFormat(Qt.TextFormat.PlainText)
+        if heading:
+            result.setFont(QFont("Segoe UI Semibold", 11))
+        parent.addWidget(result)
+        return result
 
     icon = QLabel()
-    icon.setPixmap(app.windowIcon().pixmap(32, 32))
-    title = QLabel()
-    title.setFont(QFont("Segoe UI Semibold", 14))
+    icon.setPixmap(app.windowIcon().pixmap(38, 38))
+    title = QLabel(name)
+    title.setFont(QFont("Segoe UI Semibold", 15))
     locale = QComboBox()
     locale.addItems(list(LANGUAGES.values()))
     detected = QLocale.system().name().split("_")[0]
     locale.setCurrentIndex(list(LANGUAGES).index(language or (detected if detected in LANGUAGES else "ru")))
-    row((icon, 0), (title, 1), (locale, 0))
-    subtitle = QLabel()
-    body.addWidget(subtitle)
-    body.addSpacing(6)
-    mode = QLabel()
-    body.addWidget(mode)
+    row(body, (icon, 0), (title, 1), (QLabel(version), 0), (locale, 0))
+    editing = QWidget()
+    fields = QVBoxLayout(editing)
+    fields.setContentsMargins(0, 4, 0, 0)
+    fields.setSpacing(8)
+    body.addWidget(editing)
+    method = note(fields, heading=True)
+    windows = QRadioButton()
+    portable = QRadioButton()
+    windows.setChecked(True)
+    row(fields, (windows, 1), (portable, 1))
+    mode = note(fields, heading=True)
     selection = QComboBox()
     mode.setBuddy(selection)
-    body.addWidget(selection)
-    location = QLabel()
-    body.addWidget(location)
-    folder_name = "ScreenAxis" if (assets / "release").is_file() else "ScreenAxisLab"
-    initial = Path(os.environ["LOCALAPPDATA"]) / folder_name
-    destination = QLineEdit(str(initial))
-    destination.setMinimumWidth(310)
+    fields.addWidget(selection)
+    explanation = note(fields)
+    location = note(fields, heading=True)
+    destination = QLineEdit(folders[0])
+    destination.setCursorPosition(0)
+    destination.setMinimumWidth(300)
     location.setBuddy(destination)
     choose = QPushButton()
-    choose.setAutoDefault(False)
-    row((destination, 1), (choose, 0))
+    row(fields, (destination, 1), (choose, 0))
     link = QCheckBox()
-    body.addWidget(link)
-    status = QLabel()
-    status.setWordWrap(True)
-    status.setMinimumHeight(40)
-    body.addWidget(status)
+    fields.addWidget(link)
+    status = note(body)
     progress = QProgressBar()
     progress.hide()
+    body.addWidget(progress)
+    cancel = QPushButton()
+    remove = QPushButton()
+    repair = QPushButton()
     start = QPushButton()
     start.setDefault(True)
-    row((progress, 1), (start, 0))
-    for widget in (start, choose, destination, selection, locale):
-        widget.setMinimumHeight(34)
+    row(body, (cancel, 0), (remove, 0), (repair, 0), (start, 1))
+    for widget in (cancel, remove, repair, start, choose, destination, selection, locale, windows, portable, link):
+        widget.setMinimumHeight(34 if widget not in (windows, portable, link) else 28)
+        if isinstance(widget, QPushButton) and widget != start:
+            widget.setAutoDefault(False)
 
-    def text(key):
-        return COPY[key][locale.currentIndex()]
+    def refresh():
+        portable_mode = portable.isChecked()
+        manage = current is not None and not portable_mode
+        restored = not portable_mode and last and Path(destination.text()) == last and (last / "ScreenAxisData").is_dir()
+        show_roles = not (portable_mode or manage or restored)
+        mode.setVisible(show_roles)
+        selection.setVisible(show_roles)
+        choose.setVisible(not manage)
+        destination.setReadOnly(manage)
+        remove.setVisible(manage)
+        repair.setVisible(manage)
+        link.setVisible(not portable_mode)
+        explanation.setText(text("portableInfo" if portable_mode else "manage" if manage else
+                                 "restoring" if restored else ROLES[selection.currentIndex()]))
+        mode.setText(label(language, "mode"))
+        method.setText(text("available" if manage else "method"))
+        start.setText(text("extract" if portable_mode else "open" if manage else "restore" if restored else "install"))
+        status.hide()
+        QTimer.singleShot(0, root.adjustSize)
+
+    def change_folder():
+        index = int(portable.isChecked())
+        folders[1 - index] = destination.text()
+        destination.setText(folders[index])
+        destination.setCursorPosition(0)
+        refresh()
 
     def translate():
         nonlocal language
         language = list(LANGUAGES)[locale.currentIndex()]
         index = selection.currentIndex()
+        selection.blockSignals(True)
         selection.clear()
-        selection.addItems([label(language, item) for item in ROLES])
-        selection.setCurrentIndex(index if index >= 0 else ROLES.index(role))
-        title.setText("SCREEN AXIS  ·  " + text("title"))
-        subtitle.setText(text("intro"))
-        mode.setText(label(language, "mode"))
-        location.setText(text("location"))
-        choose.setText(text("folder"))
-        link.setText(text("shortcut"))
-        start.setText(text("start"))
-        status.clear()
+        selection.addItems([label(language, item) for item in ROLES[:3]])
+        selection.setCurrentIndex(index if index >= 0 else ROLES.index(role) if role != "portable" else 2)
+        selection.blockSignals(False)
+        for widget, key in ((windows, "windows"), (portable, "portable"), (location, "location"), (choose, "folder"),
+                            (link, "shortcut"), (repair, "repair"), (remove, "uninstall"), (cancel, "cancel")):
+            widget.setText(text(key))
+        refresh()
 
     def browse():
-        parent = QFileDialog.getExistingDirectory(root, text("folder"), str(initial.parent))
+        parent = QFileDialog.getExistingDirectory(root, text("folder"), str(Path(destination.text()).parent))
         if parent:
-            destination.setText(str(Path(parent) / folder_name))
+            path = Path(parent)
+            if not (path / PROGRAM).exists() and not (path / "ScreenAxisData").exists():
+                path /= "ScreenAxisPortable" if portable.isChecked() else product_id(release)
+            destination.setText(str(path))
+            destination.setCursorPosition(0)
 
-    events = queue.SimpleQueue()
+    def report(key):
+        status.setText(label(language, key) if key == "insufficient_disk_space" else
+                       text(key if key in COPY else "failed"))
+        status.show()
+        root.adjustSize()
 
-    def worker(folder, selected):
+    def launch(program):
         try:
-            executable = install(assets, folder, selected, language,
-                                 progress=lambda done, total: events.put(("progress", done * 100 // total)))
+            if current and program.parent == current:
+                record = check_record(checked_root(current), release)
+                require(digest(current / PROGRAM) == record["program"], "invalid_installation")
+            require(program.resolve(strict=True) == program and program.is_file(), "invalid_installation")
+            launcher_process([str(program)], cwd=program.parent, env=setup_environment())
+            root.accept()
+        except (OSError, ValueError, UpdateError):
+            report("launch_failed")
+
+    def uninstall():
+        try:
+            launch(uninstaller(checked_root(current), release))
+        except (OSError, ValueError, UpdateError):
+            report("invalid_installation")
+
+    def progress_value(completed, total):
+        require(not cancelled.is_set(), "cancelled")
+        events.put(("progress", completed * 100 // total))
+
+    def committing():
+        committed.set()
+        require(not cancelled.is_set(), "cancelled")
+        events.put(("commit", None))
+
+    def worker(folder, selected, kind, shortcut):
+        try:
+            if selected == "portable":
+                executable = install(assets, folder, selected, language, progress=progress_value)
+            else:
+                executable = integrate(assets, folder, selected, language, kind, shortcut, progress_value, committing)
             events.put(("done", executable))
         except (OSError, ValueError, UpdateError, BadZipFile) as error:
             events.put(("failed", str(error)))
         except Exception:
             events.put(("failed", "failed"))
 
-    def launch(executable):
-        if link.isEnabled() and link.isChecked():
-            desktop = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
-            shortcut = Path(desktop) / ("SCREEN AXIS" + ("" if folder_name == "ScreenAxis" else " LAB") + ".lnk")
-            if not desktop or os.path.lexists(shortcut) or not QFile.link(str(executable), str(shortcut)):
-                return "shortcut_failed"
-        env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
-        for key in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"):
-            env.pop(key, None)
-        try:
-            launcher_process([str(executable)], cwd=executable.parent, env=env)
-        except OSError:
-            return "launch_failed"
-        return None
-
     def busy(active):
-        for widget in (start, choose, destination, selection, locale):
+        for widget in (editing, locale, repair, start, remove):
             widget.setEnabled(not active)
-        link.setEnabled(not active and ROLES[selection.currentIndex()] != "portable")
         progress.setVisible(active)
+        cancel.setEnabled(True)
 
     def update():
+        nonlocal done
         while not events.empty():
-            kind, value = events.get()
+            kind, value = events.get_nowait()
             if kind == "progress":
                 progress.setValue(value)
-                status.setText(text("install"))
+                continue
+            if kind == "commit":
+                progress.setRange(0, 0)
+                cancel.setEnabled(False)
+                report("finishing")
                 continue
             timer.stop()
             busy(False)
             if kind == "done":
-                value = launch(value)
-                if value is None:
-                    root.accept()
-                    return
-                start.clicked.disconnect(submit)
-                start.setText(text("close"))
-                start.clicked.connect(root.accept)
-                for widget in (choose, destination, selection, locale, link):
-                    widget.setEnabled(False)
-            status.setText(label(language, value) if value == "insufficient_disk_space" else
-                           text(value if value in COPY else "failed"))
+                done = value
+                editing.hide()
+                locale.hide()
+                repair.hide()
+                remove.hide()
+                start.setText(text("open"))
+                cancel.setText(text("close"))
+                status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                status.setText(text("ready" if portable.isChecked() else "finished") + "\n\n" + str(done.parent)
+                               + "\n\n" + text("portableInfo" if portable.isChecked() else "details"))
+                status.show()
+                root.adjustSize()
+                start.setFocus()
+            else:
+                report(value)
             return
 
-    def submit():
-        busy(True)
-        progress.setValue(0)
-        status.setText(text("install"))
-        threading.Thread(target=worker, args=(Path(destination.text()), ROLES[selection.currentIndex()])).start()
-        timer.start()
+    def check_shortcuts(folder, kind):
+        for location in (QStandardPaths.StandardLocation.ApplicationsLocation, QStandardPaths.StandardLocation.DesktopLocation):
+            if location == QStandardPaths.StandardLocation.DesktopLocation and not link.isChecked():
+                continue
+            path = QStandardPaths.writableLocation(location)
+            shortcut = Path(path) / (name + ".lnk")
+            require(path and (not os.path.lexists(shortcut) or kind in ("repair", "legacy")
+                    and Path(QFileInfo(str(shortcut)).symLinkTarget()) == folder / PROGRAM), "shortcut_conflict")
 
-    timer = QTimer(root)
-    timer.setInterval(80)
+    def submit(*_, fixing=False):
+        nonlocal opened
+        if timer.isActive() or opened:
+            return
+        if done or current and not fixing and not portable.isChecked():
+            launch(done or current / PROGRAM)
+            return
+        opened = True
+        try:
+            folder = Path(destination.text().strip())
+            if folder == default and not folder.parent.exists():
+                folder.parent.mkdir()
+            checked_root(folder)
+            portable_mode = portable.isChecked()
+            selected = "portable" if portable_mode else ROLES[selection.currentIndex()]
+            kind = "new" if portable_mode else installation_type(folder, release)
+            if not portable_mode:
+                check_shortcuts(folder, kind)
+            if kind != "new":
+                prompt = text({"repair": "repairPrompt", "restore": "restorePrompt", "legacy": "legacy"}[kind])
+                question = QMessageBox(QMessageBox.Icon.Question, name, prompt + "\n\n" + str(folder), parent=root)
+                question.setTextFormat(Qt.TextFormat.PlainText)
+                yes = question.addButton(text("repair" if fixing else "restore" if kind == "restore" else "install"),
+                                         QMessageBox.ButtonRole.AcceptRole)
+                no = question.addButton(text("cancel"), QMessageBox.ButtonRole.RejectRole)
+                question.setDefaultButton(no)
+                question.exec()
+                if question.clickedButton() != yes:
+                    return
+            cancelled.clear()
+            committed.clear()
+            busy(True)
+            progress.setRange(0, 100)
+            progress.setValue(0)
+            report("checking")
+            timer.start()
+            threading.Thread(target=worker, args=(folder, selected, kind, link.isChecked())).start()
+        except (OSError, ValueError, UpdateError) as error:
+            report(str(error))
+            destination.setFocus()
+        finally:
+            opened = False
+
     timer.timeout.connect(update)
     locale.currentIndexChanged.connect(translate)
-    selection.currentIndexChanged.connect(lambda index: link.setEnabled(index >= 0 and ROLES[index] != "portable"))
+    selection.currentIndexChanged.connect(refresh)
+    portable.toggled.connect(change_folder)
+    destination.textChanged.connect(refresh)
     choose.clicked.connect(browse)
+    remove.clicked.connect(uninstall)
+    repair.clicked.connect(lambda: submit(fixing=True))
+    cancel.clicked.connect(root.reject)
     start.clicked.connect(submit)
     translate()
+    if role == "portable":
+        portable.setChecked(True)
     root.show()
     return app.exec()
 

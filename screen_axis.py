@@ -6,6 +6,10 @@ from kiosk.windows_client.supervision import SESSION, launch
 
 
 def main():
+    if sys.argv[1:2] == ["--axis-maintenance"]:
+        from kiosk.windows_client.setup_review import review
+
+        return review(sys.argv[2:])
     if sys.argv[1:2] == ["--axis-view"]:
         from kiosk.windows_client.qt_view import run_view
 
@@ -15,6 +19,10 @@ def main():
 
         return recover(sys.argv[2:])
     directory = installation_folder()
+    from kiosk.windows_client.setup_windows import maintenance_active
+
+    if maintenance_active(directory):
+        return 0
     if getattr(sys, "frozen", False) and SESSION not in sys.argv[1:]:
         return launch(directory)
     from kiosk.config import Config
@@ -28,7 +36,8 @@ def main():
     tray = app = None
     try:
         app = DesktopCore(Config.RESOURCE_DIR / "display-lab", directory / "ScreenAxisData", identity)
-        tray = Tray(identity, lambda: app.notify("show"), lambda: app.notify("tray_exit"), tooltip="SCREEN AXIS")
+        tray = Tray(identity, lambda: app.notify("show"), lambda: app.notify("tray_exit"), tooltip="SCREEN AXIS",
+                    maintenance=lambda: app.notify("maintenance") if maintenance_active(directory) else None)
         app.start()
         app.root.run()
         return app.outcome

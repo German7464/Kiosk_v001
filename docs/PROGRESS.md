@@ -33,6 +33,10 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+### 2026-12-27 · First-use review
+
+Owner-assigned [U1–U8 review](LAUNCHER_PLAN.md#2026-12-27--first-use-review) from `481aab59`. PC5 is the server for this assignment. Keep the PC4 infrastructure, owner data and prior kits. Initial free space 107,670,421,504 bytes. U1 reproduced missing Windows registration, the setup split and detached lessons. U2 Windows 11 preflight verified per-user Start and removal registration, cancellation with the program running, keep, reinstall and explicit removal of an isolated profile. Retest the hardened build from Windows Settings, including site data and a real update. Continue with U3–U5, the two-computer scenario and the final kit. The stalled live capture was cancelled through VirtualBox. The normal pre-test PC5 snapshot reached 100% and was verified before reboot. Guest NEM stalls affected SSH. ADB was empty. No production authorization.
+
 ### Windows modernization
 
 [Seven stages and evidence](LAUNCHER_PLAN.md) · [==============------] 82/115 packaged matrix cases passed across the identified LAB builds, 32 blocked and one inapplicable. Main acceptance stays at 21/23. No change to checks 21 or 22.

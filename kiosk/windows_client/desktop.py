@@ -29,6 +29,17 @@ def view_folder(folder, kind, device):
     identity = hashlib.sha256(os.fsencode(os.path.normcase(default))).hexdigest()[:32]
     for part in ("ScreenAxis", "Editor", identity):
         local = private_folder(local / part)
+    if (folder / "windows-install.json").is_file():
+        from .setup_windows import OWNER, read_record
+
+        require(valid_id(device, HEX), "invalid_profile_path")
+        marker = {"owner": read_record(folder / OWNER)["id"]}
+        if (local / OWNER).exists():
+            require(read_record(local / OWNER) == marker, "invalid_profile_path")
+        elif not any(local.iterdir()):
+            write(local / OWNER, marker)
+        if (local / OWNER).exists():
+            write(private_folder(folder / "editor-profiles") / device, marker)
     return local
 
 
@@ -62,6 +73,7 @@ class Desktop:
         if self.folder.parent != self.program:
             require(role == "portable", "invalid_mode")
         elif role == "portable" and self.folder.name == "ScreenAxisData" and not self.settings.exists():
+            require(not (self.program / "windows-install.json").exists(), "invalid_mode")
             write(self.program / "first-run.json", portable_preset(language))
             self.folder = private_folder(profile_folder(self.program))
             self.settings = self.folder / "screen.json"

@@ -150,7 +150,7 @@ def original(mode, identifier):
     if mode == "lab":
         from tools.clean_inventory import check_windows
 
-        check_windows(base, require_trust(base / "update-trust.json", mode), record["base"])
+        check_windows(base, require_trust(base / "update-trust.json", mode), record["base"], legacy=True)
     else:
         from tools.build_steps import Steps
 

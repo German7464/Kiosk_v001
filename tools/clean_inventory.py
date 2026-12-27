@@ -150,7 +150,7 @@ def check_runtime(program, keys, release, *, pending_pages=None):
     return hashes
 
 
-def check_windows(directory, keys, revision, *, release=False):
+def check_windows(directory, keys, revision, *, release=False, legacy=False):
     from tools.build_policy import require_trust
     from kiosk.windows_client.runtime_package import TRUST
 
@@ -163,6 +163,13 @@ def check_windows(directory, keys, revision, *, release=False):
     checksum = package.with_suffix(".sha256")
     require(checksum.read_text(encoding="ascii") == part["sha256"], "damaged_runtime")
     expected = {file.relative_to(directory): digest(file) for file in (package, checksum)}
+    registration = directory / "setup-assets/WindowsSetup.exe"
+    if not legacy or registration.exists():
+        require(registration.is_file(), "missing_setup_assets")
+        with registration.open("rb") as stream:
+            verify_x64(stream.read(4096))
+        check_content(registration.read_bytes(), application=False)
+        expected[registration.relative_to(directory)] = digest(registration)
     expected[Path("setup-assets/screen-axis.ico")] = digest(ROOT / "kiosk/static" / WINDOWS_ICON)
     if release:
         expected[Path("setup-assets/release")] = hashlib.sha256(b"ScreenAxis").hexdigest()
