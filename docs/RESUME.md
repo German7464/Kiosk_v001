@@ -1,8 +1,22 @@
 # SCREEN AXIS | Windows first-use review handoff
 
-**Resumed at the owner's request on 27 December 2026 after VPN maintenance.** The state under the historical pause below is a checkpoint, not a command to stop. See the [current progress](PROGRESS.md#resume-here). Direct PC5 discovery and enrollment are working over the original bridge. This used two narrowly scoped private rules for the test application only on PC5. Do not change the host firewall or VPN. Do not repeat the stopped run.
+## Next decisions for the owner
 
-**Scope frozen by the owner on 27 December 2026.** The active task is the final functional handover only. The earlier pause, long-run instructions and broad test plan below are historical. The installed and Portable clients paired with PC5 and displayed the edited story. The signed update preserved the previous picture but failed at a 260-character destination in a deep synthetic profile. It activated at 256 on the same host. Verify the corrected kit at the original depth. The last continuous trial was stopped by request after 1 h 28 min 40 s. Do not start another. See [current progress](PROGRESS.md#resume-here) and the [115-case ledger](LAUNCHER_PLAN.md#l7-scenario-matrix). Deliver four matching LAB files, use one final PC5 to physical Windows functional run and retain the independent release gates. Do not copy any registration or credentials.
+Development scope is frozen. Refer to [the final LAB files and checksums](LAUNCHER_PLAN.md#final-lab-delivery) and [the measured results](PROGRESS.md#resume-here). Use the .19 starter set from `5cb738b9489e3fc010f01ffb53e9870946ef9b8c` with the matching corrected update from `a376fd6d218f7e939249223688cf43c4b7eb6c4c`. Avoid the earlier .20 update folder `20261227-124645-c3d01c89`. Windows rejected a long extension path after extraction. The final base and update jobs are `20261227-124122-1eeb3741` and `20261227-133708-e3f68281`. The two computers used the original bridge after the owner adjusted the VPN. The physical machine required no firewall change. The temporary server rules were limited to the exact guest executable, one client and two ports on a private interface.
+
+The corrected update ran on both computers. The Windows client kept the picture on an offline cold start. After the server was removed and reinstalled with data retained, Windows and the site reported .20, the same account saw 2/2 applied and the client reconnected automatically. The temporary server is gone. PC5 is running at its original state and has no temporary shares or rules. Use the four files above in a separate LAB profile for owner review. Keep the existing observation and release stations separate. No more engineering steps are scheduled for this handover.
+
+**Only [21 and 22](../PLANS.md#f-update-a-site-and-recover-from-failure) remain open at 21/23.** These can proceed independently. A LAB pass cannot authorize a production signature. The optional G12 and G14 runs are deferred by the owner until a possible wider deployment. No timer or unattended continuation.
+
+1. For 21, the owner verifies both encrypted backups with the [independent offline procedure](BUILD_AND_RELEASE.md#independent-backup-check) and the separate card for `dist/backup-check/20261224-201004-546cb9d0/ScreenAxis-BackupCheck.zip`. The stored ZIP still matches the recorded SHA-256. Keep passwords and key material offline. Check the original Windows certificate and both comparisons. Confirm the result before giving any separate, explicit signing authorization.
+2. With that authorization, use the [verified transition](../kiosk/updates/README.md#prepare-the-verified-14-to-16-transition) on PC4. The original signed .14 and unsigned .15 and .16 manifests passed the read-only preflight. Verify the signed steps separately, adopt .16 once into the matching managed site, then validate the .17 format-2 transition and the approved target. Include clean install, running and stopped upgrade, reboot, outage and rollback. Verify old and newly written posts, draft, account, playback, settings and device trust. Record the exact digests. Keep the .14 permanent executables. No publication is implied.
+3. For 22, arrange an independent participant and the unlocked, already approved Samsung over USB. Use the existing Verified17 site and **SCREEN AXIS TEST** (TRIAL 17), never the new LAB APK as a replacement. Run `.\build\axis-observation\Start22.bat --check` before handoff, then the same file without `--check`. Preserve the existing site and stop on unexpected changes. Follow the [observation protocol](TESTING.md#unaided-publication). Only the participant gets the task card. Observe unaided PC and phone publishing, interruption, recovery, both selected displays, the excluded screen and anonymous view. Record one then two receipts for the same revision and verify the actual picture and caption. Use the existing record and exit with **Q** after sign-out. This step may be done before signing.
+
+## Historical checkpoint before the VPN change
+
+This section preserves previous implementation details and the old limitations. The historical instructions below are superseded by the handoff above. Do not execute the old sequence, restart the old jobs, overwrite owner changes or build additional copies.
+
+The earlier interrupted VPN trial and the last 1 h 28 min 40 s partial sample are separate. Neither is a completed long run. The latter was stopped on 27 December at the owner's request.
 
 ## Scope and authority
 
@@ -15,7 +29,7 @@ The goal is an ordinary employee's first successful publication on another compu
 - Preserve the owner stands for check 22 and training, StartTraining materials, previous results including run `78849a5f5dc75a3d`, all owner edits and working installations. Never use them for automation. Product progress is **21/23**. Check 21 requires production signatures and 22 requires human acceptance. An agent is not the owner. The 115 modernization cases and U1–U8 are separate records.
 - Prioritize data loss, access and recovery (P0), broken primary actions, setup, playback and training (P1), then confusion, focus and feedback (P2). Avoid repeated cosmetic iterations (P3). Apply the Windows, Fluent, Qt, Driver.js, WCAG 2.2, onboarding and usability guidance linked in [the review](LAUNCHER_PLAN.md#2026-12-27--first-use-review). Make actions predictable, visible, recoverable and accessible. Keep useful drafts and non-secret fields. Test wrong actions and interruptions. Change diagnostic method after two inconclusive attempts. Follow workflow retry limits. Never award unavailable proof. Work independently on unblocked items once resumed.
 - Control disk use. Keep **at least 40 GB free** and include peak build, extraction, guest and update space in the forecast. Reuse disposable profiles. Remove only this review's proven unused temporary files after verification of path, ownership, processes, dependencies, links, job state, original bytes and VM mounts. Retain the evidence separately. No general cleanup, duplicate checkout or backup archive. Never delete owner or active files, protected build jobs, keys, restore points, guest disks, snapshots or earlier distributions. Do not schedule background jobs.
-- The final owner correction requires finishing meaningful fixes before one full-duration run. Do not repeat hours of testing for every minor edit. Run focused regressions as changes warrant, the full suite at checkpoints and final verification on one identifiable family. Give the owner both usable paths **as soon as the final LAB passes core functional checks**, while the independent soak continues. Isolate that test so owner use cannot affect it. No waiting for routine approvals.
+- Superseded by the final owner decision on 27 December. End testing at the functional handover and retain only the observed duration.
 
 ## Repository at pause
 
@@ -156,7 +170,7 @@ $vm | Where-Object { $_ -match '^(VMState|CurrentSnapshotName|nic[12]|hostonlyad
 
 5. With adequate disk space, prepare **one** accepted base, Portable and matching all-parts update. Verify report, source SHA, versions, architecture, dependency pins, licenses, absence of secrets and user data, every file and checksums. The version labels can repeat between LAB families. Select by full SHA, run ID and file hashes. Keep existing trial proofs for comparison. Reproduce the affected real GUI cases on that build, then give the owner the new installer and ZIP paths before the final soak ends. Ensure your active profile does not occupy the owner's Windows registration. Reuse an existing isolated desktop if safe or use a genuinely separate Windows test identity. Use the standalone extracted engine for the soak.
 
-6. Complete U6 and U7 in the order above. Measure continuously for 8–12 hours on the final version while doing other useful work. Count the process tree, CPU, memory, files, logs, network, actual frames, heartbeat and recovery. No continuation of the interrupted clock, no loop of new soaks after minor edits. Finish independent acceptance on the exact frozen family, remaining platform checks and output cleanup. Keep owner files, protected jobs, evidence and required installations. Reconfirm the guest with the owner before changing any state they may have modified during the pause.
+6. Retired. Do not resume or extend these runs. Use the results and limitations above.
 
 ## Reference commands for the next authorized session
 
@@ -213,8 +227,6 @@ Supply the IDs from the build output yourself. The following are local supplemen
 & $py -B build/ux-lab/recovery_owner.py $kit (Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant() SafeResume
 & $py -B build/ux-lab/measure_windows.py link LinkResume $setup
 & $py -B build/ux-lab/measure_windows.py link MoveResume $setup move
-& $py -B build/ux-lab/measure_windows.py soak FinalSoak $setup 36000
-& $py -B build/ux-lab/course.py FinalLessons FinalSoak full
 ```
 
 ## Final acceptance and report
