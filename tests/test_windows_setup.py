@@ -3,10 +3,13 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from kiosk.updates.storage import UpdateError, digest, write
 from kiosk.windows_client import setup_review as review
 from kiosk.windows_client import setup_windows as setup
+from kiosk.windows_client.desktop_settings import save_settings
+from kiosk.windows_client.installation import install, package
 from tools.build_shell import entries
 
 
@@ -81,6 +84,60 @@ class SetupTests(unittest.TestCase):
         with self.assertRaisesRegex(UpdateError, "fresh_folder_required"):
             setup.installation_type(self.root, False)
 
+    def test_legacy_does_not_claim_foreign_data_or_nested_installs(self):
+        self.fixture(self.root)
+        self.data.mkdir()
+        write(self.data / "screen.json", {"role": "display", "language": "en"})
+        for name in ("logs/notes.txt", "site/backup.pfx", "site/store/other/first-run.json",
+                     "runtime/other/unins001.exe", "screens/other/ScreenAxisData/screen.json"):
+            with self.subTest(name=name):
+                extra = self.data / name
+                extra.parent.mkdir(parents=True, exist_ok=True)
+                extra.write_bytes(b"keep")
+                with self.assertRaisesRegex(UpdateError, "foreign_data"):
+                    setup.prepare_record(self.root, self.payload, False, "legacy")
+                self.assertEqual(extra.read_bytes(), b"keep")
+                self.assertFalse((self.data / setup.OWNER).exists())
+                extra.unlink()
+
+    def test_existing_extraction_keeps_the_saved_settings_and_role_during_registration(self):
+        source = self.directory / "runtime"
+        self.fixture(source)
+        (source / setup.PRESET).unlink()
+        (source / "_internal/display-lab/baseline.kiosk-update").touch()
+        assets = self.directory / "setup-assets"
+        package(source, assets)
+        install(assets, self.root, "display", "de")
+        incoming = self.directory / "incoming"
+        install(assets, incoming, "combined", "ru")
+        self.data.mkdir()
+        settings = self.data / "screen.json"
+        save_settings(settings, {"role": "display", "host": "127.0.0.1", "port": 5443, "language": "de"})
+        before = digest(settings)
+        kind = setup.installation_type(self.root, False)
+        self.assertEqual(kind, "legacy")
+        record = setup.prepare_record(self.root, incoming, False, kind)
+        self.assertEqual((record["role"], record["language"]), ("display", "de"))
+        self.assertEqual(digest(settings), before)
+        self.assertFalse((self.data / setup.OWNER).exists())
+        (self.root / "_internal/backup.axis-backup").touch()
+        with self.assertRaisesRegex(UpdateError, "foreign_data"):
+            setup.prepare_record(self.root, incoming, False, kind)
+
+    def test_installed_server_and_manager_profiles_are_recognized_without_starting_services(self):
+        from kiosk.windows_client.site import ScreenSite
+        from tools.build_display_lab import prepare
+
+        self.record()
+        resources = prepare(self.directory, "a" * 40)
+        site = ScreenSite(self.data / "site", resources)
+        try:
+            site.local_manager()
+            save_settings(self.data / "screen.json", {"role": "server", "host": "127.0.0.1", "port": 5443})
+        finally:
+            site.stop()
+        self.assertEqual(review.data_sources(self.root, False), [self.data])
+
     def test_windows_owns_only_manifest_files_and_never_uses_wildcards(self):
         (self.payload / setup.PRESET).unlink()
         listing = list(entries(self.payload))
@@ -130,6 +187,110 @@ class SetupTests(unittest.TestCase):
         os.link(self.root / "outside.txt", self.data / "screen.json")
         with self.assertRaisesRegex(UpdateError, "linked_file"):
             review.data_sources(self.root, False)
+
+    def test_foreign_content_inside_known_folders_blocks_all_deletion(self):
+        self.record()
+        settings = self.data / "screen.json"
+        settings.write_bytes(b"keep")
+        for name in ("site/backup.pfx", "logs/copy.axis-backup", "runtime/receipt.pdf", "site/store/family.jpg",
+                     "screens/notes.txt", "engine-launcher/storage/report.docx", "site/store/copy/unins002.dat"):
+            with self.subTest(name=name), patch.object(review, "remove_startup") as startup:
+                extra = self.data / name
+                extra.parent.mkdir(parents=True, exist_ok=True)
+                extra.write_bytes(b"mine")
+                with self.assertRaisesRegex(UpdateError, "foreign_data"):
+                    review.remove_data(self.root, False)
+                startup.assert_not_called()
+                self.assertEqual(extra.read_bytes(), b"mine")
+                self.assertEqual(settings.read_bytes(), b"keep")
+                extra.unlink()
+
+    def test_installed_files_include_updates_media_qt_and_diagnostics(self):
+        self.record()
+        key = "a" * 32
+        slot = f"site/store/slots/{key}/data"
+        files = (
+            "logs/launcher.lock", "logs/launcher.log.1", "engine-launcher/window.json", "runtime/supervisor.lock",
+            f"engine-editor-{key}/storage/IndexedDB/file/000001.ldb", f"engine-editor-{key}/storage/LOG.old",
+            f"editor-{key}/Default/Preferences", f"engine-playback-{key}/window.json",
+            f"{key}/selected.json", f"{key}/{key}/client.dpapi", f"{key}/{key}/exit.lock",
+            f"management-{key}/{key}/client.lock", f"screens/{key}/tv/{key * 2}.blob",
+            "site/store/identity/server.dpapi", "site/store/backup.dpapi", "site/store/backup-report.json",
+            f"site/store/training/{key}/progress.sqlite", f"site/store/training/{key}/example/instance/session.key",
+            f"{slot}/instance/logs/reports.sqlite-wal", f"{slot}/instance/uploads/original/events/{key}.jpeg",
+            f"{slot}/instance/uploads/post-drafts/1/0/{key}", f"{slot}/kiosk/static/uploads/events/kiosk/{key}.jpg",
+            f"{slot}/kiosk/static/uploads/events/audio/{key}.mp3", f"site/store/software/{key}/windows",
+            f"site/store/pages/{key * 2}.kiosk-update", f"runtime/{key}/plan.json",
+        )
+        for name in files:
+            path = self.data / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        runtime = self.data / "runtime" / key
+        with ZipFile(runtime / "runtime.zip", "w") as archive:
+            for name in (setup.PROGRAM, "_internal/display-lab/lab.json", "_internal/kiosk/static/img/icon.png"):
+                archive.writestr(name, b"fixture")
+                for entry in ("program", "damaged-" + key):
+                    target = runtime / entry / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(b"fixture")
+        personal = runtime / "program/_internal/personal.png"
+        personal.touch()
+        with self.assertRaisesRegex(UpdateError, "foreign_data"):
+            review.data_sources(self.root, False)
+        personal.unlink()
+        with patch.object(review, "previous", return_value=None), patch.object(review, "remove_startup"):
+            review.remove_data(self.root, False)
+        self.assertFalse(self.data.exists())
+
+    def test_registry_failure_and_interrupted_removal_keep_a_retryable_marker(self):
+        record = self.record()
+        settings = self.data / "screen.json"
+        settings.write_bytes(b"keep")
+        logs = self.data / "logs"
+        logs.mkdir()
+        journal = logs / "launcher.log"
+        journal.touch()
+        with patch.object(review, "remove_startup", side_effect=PermissionError), self.assertRaises(PermissionError):
+            review.remove_data(self.root, False)
+        self.assertEqual(settings.read_bytes(), b"keep")
+        self.assertEqual(setup.check_record(self.root, False), record)
+        remove = review.remove_checked
+
+        def interrupted(item, info):
+            if item == journal:
+                raise PermissionError()
+            remove(item, info)
+
+        with patch.object(review, "previous", return_value=None), patch.object(review, "remove_startup"):
+            with patch.object(review, "remove_checked", interrupted), self.assertRaises(PermissionError):
+                review.remove_data(self.root, False)
+            self.assertTrue(journal.exists())
+            self.assertEqual(setup.check_record(self.root, False), record)
+            review.remove_data(self.root, False)
+        self.assertFalse(self.data.exists())
+
+    def test_files_added_after_preflight_are_never_removed(self):
+        self.record()
+        logs = self.data / "logs"
+        logs.mkdir()
+        (logs / "launcher.log").touch()
+        personal = logs / "late.txt"
+        with patch.object(review, "remove_startup", side_effect=lambda _: personal.write_text("keep")), \
+                self.assertRaises((OSError, UpdateError)):
+            review.remove_data(self.root, False)
+        self.assertEqual(personal.read_text(), "keep")
+        self.assertTrue((self.data / setup.OWNER).exists())
+
+    def test_file_replaced_after_preflight_is_not_deleted(self):
+        self.record()
+        settings = self.data / "screen.json"
+        settings.touch()
+        with patch.object(review, "remove_startup", side_effect=lambda _: settings.write_bytes(b"changed")), \
+                self.assertRaisesRegex(UpdateError, "foreign_data"):
+            review.remove_data(self.root, False)
+        self.assertEqual(settings.read_bytes(), b"changed")
+        self.assertTrue((self.data / setup.OWNER).exists())
 
     def test_uninstaller_refuses_a_foreign_path_and_command_parameters(self):
         self.record()

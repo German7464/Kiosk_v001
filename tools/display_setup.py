@@ -7,7 +7,7 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from kiosk.updates.platform import launcher_process
-from kiosk.updates.storage import UpdateError, decode, digest, require
+from kiosk.updates.storage import HEX, UpdateError, decode, digest, load, require, valid_id
 from kiosk.windows_client.installation import ROLES, install
 from kiosk.windows_client.labels import LANGUAGES, label
 from kiosk.windows_client.setup_labels import COPY
@@ -114,6 +114,14 @@ def setup(assets, language, role):
     link = QCheckBox()
     fields.addWidget(link)
     status = note(body)
+    profile_note = note(body)
+    profile = QLineEdit()
+    profile.setReadOnly(True)
+    profile.setMinimumHeight(34)
+    profile_note.setBuddy(profile)
+    body.addWidget(profile)
+    profile_note.hide()
+    profile.hide()
     progress = QProgressBar()
     progress.hide()
     body.addWidget(progress)
@@ -244,6 +252,19 @@ def setup(assets, language, role):
             busy(False)
             if kind == "done":
                 done = value
+                if portable.isChecked():
+                    try:
+                        identifier = load(done.parent / "first-run.json")["portable_id"]
+                        require(valid_id(identifier, HEX), "invalid_profile_path")
+                    except (OSError, ValueError, KeyError, TypeError, UpdateError):
+                        done = None
+                        report("failed")
+                        return
+                    profile_note.setText(text("portableProfile"))
+                    profile.setText(str(local / "ScreenAxis" / "Portable" / identifier / "ScreenAxisData"))
+                    profile.setCursorPosition(0)
+                    profile_note.show()
+                    profile.show()
                 editing.hide()
                 locale.hide()
                 repair.hide()

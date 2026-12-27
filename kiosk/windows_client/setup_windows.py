@@ -9,6 +9,7 @@ import time
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from uuid import uuid4
+from zipfile import BadZipFile, ZipFile
 
 from kiosk.updates.platform import launcher_process, private_directory, running_programs
 from kiosk.updates.storage import HEX, SHA, digest, files, load, require, safe_node, valid_id, version_order, write
@@ -24,6 +25,26 @@ DATA = "ScreenAxisData"
 PRESET = "first-run.json"
 TRUST = "_internal/display-lab/update-trust.json"
 RELEASE = "_internal/display-lab/lab.json"
+PROFILE_ID = HEX.pattern
+PROFILE_ROOTS = {"engine-launcher", "logs", "runtime", "site", "screens", "editor-profiles"}
+SETTINGS = {"screen.json", "screen.valid.json", "screen.valid.sha256", "onboarding.json"}
+LOG_FILE = r"(?:(?:launcher|server)\.(?:lock|log(?:\.\d+)?)|view-(?:tv|kiosk)\.json|reports\.sqlite(?:-wal|-shm|-journal)?)"
+SERVER_FILE = re.compile(
+    rf"(?:display-site\.json|discovery\.json|network-change\.json|update-trust\.json|kiosk\.sqlite|"
+    rf"manager(?:-{PROFILE_ID})?/(?:client|exit)\.(?:dpapi|lock)|"
+    rf"store/(?:active\.json|update-(?:report|intent)\.json|(?:update|runtime|backup)\.lock|"
+    rf"backup\.dpapi|backup-report\.json|identity/(?:server\.(?:lock|dpapi)|service\.lock)|"
+    rf"pages/(?:current\.json|[0-9a-f]{{64}}\.kiosk-update|{PROFILE_ID}\.tmp)|"
+    rf"software/(?:plan\.json|{PROFILE_ID}/(?:pages|android|windows|server))|"
+    rf"training/{PROFILE_ID}/progress\.sqlite(?:-wal|-shm|-journal)?|requests/{PROFILE_ID}\.json))"
+)
+SERVER_DATA = re.compile(
+    rf"store/(?:slots/{PROFILE_ID}/data|training/{PROFILE_ID}/example)/"
+    rf"(?:instance/(?:kiosk\.sqlite(?:-wal|-shm|-journal)?|session\.key|logs/{LOG_FILE}|"
+    rf"uploads/(?:original/(?:events|icons)/{PROFILE_ID}\.[\w-]+|post-drafts/\d+/\d+/{PROFILE_ID}))|"
+    rf"(?:kiosk/)?static/uploads/(?:events/(?:kiosk|tv|thumb)/{PROFILE_ID}\.jpg|events/audio/{PROFILE_ID}\.mp3|"
+    rf"icons/{PROFILE_ID}\.png))"
+)
 
 
 def product_id(release):
@@ -106,6 +127,109 @@ def check_record(root, release, *, retained=False):
 def ensure_tree(path):
     for item in files(path):
         require(item.stat().st_nlink == 1, "linked_file")
+
+
+def browser_file(parts, *, qt):
+    if qt and parts == ("window.json",):
+        return True
+    if qt and (len(parts) < 2 or parts[0] not in ("storage", "cache")):
+        return False
+    name = parts[-1]
+    return "." not in name or name.endswith((
+        ".ldb", ".log", ".log.old", ".db", ".db-journal", ".db-wal", ".db-shm", ".sqlite", ".sqlite-journal",
+        ".cache", ".index", ".tmp", ".pma", ".bin", ".dat", ".lck", ".dmp", ".old",
+    )) or name in ("Bookmarks.bak", "manifest.json", "local_state.json")
+
+
+def runtime_file(folder, parts, archives):
+    if len(parts) == 1:
+        return parts[0] in ("selection.json", "server.json", "supervisor.lock", "update.lock") or bool(
+            re.fullmatch(PROFILE_ID + r"\.partial", parts[0]))
+    slot = parts[0]
+    if not valid_id(slot, HEX):
+        return False
+    if len(parts) == 2:
+        return parts[1] in ("manifest.json", "manifest.sig", "runtime.zip", "plan.json")
+    if parts[1] != "program" and not re.fullmatch("damaged-" + PROFILE_ID, parts[1]):
+        return False
+    if parts[2:] != (PROGRAM,) and parts[2] != "_internal":
+        return False
+    if slot not in archives:
+        archive = folder / "runtime" / slot / "runtime.zip"
+        require(archive.is_file() and safe_node(archive).st_nlink == 1, "foreign_data")
+        try:
+            with ZipFile(archive) as source:
+                archives[slot] = set(source.namelist())
+        except BadZipFile as error:
+            raise ValueError("foreign_data") from error
+    return "/".join(parts[2:]) in archives[slot]
+
+
+def profile_file(folder, parts, archives):
+    name, tail = parts[0], parts[1:]
+    if not tail:
+        return name in SETTINGS
+    relative = "/".join(tail)
+    if name == "site":
+        return SERVER_FILE.fullmatch(relative) or SERVER_DATA.fullmatch(relative)
+    if name == "logs":
+        return re.fullmatch(LOG_FILE, relative)
+    if name == "runtime":
+        return runtime_file(folder, tail, archives)
+    if name == "editor-profiles":
+        return valid_id(relative, HEX)
+    if name == "screens":
+        return re.fullmatch(PROFILE_ID + r"/(?:tv|kiosk)/(?:selection\.json|sync\.lock|revoked|[0-9a-f]{64}\.(?:json|blob|part))", relative)
+    if re.fullmatch("(?:management-)?" + PROFILE_ID, name):
+        return relative == "selected.json" or re.fullmatch(PROFILE_ID + r"/(?:client|exit)\.(?:dpapi|lock)", relative)
+    if name == "engine-launcher" or re.fullmatch("(?:engine-)?(?:playback|editor)-" + PROFILE_ID, name):
+        return browser_file(tail, qt=name.startswith("engine-"))
+    return False
+
+
+def check_contents(folder, *, editor=False, adopting=False):
+    safe_node(folder)
+    require(folder.is_dir(), "foreign_data")
+    archives = {}
+    inventory = {}
+    if not editor:
+        for child in folder.iterdir():
+            if child.is_dir():
+                require(child.name in PROFILE_ROOTS or re.fullmatch(
+                    "(?:management-|(?:engine-)?(?:editor|playback)-)?" + PROFILE_ID, child.name), "foreign_data")
+    for path in files(folder):
+        info = path.stat()
+        require(info.st_nlink == 1, "linked_file")
+        inventory[path] = info
+        if not adopting and path == folder / OWNER:
+            continue
+        parts = path.relative_to(folder).parts
+        name = path.name.casefold()
+        require(not any(item.casefold() == DATA.casefold() for item in parts)
+                and name not in (OWNER, PRESET)
+                and not name.endswith((".axis-backup", ".kiosk-backup", ".backup", ".pfx", ".p12"))
+                and not re.fullmatch(r"unins\d+\..+", path.name, re.I), "foreign_data")
+        require(browser_file(parts, qt=True) if editor else profile_file(folder, parts, archives), "foreign_data")
+    return inventory
+
+
+def check_legacy_data(folder):
+    if not os.path.lexists(folder):
+        return
+    require(not os.path.lexists(folder / "editor-profiles"), "foreign_data")
+    check_contents(folder, adopting=True)
+    if (folder / "screen.json").exists():
+        from .desktop_settings import checked
+
+        require(checked(read_record(folder / "screen.json"))["role"] in ROLES[:3], "foreign_data")
+    else:
+        require(all(item.name in ("engine-launcher", "logs", "runtime", "onboarding.json")
+                    for item in folder.iterdir()), "foreign_data")
+    if (folder / "site").exists():
+        from kiosk.updates.storage import Installation
+
+        site = Installation(folder / "site")
+        require(site.active() == read_record(site.root / "display-site.json"), "foreign_data")
 
 
 def installation_type(root, release):
@@ -221,7 +345,10 @@ def prepare_record(root, payload, release, kind):
         identifier = old["id"]
         preset = {key: old[key] for key in ("role", "language")}
     if kind == "legacy":
-        ensure_tree(root / "_internal")
+        check_legacy_data(root / DATA)
+        require(not any(re.fullmatch(r"unins\d+\..+", path.name, re.I) for path in root.iterdir()), "foreign_data")
+        for path in files(root / "_internal"):
+            require(path.stat().st_nlink == 1 and (payload / path.relative_to(root)).is_file(), "foreign_data")
         require(all((root / path.relative_to(payload)).is_file() and
                     digest(root / path.relative_to(payload)) == digest(path)
                     for path in files(payload) if path != payload / PRESET), "different_kit")
@@ -271,6 +398,7 @@ def integrate(assets, root, role, language, kind, shortcut, progress, commit):
             if data_created:
                 private_directory(data)
             if kind in ("new", "legacy"):
+                check_legacy_data(data)
                 require(not os.path.lexists(data / OWNER), "invalid_installation")
                 write(data / OWNER, record)
             command = [str(helper), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-",

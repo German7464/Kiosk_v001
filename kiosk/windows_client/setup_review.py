@@ -1,16 +1,14 @@
 import ctypes
 import hashlib
 import os
-import re
-import shutil
 import sys
 from contextlib import suppress
 from pathlib import Path
 
-from kiosk.updates.storage import HEX, UpdateError, files, require, safe_node, valid_id
+from kiosk.updates.storage import HEX, UpdateError, require, safe_node, valid_id
 
 from .setup_windows import (
-    DATA, OWNER, PROGRAM, RECORD, check_record, checked_root, ensure_tree, maintenance_active, previous,
+    DATA, OWNER, PROGRAM, RECORD, check_contents, check_record, checked_root, ensure_tree, maintenance_active, previous,
     product_id, product_name, read_record, stop_installation, uninstaller,
 )
 
@@ -47,6 +45,12 @@ MESSAGES = {
     "unsafe": ("Не удалось безопасно удалить все файлы. Проверьте папку установки и закройте открытые файлы.",
                "Some files could not be removed safely. Check the installation folder and close open files.",
                "Einige Dateien können nicht sicher entfernt werden. Installationsordner prüfen und Dateien schließen."),
+    "foreign_data": ("Найдены файлы, принадлежность которых программе не подтверждена. Сохраните личные файлы и "
+                     "резервные копии вне папки установки или выберите удаление с сохранением данных.",
+                     "Some files could not be identified. Move personal files and backups outside the installation "
+                     "folder or choose to keep your data during uninstall.",
+                     "Einige Dateien konnten nicht zugeordnet werden. Persönliche Dateien und Sicherungen aus dem "
+                     "Installationsordner verschieben oder bei der Deinstallation die Daten behalten."),
     "retained": ("Данные сохранены в папке", "Your data was kept in", "Daten gespeichert in"),
 }
 
@@ -58,34 +62,13 @@ def editor_cache(folder, device):
     return Path(os.environ["LOCALAPPDATA"]) / "ScreenAxis" / "Editor" / identity
 
 
-def check_contents(folder):
-    for path in files(folder):
-        require(path.stat().st_nlink == 1, "linked_file")
-        if path == folder / OWNER:
-            continue
-        name = path.name.casefold()
-        require(name not in (OWNER, "first-run.json") and not name.startswith("unins000."), "foreign_data")
-        if name == PROGRAM.casefold():
-            relative = path.relative_to(folder).parts
-            require(len(relative) == 4 and relative[0] == "runtime" and valid_id(relative[1], HEX)
-                    and relative[2] == "program", "foreign_data")
-
-
-def data_sources(root, release):
+def data_inventories(root, release):
     checked_root(root)
     folder = root / DATA
     safe_node(folder)
     record = check_record(root, release)
-    check_contents(folder)
-    for path in folder.iterdir():
-        name = path.name
-        if path.is_dir():
-            known = name in ("engine-launcher", "logs", "runtime", "site", "screens", "editor-profiles")
-            known |= bool(re.fullmatch(r"(?:(?:management|playback|editor|engine-editor|engine-playback)-)?[0-9a-f]{32}", name))
-        else:
-            known = name in (OWNER, "screen.json", "screen.valid.json", "screen.valid.sha256", "onboarding.json")
-        require(known, "foreign_data")
-    result = []
+    inventory = check_contents(folder)
+    result = {}
     index = folder / "editor-profiles"
     if index.exists():
         for entry in index.iterdir():
@@ -93,9 +76,13 @@ def data_sources(root, release):
             require(path.resolve() == path and read_record(entry) == {"owner": record["id"]}, "foreign_data")
             if path.exists():
                 require(read_record(path / OWNER) == {"owner": record["id"]}, "foreign_data")
-                check_contents(path)
-                result.append(path)
-    return [*result, folder]
+                result[path] = check_contents(path, editor=True)
+    result[folder] = inventory
+    return result
+
+
+def data_sources(root, release):
+    return list(data_inventories(root, release))
 
 
 def remove_startup(root):
@@ -106,37 +93,53 @@ def remove_startup(root):
         set_startup(identity, False, executable=root / PROGRAM)
 
 
-def check_delete(folder):
-    if os.name != "nt":
-        return
-    from kiosk.updates.platform import close_handle, create_file
+def check_delete(folder, inventory):
+    if os.name == "nt":
+        from kiosk.updates.platform import close_handle, create_file
 
+    directories = []
     for directory, children, names in os.walk(folder, onerror=lambda error: require(False, "in_use")):
+        directories.append(Path(directory))
         for path in (Path(directory), *(Path(directory) / name for name in names)):
             info = safe_node(path)
+            if not path.is_dir():
+                require(path in inventory and os.path.samestat(info, inventory[path]), "foreign_data")
+            if os.name != "nt":
+                continue
             require(not getattr(info, "st_file_attributes", 0) & 1 or path.is_dir(), "in_use")
             handle = create_file(str(path), 0x10000, 7, None, 3, 0x02200000, None)
             require(handle != ctypes.c_void_p(-1).value, "in_use")
             close_handle(handle)
+    return directories
+
+
+def remove_checked(path, info):
+    current = safe_node(path)
+    require(path.resolve(strict=True) == path and current.st_nlink == 1 and os.path.samestat(info, current)
+            and info.st_size == current.st_size and info.st_mtime_ns == current.st_mtime_ns, "foreign_data")
+    path.unlink()
 
 
 def remove_data(root, release):
     import winreg
 
-    paths = data_sources(root, release)
-    for path in paths:
+    inventories = data_inventories(root, release)
+    directories = {}
+    for path, inventory in inventories.items():
         require(path.resolve(strict=True) == path and path.is_dir(), "foreign_data")
-        check_delete(path)
-    for path in paths:
-        for child in sorted(path.iterdir(), key=lambda item: item.name == "editor-profiles"):
-            if child.name != OWNER:
-                safe_node(child)
-                require(child.resolve(strict=True) == child and child.parent == path, "foreign_data")
-                if child.is_dir():
-                    shutil.rmtree(child)
-                else:
-                    child.unlink()
-        (path / OWNER).unlink()
+        directories[path] = check_delete(path, inventory)
+    remove_startup(root)
+    for path, inventory in inventories.items():
+        marker = path / OWNER
+        for item in sorted(inventory, key=lambda source: source.name == "runtime.zip"):
+            if item != marker:
+                remove_checked(item, inventory[item])
+        for directory in reversed(directories[path][1:]):
+            safe_node(directory)
+            require(directory.resolve(strict=True) == directory, "foreign_data")
+            directory.rmdir()
+        require(list(path.iterdir()) == [marker], "foreign_data")
+        remove_checked(marker, inventory[marker])
         with suppress(OSError):
             path.rmdir()
     with suppress(OSError, UpdateError):
@@ -234,13 +237,13 @@ def review(arguments):
             ensure_tree(root / "_internal")
             if erase:
                 remove_data(root, release)
-                remove_startup(root)
                 return 11
             remove_startup(root)
             QMessageBox.information(None, title, text("retained") + "\n" + str(root / DATA) + "\n\n" + text("details"))
             return 10
         except (OSError, ValueError, UpdateError) as error:
-            QMessageBox.warning(None, title, text("stop" if str(error) == "in_use" else "unsafe"))
+            reason = {"in_use": "stop", "foreign_data": "foreign_data"}.get(str(error), "unsafe")
+            QMessageBox.warning(None, title, text(reason))
             return 1
     except (OSError, ValueError, UpdateError):
         return 2

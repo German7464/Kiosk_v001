@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Register per-user Windows installations and Start shortcuts with a pinned Inno Setup helper. Add explicit repair, keep-by-default removal and a separately verified Portable ZIP. Preserve isolated LAB and release identities.
+- Group the administrator login and password, add shared password visibility controls, explain network choices and support an authorized transition from a local site to the selected LAN.
+- Replace disconnected Windows tutorial cards with 26 tasks on the actual pages. Keep progress scoped to each account and device. Identify simulated actions, allow failed writes to be retried and distinguish saved posts from delivery receipts.
+- Accept compatible signed changes to launcher presentation, navigation order and supported practice steps through contract 2. Keep the executable, privileged actions and trust policy outside that contract.
+
 - Embed the offline Windows LAB launcher, approved management, editor, kiosk and TV in role-isolated Qt WebEngine windows. Retain the shared Web interface and Android WebView. Bundle a frameless setup, launcher lessons and signed presentation settings.
 - Supervise configured clients and servers independently of the visible launcher. Add bounded view recovery, verified ordinary settings recovery, a Qt-independent rescue window and a short-lived device approval session.
 
