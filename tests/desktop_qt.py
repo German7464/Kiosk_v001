@@ -5,6 +5,7 @@ import secrets
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 from kiosk.config import Config
 from kiosk.updates.storage import load
@@ -236,6 +237,15 @@ class DesktopFixture:
         self.click("#leave")
 
     def site(self, posts):
+        if not posts:
+            with patch("kiosk.windows_client.desktop_actions.discover", return_value=[]) as discovery:
+                self.click("#join")
+                self.wait("discovery", lambda: discovery.called and not self.core.working)
+            self.core.message.set(self.core.t("offline"))
+            self.until("!document.querySelector('#offlineSetup').hidden", "offline connection guidance")
+            self.click("#changeRole")
+            self.until("!document.querySelector('#choices').hidden && document.querySelector('#toast').hidden",
+                       "discard connection error on role change")
         self.click("#create")
         self.until("document.querySelector('#showHere').checked && !document.querySelector('#local').hidden",
                    "combined setup")
@@ -249,6 +259,8 @@ class DesktopFixture:
                                            "document.querySelector('#saveSite').getBoundingClientRect().bottom])")
                 _, viewport, _, bottom = json.loads(position)
                 assert bottom <= viewport + 1, position
+                assert self.javascript("document.querySelector('#toast').hidden")
+            self.core.message.set("")
             self.window.view.setZoomFactor(1)
             self.window.frame.resize(1120, 740)
         self.click("#showHere")

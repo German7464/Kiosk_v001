@@ -49,13 +49,13 @@ The ready-to-open extraction is `dist/portable/Ready-20261226-201945-38a0133c/Sc
 
 ## L7 scenario matrix
 
-[================----] 98/115 passed (85%). 16 blocked, 1 not applicable. The .19 trial passed the native MP3 picker, sign-in startup and tray tests. IDs use the owner's A–G numbering. Prefix each two-digit number with the row letter. A pass records the observed LAB scenario across the identified builds. It does not certify every OS, input method or the final binary for all 115 scenarios. Source-only evidence is distinguished below.
+[================----] 99/115 passed (86%). 15 blocked, 1 not applicable. The .19 trial passed the native MP3 picker, sign-in startup and tray tests. IDs use the owner's A–G numbering. Prefix each two-digit number with the row letter. A pass records the observed LAB scenario across the identified builds. It does not certify every OS, input method or the final binary for all 115 scenarios. Source-only evidence is distinguished below.
 
 | Group | Passed | PASS | FAIL | BLOCKED | NOT APPLICABLE |
 | --- | ---: | --- | --- | --- | --- |
 | A | 14/15 | 01 02 03 04 05 06 07 08 09 10 11 12 13 14 | - | 15 | - |
 | B | 15/15 | 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 | - | - | - |
-| C | 14/20 | 01 02 03 04 06 07 08 13 15 16 17 18 19 20 | - | 05 09 10 11 12 14 | - |
+| C | 15/20 | 01 02 03 04 06 07 08 13 14 15 16 17 18 19 20 | - | 05 09 10 11 12 | - |
 | D | 12/15 | 02 03 05 06 07 09 10 11 12 13 14 15 | - | 01 04 08 | - |
 | E | 18/20 | 01 02 03 04 05 06 07 08 09 10 11 12 13 14 16 17 18 19 | - | 15 20 | - |
 | F | 14/15 | 01 02 03 04 05 06 07 09 10 11 12 13 14 15 | - | 08 | - |
@@ -65,7 +65,7 @@ The ready-to-open extraction is `dist/portable/Ready-20261226-201945-38a0133c/Sc
 | --- | --- |
 | A · Installation | 15 needs a second stable PC to move the clean Portable kit and reapprove. |
 | B · Daily use | 01, 04 and 07 passed on the interactive PC5 desktop, including foreground switching between a live editor and playback. |
-| C · Recovery | 05 needs a real GPU fault. 09 needs genuinely constrained storage. 10–12 restart, power loss and sleep need a stable disposable PC. 14 callback isolation was tested at source level. |
+| C · Recovery | 05 needs a real GPU fault. 09 needs genuinely constrained storage. 10–12 restart, power loss and sleep need a stable disposable PC. 14 passed on `f2ccb6a`. An exclusive write conflict on a disposable `onboarding.json` yielded `ui_callback_failed`, identical file hash, a working Retry and exactly one saved action. The following 25 actions completed. A separate stale banner required correction. |
 | D · Network | 01 needs delayed networking. 02 kept the combined TV picture on PC5 through 48 seconds with the guest cables disconnected and after reconnect. No host adapter was changed. 03 used a restarted local endpoint. 04 address change used fixtures. 11 rejected another site of the same name over TLS. 06–07 used loopback. 08 requires two discoverable LAN sites. 15 covers successful offline operation, without an external traffic audit. |
 | E · Interface | 08 passed with a new combined site on Windows 11. 11–14 cover inspected language variants and layouts. 15 physical touch and 20 multiple monitors still require physical input or suitable hardware. |
 | F · Updates | 05 resumed the interrupted Windows package on a disposable installed profile. 08 needs the physical phone. 09–10 use build checks and unchanged trust pins. 14 covers the supported presentation contract. |

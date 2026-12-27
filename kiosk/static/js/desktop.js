@@ -29,12 +29,15 @@
     let exercise = null;
     let formError = null;
     let lastFailure = "";
+    let dismissedSetupNotice = "";
     let firstScreen = null;
     let activeAction = "";
     let reading;
     let generation = 0;
 
     const checkResult = value => value === text.storage_checked || value === text.site_checked;
+    const noticeText = () => state?.notice === dismissedSetupNotice && !state?.configured && !state?.trial && !state?.form
+        ? "" : state?.notice || "";
 
     function busy() {
         if (exercise) return;
@@ -46,7 +49,7 @@
         const connecting = activeAction === "configure" && !chosen(role) && waiting;
         const inPanel = !byId("home").hidden && !byId("diagnostics").hidden && checkResult(state?.notice);
         const notice = error || (offline ? text.offlineUI : "") ||
-            (connecting ? text.connectWait : waiting ? text.busy : inPanel ? "" : state?.notice || "");
+            (connecting ? text.connectWait : waiting ? text.busy : inPanel ? "" : noticeText());
         show("toast", notice || waiting || typeof percent === "number");
         set("notice", notice);
         show("refresh", offline);
@@ -79,6 +82,7 @@
                 return;
             }
             state = data;
+            if (data.configured || data.busy || data.notice !== dismissedSetupNotice) dismissedSetupNotice = "";
             if (!state.busy) activeAction = "";
             if (!state.trial && error === text.checking_trial) error = "";
             DesktopPresentation.apply(data.presentation);
@@ -100,6 +104,7 @@
         if (state?.trial && (name === "manage" || name === "course")) return false;
         if (!lesson && (requesting || changing || state?.busy || courseOpen && name !== "course")) return false;
         if (!lesson) {
+            if (name === "configure" || name === "discover") dismissedSetupNotice = "";
             activeAction = name;
             requesting = true;
             error = "";
@@ -134,6 +139,7 @@
 
     function choose(value) {
         if (courseOpen) return;
+        if (!value && !state.trial) dismissedSetupNotice = state.notice;
         role = value;
         if (chosen(role)) byId("showHere").checked = role === "combined";
         byId("portable").checked = role === "portable";
@@ -259,7 +265,7 @@
             }
             const list = state.servers || [];
             const connecting = activeAction === "configure" && state.busy;
-            show("offlineSetup", !exercise && !state.busy && (error || state.notice) === text.offline);
+            show("offlineSetup", !exercise && !state.busy && (error || noticeText()) === text.offline);
             const key = JSON.stringify([list, state.busy, connecting, !!exercise]);
             if (key === previousServers) return;
             previousServers = key;
@@ -389,7 +395,7 @@
         }
         busy();
         if (!courseOpen && !state.busy && section === "setup") {
-            const failure = error || state.notice || "";
+            const failure = error || noticeText();
             if (failure && failure !== lastFailure) {
                 const fieldName = chosen(role) ? { [text.invalid_password]: "password", [text.invalid_name]: "siteName",
                     [text.invalid_credentials]: "password", [text.port_busy]: "port", [text.invalid_address]: "lan" }[failure]

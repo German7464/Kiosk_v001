@@ -138,9 +138,12 @@ class DesktopCore(Actions, Health):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def failed(self, error):
+    def failed(self, error, *, announce=True):
         self.journal.record("ui_callback_failed", "unexpected")
-        self.message.set(self.t(str(error)))
+        message = self.t(str(error))
+        if announce:
+            self.message.set(message)
+        return message
 
     def handle_request(self, command, values, future, token):
         if not future.set_running_or_notify_cancel():
@@ -161,8 +164,10 @@ class DesktopCore(Actions, Health):
                 raise ValueError("invalid_mode")
             future.set_result({"ok": True})
         except Exception as error:
-            self.failed(error)
-            future.set_result({"ok": False, "error": self.message.value})
+            training = command == "appearance" or (
+                command == "action" and isinstance(values, dict) and values.get("action") == "lesson"
+            )
+            future.set_result({"ok": False, "error": self.failed(error, announce=not training)})
 
     def dispatch(self, kind, value):
         app = self.desktop

@@ -626,6 +626,23 @@ class SetupFlow(unittest.TestCase):
         display.player.displayed.return_value = ("current", 1)
         self.assertEqual(core.snapshot()["notice"], core.t("offline"))
 
+    def test_training_storage_failure_and_retry_do_not_replace_the_site_status(self):
+        core = DesktopCore(self.assets, self.root / "lesson-retry", "Test")
+        self.addCleanup(core.shutdown)
+        core.launcher_host = Mock(csrf="approved")
+        core.message.set("Current site")
+        step = dict(chapter="site", step="network", done=["network"], skipped=[])
+        data = dict(action="lesson", training=step, event="demo")
+        previous = dict(core.lessons.progress)
+        with patch.object(core.lessons, "persist", side_effect=PermissionError("locked")):
+            for kind, values in (("action", data), ("appearance", {})):
+                self.assertFalse(self.api(core, kind, values)["ok"])
+                self.assertEqual(self.api(core)["notice"], "Current site")
+        self.assertEqual(core.lessons.progress, previous)
+        self.assertTrue(self.api(core, "action", data)["ok"])
+        self.assertEqual(self.api(core)["notice"], "Current site")
+        self.assertEqual(core.lessons.progress["done"], ["network"])
+
     def test_launcher_requests_in_flight_at_close_expire_without_changing_the_live_window(self):
         core = DesktopCore(self.assets, self.root / "closing-queue", "Test")
         self.addCleanup(core.shutdown)
