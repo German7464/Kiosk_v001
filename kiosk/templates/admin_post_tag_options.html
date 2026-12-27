@@ -1,13 +1,17 @@
-        {% if tags %}
+        {% if tags or tag_creation %}
         <label class="admin-tag-search">
-            <span>{{ t("admin.search_tags") }}</span>
-            <input type="search" data-tag-search placeholder="{{ t('admin.search_tags') }}">
+            <span>{{ t("admin.find_create_tag" if tag_creation else "admin.search_tags") }}</span>
+            <input type="search" data-tag-search autocomplete="off">
         </label>
-        <div class="admin-checkbox-list admin-tag-assignment-list" data-tag-list>
+        {% if tag_creation %}
+        <button type="button" class="secondary" data-create-tag="{{ url_for('admin.create_tag') }}" hidden>{{ t("admin.create_select_tag") }}</button>
+        <p data-tag-feedback role="status" hidden></p>
+        {% endif %}
+        <div class="admin-checkbox-list admin-tag-assignment-list" data-tag-list{% if not tags %} hidden{% endif %}>
             {% for tag in tags %}
             <label class="admin-tag-option" data-tag-item data-tag-name="{{ tag.name|lower|e }}">
                 <input type="checkbox" name="tag_ids" value="{{ tag.id }}" {% if tag.id in assigned_tag_ids %}checked{% endif %}>
-                <small>#{{ tag.id }}</small>
+                {% if editor is not defined %}<small aria-hidden="true">#</small>{% endif %}
                 <span>{{ tag.name }}</span>
             </label>
             {% endfor %}

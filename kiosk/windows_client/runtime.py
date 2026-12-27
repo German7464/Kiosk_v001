@@ -23,13 +23,17 @@ class Launch:
     challenge: str | None = None
 
 
+def software_reason(reason):
+    if reason in ("damaged_runtime", "launch_failed", "launch_interrupted"):
+        return "software_rollback"
+    return reason
+
+
 def report_for(item, state, reason=""):
     if not item["operation"]:
         return None
-    if reason in ("damaged_runtime", "launch_failed", "launch_interrupted"):
-        reason = "software_rollback"
     return {"device": item["device"], "body": {"id": item["operation"], "state": state,
-                                               "received": item["size"], "reason": reason}}
+                                               "received": item["size"], "reason": software_reason(reason)}}
 
 
 def write_bytes(path, stream, limit, cancelled):

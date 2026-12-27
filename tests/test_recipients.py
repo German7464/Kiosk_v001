@@ -128,6 +128,10 @@ class RecipientTests(unittest.TestCase):
         self.assertIn("Both", form)
         self.assertNotIn("Excluded", form)
         self.assertNotIn("data-shared", form)
+        self.assertNotIn("data-create-tag", form)
+        self.assertIn("data-create-tag", self.owner.get("/admin/posts/create").text)
+        self.assertEqual(self.client.post("/admin/tags/create", headers={"Accept": "application/json"},
+                                          data={"editor": "select", "name": "Unavailable"}).status_code, 403)
         draft = self.draft()
         self.assertEqual(draft["recipients"], {"version": 0, "devices": [self.tv, self.kiosk], "shared": False})
         draft = self.add_photo(draft)
@@ -184,6 +188,18 @@ class RecipientTests(unittest.TestCase):
         edit["recipients"].update(shared=True)
         self.assertEqual(self.publish(self.save(edit, 1).json, 1).status_code, 200)
         self.assertEqual(self.client.get("/api/display").json["events"][0]["id"], 1)
+
+    def test_removal_checks_the_draft_created_since_the_list_was_opened(self):
+        self.assertEqual(self.publish(self.draft()).status_code, 200)
+        page = self.owner.get("/admin/posts").text
+        self.assertIn('name="draftSet" value=""', page)
+        edit = self.state(1)
+        request = {"baseVersion": edit["baseVersion"], "draftSet": ""}
+        edit["text"] = "New unsent draft"
+        self.assertEqual(self.save(edit, 1).status_code, 200)
+        self.assertEqual(self.owner.post("/admin/posts/1/delete", data=request).status_code, 409)
+        self.assertEqual(self.state(1)["text"], "New unsent draft")
+        self.assertNotIn('name="draftSet" value=""', self.owner.get("/admin/posts").text)
 
     def test_conflict_retains_both_versions_and_staff_can_hide_and_remove_own_record(self):
         self.assertEqual(self.publish(self.draft()).status_code, 200)

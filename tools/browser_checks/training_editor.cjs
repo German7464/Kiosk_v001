@@ -13,6 +13,69 @@ module.exports = async function editorChecks({page, step, click, command, observ
         await page.send("Input.insertText", {text});
     }
 
+    async function interruptMaterial(action, selector) {
+        return page.run(`(() => {
+            const data = JSON.parse(document.getElementById("training-data").textContent);
+            const target = document.querySelector(${JSON.stringify(selector)}).form.action;
+            const action = ${JSON.stringify(action)};
+            const original = window.fetch;
+            let posted = false;
+            function interrupt(stage) {
+                window.fetch = original;
+                window.interruptedMaterial = stage;
+                throw new TypeError("Unavailable");
+            }
+            window.fetch = async (path, options) => {
+                if (String(path) === target && options?.method === "POST") {
+                    if (action === "hide") return interrupt("before");
+                    const reply = await original(path, options);
+                    if (reply.ok && action === "delete") return interrupt("after");
+                    posted = reply.ok;
+                    return reply;
+                }
+                if (posted && String(path) === data.prefix + "/status") return interrupt("status");
+                return original(path, options);
+            };
+            return { post: data.state.post, version: data.state.version };
+        })()`);
+    }
+
+    async function recoverMaterial(action, prior) {
+        await observe("Boolean(document.querySelector('.training-error [data-command=retry]'))");
+        const fresh = await page.run(`(async () => {
+            const data = JSON.parse(document.getElementById("training-data").textContent);
+            const state = await (await fetch(data.prefix + "/status")).json();
+            return { stage: window.interruptedMaterial, post: state.post, version: state.version,
+                shown: state.shown, deleted: state.deleted };
+        })()`);
+        if (action === "hide") {
+            assert.equal(fresh.stage, "before");
+            assert.equal(fresh.post, prior.post);
+            assert.equal(fresh.version, prior.version);
+            await command("retry");
+            await step("hide");
+            await click("[data-training-toggle]");
+        } else if (action === "show") {
+            assert.equal(fresh.stage, "status");
+            assert.equal(fresh.post, prior.post);
+            assert.equal(fresh.version, prior.version + 1);
+            assert.equal(fresh.shown, true);
+            await command("retry");
+        } else {
+            assert.equal(fresh.stage, "after");
+            assert.equal(fresh.post, 0);
+            assert.equal(fresh.deleted, prior.post);
+            await page.send("Page.reload");
+            await step("touch");
+            await command("back");
+            await step("delete");
+            assert.ok(await page.run(`document.querySelector(".training-card p").textContent ===
+                JSON.parse(document.getElementById("training-data").textContent).labels.postDeleted`));
+            await command("next");
+        }
+        console.log("material interruption", action, fresh.stage);
+    }
+
     async function preferences(dialog) {
         await command("more");
         await command("settings");
@@ -116,6 +179,15 @@ module.exports = async function editorChecks({page, step, click, command, observ
     await command("poster");
     for (const id of ["hide", "show", "delete"]) {
         await step(id);
-        await click(id === "delete" ? "[data-training-delete]" : "[data-training-toggle]");
+        const selector = id === "delete" ? "[data-training-delete]" : "[data-training-toggle]";
+        const prior = process.env.KIOSK_TRAINING_MATERIAL_RETRY === "1" && await interruptMaterial(id, selector);
+        await click(selector);
+        if (id === "delete") {
+            await click("[data-remove-cancel]");
+            await step("delete");
+            await click("[data-training-delete]");
+            await click("[data-remove-confirm]");
+        }
+        if (prior) await recoverMaterial(id, prior);
     }
 };

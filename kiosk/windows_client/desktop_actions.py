@@ -14,6 +14,7 @@ from .labels import LANGUAGES, label
 from .management import remote_access
 from .pairing import enter_invitation, issue_invitation, show_qr
 from .rotation import rotate_key
+from .runtime import software_reason
 from .server_choice import choose_server
 from .software_panel import show_software
 
@@ -218,7 +219,7 @@ class Actions(Forms):
         if notice == self.t("offline") and playing:
             notice = self.t("offline_cached")
         software = display and display.software
-        phase = software and software.phase
+        phase = software and software_reason(software.phase)
         web, selected = presentation(app, self.language)
         return dict(web=web, presentation=selected, role=self.role, language=self.language, configured=self.configured,
                     busy=self.working or self.closing, trial=self.trial,

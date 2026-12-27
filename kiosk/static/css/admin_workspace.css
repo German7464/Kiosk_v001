@@ -56,6 +56,15 @@ dialog.workspace-display-dialog.workspace-panel {
     background: rgb(0 0 0 / 60%);
 }
 
+[data-remove-dialog] #remove-item {
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+[data-remove-dialog] #remove-message {
+    margin-block: .75rem 1.25rem;
+}
+
 .workspace-display-dialog h2 {
     margin: 0 0 1rem;
     font-size: 1.3rem;

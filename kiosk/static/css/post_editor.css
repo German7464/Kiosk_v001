@@ -82,6 +82,9 @@
     align-content: center;
 }
 .publication-details details .admin-tag-search { margin-block-end: .5rem; }
+.publication-details :is([data-create-tag], [data-tag-feedback]) { margin-block-end: .6rem; overflow-wrap: anywhere; }
+.publication-details .admin-tag-assignment-list .admin-tag-option { grid-template-columns: 24px minmax(0, 1fr); }
+.publication-details [hidden], .publication-details .admin-tag-option[hidden] { display: none; }
 .publication-stage {
     position: relative;
     display: grid;

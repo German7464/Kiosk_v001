@@ -480,6 +480,11 @@ function setupStoryEditor(form) {
         find("[data-tag-count]").textContent = state.tags.length ? "(" + state.tags.length + ")" : "";
     }
 
+    window.connectTagCreation?.({
+        runAction, request, labels, persist, isFrozen: () => frozen || leaving,
+        selected: () => { updateTags(); markChanged(); },
+    });
+
     form.addEventListener("input", (event) => {
         if (event.target === form.elements.short_description) state.text = event.target.value;
         else if (event.target === form.elements.caption) {
@@ -614,7 +619,12 @@ function setupStoryEditor(form) {
             showPostPreview(unchangedPublication() ? form.dataset.publishedPreview : form.dataset.preview, mode);
         }
     }));
-    save.addEventListener("click", () => runAction(() => message(labels.saved)));
+    save.addEventListener("click", () => runAction(() => {
+        const menu = save.closest("details");
+        menu.open = false;
+        menu.querySelector("summary").focus({ preventScroll: true });
+        message(labels.saved);
+    }));
     retry.addEventListener("click", async () => {
         if (unknown) await reconcile();
         else if (pending.length) uploadPending();

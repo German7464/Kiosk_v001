@@ -597,6 +597,17 @@ class SetupFlow(unittest.TestCase):
             core.watch_sync(time.monotonic() + 180)
             self.assertFalse(core.working)
 
+    def test_recovered_update_has_one_message_for_storage_and_launch_failures(self):
+        core = DesktopCore(self.assets, self.root / "rollback", "Test")
+        self.addCleanup(core.shutdown)
+        display = Mock(profile={"server_version": "v1"}, error=None, snapshot=None, player=None)
+        core.desktop.display = display
+        for reason in ("damaged_runtime", "launch_failed", "launch_interrupted", "software_storage"):
+            display.software.phase = reason
+            expected = "software_storage" if reason == "software_storage" else "software_rollback"
+            self.assertEqual(core.snapshot()["updates"], core.t(expected))
+        self.assertNotEqual(core.t("damaged_runtime"), core.t("software_rollback"))
+
     def test_cached_notice_requires_live_confirmed_playback(self):
         core = DesktopCore(self.assets, self.root / "notice", "Test")
         self.addCleanup(core.shutdown)

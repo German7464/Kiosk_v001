@@ -9,5 +9,5 @@ STEPS = {
     "verify": {"page": "list", "check": "verify", "target": "[data-training-order]"},
     "hide": {"page": "list", "check": "hide", "target": "[data-training-toggle]", "version": 1},
     "show": {"page": "list", "check": "show", "target": "[data-training-toggle]", "version": 1},
-    "delete": {"page": "list", "check": "delete", "target": "[data-training-delete]", "version": 1},
+    "delete": {"page": "list", "check": "delete", "target": "[data-training-delete]", "version": 2},
 }

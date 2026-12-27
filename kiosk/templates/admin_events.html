@@ -26,7 +26,7 @@
                     <p>{{ event.short_description or t("common.no_short_description") }}</p>
                     <p class="admin-event-meta">{{ t("admin.status") }}: {{ t("common." ~ event.status) }} / {{ t("admin.sort_order") }}: {{ event.sort_order }}</p>
                     <p class="publication-badges">
-                        <span>{{ t("editor." ~ screens[event.screens]) }}</span>
+                        <span>{{ t("screens.filter") }} · {{ t("editor." ~ screens[event.screens]) }}</span>
                         <span>{{ t("editor.story") if event.mode == "story" or slides.get(event.id) or audio.get(event.id) else t("editor.post") }}</span>
                         {% if event.draft_revision %}<span>{{ t("editor.draft") }}</span>{% endif %}
                         {% if event.id in receipts %}
@@ -66,7 +66,10 @@
                     <form method="post" action="{{ url_for('admin.delete_event', event_id=event.id) }}">
                         <input type="hidden" name="baseVersion" value="{{ event.updated_at }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" data-training-delete class="workspace-button workspace-danger">{{ t("admin.delete") }}</button>
+                        <input type="hidden" name="draftSet" value="{{ draft_sets.get(event.id, '') if draft_sets is defined else '' }}">
+                        <button type="button" disabled aria-haspopup="dialog" data-training-delete data-remove-title="{{ t('admin.remove_post') }}"
+                            data-remove-message="{{ t('admin.remove_post_help') }}" data-remove-item="{{ (event.short_description or t('common.no_short_description'))|truncate(140, true) }}"
+                            class="workspace-button workspace-danger">{{ t("admin.delete") }}</button>
                     </form>
                     </div>
                 </details>

@@ -202,6 +202,40 @@ class TrainingIsolationTests(unittest.TestCase):
         self.assertEqual(self.client.get(old_prefix + "/status").status_code, 410)
         self.assertEqual(before, self.snapshot())
 
+    def test_material_actions_can_be_confirmed_after_lost_replies_and_reload(self):
+        lab = self.site()
+        self.work.app.config["TRAINING_SITE"] = lab.app, [lab.tv, lab.kiosk], 2
+        before = self.snapshot()
+        self.send(self.example(self.start()))
+        status = self.prefix + "/status"
+        listing = self.prefix + "/admin/posts"
+        initial = self.client.get(status).json
+        post = initial["post"]
+        self.assertEqual(initial["deleted"], 0)
+        for step in ("hide", "show", "delete"):
+            self.event(step, chapter="materials")
+            path = f"/admin/posts/{post}/" + ("delete" if step == "delete" else "toggle")
+            version = lab.db.execute("SELECT updated_at FROM events WHERE id=?", (post,)).fetchone()[0]
+            self.write(path, {"baseVersion": "stale"}, 409)
+            self.write("/event", dict(action="complete", id=secrets.token_hex(16),
+                                      chapter="materials", step=step), 409)
+            self.assertEqual(self.client.get(status).json["post"], post)
+            self.event(step, "retry", "materials")
+            self.write(path, {"baseVersion": version}, 302)
+            recovered = self.client.get(status).json
+            reloaded = course(self.client.get(listing))
+            self.assertEqual(reloaded["step"], step)
+            for key in ("post", "version", "active", "shown", "deleted"):
+                self.assertEqual(reloaded["state"][key], recovered[key], key)
+            if step == "delete":
+                self.assertEqual((recovered["post"], recovered["deleted"]), (0, post))
+            else:
+                self.assertEqual((recovered["post"], recovered["deleted"]), (post, 0))
+                self.assertEqual((recovered["active"], recovered["shown"]), (step == "show", step == "show"))
+            self.write(path, {"baseVersion": version}, 409)
+            self.event(step, "complete", "materials")
+        self.assertEqual(self.snapshot(), before)
+
     def test_lab_allows_only_two_dedicated_devices_and_current_receipts(self):
         lab = self.site()
         self.work.app.config["TRAINING_SITE"] = lab.app, [lab.tv, lab.kiosk], 2

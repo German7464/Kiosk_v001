@@ -22,6 +22,8 @@ def page_data(db, previous):
     finished = bool(previous and previous["state"] == "finish")
     current = marks(db, previous["id"]) if previous else {}
     result = course_result(current, bool(training_site()))
+    labels = {key: t("training." + key) for key in LABELS}
+    labels["postDeleted"] = t("flash.event_deleted")
     return {
         "appearance": selected, "appearanceLabels": appearance.translations(language),
         "appearancePresets": appearance.PRESETS, "editorLabels": editor_lessons.labels(language),
@@ -30,7 +32,7 @@ def page_data(db, previous):
         "history": marks(db, historical=True),
         "current": current, "finished": finished, "result": result,
         "chapters": catalogue(t, result["unavailable"]), "marks": marks(db), "resume": previous["id"] if previous else "",
-        "labels": {key: t("training." + key) for key in LABELS},
+        "labels": labels,
         "contents": url_for("admin.training"), "exit": url_for("admin.admin_events"),
         "staff": g.staff, "other": not previous and last_chapter(db),
     }

@@ -27,6 +27,8 @@ Add a launcher action to `DESKTOP_STEPS` and supply ru/en/de labels in `desktop_
 
 The v1 account marks stay readable as a historical breakdown. Matching step versions contribute to the catalogue across runs. A new run starts with empty results of its own. Its summary counts practical completions, readings, demonstrations, skips and outstanding steps separately. A finished cursor never resumes automatically. The new style schema has its own version. Preferences use the current site, account and approved device ID, independent of the run and browser origin. Both clients read them from the site over authenticated management. Reject malformed writes and fall back to Standard for invalid stored values. Changing the appearance leaves exercise results and the live content version alone.
 
+Materials step `delete` version 2 uses the ordinary confirmation. Cancelling leaves the isolated publication and the step in place. The normal management form cannot post through the training dialogue. Completion still requires server confirmation from the separate practice site. Earlier marks remain available in history.
+
 Exercises have a separate database, uploads and draft storage. A run owns a synthetic staff principal, grants to exactly two practice screens, settings, post drafts and editor receipts, events and post access. Normal installations use two unconnected examples. A separate LAB site can supply dedicated recipients for one designated learner. Pausing keeps the draft. Finishing removes the run's temporary drafts, their assets, internal sessions and local IndexedDB work. An explicitly published example remains available until the learner removes it. No training data is written to the live content tables.
 
 ## Related routes and API endpoints

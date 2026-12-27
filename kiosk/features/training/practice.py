@@ -129,6 +129,7 @@ def facts(db, actor):
         result["screens"].append({"id": screen["id"], "name": screen["name"],
                                   "online": screen["online"], "received": bool(screen["applied_at"])})
     result["shown"] = bool(latest and actor.get("shown") == [result["post"], result["version"]])
+    result["deleted"] = actor.get("deleted", 0) if not latest else 0
     result["restored"] = bool(draft and actor.get("restored") == result["revision"])
     result.update(lessons.facts(db, actor, result))
     return result
@@ -173,7 +174,7 @@ def confirmation(run, check, proof=None):
             return "ui"
         if check in ("publish", "delivery", "hide", "show", "delete"):
             if check == "delete":
-                if state["post"] or not actor.get("deleted"):
+                if not state["deleted"]:
                     abort(409)
             elif not state["post"] or state["active"] != (check != "hide"):
                 abort(409)

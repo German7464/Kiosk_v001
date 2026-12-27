@@ -82,6 +82,53 @@ class MvpSmokeTests(unittest.TestCase):
         self.assertEqual(logout.status_code, 302)
         self.assertEqual(self.client.get("/admin").status_code, 302)
 
+    def test_tag_selection_is_idempotent_and_invalid_names_keep_the_list(self):
+        self.login()
+        headers = {"Accept": "application/json"}
+        path = "/admin/tags/create"
+        data = {"editor": "select", "name": "  Зал & <Клуб>  "}
+        version = lambda: self.client.get("/api/version").json["content_version"]
+        before = version()
+        created = self.client.post(path, headers=headers, data=data)
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json["name"], "Зал & <Клуб>")
+        self.assertEqual(self.client.post(path, headers=headers, data=data).json, created.json)
+        self.assertEqual(self.client.post(path, data=data).status_code, 409)
+        self.assertEqual(self.client.post(path, headers=headers, data={"editor": "select", "name": " "}).status_code, 400)
+        invalid = self.client.post(path, data={"name": "   "})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("Зал &amp; &lt;Клуб&gt;", invalid.text)
+        self.assertIn('aria-describedby="tag-error"', invalid.text)
+        self.assertIn("data-remove-dialog", invalid.text)
+        self.assertNotIn("Tag name is required.", invalid.text)
+        self.assertEqual(version(), before + 1)
+
+    def test_an_old_confirmation_cannot_remove_a_renamed_tag_or_changed_post(self):
+        self.login()
+        tag = self.create_tag("Music")
+        post = self.create_event("Music workshop")
+        self.assign_tag(post, tag)
+        with self.app.app_context():
+            db = get_database()
+            tag_form = {"baseVersion": db.execute("SELECT updated_at FROM tags WHERE id=?", (tag,)).fetchone()[0]}
+            post_form = {"baseVersion": db.execute("SELECT updated_at FROM events WHERE id=?", (post,)).fetchone()[0]}
+        self.assertEqual(self.edit_tag(tag, "Workshop").status_code, 302)
+        self.assertEqual(self.client.post(f"/admin/posts/{post}/toggle", data=post_form).status_code, 302)
+        before = self.client.get("/api/version").json["content_version"]
+        for action in ("delete", "edit"):
+            result = self.client.post(f"/admin/tags/{tag}/{action}", data={**tag_form, "name": "Old copy"})
+            self.assertEqual(result.status_code, 409)
+            self.assertIn('href="/admin/tags"', result.text)
+        for action in ("delete", "toggle"):
+            result = self.client.post(f"/admin/posts/{post}/{action}", data=post_form)
+            self.assertEqual(result.status_code, 409)
+            self.assertIn('href="/admin/posts"', result.text)
+        self.assertEqual(self.client.get("/api/version").json["content_version"], before)
+        with self.app.app_context():
+            db = get_database()
+            self.assertEqual(db.execute("SELECT name FROM tags WHERE id=?", (tag,)).fetchone()[0], "Workshop")
+            self.assertIsNotNone(db.execute("SELECT 1 FROM event_tags WHERE event_id=? AND tag_id=?", (post, tag)).fetchone())
+
     def test_post_form_and_feed_order_without_legacy_fields(self):
         self.login()
         self.client.post("/admin/tags/create", data={"name": "Topic"})

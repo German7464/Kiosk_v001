@@ -208,6 +208,28 @@ def tag_form_name():
     return request.form.get("name", "").strip()
 
 
+def changed_before_action(*, tags=False):
+    if g.get("training"):
+        abort(409)
+    page = render_template("admin_changed.html", tags=tags)
+    abort(current_app.response_class(page, status=409))
+
+
+def check_action_version(row, *, tags=False):
+    required = "baseVersion" in request.form or (not tags and g.get("scoped"))
+    if required and request.form.get("baseVersion") != row["updated_at"]:
+        changed_before_action(tags=tags)
+
+
+def draft_versions(database, post_id=None):
+    rows = (database.execute("SELECT post_id, revision FROM post_drafts WHERE post_id > 0") if post_id is None
+            else database.execute("SELECT post_id, revision FROM post_drafts WHERE post_id = ?", (post_id,)))
+    revisions = {}
+    for row in rows:
+        revisions.setdefault(row["post_id"], []).append(row["revision"])
+    return {key: hashlib.sha256("|".join(sorted(values)).encode()).hexdigest() for key, values in revisions.items()}
+
+
 def get_admin_settings():
     rows = get_database().execute(
         """
@@ -395,6 +417,10 @@ class StaleLogo(ValueError):
 @admin_blueprint.get("/tags")
 @admin_required
 def admin_tags():
+    return render_tags()
+
+
+def render_tags(error=None, name=""):
     tags = get_database().execute(
         """
         SELECT tags.id, tags.name, tags.created_at, tags.updated_at,
@@ -406,22 +432,25 @@ def admin_tags():
         """
     ).fetchall()
 
-    return render_template("admin_tags.html", tags=tags)
+    return render_template("admin_tags.html", tags=tags, error=error, name=name)
 
 
 @admin_blueprint.post("/tags/create")
 @admin_required
 def create_tag():
     name = tag_form_name()
+    inline = request.form.get("editor") == "select" and request.accept_mimetypes.best == "application/json"
 
     if not name:
-        return render_template("admin_tags.html", tags=[], error="Tag name is required."), 400
+        if inline:
+            return {"error": "tagRequired"}, 400
+        return render_tags("admin.tag_required"), 400
 
     database = get_database()
     created_at = datetime.now(timezone.utc).isoformat()
 
     try:
-        database.execute(
+        created = database.execute(
             """
             INSERT INTO tags (name, created_at, updated_at)
             VALUES (?, ?, ?)
@@ -429,9 +458,17 @@ def create_tag():
             (name, created_at, created_at),
         )
     except sqlite3.IntegrityError:
-        return redirect(url_for("admin.admin_tags"))
+        database.rollback()
+        if inline:
+            tag = database.execute("SELECT id, name FROM tags WHERE name = ?", (name,)).fetchone()
+            if tag:
+                return dict(tag)
+            return {"error": "failed"}, 400
+        return render_tags("admin.tag_duplicate", name), 409
 
     save_event_change(database)
+    if inline:
+        return {"id": created.lastrowid, "name": name}, 201
     flash("flash.tag_created")
 
     return redirect(url_for("admin.admin_tags"))
@@ -447,28 +484,24 @@ def edit_tag(tag_id):
 @admin_blueprint.post("/tags/<int:tag_id>/edit")
 @admin_required
 def edit_tag_post(tag_id):
-    get_tag_by_id(tag_id)
     name = tag_form_name()
-
-    if not name:
-        return render_template("admin_tag_form.html", tag={"id": tag_id, "name": name}, error="Tag name is required."), 400
-
     database = get_database()
-    updated_at = datetime.now(timezone.utc).isoformat()
-
     try:
-        database.execute(
-            """
-            UPDATE tags
-            SET name = ?, updated_at = ?
-            WHERE id = ?
-            """,
-            (name, updated_at, tag_id),
-        )
+        with database:
+            database.execute("BEGIN IMMEDIATE")
+            tag = get_tag_by_id(tag_id)
+            check_action_version(tag, tags=True)
+            submitted = {**dict(tag), "name": name}
+            if not name:
+                return render_template("admin_tag_form.html", tag=submitted, error="admin.tag_required"), 400
+            database.execute(
+                "UPDATE tags SET name = ?, updated_at = ? WHERE id = ?",
+                (name, datetime.now(timezone.utc).isoformat(), tag_id),
+            )
+            increase_content_version(database)
     except sqlite3.IntegrityError:
-        return redirect(url_for("admin.edit_tag", tag_id=tag_id))
+        return render_template("admin_tag_form.html", tag=submitted, error="admin.tag_duplicate"), 409
 
-    save_event_change(database)
     flash("flash.tag_saved")
 
     return redirect(url_for("admin.admin_tags"))
@@ -477,11 +510,13 @@ def edit_tag_post(tag_id):
 @admin_blueprint.post("/tags/<int:tag_id>/delete")
 @admin_required
 def delete_tag(tag_id):
-    get_tag_by_id(tag_id)
     database = get_database()
-    database.execute("DELETE FROM event_tags WHERE tag_id = ?", (tag_id,))
-    database.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
-    save_event_change(database)
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        check_action_version(get_tag_by_id(tag_id), tags=True)
+        database.execute("DELETE FROM event_tags WHERE tag_id = ?", (tag_id,))
+        database.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
+        increase_content_version(database)
     flash("flash.tag_deleted")
 
     return redirect(url_for("admin.admin_tags"))
@@ -508,6 +543,7 @@ def admin_events():
     receipts = delivery_totals(database, author=session["admin_user_id"] if staff else None) if g.get("scoped") else {}
     return render_template("admin_events.html", events=events, slides=slides, audio=audio,
                            new_draft=drafts.draft_row(database, session["admin_user_id"], 0),
+                           draft_sets=draft_versions(database),
                            receipts=receipts,
                            screens=drafts.SCREEN_KEYS, published_media_url=published_media_url)
 
@@ -543,6 +579,7 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
                      hashlib.sha256).hexdigest()
     return render_template(
         "admin_event_form.html",
+        tag_creation=not g.get("staff") and not g.get("training"),
         post_id=post_id,
         editing=event is not None,
         error=error,
@@ -822,8 +859,9 @@ def delete_event(event_id):
         if actor := managed_actor():
             actor.check(database)
             recipients.current_selection(database, actor, event_id)
-            if request.form.get("baseVersion") != event["updated_at"]:
-                abort(409)
+        check_action_version(event)
+        if "draftSet" in request.form and request.form["draftSet"] != draft_versions(database, event_id).get(event_id, ""):
+            changed_before_action()
         retire_event_story(database, event, retired)
         rows = database.execute("SELECT * FROM post_drafts WHERE post_id = ?", (event_id,)).fetchall()
         database.execute("DELETE FROM post_drafts WHERE post_id = ?", (event_id,))
@@ -844,10 +882,9 @@ def toggle_event(event_id):
         database.execute("BEGIN IMMEDIATE")
         event = get_event_by_id(event_id)
         next_status = "hidden" if event["status"] == "active" else "active"
+        check_action_version(event)
         if actor := managed_actor():
             actor.check(database)
-            if request.form.get("baseVersion") != event["updated_at"]:
-                abort(409)
             targets = recipients.current_selection(database, actor, event_id)
             if next_status == "active":
                 presentation = drafts.presentation(database, event_id)

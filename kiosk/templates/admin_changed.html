@@ -1,0 +1,11 @@
+{% extends "admin_workspace.html" %}
+{% block title %}{{ t("admin.item_changed") }}{% endblock %}
+{% block workspace %}
+<section class="workspace-panel">
+    <h1>{{ t("admin.item_changed") }}</h1>
+    <p role="alert">{{ t("admin.review_changed") }}</p>
+    <a class="workspace-button workspace-primary" href="{{ url_for('admin.admin_tags' if tags else 'admin.admin_events') }}">
+        {{ t("admin.tags" if tags else "admin.events") }}
+    </a>
+</section>
+{% endblock %}

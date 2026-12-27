@@ -2,7 +2,7 @@
     const data = JSON.parse(document.getElementById("training-data").textContent);
     const t = data.labels;
     const find = (selector, root = document) => root.querySelector(selector);
-    const form = find("[data-practice]");
+    const form = find("form[data-story-editor][data-practice]");
     const editor = form?.practice;
     const snapshot = () => editor?.snapshot();
     const main = find("main");
@@ -12,6 +12,7 @@
     const steps = chapters.flatMap(chapter => chapter.steps.map((step, index) => ({ ...step, chapter, index })));
     const locate = (chapter, step) => steps.findIndex(item => item.chapter.id === chapter && (!step || item.id === step));
     const visible = node => node?.isConnected && node.getClientRects().length;
+    const materialAction = kind => ["hide", "show", "delete"].includes(kind);
     const preview = find("[data-admin-preview-modal]");
     const crop = find("[data-crop-dialog]");
     const storage = "training:" + data.run + ":" + data.epoch;
@@ -290,7 +291,19 @@
         card.setAttribute("role", "alert");
         card.append(element("h2", t.title), element("p", reason === "offline" ? t.failed : t.missing));
         button(card, "retry", t.repeat, async () => {
+            if (locked || stopped) return;
+            locked = true;
+            const signal = active.signal;
             await record("retry");
+            if (signal.aborted) return;
+            if (materialAction(steps[current].check)) {
+                const fresh = await status();
+                if (signal.aborted) return;
+                if (fresh.post !== state.post || fresh.version !== state.version) {
+                    return navigate(data.prefix + "/admin/posts");
+                }
+            }
+            locked = false;
             lost = 0;
             show();
         }, true);
@@ -475,19 +488,36 @@
             listen(anchor, "input", () => {
                 if (anchor.value.trim() && find("[data-tag-item]:not([hidden])")) run(forward);
             });
-        } else if (["hide", "show", "delete"].includes(kind)) {
-            listen(anchor.form, "submit", event => {
+        } else if (materialAction(kind)) {
+            listen(anchor, "click", async event => {
                 event.preventDefault();
                 if (acted) return;
+                if (kind === "delete") {
+                    if (!window.confirmTrainingRemoval) return failure("target");
+                    hintScope?.abort();
+                    release();
+                    const confirmed = await window.confirmTrainingRemoval(anchor);
+                    if (!same()) return;
+                    spotlight(anchor, targets);
+                    if (!confirmed) {
+                        log("cancel", "user");
+                        anchor.focus({ preventScroll: true });
+                        return;
+                    }
+                }
                 attempt();
                 anchor.disabled = true;
+                active.signal.addEventListener("abort", () => { anchor.disabled = false; }, { once: true });
                 run(async () => {
-                    const response = await fetch(anchor.form.action, { method: "POST", body: new FormData(anchor.form) });
+                    const response = await fetch(anchor.form.action, {
+                        method: "POST", body: new FormData(anchor.form), signal: AbortSignal.timeout(15000),
+                    });
                     const value = await status();
                     if (window.TrainingSettings?.isOpen) await TrainingSettings.whenClosed();
                     if (!same()) return;
-                    if (!response.ok || (kind === "delete" ? value.post !== 0 :
-                        value.version <= state.version || value.active !== (kind === "show"))) return failure("conflict");
+                    if (!response.ok || (kind === "delete" ? value.deleted !== state.post :
+                        value.post !== state.post || value.version <= state.version ||
+                        value.active !== (kind === "show") || kind === "show" && !value.shown)) return failure("conflict");
                     await record("complete");
                     if (current + 1 >= steps.length) return exit("finish");
                     await record("enter", "", steps[current + 1]);
@@ -554,6 +584,12 @@
         const model = snapshot()?.state;
         if (step.check === "revise" && !form && state.revised) return run(forward);
         if (kind === "publish" && state.post && !form && !reviewing) return run(forward);
+        if (kind === "delete" && state.deleted) {
+            if (!reviewing) return run(forward);
+            message.textContent = t.postDeleted;
+            button(foot, "next", t.next, forward, true);
+            return spotlight(null);
+        }
         const missingPost = !state.active && ["delivery", "offline"].includes(kind);
         const standalone = missingPost && !state.lab && step.chapter.id === "delivery";
         if (missingPost && !standalone && kind === "delivery" && state.post) {

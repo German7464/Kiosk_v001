@@ -49,31 +49,38 @@ The ready-to-open extraction is `dist/portable/Ready-20261226-201945-38a0133c/Sc
 
 ## L7 scenario matrix
 
-[================----] 90/115 passed (78%). 24 blocked, 1 not applicable. The .19 candidate passed the native MP3 picker retest. IDs use the owner's A–G numbering. Prefix each two-digit number with the row letter. A pass records the observed LAB scenario across the identified builds. It does not certify every OS, input method or the final binary for all 115 scenarios. Source-only evidence is distinguished below.
+[================----] 94/115 passed (82%). 20 blocked, 1 not applicable. The .19 candidate passed the native MP3 picker retest. IDs use the owner's A–G numbering. Prefix each two-digit number with the row letter. A pass records the observed LAB scenario across the identified builds. It does not certify every OS, input method or the final binary for all 115 scenarios. Source-only evidence is distinguished below.
 
 | Group | Passed | PASS | FAIL | BLOCKED | NOT APPLICABLE |
 | --- | ---: | --- | --- | --- | --- |
 | A | 14/15 | 01 02 03 04 05 06 07 08 09 10 11 12 13 14 | - | 15 | - |
 | B | 12/15 | 02 03 05 06 08 09 10 11 12 13 14 15 | - | 01 04 07 | - |
-| C | 13/20 | 01 02 03 04 06 07 13 15 16 17 18 19 20 | - | 05 08 09 10 11 12 14 | - |
-| D | 10/15 | 03 05 06 07 09 10 12 13 14 15 | - | 01 02 04 08 11 | - |
-| E | 17/20 | 01 02 03 04 05 06 07 09 10 11 12 13 14 16 17 18 19 | - | 08 15 20 | - |
-| F | 13/15 | 01 02 03 04 06 07 09 10 11 12 13 14 15 | - | 05 08 | - |
+| C | 14/20 | 01 02 03 04 06 07 08 13 15 16 17 18 19 20 | - | 05 09 10 11 12 14 | - |
+| D | 11/15 | 03 05 06 07 09 10 11 12 13 14 15 | - | 01 02 04 08 | - |
+| E | 18/20 | 01 02 03 04 05 06 07 08 09 10 11 12 13 14 16 17 18 19 | - | 15 20 | - |
+| F | 14/15 | 01 02 03 04 05 06 07 09 10 11 12 13 14 15 | - | 08 | - |
 | G | 11/15 | 01 02 03 05 06 07 08 09 11 13 15 | - | 10 12 14 | 04 |
 
 | Group | Interpretation and reason for each gap |
 | --- | --- |
 | A · Installation | 15 needs a second stable PC to move the clean Portable kit and reapprove. |
 | B · Daily use | 01 sign-in and 04 Explorer tray activation need an interactive Windows session with an isolated account. 07 still needs foreground switching with both views. |
-| C · Recovery | 05 needs a real GPU fault. 08–09 transfer interruption and constrained disk need controlled storage or network faults in a guest. 10–12 restart, power loss and sleep need a stable disposable PC. 14 callback isolation was tested at source level. |
-| D · Network | 01–02 require delayed and disconnected network interfaces. 03 used a restarted local endpoint. 04 and 11 moved identity and impostor tests used fixtures. 06–07 used loopback. 08 requires two discoverable LAN sites. 15 covers successful offline operation, without an external traffic audit. |
-| E · Interface | 08 publication handoff needs one complete frozen run. 11–14 cover inspected language variants and layouts. 15 physical touch and 20 multiple monitors still require physical input or suitable hardware. |
-| F · Updates | 05 interrupted updates were covered in the regression suite only. 08 needs the physical phone. 09–10 use build checks and unchanged trust pins. 14 covers the supported presentation contract. |
+| C · Recovery | 05 needs a real GPU fault. 09 needs genuinely constrained storage. 10–12 restart, power loss and sleep need a stable disposable PC. 14 callback isolation was tested at source level. |
+| D · Network | 01–02 require delayed and disconnected network interfaces. 03 used a restarted local endpoint. 04 address change used fixtures. 11 rejected another site of the same name over TLS. 06–07 used loopback. 08 requires two discoverable LAN sites. 15 covers successful offline operation, without an external traffic audit. |
+| E · Interface | 08 passed with a new combined site on Windows 11. 11–14 cover inspected language variants and layouts. 15 physical touch and 20 multiple monitors still require physical input or suitable hardware. |
+| F · Updates | 05 resumed the interrupted Windows package on a disposable installed profile. 08 needs the physical phone. 09–10 use build checks and unchanged trust pins. 14 covers the supported presentation contract. |
 | G · Media | 04 has no video feature to exercise. 10 lacks hardware telemetry. 12 and 14 need prolonged playback and memory sampling beyond this bounded run. |
 
 ## Evidence and limits
 
 ### Frozen trials
+
+- F13, initial .19 LAB and its .20 upgrade, `UpgradeStudy/rd748aef3`. After the interrupted transfer resumed, a one-byte fault in the installed .20 desktop script caused fallback to .19 with a .20 high-water mark. The three full TV captures matched. The initial message described the missing files, omitting the successful recovery. The launcher now explains the fallback.
+- U5/U8, source after `53a26cb`. In the earlier GUI a missing tag meant saving a draft and leaving the editor. Create and select a tag inline, handle Enter without publishing, check for changes under the write lock and require confirmation with Cancel focused. A lost exercise response could leave the only button disabled. Tested failure before hiding a post, after restoring visibility, and after deleting a training post. The course in `RetryMaterials2full` reconciled the server state and reached 58/58 without repeating the deletion.
+
+- U2/U5/E08 on Windows 11, `20261227-020853-06331285`. After the complete launcher course, the site setup led to management login and directly to the new editor. Selected synthetic JPG and MP3 through Windows dialogs. Rotated, cropped, set six seconds, previewed, saved, left, created a tag, returned to the draft, assigned the tag and published. On editor close the full TV showed one post with the expected title, text and caption. Repair warned before stopping. After reinstall the same post rendered. Full removal of that test profile required explicit confirmation. The registration, shortcut, startup item, process tree, data and install folder were absent. Screens in `build/ux-lab/Candidate`.
+- C08/D11, same kit, `LinkStudy/RunA`. One controlled loopback relay severed a real transfer. The earlier picture stayed on the screen. The client retained 1,048,576 bytes of 1,182,985. Reconnection used 144,328 more bytes including TLS. The file matched after 3.02 s, with the receipt at 33.05 s. A different same-name site made two TLS attempts, received no receipt and the registered site later saw `wrong_server`. The two servers and the receiver were local processes. Neither LAN discovery nor physical cable loss is implied.
+- F05, LAB `20261227-010951-7ea2b8f9` plus LAB update `20261227-011444-c61b0af6`, `UpgradeStudy/rb7fb3933`. Interrupted the actual client after 8,388,608 of 189,776,492 bytes. File identity and prefix hash survived and delivery reached launched .20. This earlier build could begin distribution before the combined server screen acknowledged the new Web. Recheck the stricter trial on the final kit.
 
 - U6, LAB `20261227-010951-7ea2b8f9`. Windows 10 Settings showed the installed entry, version .19 and 426 MB. **Uninstall** led through the system warning to the application choice with preservation selected. Cancelling preserved the active server and startup entry. See `build/ux-lab/probe/{screen-axis-settings,request-uninstall,choose-keep,startup-fact}.png`. The system warning precedes the app's own data decision.
 - U4/U7, LAB `20261227-020853-06331285` at `782fbc2`. Completed all 26 launcher actions through Win32 input on the frozen Windows 11 UI. Confirmed the real name draft, hidden blank password and original network and startup choices after practice. C15 passed with a separate installed profile. Eight rendered frames in `build/ux-lab/ProofWeb` show the signed change, restart and return to .18 on a one-byte .19 asset fault. Restored bytes recovered .19. A damaged selection recovered independently. Explicit rollback persisted and the high-water mark prevented unapproved reinstall. The executable SHA-256 stayed `2d1312a17567df5d39c0533ce1399573f0f53a7ba275999156d81dcca493ca9f`. The install and fault were instrumented. The UI installation of the compatible Web and the higher dependency rejection were separate trials on the earlier .19.

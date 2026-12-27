@@ -133,6 +133,21 @@ async function main() {
         await wait(() => run("location.pathname === '/admin/posts'"));
         assert.ok(photoFiles.length >= 10, photoFiles);
         await create(2);
+        await run("document.querySelector('[data-tag-search]').closest('details').open=true");
+        await field("[data-tag-search]", "  Клуб & <Зал>  ", "input");
+        await run("document.querySelector('[data-tag-search]').focus()");
+        for (const type of ["rawKeyDown", "keyUp"]) {
+            await send("Input.dispatchKeyEvent", { type, key: "Enter", windowsVirtualKeyCode: 13 });
+        }
+        assert.equal(await run("document.activeElement.matches('[data-create-tag]')"), true);
+        await run("document.querySelector('[data-create-tag]').click();document.querySelector('[data-create-tag]').click()");
+        await wait(() => run("document.querySelector('[data-tag-feedback]')?.textContent.includes('Клуб & <Зал>')"));
+        await ready();
+        assert.deepEqual(await run("Array.from(document.querySelectorAll('input[name=tag_ids]:checked'),i=>i.closest('label').textContent.trim())"),
+            ["Клуб & <Зал>"]);
+        await field("[data-tag-search]", "клуб & <зал>", "input");
+        assert.equal(await has("[data-create-tag]"), false);
+        await run("document.querySelector('[data-tag-search]').closest('details').open=false");
         assert.ok(await run("document.querySelector('[name=mode][value=story]').closest('label').querySelector('small')?.textContent.length > 4"));
         await run("document.querySelector('[name=duration]').focus()");
         for (const [key, windowsVirtualKeyCode, expected] of [["ArrowUp", 38, "6"], ["ArrowDown", 40, "5"]]) {
@@ -167,6 +182,7 @@ async function main() {
         await preview("tv", shifted);
         await preview("kiosk", shifted);
         await publish(6);
+        assert.equal(await run("document.querySelectorAll('input[name=tag_ids]:checked').length"), 1);
         for (const screen of ["kiosk","tv"]) assert.equal(comparison((await api(6,screen)).story_audio_clip, shifted), true);
         assert.equal(await val("[data-row-start]"), "70");
         await run("document.querySelector('[data-timeline]').scrollIntoView({block:'center'})");
@@ -235,6 +251,26 @@ async function main() {
             assert.equal(await val("[data-row-start]"), "70");
             assert.match(await text("[data-audio-summary]"), /1:10–1:40/);
         }
+        await open(origin + "/admin/posts", "!!document.querySelector('[data-training-post=\"6\"] [data-training-delete]:enabled')");
+        const post = "article[data-training-post='6']";
+        await click(post + " details summary");
+        await click(post + " [data-training-delete]");
+        assert.equal(await run("document.activeElement.matches('[data-remove-cancel]')"), true);
+        await click("[data-remove-cancel]");
+        await wait(() => run("document.activeElement.matches('[data-training-delete]')"));
+        assert.ok(await has(post));
+        await click(post + " [data-training-delete]");
+        await click("[data-remove-confirm]");
+        await wait(() => run(`!${node(post)} && !!document.querySelector('[data-training-post="7"]')`));
+        const target = '[data-tag-item][data-tag-name="клуб & <зал>"]';
+        await open(origin + "/admin/tags", "!!" + node(target + " [data-remove-title]:enabled"));
+        await click(target + " [data-remove-title]");
+        assert.equal(await text("#remove-item"), "Клуб & <Зал>");
+        await click("[data-remove-cancel]");
+        await wait(() => run("document.activeElement.matches('[data-remove-title]')"));
+        await click(target + " [data-remove-title]");
+        await click("[data-remove-confirm]");
+        await wait(() => run("!!document.querySelector('input[name=name]') && !" + node(target)));
         console.log("Passed: track upload, row drag to 1:10, frame resize, combined preview and publish; 50-second repeat/silence/seek; legacy caption, replacement, removal and unchanged ID.");
     } finally { browser.disconnect(); }
 }

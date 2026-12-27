@@ -1,6 +1,7 @@
 from kiosk.updates.storage import UpdateError, require
 
 from .relocation import registered_display
+from .runtime import software_reason
 from .runtime_launch import RESTART
 from .software import failure
 
@@ -116,9 +117,7 @@ def show_software(window):
                 phase = "loading"
         else:
             pause.pack_forget()
-        if phase in ("launch_failed", "launch_interrupted", "damaged_runtime"):
-            phase = "software_rollback"
-        status.configure(text=window.t(phase))
+        status.configure(text=window.t(software_reason(phase)))
         details.configure(text=message)
 
     refresh()

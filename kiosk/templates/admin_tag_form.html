@@ -5,14 +5,14 @@
 {% block workspace %}
 <section class="workspace-panel">
     <h1>{{ t("admin.edit_tag") }}</h1>
-    {% if error %}
-    <p class="form-error" role="alert">{{ error }}</p>
-    {% endif %}
     <form class="workspace-form workspace-form-narrow" method="post" action="{{ url_for('admin.edit_tag_post', tag_id=tag.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="baseVersion" value="{{ tag.updated_at }}">
         <label>
             <span>{{ t("admin.tag_name") }}</span>
-            <input type="text" name="name" value="{{ tag.name }}" required>
+            <input type="text" name="name" value="{{ tag.name }}" required
+                {% if error %}autofocus aria-invalid="true" aria-describedby="tag-error"{% endif %}>
+            {% if error %}<span class="form-error" id="tag-error" role="alert">{{ t(error) }}</span>{% endif %}
         </label>
         <div class="workspace-actions">
             <button type="submit" class="workspace-button workspace-primary">{{ t("admin.save_tag") }}</button>

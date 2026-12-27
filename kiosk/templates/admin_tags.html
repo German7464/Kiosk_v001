@@ -5,27 +5,25 @@
 {% block workspace %}
 <section class="workspace-panel">
     <h1>{{ t("admin.tag_management") }}</h1>
-    {% if error %}
-    <p class="form-error" role="alert">{{ error }}</p>
-    {% endif %}
     <form class="admin-inline-form" method="post" action="{{ url_for('admin.create_tag') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>
             <span>{{ t("admin.new_tag_name") }}</span>
-            <input type="text" name="name" required>
+            <input type="text" name="name" value="{{ name|default('') }}" required
+                {% if error %}autofocus aria-invalid="true" aria-describedby="tag-error"{% endif %}>
+            {% if error %}<span class="form-error" id="tag-error" role="alert">{{ t(error) }}</span>{% endif %}
         </label>
         <button type="submit" class="workspace-button workspace-primary">{{ t("admin.create_tag") }}</button>
     </form>
     {% if tags %}
     <label class="admin-tag-search">
         <span>{{ t("admin.search_tags") }}</span>
-        <input type="search" data-tag-search placeholder="{{ t('admin.search_tags') }}">
+        <input type="search" data-tag-search>
     </label>
     <div class="admin-tag-list" data-tag-list>
         {% for tag in tags %}
         <article class="admin-tag-row" data-tag-item data-tag-name="{{ tag.name|lower|e }}">
             <div class="admin-tag-row-content">
-                <small>#{{ tag.id }}</small>
                 <h2>{{ tag.name }}</h2>
                 <p>{{ t("admin.assigned_events") }}: {{ tag.event_count }}</p>
             </div>
@@ -33,7 +31,10 @@
                 <a href="{{ url_for('admin.edit_tag', tag_id=tag.id) }}">{{ t("admin.edit") }}</a>
                 <form method="post" action="{{ url_for('admin.delete_tag', tag_id=tag.id) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="workspace-button workspace-danger">{{ t("admin.delete") }}</button>
+                    <input type="hidden" name="baseVersion" value="{{ tag.updated_at }}">
+                    <button type="button" disabled aria-haspopup="dialog" data-remove-title="{{ t('admin.remove_tag') }}"
+                        data-remove-message="{{ t('admin.remove_tag_help') }}" data-remove-item="{{ tag.name }}"
+                        class="workspace-button workspace-danger">{{ t("admin.delete") }}</button>
                 </form>
             </div>
         </article>

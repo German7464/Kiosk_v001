@@ -36,6 +36,19 @@
     </form>
 </dialog>
 <script src="{{ url_for('static', filename='js/admin_display_navigation.js') }}"></script>
+{% if request.endpoint in ('admin.admin_events', 'admin.admin_tags', 'admin.create_tag') %}
+<dialog class="workspace-panel workspace-display-dialog" data-remove-dialog aria-labelledby="remove-title"
+    aria-describedby="remove-item remove-message"{% if g.training %} data-practice-removal{% endif %}>
+    <h2 id="remove-title"></h2>
+    <p id="remove-item"></p>
+    <p id="remove-message"></p>
+    <div class="workspace-display-actions">
+        <button type="button" class="workspace-button workspace-quiet" data-remove-cancel autofocus>{{ t("common.cancel") }}</button>
+        <button type="button" class="workspace-button workspace-danger" data-remove-confirm>{{ t("admin.delete") }}</button>
+    </div>
+</dialog>
+<script src="{{ url_for('static', filename='js/admin_removal.js') }}"></script>
+{% endif %}
 {% block workspace_overlays %}{% endblock %}
 {% endif %}
 {% endblock %}

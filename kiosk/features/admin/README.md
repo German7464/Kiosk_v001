@@ -8,6 +8,10 @@ Approved management sessions also expose [guided practice](../training/README.md
 
 The post editor labels the basic photo or text mode and the timed story with music. A single TV target opens the TV preview. Select the destination itself, not just the type filter. A draft can have no targets. A rejected photo or MP3 leaves the previous media and fields available for correction. A lost response instead keeps the operation ID for reconciliation. The publish result links to the delivery report, where a screen acknowledgement can be checked separately.
 
+An administrator can search for a tag in **Tags and order**. An unmatched name exposes **Create and select tag**. This changes the shared tag list immediately, selects the tag, then saves the draft. Staff can assign available tags. Practice and staff cannot create tags inline. POST `/admin/tags/create` requires the existing administrator session and CSRF check. An explicit editor selection with JSON response returns the existing tag on a retry of the same name. Only a new tag increases the content version.
+
+`admin_removal.js` opens a shared confirmation with the selected post or tag, the consequences and focus on **Cancel**. Hiding keeps the post. Deleting a post also deletes its drafts. Deleting a tag detaches it from posts. The current forms carry their viewed version. Post removal also compares a digest of current draft revisions under the write lock. Stale confirmations return 409 with a link back to the current list. These refusals leave the content version unchanged.
+
 ## Related Files
 
 - `admin_maintenance.html`, `admin_maintenance.js` and `admin_editor_recovery.js` coordinate the update modal and per-tab IndexedDB recovery.
