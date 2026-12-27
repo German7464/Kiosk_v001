@@ -5,30 +5,31 @@ from kiosk.core.i18n import translate
 from kiosk.features.api.pages import system_settings
 
 from . import appearance, editor_lessons, scenarios
-from .course import CHAPTERS, catalogue
+from .course import CHAPTERS, catalogue, course_result
 from .storage import (
-    authorized, last_chapter, latest, log, marks, open_run, preference_key, preferences, progress,
-    save_preferences, skip_remaining, update,
+    account_device, authorized, last_chapter, log, marks, open_run, preferences, progress,
+    save_preferences, selected_run, skip_remaining, training_site, update,
 )
 
 
-def page_data(db):
+def page_data(db, previous):
     language = system_settings()["interface_language"]
 
     def t(key):
         return translate(key, language)
 
-    previous = latest(db)
     selected, _ = preferences(db)
     finished = bool(previous and previous["state"] == "finish")
+    current = marks(db, previous["id"]) if previous else {}
+    result = course_result(current, bool(training_site()))
     return {
         "appearance": selected, "appearanceLabels": appearance.translations(language),
         "appearancePresets": appearance.PRESETS, "editorLabels": editor_lessons.labels(language),
         "scenario": {key.removeprefix("training.scene."): value for key, value in scenarios.translations(language).items()
                      if key.startswith("training.scene.")},
         "history": marks(db, historical=True),
-        "current": marks(db, previous["id"]) if previous else {}, "finished": finished,
-        "chapters": catalogue(t), "marks": marks(db), "resume": previous["id"] if previous else "",
+        "current": current, "finished": finished, "result": result,
+        "chapters": catalogue(t, result["unavailable"]), "marks": marks(db), "resume": previous["id"] if previous else "",
         "labels": {key: t("training." + key) for key in LABELS},
         "contents": url_for("admin.training"), "exit": url_for("admin.admin_events"),
         "staff": g.staff, "other": not previous and last_chapter(db),
@@ -44,24 +45,27 @@ def register_training(blueprint, admin_required):
                 return {"offer": not preferences(db)[1] and last_chapter(db) is None}
             if "dismiss" in request.form:
                 db.execute("""INSERT INTO preferences(owner,device,dismissed) VALUES (?,?,1)
-                           ON CONFLICT(owner,device) DO UPDATE SET dismissed=1""", preference_key())
+                           ON CONFLICT(owner,device) DO UPDATE SET dismissed=1""", account_device())
                 return {"ok": True}
-            return save_preferences(db, request.form.get("appearance"), latest(db))
+            identifier = request.form.get("run")
+            return save_preferences(db, request.form.get("appearance"), selected_run(db, identifier) if identifier else None)
 
     @blueprint.route("/training", methods=["GET", "POST"])
     @admin_required
     def training():
         with progress() as db:
             if request.method == "GET":
-                return render_template("training.html", course=page_data(db))
+                run = selected_run(db, request.args.get("run"))
+                return render_template("training.html", course=page_data(db, run))
             action = request.form.get("action")
             chapter = request.form.get("chapter", "welcome")
             if action not in ("start", "chapter", "resume", "skip_all") or chapter not in CHAPTERS:
                 abort(400)
-            previous = latest(db)
+            identifier = request.form.get("run")
+            previous = selected_run(db, identifier) if identifier != "" else None
             paused = previous and previous["state"] in ("contents", "exit", "skip_all")
             reuse = paused and action in ("chapter", "skip_all")
-            row = open_run(db, chapter, action == "resume" or reuse)
+            row = open_run(db, chapter, action == "resume" or reuse, previous)
             if action == "chapter" and reuse:
                 db.execute("UPDATE runs SET chapter=?,step=?,ordinal=0 WHERE id=?",
                            (chapter, next(iter(CHAPTERS[chapter]["steps"])), row["id"]))
@@ -102,5 +106,6 @@ LABELS = (
     "recover laterCheck retryResult field prepared photoReady storyReady review skipHelp stop waitingSave safe live rescue "
     "finish status finished partial restart replay results completed checked demonstrated missed "
     "progress historical settingsTry draftExample receiptCount offlineKeep offlineSend offlineTry "
-    "previousRun chooseLesson wrongCount verify awaiting failedStep practiceBack"
+    "previousRun chooseLesson wrongCount verify awaiting failedStep practiceBack "
+    "availableSteps availableFinished requiresScreens receiptHelp practiceSaved tryOffline"
 ).split()

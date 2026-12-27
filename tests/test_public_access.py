@@ -180,6 +180,7 @@ class PublicAccessTests(unittest.TestCase):
             with self.assertRaisesRegex(UpdateError, "candidate_display_mismatch"):
                 inspect_public(server.effective_port, "trial", contract, lambda: None)
         finally:
-            server.close()
+            server.trigger.pull_trigger(server.close)
             thread.join(3)
+            server.task_dispatcher.shutdown()
             self.assertFalse(thread.is_alive())

@@ -100,7 +100,10 @@
     min-width: 0;
 }
 
-.tv-card.tv-card--photo-only { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.tv-card.tv-card--photo-only,
+.tv-card.tv-card--text-only { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+
+.tv-card--text-only .tv-description { max-width: 62ch; margin-inline: auto; }
 
 .tv-image-area,
 .tv-card-content {

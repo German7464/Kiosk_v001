@@ -4,8 +4,11 @@ import re
 RUN = re.compile(r"[0-9a-f]{16}")
 RETIRED_STEPS = frozenset()
 DESKTOP_STEPS = {
-    "launcher": ("style", "window"), "site": ("role", "site_name", "network", "display_mode"),
-    "pairing": ("find", "verify"), "playback": ("startup", "play"),
+    "site": ("role", "site_name", "login", "practice_password", "reveal", "local_display", "display_mode",
+             "level", "network", "auto_start", "finish_site", "device_requests"),
+    "pairing": ("join_display", "search_site", "find", "verify", "approval"),
+    "launcher": ("style", "window"),
+    "playback": ("settings_panel", "startup", "play"),
     "support": ("status", "outage", "repair", "publish"),
 }
 REQUIRED = {

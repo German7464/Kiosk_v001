@@ -126,10 +126,12 @@
         dialog.querySelector(".training-preferences").inert = true;
         failure.hidden = true;
         try {
+            const body = new URLSearchParams({ appearance: JSON.stringify(draft) });
+            if (!data.prefix && data.resume) body.set("run", data.resume);
             const response = await fetch((data.prefix || data.contents) + "/appearance", {
                 method: "POST",
                 headers: { "X-CSRF-Token": document.querySelector('meta[name=csrf-token]').content },
-                body: new URLSearchParams({ appearance: JSON.stringify(draft) }),
+                body,
                 signal: AbortSignal.timeout(10000),
             });
             if (!response.ok || !(await response.json()).ok) throw new Error();

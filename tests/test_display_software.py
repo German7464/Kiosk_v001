@@ -8,6 +8,7 @@ from kiosk.updates.bundle import inspect_update
 from kiosk.updates.storage import UpdateError
 from kiosk.windows_client.runtime_package import BLOCK, RELEASE
 from kiosk.windows_client.session import DisplaySession
+from kiosk.windows_client.site import LAB_VERSION
 from kiosk.windows_client.software import SoftwareUpdates
 from tests import test_device_transport
 from tests.test_display_runtime import VERSION, package, setup_runtime
@@ -25,6 +26,7 @@ class SoftwareTests(unittest.TestCase):
         self.live = live = test_device_transport.TransportTests()
         self.addCleanup(live.doCleanups)
         live.setUp()
+        live.lab.site.commit({**live.lab.site.active(), "version": LAB_VERSION})
         self.device = live.pair()["device_id"]
         self.client = live.client
         self.service = live.server.software

@@ -84,7 +84,7 @@ class ManagementHost:
         self._site_cookie = self._entry = self._secret = None
 
     def entry_url(self, destination="/admin/posts"):
-        check(destination in ("/admin/posts", "/admin/training"), "management_denied", 403)
+        check(destination in ("/admin/posts", "/admin/posts/create", "/admin/training"), "management_denied", 403)
         with self._lock:
             check(self._thread and not self._closed.is_set() and self.client.profile, "host_unavailable")
             self._destination = destination

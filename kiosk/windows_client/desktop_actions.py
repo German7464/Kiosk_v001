@@ -1,12 +1,14 @@
 import sys
 import time
 
+from kiosk.device_transport import TransportError
 from kiosk.device_transport.discovery import discover
 from kiosk.launcher.windows import local_ipv4_addresses, set_startup, startup_enabled
 from kiosk.updates.storage import require
 
 from .desktop_forms import Forms
 from .desktop_settings import proposed_port, save_settings
+from .desktop_skin import presentation
 from .exit_prompt import exit_prompt, manage
 from .labels import LANGUAGES, label
 from .management import remote_access
@@ -34,6 +36,9 @@ class Actions(Forms):
         app = self.desktop
         require(not self.configured and not (app.client and (app.client.profile or app.client.pending)), "already_approved")
         role, language = data["role"], data["language"]
+        require(role in ("server", "display", "combined", "portable")
+                and (role != "portable" or not (app.program / "windows-install.json").exists())
+                and (app.folder.parent == app.program or role == "portable"), "invalid_mode")
         host, port = data["host"].strip(), int(data["port"])
         require(language in LANGUAGES, "invalid_mode")
         settings = dict(role=role, language=language, host=host, port=port, browser="qt")
@@ -57,6 +62,8 @@ class Actions(Forms):
 
         def created(_):
             self.configured = True
+            if local:
+                self.last_login = settings["username"]
             if startup and self.autostart_available:
                 try:
                     self.toggle(True)
@@ -83,6 +90,31 @@ class Actions(Forms):
         app.client = app.device(new=True)
         self.configured = False
         self.dashboard()
+
+    def pairing_task(self, operation):
+        client = self.desktop.client
+
+        def verify():
+            try:
+                operation()
+            except TransportError as error:
+                if error.status != 403 or client.pending or client.profile:
+                    raise
+                if error.code == "request_closed":
+                    return error.code
+                if error.code == "revoked_device" and client.revoked:
+                    return "revoked"
+                raise
+
+        def finish(notice):
+            require(client is self.desktop.client, "request_closed")
+            if client.profile:
+                return self.resume()
+            self.register()
+            if notice:
+                self.message.set(self.t(notice))
+
+        self.task(verify, finish)
 
     def control(self, data):
         action = data["action"]
@@ -114,9 +146,9 @@ class Actions(Forms):
         if client and client.pending:
             ticket = client.pending
             if action == "confirm":
-                return self.task(lambda: client.confirm(ticket.verification), self.resume)
+                return self.pairing_task(lambda: client.confirm(ticket.verification))
             if action == "cancel":
-                return self.task(client.cancel, lambda _: self.register())
+                return self.pairing_task(client.cancel)
             if action == "enter_invitation":
                 return enter_invitation(self)
             if action == "show_qr":
@@ -129,9 +161,11 @@ class Actions(Forms):
             return
         if action in ("manage", "course"):
             if site:
-                app.destination = "/admin/training" if action == "course" else "/admin/posts"
+                app.destination = ("/admin/training" if action == "course" else
+                                   "/admin/posts/create" if self.empty else "/admin/posts")
                 return manage(self, lambda: self.task(lambda: app.open(manager=True)))
             require(client and client.profile, "management_denied")
+            app.destination = "/admin/training" if action == "course" else "/admin/posts"
             return manage(self, lambda: remote_access(self))
         if action == "repair":
             return self.repair()
@@ -144,7 +178,7 @@ class Actions(Forms):
             return self.toggle(data["enabled"])
         if site and site.address:
             if action == "pending":
-                return self.requests()
+                return self.offer_network() if site.address[0] == "127.0.0.1" else self.requests()
             if action == "invitation":
                 return issue_invitation(self)
             if action == "rotate":
@@ -180,19 +214,20 @@ class Actions(Forms):
             notice = self.t("offline_cached")
         software = display and display.software
         phase = software and software.phase
-        web = site.app.extensions["display_pages"].active if server else ""
-        if not site and display and display.snapshot:
-            web = display.snapshot.generation
-        return dict(web=web, role=self.role, language=self.language, configured=self.configured, busy=self.working or self.closing,
+        web, selected = presentation(app, self.language)
+        return dict(web=web, presentation=selected, role=self.role, language=self.language, configured=self.configured,
+                    busy=self.working or self.closing,
                     notice=notice, host=app.options.get("host", ""), port=app.options.get("port", self.suggested_port),
-                    addresses=self.addresses, name=app.options.get("name") or profile.get("name", ""),
+                    addresses=list(self.networks), networkLabels=self.networks,
+                    name=app.options.get("name") or profile.get("name", ""),
                     startup=self.startup, autostartAvailable=self.autostart_available, servers=self.servers,
                     pending=pending, registered=bool(profile), server=server,
-                    playback=playing,
+                    playback=playing, editorOpen=self.views["editor"].live(),
                     synced=bool(display and display.snapshot and display.snapshot.applied and self.online),
                     mode=profile.get("mode", "tv"), volume=profile.get("volume", 75), locked=app.exit_locked(),
-                    discovery=bool(site and site.discovery_allowed), progress=self.progress,
+                    discovery=bool(site and site.broadcast), progress=self.progress,
                     diagnostics=self.diagnostics(), training=self.lessons.progress,
                     maximized=bool(self.views["launcher"].status.get("maximized")),
                     form=self.form(), version=self.version, updates=self.t(phase) if phase else "",
-                    portableOnly=app.folder.parent != app.program, empty=self.empty)
+                    portableOnly=app.folder.parent != app.program,
+                    installed=(app.program / "windows-install.json").is_file(), empty=self.empty)

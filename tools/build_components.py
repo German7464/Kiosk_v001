@@ -8,6 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from android import build as android
 from kiosk.display_cache import signed_pages
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, verify_pages
+from kiosk.updates.bundle import BRIDGE
 from kiosk.updates.page_install import checked_controls
 from kiosk.updates.storage import canonical, digest, require, write
 from tools import build_bundle, build_display_lab, build_pages
@@ -107,7 +108,7 @@ def release_info(report):
 
 
 def baseline_part():
-    return {"version": BUNDLED_WEB_VERSION, "requires": {"server": BUNDLED_WEB_VERSION}}
+    return {"version": BUNDLED_WEB_VERSION, "requires": {"server": BRIDGE}}
 
 
 def android_variant(report):

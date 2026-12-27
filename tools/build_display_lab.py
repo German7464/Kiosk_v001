@@ -10,6 +10,7 @@ from pathlib import Path
 from kiosk.app import create_app
 from kiosk.core.branding import WINDOWS_ICON
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, build_pages
+from kiosk.updates.bundle import BRIDGE
 from kiosk.updates.storage import canonical, digest, require, safe_node, version_order, write
 from kiosk.windows_client.installation import package
 from kiosk.windows_client.site import LAB_VERSION
@@ -17,6 +18,7 @@ from tools import build_bundle
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CONTROLS_WEB_VERSION = "1.0.0-light.19"
 CONTROLS = (ROOT / "kiosk/static/css/display_controls.css").read_bytes() + (
     b":root{--axis-desktop-contract:1;--axis-desktop-button:#00675a;--axis-desktop-button-end:#064e41;}"
     b"[data-tv-fullscreen],[data-repeat-post]{border-radius:17px!important}"
@@ -57,11 +59,11 @@ def prepare(directory, build, *, windows=None, server=LAB_VERSION, issuer=None):
         write(assets / "lab.json", release)
         for version, controls, output in (
             (BUNDLED_WEB_VERSION, None, assets / "baseline.kiosk-update"),
-            (LAB_VERSION, CONTROLS, directory / "controls.kiosk-update"),
+            (CONTROLS_WEB_VERSION, CONTROLS, directory / "controls.kiosk-update"),
         ):
             pages = root / (version + ".zip")
             build_pages(app, pages, version, controls)
-            spec = {"pages": {"path": pages, "version": version, "requires": {"server": BUNDLED_WEB_VERSION}}}
+            spec = {"pages": {"path": pages, "version": version, "requires": {"server": BRIDGE}}}
             manifest = build_bundle.prepare(spec, signer.key)
             signature = signer.sign(canonical(manifest))
             build_bundle.pack(spec, manifest, signature, signer.keys, output)

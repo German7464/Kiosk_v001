@@ -1,30 +1,39 @@
 (() => {
     const { byId, make, text, show } = Desktop;
-    const steps = {
-        launcher: ["style", "window"],
-        site: ["role", "site_name", "network", "display_mode"],
-        pairing: ["find", "verify"],
-        playback: ["startup", "play"],
-        support: ["status", "outage", "repair", "publish"],
-    };
+    const definitions = JSON.parse(byId("training-data").textContent).chapters;
+    const steps = Object.fromEntries(["site", "pairing", "launcher", "playback", "support"]
+        .map(chapter => [chapter, definitions[chapter]]));
     const pool = Object.entries(steps).flatMap(([chapter, ids]) => ids.map(step => ({ chapter, step })));
-    const real = new Set(steps.launcher);
-    const practice = byId("practice");
+    const real = new Set(["style", "window", "role", "site_name", "login", "practice_password", "reveal",
+        "local_display", "display_mode", "level", "join_display", "settings_panel", "status"]);
+    const sample = text.north + "-Demo-1234";
+    const site = { name: text.north, login: "admin", volume: 50 };
     let completed, skipped, current, dismissed, cursor;
     let active, release;
-    let pending = Promise.resolve();
-    let failure = false;
+    const pending = [];
+    let sending = false;
+    let saveFailed = false;
+    let leaving = false;
+    let targetFailure = false;
+    const status = make("p", "", "muted");
+    status.setAttribute("role", "status");
+    status.tabIndex = -1;
+    const retry = make("button", text.lessonRetry, "primary");
+    retry.type = "button";
+    retry.dataset.command = "retry-save";
+    retry.addEventListener("click", flush);
 
     function available() {
-        const { role, configured, portableOnly } = Desktop.state;
-        return pool.filter(({ chapter, step }) => {
-            if (portableOnly && ["site", "startup"].includes(step)) return false;
-            if (portableOnly && chapter === "site") return false;
-            if (!configured) return true;
-            if (role === "server" && chapter === "playback") return false;
-            if (["display", "portable"].includes(role) && (chapter === "site" || step === "publish")) return false;
-            return role !== "portable" || step !== "startup";
+        const { configured, portableOnly } = Desktop.state;
+        const role = Desktop.role;
+        const local = ["combined", "server"].includes(role);
+        const items = pool.filter(({ chapter, step }) => {
+            if ((portableOnly || role === "portable") && ["startup", "settings_panel", "join_display"].includes(step)) return false;
+            if ((portableOnly || role && !local) && (chapter === "site" || step === "publish")) return false;
+            if (configured && role === "server" && (chapter === "playback" || step === "outage")) return false;
+            return true;
         });
+        return DesktopPresentation.lessonOrder(items, current);
     }
 
     function initialize(value) {
@@ -37,10 +46,52 @@
 
     function save(event, target = current || cursor || pool[0]) {
         dismissed = true;
-        const training = { ...(cursor || target), done: [...completed], skipped: [...skipped], dismissed };
-        pending = pending.then(() => axisAction("lesson", { training, event, target })).then(ok => {
-            failure = !ok;
-        });
+        const { chapter, step } = cursor || target;
+        const training = { chapter, step, done: [...completed], skipped: [...skipped], dismissed };
+        const operation = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+        pending.push({ operation, training, event, target: { chapter: target.chapter, step: target.step } });
+        if (!saveFailed) flush();
+    }
+
+    async function flush() {
+        if (sending || !pending.length) return;
+        sending = true;
+        saveFailed = false;
+        refreshSave();
+        while (pending.length) {
+            const ok = await Promise.resolve().then(() => axisAction("lesson", pending[0])).catch(() => false);
+            if (!ok) {
+                saveFailed = true;
+                break;
+            }
+            pending.shift();
+        }
+        sending = false;
+        if (saveFailed && current) {
+            cleanup();
+            catalogue();
+        } else if (leaving && !saveFailed) stop();
+        else refreshSave();
+    }
+
+    function refreshSave() {
+        const waiting = pending.length > 0;
+        status.hidden = !waiting;
+        status.textContent = saveFailed ? text.lessonSaveFailed : waiting ? text.lessonSaving : "";
+        retry.hidden = !saveFailed;
+        if (byId("lessons").hidden) {
+            if (!current && !Desktop.state.form) byId("tourOffer").after(status, retry);
+            return;
+        }
+        byId("leave").disabled = sending;
+        for (const id of ["continue", "trainingStyle", "skipAll", "editorCourse"]) byId(id).disabled = waiting;
+        show("chapters", !waiting);
+        show("courseStats", !waiting);
+        const finished = !waiting && !unfinished();
+        show("courseResult", finished);
+        show("realSetup", finished && !Desktop.state.configured);
+        if (waiting) (saveFailed ? retry : status).focus();
+        else byId(finished ? "leave" : "continue").focus();
     }
 
     function cleanup() {
@@ -49,12 +100,13 @@
         release?.();
         release = null;
         current = null;
-        practice.replaceChildren();
     }
 
     function stop() {
         if (current) save("pause");
         cleanup();
+        leaving = sending && !Desktop.state.form;
+        if (leaving) return catalogue();
         Desktop.course(false);
         byId("guide").focus();
     }
@@ -75,12 +127,12 @@
     }
 
     function catalogue() {
-        if (current) save("pause");
+        if (current) save("contents");
         cleanup();
         Desktop.course(true);
         show("catalogue", true);
-        show("practice", false);
-        const list = available();
+        byId("courseResult").before(status, retry);
+        const list = available().filter(item => !item.repeat);
         const next = unfinished();
         const done = list.filter(item => completed.has(item.step));
         const count = done.filter(item => real.has(item.step)).length;
@@ -100,16 +152,18 @@
             button(chapters, name, () => start(group[0]), chapter);
         }
         const { configured, role, registered } = Desktop.state;
-        show("editorCourse", configured && (registered || ["combined", "server"].includes(role)));
-        byId("onDevice").textContent = failure ? text.failed : next || configured ? text.beforeLogin : text.after;
-        byId(next ? "continue" : "leave").focus();
+        const canPublish = configured && (registered || ["combined", "server"].includes(role));
+        show("editorCourse", canPublish);
+        byId("courseResult").textContent = done.length === list.length ? text.completedCourse : text.savedPractice;
+        byId("onDevice").textContent = targetFailure ? text.failed : next || configured ? text.beforeLogin : text.after;
+        refreshSave();
     }
 
     function start(item) {
-        if (!item) return catalogue();
+        if (!item || pending.length) return catalogue();
+        targetFailure = false;
         Desktop.course(true);
         show("catalogue", false);
-        show("practice", true);
         const event = item === cursor ? "resume" : "start";
         cursor = item;
         save(event);
@@ -119,7 +173,7 @@
     function skipAll() {
         const target = current || unfinished() || pool[0];
         for (const item of available()) if (!completed.has(item.step)) skipped.add(item.step);
-        save("skip", target);
+        save("all", target);
         cleanup();
         stop();
     }
@@ -144,127 +198,168 @@
             skipped.delete(target.step);
         }
         cursor = next || target;
-        save({ section: "skip", back: "resume" }[result] || result, target);
+        save(result, target);
         cleanup();
         if (next) draw(next);
         else catalogue();
     }
 
-    function controls(item, signal, note) {
-        const area = make("div", "", "stack");
-        const row = make("div", "", "row");
-        area.append(row);
-        const wrong = () => {
-            note.textContent = text.tryAgain;
-            note.hidden = false;
+    function page(item) {
+        const { chapter, step } = item;
+        const siteStep = steps.site.indexOf(step);
+        const after = key => siteStep > steps.site.indexOf(key);
+        const role = Desktop.role;
+        const local = !role || ["combined", "server"].includes(role);
+        const host = role === "server" && Desktop.state.configured ? "server" : local ? "combined" : role;
+        if (step === "role" || step === "join_display") return { role: "" };
+        if (chapter === "site" && step !== "device_requests") {
+            return { role: after("local_display") ? "combined" : "server", fields: {
+                siteName: step === "site_name" ? "" : site.name, username: site.login,
+                password: after("practice_password") ? sample : "", mode: step === "display_mode" ? "kiosk" : "tv",
+                volume: after("level") ? site.volume : 75, lan: after("network"), serverStartup: after("auto_start"),
+            } };
+        }
+        if (chapter === "pairing") {
+            const mobile = role === "portable" ? "portable" : "display";
+            if (step === "verify" || step === "approval") {
+                return { role: mobile, state: { pending: { name: text.north, verification: "7c2d9b164ae5d03c62fb2048",
+                    remaining: 157, code: step === "verify" ? "K3D-WN7" : "Y5B-HX4" } } };
+            }
+            const servers = step === "search_site" ? [] : [
+                { name: text.south, host: "192.0.2.20", port: 5443, lesson: "south" },
+                { name: text.north, host: "192.0.2.10", port: 5443, lesson: "north" },
+            ];
+            return { role: mobile, state: { servers } };
+        }
+        const state = { name: site.name, diagnostics: [text.here + " · " + text.showing, text.sync + " · " + text.synced] };
+        if (step === "play") state.playback = false;
+        if (step === "outage") Object.assign(state, { synced: false, server: false, notice: text.offline_cached });
+        if (step === "repair") Object.assign(state, { playback: false, server: false, synced: false });
+        if (step === "publish") state.notice = text.recovered;
+        return { page: "home", role: host, state, tab: step === "startup" ? "settings" : null };
+    }
+
+    function controls(item, signal, note, task) {
+        let accepting = false;
+        const listen = (node, kind, callback) => node.addEventListener(kind, callback, { signal });
+        const feedback = value => {
+            note.textContent = value;
+            note.hidden = !value;
         };
         const accept = async condition => {
-            if (!condition) return wrong();
+            if (!condition) return feedback(text.tryAgain);
+            if (signal.aborted || accepting) return;
+            accepting = true;
             if (TrainingSettings.isOpen) await TrainingSettings.whenClosed();
-            if (!signal.aborted) advance("demo");
+            if (!signal.aborted) advance(real.has(item.step) ? "done" : "demo");
         };
-        const choice = (label, correct, code) => button(row, label, () => accept(correct), code);
-        const check = (label, id) => {
-            const holder = make("label", "", "toggle");
-            const box = document.createElement("input");
-            box.type = "checkbox";
-            box.id = id;
-            box.addEventListener("change", () => accept(box.checked), { signal });
-            holder.append(box, label);
-            row.append(holder);
-        };
-        if (item.step === "window") {
-            let initial = Desktop.state.maximized;
-            window.addEventListener("axis-window-state", event => {
-                if (typeof event.detail?.maximized !== "boolean") return;
-                if (initial !== undefined && event.detail.maximized !== initial && !TrainingSettings.isOpen) advance("done");
-                else initial = event.detail.maximized;
-            }, { signal });
-        }
-        if (real.has(item.step)) return null;
-        practice.append(make("h2", text.demo, "demo"), area);
+        const selector = {
+            role: "#create", site_name: "#siteName", login: "#username", practice_password: "#password",
+            reveal: "#showPassword", local_display: "#showHere", display_mode: "#mode", level: "#volume",
+            network: "#lan", auto_start: "#serverStartup", finish_site: "#saveSite",
+            device_requests: "[data-action=pending]", join_display: "#join", search_site: "#discover",
+            find: "#servers", verify: "[data-action=cancel]", approval: "[data-action=confirm]",
+            settings_panel: "[data-tab=settings]", startup: "#startup", play: "[data-action=open]",
+            status: "[data-tab=diagnostics]", outage: "#metrics", repair: "#repairNow", publish: "[data-action=manage]",
+        }[item.step];
+        const node = selector && document.querySelector(selector);
+        if (selector && (!node || !node.getClientRects().length)) return null;
+        const comparison = item.step === "verify" || item.step === "approval";
+        const anchor = comparison ? byId("verifyGroup") : item.step === "reveal" ? byId("passwordGroup")
+            : node?.labels?.[0] || node || null;
+        let targets = node ? [node] : [];
         switch (item.step) {
-        case "role":
-            choice(text.create, true, "create");
-            choice(text.join, false, "join");
+        case "window": {
+            let initial = Desktop.state.maximized;
+            listen(window, "axis-window-state", event => {
+                if (typeof event.detail?.maximized !== "boolean") return;
+                if (initial !== undefined && event.detail.maximized !== initial && !TrainingSettings.isOpen) accept(true);
+                else initial = event.detail.maximized;
+            });
             break;
-        case "site_name": {
-            const name = document.createElement("input");
-            name.type = "text";
-            name.setAttribute("aria-label", text.name);
-            name.maxLength = 80;
-            name.placeholder = text.name;
-            name.autocomplete = "off";
-            row.append(name);
-            button(row, text.apply, () => accept(Boolean(name.value.trim())), "apply");
+        }
+        case "style": break;
+        case "site_name":
+        case "login":
+        case "practice_password": {
+            const check = () => {
+                if (item.step === "practice_password") return accept(node.value === sample);
+                const value = node.value.trim();
+                if (item.step === "site_name" && value) site.name = value;
+                if (item.step === "login" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value)) site.login = value;
+                accept(!!value && value === (item.step === "site_name" ? site.name : site.login));
+            };
+            const next = button(task, item.step === "login" ? text.continueLogin : text.check, check, "next");
+            next.dataset.primary = "";
+            listen(node, "input", () => feedback(""));
+            window.addEventListener("keydown", event => {
+                if (event.target === node && event.key === "Enter" && !event.isComposing && !event.repeat) {
+                    event.preventDefault();
+                    check();
+                }
+            }, { capture: true, signal });
+            break;
+        }
+        case "reveal": {
+            let revealed = false;
+            listen(node, "change", () => {
+                const input = byId("password");
+                if (input.value !== sample) return accept(false);
+                if (node.checked && input.type === "text") {
+                    revealed = true;
+                    feedback(text.mask);
+                } else accept(revealed && !node.checked && input.type === "password");
+            });
             break;
         }
         case "network":
-            check(text.network, "practiceNetwork");
-            break;
+        case "auto_start":
+        case "local_display":
         case "startup":
-            check(text.autostart, "practiceStartup");
+            listen(node, "change", () => accept(node.checked));
             break;
         case "display_mode":
-            choice(text.kiosk, false, "kiosk");
-            choice(text.tv, true, "tv");
+            listen(node, "change", () => accept(node.value === "tv"));
+            break;
+        case "level":
+            listen(node, "change", () => {
+                const value = node.valueAsNumber;
+                if (value < 40 || value > 60 || !Number.isFinite(value)) return accept(false);
+                site.volume = value;
+                accept(true);
+            });
             break;
         case "find":
-            button(row, text.search, event => {
-                event.currentTarget.disabled = true;
-                choice(text.south, false, "south");
-                choice(text.north, true, "north");
-            }, "search");
+            targets = [...node.querySelectorAll("[data-training-id]")];
+            for (const choice of targets) listen(choice, "click", () => accept(choice.dataset.trainingId === "north"));
             break;
         case "verify":
-            area.prepend(make("p", text.connection + " · AXIS 2048"), make("p", text.here + " · AXIS 2084"));
-            choice(text.confirm, false, "match");
-            choice(text.wrong, true, "reject");
-            area.append(make("p", text.registration, "muted"));
-            break;
-        case "play": {
-            const slider = document.createElement("input");
-            slider.type = "range";
-            slider.value = 75;
-            slider.step = 5;
-            slider.setAttribute("aria-label", text.volume);
-            const value = make("output", "75%");
-            slider.addEventListener("input", () => { value.value = slider.value + "%"; }, { signal });
-            slider.addEventListener("change", () => accept(slider.valueAsNumber === 50), { signal });
-            button(row, text.open, event => {
-                event.currentTarget.disabled = true;
-                row.append(text.volume, slider, value);
-                slider.focus();
-            }, "open");
-            break;
-        }
-        case "status":
-            choice(text.foyer + " · " + text.synced, false, "foyer");
-            choice(text.gallery + " · " + text.waiting, true, "gallery");
+        case "approval":
+            targets = [...anchor.querySelectorAll("[data-action=confirm],[data-action=cancel]")];
+            for (const choice of targets) listen(choice, "click", () => accept(choice === node));
             break;
         case "outage":
-            choice(text.offlineSend, false, "publish");
-            choice(text.offlineKeep, true, "keep");
+            targets = [];
+            button(task, text.showing, () => accept(true), "playing");
+            button(task, text.closed, () => accept(false), "closed");
             break;
-        case "repair":
-            area.prepend(make("p", text.closed));
-            button(row, text.repair, event => {
-                event.currentTarget.disabled = true;
-                area.firstElementChild.textContent = text.showing;
-                choice(text.unavailable, false, "unavailable");
-                choice(text.recovered, true, "recovered");
-            }, "repair");
+        case "finish_site":
+            listen(node, "click", event => {
+                event.preventDefault();
+                accept(byId("local").checkValidity() && byId("lan").checked && byId("password").value === sample);
+            });
             break;
-        case "publish":
-            button(row, text.posts, event => {
-                event.currentTarget.disabled = true;
-                choice(text.first, true, "first");
-                choice(text.pages_update, false, "updates");
-            }, "posts");
-            choice(text.attach, false, "attach");
+        case "settings_panel":
+        case "status":
+            listen(node, "click", () => accept(node.getAttribute("aria-expanded") === "true"));
             break;
+        default:
+            listen(node, "click", event => {
+                event.preventDefault();
+                accept(true);
+            });
         }
-        return area;
+        return { anchor, targets };
     }
 
     function draw(item) {
@@ -279,7 +374,7 @@
         card.setAttribute("aria-label", text.title + " · " + text[item.chapter]);
         const header = make("header", "");
         const number = text.step.replace("{n}", group.indexOf(item) + 1).replace("{total}", group.length);
-        header.append(make("span", text.title + " · " + number));
+        header.append(make("span", text.practiceTag + " · " + number));
         button(header, text.stop, stop, "exit");
         const foot = make("footer", "");
         const menu = make("div", "");
@@ -289,8 +384,8 @@
         note.hidden = true;
         note.dataset.note = "";
         note.setAttribute("role", "status");
-        const anchor = controls(item, signal, note);
-        const targets = anchor ? [anchor] : [];
+        const task = make("div", "", "exerciseChoices");
+        Desktop.practice(page(item));
         const custom = item.step === "style";
         const step = { check: custom ? "customize" : item.step };
         button(foot, text.back, () => advance("back"), "back").disabled = available()[0] === item;
@@ -315,18 +410,52 @@
         button(menu, text.section, () => advance("section"), "section");
         button(menu, text.all, skipAll, "all");
         button(foot, text.skip, () => advance("skip"), "skip");
-        const root = document.documentElement;
-        const hint = getComputedStyle(root).getPropertyValue("--axis-hint-" + root.lang + "-" + item.step).trim();
-        const instruction = hint.slice(1, -1) || text[item.step + "Training"] || text[item.step];
-        card.append(header, make("h2", text[item.chapter]), make("p", instruction), note, menu, foot);
-        const lost = () => { failure = true; catalogue(); };
-        try {
-            release = TrainingSpotlight.show({ targets, anchor, card, onLost: lost, onExit: stop });
-            TrainingHelp.watch({ anchor, targets, card, step, signal, log: () => save("hint") });
-        } catch { lost(); }
+        const instruction = DesktopPresentation.hint(item.step) || text[item.step + "Training"] || text[item.step];
+        const caption = make("p", instruction.replace("{sample}", sample));
+        card.append(header, make("h2", text[item.chapter]), caption, note, task, menu, foot);
+        const recovery = () => {
+            if (signal.aborted) return;
+            caption.textContent = text.targetMissing;
+            task.replaceChildren();
+            task.hidden = false;
+            button(task, text.tryStep, () => draw(item), "retry");
+            try {
+                release = TrainingSpotlight.show({ card, onLost: catalogue, onExit: stop });
+            } catch {
+                targetFailure = true;
+                catalogue();
+            }
+        };
+        const locate = attempts => {
+            if (signal.aborted) return;
+            const result = controls(item, signal, note, task);
+            if (!result) {
+                if (attempts === 0) return recovery();
+                setTimeout(() => locate(attempts - 1), 100);
+                return;
+            }
+            const { anchor, targets } = result;
+            task.hidden = !task.childElementCount;
+            if (item.step === "practice_password") step.gesture = "type";
+            if (item.step === "approval" || item.step === "verify") step.help = text.registration;
+            try {
+                release = TrainingSpotlight.show({ targets, anchor, card, onLost: recovery, onExit: stop });
+                TrainingHelp.watch({ anchor, targets, card, step, signal, log: () => save("hint") });
+                if (["site_name", "login", "practice_password"].includes(item.step)) {
+                    targets[0].focus({ preventScroll: true });
+                    targets[0].select();
+                }
+            } catch { recovery(); }
+        };
+        locate(12);
     }
 
-    byId("guide").addEventListener("click", catalogue);
+    byId("guide").addEventListener("click", () => {
+        const next = DesktopPresentation.resumeGuide && unfinished();
+        if (next) start(next);
+        else catalogue();
+    });
+    byId("realSetup").addEventListener("click", stop);
     byId("leave").addEventListener("click", stop);
     byId("takeTour").addEventListener("click", () => start(unfinished() || available()[0]));
     byId("continue").addEventListener("click", () => start(unfinished()));

@@ -70,12 +70,84 @@ class Message:
 
 
 class Forms:
-    requests = SetupWindow.requests
+    last_login = ""
     preferences = SetupWindow.preferences
     selection = SetupWindow.selection
-    credentials = SetupWindow.credentials
     get_credentials = SetupWindow.get_credentials
     pages_update = SetupWindow.pages_update
+
+    def credentials(self, username=None):
+        SetupWindow.credentials(self, self.last_login if username is None else username)
+
+    def offer_network(self):
+        from kiosk.launcher.windows import local_networks
+
+        try:
+            networks = local_networks()
+        except OSError:
+            networks = {}
+        addresses = list(networks)
+        self.reset()
+        self.text(self.t("connect_devices"), "Title.TLabel")
+        self.text(self.t("network_notice"))
+        if addresses:
+            if len(addresses) > 1:
+                self.text(self.t("network_select"))
+                addresses.insert(0, "")
+            self.network_address = self.field("network_address", addresses[0], addresses)
+            self.network_address.configure(labels={**networks, "": self.t("network_placeholder")}, required=True)
+            self.credentials()
+            self.user.configure(required=True)
+            self.password.configure(required=True)
+            self.actions(("network_enable", self.apply_network), ("cancel", self.dashboard))
+            (self.network_address if not addresses[0] else self.password if self.last_login else self.user).focus_set()
+        else:
+            self.text(self.t("network_missing"))
+            self.actions(("network_refresh", self.offer_network), ("cancel", self.dashboard))
+        self.actions(("list", self.requests))
+        self.buttons[-1].configure(group=self.t("additional_actions"))
+
+    def apply_network(self):
+        from .site_network import enable_network
+
+        require(not self.trial and not self.desktop.exit_locked(), "exit_required")
+        host = self.network_address.get()
+        require(host, "network_select")
+        owner = self.get_credentials()
+
+        def enable():
+            enable_network(self.desktop, host, **owner)
+            self.desktop.site.announce()
+
+        def done(_):
+            self.last_login = owner["username"]
+            self.requests()
+            if self.desktop.site.discovery_error:
+                self.message.set(self.t(self.desktop.site.discovery_error))
+
+        self.task(enable, done)
+
+    def requests(self):
+        from .browser_access import recover_management, review_browser_access
+        from .management import review_access
+        from .server_choice import review_transfers
+
+        self.reset()
+        self.text(self.t("connect_devices"), "Title.TLabel")
+        host, port = self.desktop.site.address
+        if host != "127.0.0.1":
+            self.text(self.t("device_steps"))
+            self.text(self.t("device_address").format(host=host, port=port))
+        else:
+            self.text(self.t("local"))
+        self.credentials()
+        self.actions(("list", self.read_requests), ("cancel", self.dashboard))
+        self.actions(("publish_access", lambda: review_access(self)), ("review_switch", lambda: review_transfers(self)),
+                     ("browser_access", lambda: review_browser_access(self)),
+                     ("restore_management", lambda: recover_management(self)))
+        for button in self.buttons[2:]:
+            button.configure(group=self.t("additional_actions"))
+        (self.password if self.last_login else self.user).focus_set()
 
     def dashboard(self, _result=None):
         self.controls = []
@@ -104,8 +176,9 @@ class Forms:
         return Control(self, "qr", base64.b64encode(stream.getvalue()).decode("ascii"))
 
     def field(self, key, value="", choices=None, *, editable=False):
-        return Control(self, "select" if choices and not editable else "input", self.t(key), str(value),
-                       choices=choices, show=key in {"code", "invitation", "password"})
+        secret = key in {"code", "invitation", "password"}
+        return Control(self, "select" if choices and not editable else "input", self.t(key), "" if secret else str(value),
+                       choices=choices, key=key, show=secret)
 
     def actions(self, *commands):
         for key, command in commands:
@@ -166,8 +239,10 @@ class Forms:
 
     def review(self, result):
         entries, grant = result
+        self.last_login = self.user.get().strip()
         if entries:
             self.reset()
+            self.text(self.t("connect_devices"), "Title.TLabel")
             self.text(self.t("verify"))
             self.entries = entries
             names = [item["platform"] + " · " + groups(item["verification"]) for item in entries]

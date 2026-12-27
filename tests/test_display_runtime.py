@@ -18,7 +18,7 @@ from tools import build_bundle
 from tools.build_display_lab import LabSigner
 
 
-VERSION = "1.0.0-light.17"
+VERSION = "1.0.0-light.20"
 VERSIONS = {"pages": BUNDLED_WEB_VERSION, "server": LAB_VERSION}
 DEVICE = "d" * 32
 OPERATION = "b" * 32
@@ -135,15 +135,15 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.runtime.launch().slot, first.slot)
         with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
             self.stage()
-        second = self.trial("1.0.0-light.18")
+        second = self.trial("1.0.0-light.21")
         with self.assertRaisesRegex(UpdateError, "wrong_trial"):
             self.runtime.acknowledge(first, DEVICE)
         self.assertTrue(self.runtime.failed_launch(second))
         self.assertEqual(self.runtime.launch().slot, first.slot)
-        self.trial("1.0.0-light.18")
+        self.trial("1.0.0-light.21")
         self.assertEqual(ClientRuntime(self.home).launch().slot, first.slot)
         self.assertEqual(self.runtime.state()["error"], "launch_interrupted")
-        current = self.trial("1.0.0-light.18")
+        current = self.trial("1.0.0-light.21")
         self.runtime.acknowledge(current, DEVICE)
         current.path.write_bytes(b"bad")
         self.assertEqual(self.runtime.launch().slot, first.slot)
@@ -249,7 +249,7 @@ class RuntimeTests(unittest.TestCase):
     def test_approval_against_local_metadata_must_match_signed_part(self):
         slot = self.stage()
         state = self.runtime.state()
-        state["pending"]["requires"] = {"server": BUNDLED_WEB_VERSION}
+        state["pending"]["requires"] = {"server": "1.0.0-light.16"}
         write(self.runtime.path, state)
         with self.assertRaisesRegex(UpdateError, "wrong_release"):
             self.runtime.approve(slot, installed=VERSIONS, device=DEVICE)

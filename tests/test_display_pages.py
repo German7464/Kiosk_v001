@@ -29,7 +29,7 @@ class DisplayPageTests(unittest.TestCase):
         snapshot = self.client.get("/api/display").json
         self.assertEqual(before["web_version"], BUNDLED_WEB_VERSION)
         self.assertIn(f'/web/{BUNDLED_WEB_VERSION}/static/js/tv.js', self.client.get("/tv").text)
-        new = "1.0.0-light.16"
+        new = "1.0.0-light.19"
         pages.prepare(new, b":root{--display-controls-ready:1}")
         pages.active = new
         challenge = "b" * 48

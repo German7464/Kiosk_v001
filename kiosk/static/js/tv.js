@@ -180,6 +180,8 @@ function applyTvEvent(event) {
     const playlist = storyPlaylist(event, "tv");
     const mediaKey = playlist?.key || JSON.stringify([event.image_tv || event.image_kiosk, event.image_thumb]);
     const text = postText(event).trim();
+    tvImage.hidden = isTextOnlyPost(event, playlist);
+    tvCard.classList.toggle("tv-card--text-only", tvImage.hidden);
     if (tvPlayback?.id !== event.id) {
         stopTvPlayback();
         tvPlayback = { id: event.id };

@@ -114,7 +114,7 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
         }
         info = photo;
         state = photo.url ? "loading" : "missing";
-        placeholder.hidden = Boolean(photo.url);
+        placeholder.hidden = true;
         if (!photo.url) return;
         const picture = image = prefetched || new Image();
         if (preview) picture.hidden = true;

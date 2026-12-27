@@ -244,6 +244,18 @@
     white-space: pre-wrap;
 }
 .post-feed-copy p { max-height: 4.35em; overflow: hidden; }
+.post-feed-copy[data-text-only="true"] {
+    inset: 0;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    padding: var(--feed-inset) calc(var(--feed-inset) + 60px) var(--feed-inset) var(--feed-inset);
+    background: none;
+}
+.post-feed-copy[data-text-only="true"] p {
+    max-height: max(1.45em, 100dvh - 9rem);
+    font-size: clamp(1.2rem, 3vw, 2.5rem);
+}
 .post-feed .feed-more {
     min-height: 42px;
     margin-top: .2rem;

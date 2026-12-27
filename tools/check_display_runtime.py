@@ -26,6 +26,7 @@ from kiosk.windows_client.setup import SetupWindow
 from kiosk.windows_client.site import ScreenSite
 from kiosk.windows_client.software import SoftwareUpdates
 from tools.browser_checks.windows import Job, listening_ports
+from tools.build_versions import NEXT
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -203,7 +204,7 @@ def managed_pair(source, previous=None):
         issuer = LabSigner()
         assets = prepare(source, revision, issuer=issuer)
         build(source, assets, "ScreenAxis", ROOT / "screen_axis.py", "--windowed")
-    client_update(source, revision, "1.0.0-light.17", issuer)
+    client_update(source, revision, NEXT["windows"], issuer)
     return base
 
 

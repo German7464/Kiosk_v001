@@ -14,7 +14,7 @@ from kiosk.device_transport.schedule import BackupSchedule
 from kiosk.updates.platform import Busy
 from kiosk.updates.storage import UpdateError, load
 from kiosk.windows_client.site import ScreenSite
-from tools.build_display_lab import prepare
+from tools.build_display_lab import CONTROLS_WEB_VERSION, prepare
 
 
 @unittest.skipUnless(os.name == "nt", "Device identities require Windows DPAPI")
@@ -81,7 +81,7 @@ class BackupTests(unittest.TestCase):
         new.setup("Backup test", **self.owner, language="en", host="127.0.0.1", port=0)
         self.client.relocate(*new.address)
         self.assertEqual(self.client.heartbeat(), before)
-        self.assertEqual(before["web_version"], "1.0.0-light.16")
+        self.assertEqual(before["web_version"], CONTROLS_WEB_VERSION)
         self.assertEqual(self.client.fetch(before["generation"], before["media"][self.photo]["sha256"], 0,
                                           len(self.media)), self.media)
         with self.assertRaisesRegex(TransportError, "revoked_device"):

@@ -11,10 +11,22 @@
 {% endblock %}
 {% block content %}
 <section class="admin-panel publication-editor">
+    {% set published = active and not g.training and not error and not story_error %}
+    {% set tracked = delivery and delivery.selected %}
     <header class="publication-heading">
-        <a href="{{ url_for('admin.admin_events') }}">← {{ t("admin.events") }}</a>
+        <a data-editor-back href="{{ url_for('admin.admin_events') }}">← {{ t("admin.events") }}</a>
         <h1>{{ t("admin.edit_event") if editing else t("admin.create_event") }}</h1>
-        {% if active %}<p>{{ t("editor.active_help") }}</p>{% endif %}
+        {% if published %}
+        <p id="publication-status" data-publication-status role="status">
+            <strong>{{ t("editor.active_help") }}</strong>
+            {% if tracked %}
+            {{ t("editor.delivery_progress") | replace("{applied}", delivery.applied) | replace("{selected}", delivery.selected) }}
+            {% elif delivery and not shared %}
+            {{ t("editor.no_screens") }}
+            {% endif %}
+            {% if shared %}{{ t("editor.shared_delivery") }}{% endif %}
+        </p>
+        {% elif active and g.training %}<p>{{ t("training.practiceSaved") }}</p>{% endif %}
         {% if error or story_error %}<p class="form-error">{{ t(error or story_error) }}</p>{% endif %}
     </header>
     <noscript><p class="form-error">{{ t("editor.javascript") }}</p></noscript>
@@ -27,6 +39,11 @@
         data-publish="{{ url_for('admin.publish_post', post_id=post_id) }}"
         data-discard="{{ url_for('admin.discard_post_draft', post_id=post_id) }}"
         data-preview="{{ url_for('admin.post_preview', post_id=post_id, screen='kiosk') }}"
+        {% if published %}
+        data-published-url="{{ url_for('admin.screen_status', event=post_id) if tracked else url_for('admin.admin_events') }}"
+        data-published-label="{{ t('editor.delivery_status' if tracked else 'admin.events') }}"
+        data-published-preview="{{ url_for('admin.post_preview', post_id=post_id, screen='kiosk', published=1) }}"
+        {% endif %}
         {% if conflict %}data-conflict{% endif %}>
         <section class="editor-recovery" data-editor-recovery hidden aria-label="{{ t('maintenance.recover') }}">
             <p data-recovery-status role="status"></p>
@@ -48,6 +65,7 @@
                         <img data-selected-photo alt="{{ t('editor.photo') }}" hidden>
                         <span class="publication-photo-caption" data-stage-caption hidden></span>
                         <button class="secondary" type="button" data-stage-add>{{ t("editor.add_photo") }}</button>
+                        <span data-photo-hint hidden>{{ t("editor.optional_photo") }}</span>
                         <span data-stage-status role="status" hidden></span>
                     </div>
                     <input type="file" accept="image/jpeg,image/png,image/webp" data-photo-picker hidden>
@@ -169,7 +187,10 @@
                     {% if not g.staff %}
                     <label><input type="checkbox" data-shared><span>{{ t("screens.shared") }}</span></label>
                     {% endif %}
-                    <p class="form-error" data-screen-notice hidden role="status">{{ t("screens.check") }}</p>
+                    <p id="screen-notice" data-screen-notice hidden role="status"
+                        data-check="{{ t('screens.check') }}" data-choose="{{ t('screens.choose') }}"
+                        data-filtered="{{ t('screens.filtered') }}"
+                        data-empty="{{ t('screens.empty' if g.staff else 'screens.connect') }}"></p>
                 </fieldset>
                 {% endif %}
                 <details>
@@ -194,7 +215,7 @@
             </details>
             <div class="publication-actions" data-publication-actions>
                 <button type="button" class="secondary" data-editor-preview>{{ t("editor.preview") }}</button>
-                <button type="submit" data-publish-button><span class="publication-spinner" data-publish-spinner hidden aria-hidden="true"></span><span data-publish-label>{{ t("editor.publish") }}</span></button>
+                <button type="submit" data-publish-button{% if g.scoped %} aria-describedby="screen-notice"{% endif %}><span class="publication-spinner" data-publish-spinner hidden aria-hidden="true"></span><span data-publish-label>{{ t("editor.publish") }}</span></button>
             </div>
         </div>
     </form>
@@ -229,7 +250,7 @@
 </dialog>
 {% include "admin_event_preview_modal.html" %}
 <script type="application/json" id="post-editor-labels">{{ dict(
-    idle=t("editor.idle"), pending=t("editor.pending"), saved=t("editor.saved"), saving=t("editor.saving"),
+    idle=t("editor.no_changes" if published else "editor.idle"), pending=t("editor.pending"), saved=t("editor.saved"), saving=t("editor.saving"),
     loading=t("editor.loading"), preparingPhoto=t("admin.logo_loading"),
     publishing=t("editor.publishing"), publish=t("editor.publish"), failed=t("editor.failed"),
     conflict=t("editor.conflict"), restore=t("editor.restore"), invalid=t("editor.invalid"),

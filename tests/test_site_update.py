@@ -8,7 +8,8 @@ from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from kiosk.database import get_database
-from kiosk.updates.bundle import COMPONENTS
+from kiosk.features.api.pages import BUNDLED_WEB_VERSION
+from kiosk.updates.bundle import BRIDGE, COMPONENTS
 from kiosk.updates.page_install import install_pages, page_state, verified_selection
 from kiosk.updates.storage import UpdateError, canonical, digest, load
 from kiosk.windows_client.page_update import inspect_package
@@ -18,11 +19,12 @@ from kiosk.windows_client.site import LAB_VERSION, ScreenSite, open_device
 from kiosk.windows_client.site_update import ServerRuntime
 from kiosk.windows_client.software_panel import automatic_install
 from tools import build_bundle
-from tools.build_display_lab import LabSigner, prepare
+from tools.build_display_lab import CONTROLS_WEB_VERSION, LabSigner, prepare
 
 
-NEXT = "1.0.0-light.17"
-BASE = "1.0.0-light.15"
+NEXT = "1.0.0-light.20"
+BASE = BUNDLED_WEB_VERSION
+WEB = CONTROLS_WEB_VERSION
 
 
 @unittest.skipUnless(os.name == "nt", "Windows CNG and DPAPI")
@@ -60,7 +62,7 @@ class SiteUpdateTests(unittest.TestCase):
         self.path = self.root / "update.kiosk-update"
         self.spec = {
             "server": {"path": self.server, "version": NEXT, "requires": {}},
-            "pages": {"path": self.pc / "controls.kiosk-update", "version": LAB_VERSION, "requires": {"server": BASE}},
+            "pages": {"path": self.pc / "controls.kiosk-update", "version": WEB, "requires": {"server": BRIDGE}},
         }
         for name in ("windows", "android"):
             file = self.root / name
@@ -129,7 +131,7 @@ class SiteUpdateTests(unittest.TestCase):
 
     def test_restart_after_commit_and_offline_platform_resume(self):
         for name in ("windows", "android"):
-            self.spec[name]["requires"] = {"pages": LAB_VERSION, "server": NEXT}
+            self.spec[name]["requires"] = {"pages": WEB, "server": NEXT}
         review = self.bundle()
         self.stage(review)
         self.path.unlink()
@@ -152,22 +154,22 @@ class SiteUpdateTests(unittest.TestCase):
         site = self.start(launch.path.parent / Path(RELEASE).parent)
         service = site.server.software
         self.runtime.continue_delivery(service)
-        self.assertEqual(self.device.heartbeat()["web_version"], LAB_VERSION)
+        self.assertEqual(self.device.heartbeat()["web_version"], WEB)
         self.assertEqual(self.device.software(LAB_VERSION, BASE), {})
         with site.app.app_context():
             db = get_database()
             operation = service.status(db)["id"]
-            self.assertEqual(self.device.software(LAB_VERSION, LAB_VERSION)["part"], "windows")
+            self.assertEqual(self.device.software(LAB_VERSION, WEB)["part"], "windows")
             self.assertEqual(self.device.software_chunk(operation, 0, 7), b"windows")
             report = {"id": operation, "state": "launched", "received": 350, "reason": ""}
-            self.device.software(NEXT, LAB_VERSION, report=report)
-            self.assertEqual(self.device.software(NEXT, LAB_VERSION), {})
+            self.device.software(NEXT, WEB, report=report)
+            self.assertEqual(self.device.software(NEXT, WEB), {})
             self.assertFalse(service.status(db)["closed"])
             self.runtime.continue_delivery(service)
-            self.assertEqual(self.remote.heartbeat()["web_version"], LAB_VERSION)
-            self.assertEqual(self.remote.software(LAB_VERSION, LAB_VERSION)["part"], "android")
+            self.assertEqual(self.remote.heartbeat()["web_version"], WEB)
+            self.assertEqual(self.remote.software(LAB_VERSION, WEB)["part"], "android")
             self.assertEqual(self.remote.software_chunk(operation, 0, 7), b"android")
-            self.remote.software(NEXT, LAB_VERSION, report=report)
+            self.remote.software(NEXT, WEB, report=report)
             self.assertTrue(service.status(db)["closed"])
         self.assertEqual(self.installation.active()["slot"], self.source["slot"])
         self.assertEqual(self.runtime.launch(), launch)
@@ -175,12 +177,12 @@ class SiteUpdateTests(unittest.TestCase):
             self.bundle(("server",))
 
     def test_failed_launch_restores_prior_pages_without_rewinding_data(self):
-        self.spec["server"]["requires"] = {"pages": LAB_VERSION}
+        self.spec["server"]["requires"] = {"pages": WEB}
         self.stage(self.bundle(("android", "server", "pages")))
         self.site.stop()
         launch = self.runtime.launch()
         site = self.start(launch.path.parent / Path(RELEASE).parent)
-        self.assertEqual(self.device.heartbeat()["web_version"], LAB_VERSION)
+        self.assertEqual(self.device.heartbeat()["web_version"], WEB)
         with site.app.app_context(), get_database() as db:
             db.execute("INSERT INTO events(title,status,created_at,updated_at) VALUES ('Later','active','now','now')")
         site.stop()
@@ -233,7 +235,7 @@ class SiteUpdateTests(unittest.TestCase):
         with ZipFile(content, "w") as archive:
             for name, body in files.items():
                 archive.writestr(name, body)
-        spec = {"pages": {"path": content, "version": LAB_VERSION, "requires": {"server": NEXT}}}
+        spec = {"pages": {"path": content, "version": WEB, "requires": {"server": NEXT}}}
         signed = build_bundle.prepare(spec, self.issuer.key)
         page = self.root / "foreign.kiosk-update"
         build_bundle.pack(spec, signed, self.issuer.sign(canonical(signed)), self.issuer.keys, page)
@@ -255,7 +257,7 @@ class SiteUpdateTests(unittest.TestCase):
         with ZipFile(package) as archive:
             content.write_bytes(archive.read("parts/pages"))
         requires = {"server": NEXT}
-        spec = {"pages": {"path": content, "version": LAB_VERSION, "requires": requires}}
+        spec = {"pages": {"path": content, "version": WEB, "requires": requires}}
         manifest = build_bundle.prepare(spec, self.issuer.key)
         page = self.root / "target.kiosk-update"
         build_bundle.pack(spec, manifest, self.issuer.sign(canonical(manifest)), self.issuer.keys, page)
@@ -269,7 +271,7 @@ class SiteUpdateTests(unittest.TestCase):
             self.assertIsNone(page_state(self.installation)["current"])
         site = self.start(launch.path.parent / Path(RELEASE).parent)
         self.runtime.acknowledge(launch, site.server.software)
-        self.assertEqual(self.device.heartbeat()["web_version"], LAB_VERSION)
+        self.assertEqual(self.device.heartbeat()["web_version"], WEB)
 
     def test_server_only_refuses_unintended_web_fallback(self):
         review = self.bundle(("pages",))
@@ -283,7 +285,7 @@ class SiteUpdateTests(unittest.TestCase):
                 self.runtime.acknowledge(launch, site.server.software)
         site.stop()
         self.assertTrue(self.runtime.failed_launch(launch))
-        self.assertEqual(verified_selection(self.installation, self.source, page_state(self.installation))[0], LAB_VERSION)
+        self.assertEqual(verified_selection(self.installation, self.source, page_state(self.installation))[0], WEB)
 
     def interrupted_activation(self, after=False, damaged=False):
         review = self.bundle(("android", "pages"))
@@ -317,13 +319,13 @@ class SiteUpdateTests(unittest.TestCase):
                 self.assertEqual(self.remote.heartbeat()["web_version"], BASE)
                 self.assertEqual(self.remote.software(LAB_VERSION, BASE), {})
                 return
-            self.assertEqual(self.remote.heartbeat()["web_version"], LAB_VERSION)
-            self.assertEqual(self.remote.software(LAB_VERSION, LAB_VERSION)["part"], "android")
+            self.assertEqual(self.remote.heartbeat()["web_version"], WEB)
+            self.assertEqual(self.remote.software(LAB_VERSION, WEB)["part"], "android")
             service.control(get_database(), plan["id"], "pause", **self.owner)
         site.stop()
         site = self.start(self.resources)
         self.assertTrue(load(site.server.software.path)["paused"])
-        self.assertEqual(self.remote.software(LAB_VERSION, LAB_VERSION), {})
+        self.assertEqual(self.remote.software(LAB_VERSION, WEB), {})
 
     def test_review_marks_offline_and_previous_versions(self):
         window = Mock()
@@ -399,7 +401,7 @@ def subset_trial(names):
         else:
             with site.app.app_context():
                 self.service.begin(get_database(), self.path, review, **self.owner)
-        pages = LAB_VERSION if "pages" in names else BASE
+        pages = WEB if "pages" in names else BASE
         self.assertEqual(self.installation.active()["version"], NEXT if "server" in names else LAB_VERSION)
         for platform, client in (("android", self.remote), ("windows", self.device)):
             self.assertEqual(client.heartbeat()["web_version"], pages)

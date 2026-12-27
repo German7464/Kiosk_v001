@@ -4,7 +4,7 @@ import json
 import secrets
 from functools import lru_cache
 
-from flask import abort, current_app, g, request, send_file, session
+from flask import abort, current_app, g, request, send_file, session, url_for
 from PIL import Image, ImageDraw
 
 from kiosk.core.credentials import session_credential_token
@@ -16,7 +16,7 @@ from kiosk.features.devices.receipts import delivery_totals, screen_statuses
 
 from . import editor_lessons as lessons
 from .routes import page_data
-from .storage import directory, log, platform, practice_csrf, watch_delivery
+from .storage import directory, log, platform, practice_csrf, training_site, watch_delivery
 
 
 VIEWS = {
@@ -45,8 +45,8 @@ def local_app(root, resources, static):
 
 
 def exercise():
-    lab = current_app.config.get("TRAINING_SITE")
-    if lab and g.admin_user["id"] == lab[2]:
+    lab = training_site()
+    if lab:
         app, targets, _ = lab
         for key in ("DATABASE_PATH", "PUBLIC_UPLOAD_DIR", "PRIVATE_UPLOAD_DIR"):
             if app.config[key].resolve() == current_app.config[key].resolve():
@@ -275,7 +275,8 @@ def serve(run, resource, progress):
     env = dict(request.environ, SCRIPT_NAME=prefix, PATH_INFO="/" + resource, HTTP_COOKIE="")
     env.pop("screen_axis.enrollment", None)
     csrf = practice_csrf(run["ticket"])
-    data = page_data(progress)
+    data = page_data(progress, run)
+    data["contents"] = url_for("admin.training", run=run["id"])
     language = get_database().execute("SELECT value FROM settings WHERE key='interface_language'").fetchone()[0]
     form, files = request.form, request.files
     operation = form.get("operation", "")

@@ -191,10 +191,14 @@
         }
         if (window.TrainingSettings?.isOpen) await TrainingSettings.whenClosed();
         if (stopped || signal.aborted) return;
-        if (returning && previous.check === "delivery" && state.post) {
+        if (returning && previous.check === "delivery" && state.post && action !== "back") {
             index = locate(returning);
             returning = null;
             try { sessionStorage.removeItem(storage + ":return"); } catch {}
+        }
+        if (!state.lab && index > current && previous.check === "delivery" && steps[index]?.check === "delivery") {
+            await record("error", "unavailable", steps[index++]);
+            if (stopped || signal.aborted) return;
         }
         if (index >= steps.length) return exit("finish");
         current = Math.max(0, index);
@@ -223,8 +227,9 @@
         card.dataset.lesson = step.chapter.id;
         card.setAttribute("aria-label", t.title + " · " + step.chapter.title);
         const head = element("header");
-        head.append(element("span", t.title + " · " + t.step.replace("{n}", step.index + 1)
-            .replace("{total}", step.chapter.steps.length)));
+        const progress = step.number === null ? t.requiresScreens :
+            t.step.replace("{n}", step.number).replace("{total}", step.chapter.total);
+        head.append(element("span", t.title + " · " + progress));
         button(head, "exit", t.stop, () => exit());
         message = element("p", step.label);
         note = element("p");
@@ -335,15 +340,19 @@
     }
 
     function receipt(step, foot, anchor) {
+        if (!state.lab) {
+            message.textContent = (state.active ? t.practiceSaved + " " : "") + t.empty;
+            if (anchor) anchor.textContent = t.empty;
+            explain(t.receiptHelp);
+            button(foot, "next", returning ? t.resume : t.tryOffline, () => go(current + 1, null), true);
+            spotlight(anchor);
+            log("error", "unavailable");
+            return;
+        }
         const token = generation;
         const { post, version } = state;
         let last = -1;
         function render() {
-            if (!state.lab) {
-                message.textContent = t.empty;
-                if (anchor) anchor.textContent = t.empty;
-                return;
-            }
             message.textContent = step.label.replace("{count}", state.applied).replace("{total}", state.selected);
             if (anchor) anchor.textContent = t.status + " " + state.applied + " / " + state.selected;
             card.dataset.received = state.applied;
@@ -375,11 +384,9 @@
         }
         let polls = 0;
         render();
-        button(foot, "next", t.ok, () => go(current + 1,
-            !state.lab ? "error" : state.applied < state.selected ? "wait" : "complete"), true);
+        button(foot, "next", t.ok, () => go(current + 1, state.applied < state.selected ? "wait" : "complete"), true);
         spotlight(anchor);
-        if (state.lab) timer(refresh, 600);
-        else log("error", "unavailable");
+        timer(refresh, 600);
     }
 
     function practice(step, foot, anchor, reuse = false) {
@@ -547,10 +554,12 @@
         const model = snapshot()?.state;
         if (step.check === "revise" && !form && state.revised) return run(forward);
         if (kind === "publish" && state.post && !form && !reviewing) return run(forward);
-        if (kind === "delivery" && state.post && !state.active) {
+        const missingPost = !state.active && ["delivery", "offline"].includes(kind);
+        const standalone = missingPost && !state.lab && step.chapter.id === "delivery";
+        if (missingPost && !standalone && kind === "delivery" && state.post) {
             return need(foot, locate("materials", "show"), t.rescue);
         }
-        if (["delivery", "offline"].includes(kind) && !state.active || step.chapter.id === "materials" && !state.post) {
+        if (missingPost && !standalone || step.chapter.id === "materials" && !state.post) {
             return need(foot, locate("publish"));
         }
         if (step.chapter.id === "publish" && state.post && kind !== "delivery") {
@@ -561,6 +570,7 @@
         const desired = step.page === "list" ? "/admin/posts" : step.page === "edit" ?
             "/admin/posts/" + state.post + "/edit" : "/admin/posts/create";
         if (location.pathname !== data.prefix + desired) return navigate(data.prefix + desired);
+        if (standalone) return practice(step, foot, null);
         if (form && !editor) return failure("target");
         if (model && kind !== "restore" && !recovered && visible(find("[data-restore-copy]"))) {
             const restore = find("[data-restore-copy]");

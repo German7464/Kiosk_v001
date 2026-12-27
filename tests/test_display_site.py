@@ -6,16 +6,18 @@ from pathlib import Path
 
 from kiosk.database import get_database
 from kiosk.device_transport import DeviceClient, TransportError
+from kiosk.features.api.pages import BUNDLED_WEB_VERSION
 from kiosk.features.devices.visibility import access_mode
 from tests.browser_client import browser_client
 from kiosk.features.devices.registration import RegistrationError
+from kiosk.updates.bundle import BRIDGE
 from kiosk.updates.page_install import install_pages, rollback_pages
 from kiosk.updates.storage import UpdateError, load
 from kiosk.windows_client.desktop import Desktop
 from kiosk.windows_client.page_update import inspect_pages, summary
 from kiosk.windows_client.session import DisplaySession
 from kiosk.windows_client.site import ScreenSite, open_device
-from tools.build_display_lab import prepare
+from tools.build_display_lab import CONTROLS_WEB_VERSION, prepare
 
 
 @unittest.skipUnless(os.name == "nt", "Device identities require Windows DPAPI")
@@ -44,19 +46,19 @@ class DisplaySiteTests(unittest.TestCase):
         display = DisplaySession(device, folder, keys)
         self.addCleanup(display.stop)
         display.synchronize()
-        self.assertEqual(display.snapshot.version["web_version"], "1.0.0-light.15")
+        self.assertEqual(display.snapshot.version["web_version"], BUNDLED_WEB_VERSION)
         self.assertEqual(display.snapshot.display["events"], [])
         path = self.root / "controls.kiosk-update"
         with self.assertRaisesRegex(UpdateError, "invalid_credentials"):
             site.update_pages(path, "admin", "wrong")
-        self.assertEqual(site.update_pages(path, *credentials), "1.0.0-light.16")
+        self.assertEqual(site.update_pages(path, *credentials), CONTROLS_WEB_VERSION)
         display.synchronize()
         display.stop()
         site.stop()
         cold = DisplaySession(DeviceClient(folder / "display"), folder, keys)
         self.addCleanup(cold.stop)
         cold.restore()
-        self.assertEqual(cold.snapshot.version["web_version"], "1.0.0-light.16")
+        self.assertEqual(cold.snapshot.version["web_version"], CONTROLS_WEB_VERSION)
         with self.assertRaisesRegex(TransportError, "offline"):
             cold.synchronize()
         reopened = ScreenSite(folder, self.resources)
@@ -151,10 +153,10 @@ class DisplaySiteTests(unittest.TestCase):
         baseline = self.resources / "baseline.kiosk-update"
         path = self.root / "controls.kiosk-update"
         current, previous, _ = summary(installation)
-        self.assertEqual((current, previous), ("1.0.0-light.15", None))
+        self.assertEqual((current, previous), (BUNDLED_WEB_VERSION, None))
         review = inspect_pages(installation, path)
         self.assertGreater(review.required_bytes, path.stat().st_size)
-        self.assertEqual(review.manifest["parts"]["pages"]["requires"], {"server": current})
+        self.assertEqual(review.manifest["parts"]["pages"]["requires"], {"server": BRIDGE})
         with self.assertRaisesRegex(UpdateError, "page_selection_changed"):
             install_pages(installation, baseline, review, *credentials)
         self.assertEqual(summary(installation)[0], current)

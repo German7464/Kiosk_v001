@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from kiosk.core.diagnostics import DiagnosticJournal, valid_record
+from kiosk.device_transport import TransportError
 from kiosk.device_transport.discovery import Candidate
 from kiosk.updates.storage import UpdateError, load, write
 from kiosk.windows_client.desktop_core import DesktopCore
@@ -38,6 +39,7 @@ class Controls(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
         self.assertIn("kiosk/templates/desktop.html", resources(self.root))
+        self.assertIn("kiosk/static/js/desktop_presentation.js", resources(self.root))
         self.assertFalse(resources(self.root, launcher=False))
 
     def test_short_editor_paths_preserve_existing_profiles_and_isolate_installations(self):
@@ -91,12 +93,18 @@ class Controls(unittest.TestCase):
             self.assertNotEqual(proposed_port("127.0.0.1", busy), busy)
         client = Mock(profile=dict(host="127.0.0.1", port=5443, server_id="a", device_id="b"))
         item = Candidate("Name", "a", "127.0.0.2", 5443)
+        same = Candidate("Name", "a", "127.0.0.1", 5443)
         self.assertFalse(relocate_known(client, [Candidate("Name", "foreign", item.host, item.port)]))
         self.assertFalse(relocate_known(client, [item, Candidate("Name", "a", item.host, 5444)]))
+        self.assertFalse(relocate_known(client, [same]))
+        self.assertFalse(relocate_known(client, [same, item]))
         client.relocate.assert_not_called()
-        client.relocate.return_value = client.profile
-        self.assertTrue(relocate_known(client, [item]))
+        client.relocate.return_value = dict(client.profile, host=item.host)
+        self.assertTrue(relocate_known(client, [item, item]))
         client.relocate.assert_called_once_with(item.host, item.port)
+        client.relocate.return_value = dict(client.profile, server_id="foreign")
+        with self.assertRaisesRegex(UpdateError, "wrong_server"):
+            relocate_known(client, [item])
 
     def test_presentation_contract_is_not_arbitrary_css(self):
         self.assertEqual(appearance_css(b"--axis-desktop-button:#223344;"), "")
@@ -122,6 +130,24 @@ class Controls(unittest.TestCase):
         self.assertEqual(json.loads(journal.history[-1])["result"], "demonstrated")
         with self.assertRaises(UpdateError):
             lessons.record(dict(training=dict(step, step="not_a_step"), event="done"))
+
+    def test_v1_history_survives_without_awarding_or_skipping_replaced_actions(self):
+        journal = DiagnosticJournal(self.root, "launcher")
+        self.addCleanup(journal.close)
+        path = self.root / "course.json"
+        previous = dict(chapter="site", step="network", done=["role", "style", "site_name"],
+                        skipped=["network", "find", "window"], dismissed=True)
+        write(path, dict(version=1, progress=previous, appearance={}))
+        lessons = Lessons(path, journal)
+        self.assertEqual(lessons.previous, previous)
+        self.assertEqual(lessons.progress["done"], ["style"])
+        self.assertEqual(lessons.progress["skipped"], ["window"])
+        self.assertEqual(load(path)["version"], 1)
+        lessons.record(dict(training=dict(lessons.progress, done=["style", "network"]), event="demo"))
+        restored = Lessons(path, journal)
+        self.assertEqual(restored.previous, previous)
+        self.assertEqual(restored.progress["done"], ["style", "network"])
+        self.assertEqual(load(path)["version"], 2)
 
     def test_stale_process_cannot_reopen_after_stop_and_recovery_is_bounded(self):
         notify = Mock()
@@ -203,6 +229,184 @@ class SetupFlow(unittest.TestCase):
             self.assertTrue(self.api(core, "action", dict(action="form", id=core.form_id,
                             index=core.controls.index(core.buttons[-1]), values={"2": "127.0.0.1", "3": "5443"}))["ok"])
             self.assertIsNone(self.api(core)["form"])
+
+    def test_expired_pairing_returns_to_search_only_after_server_confirmation(self):
+        core = DesktopCore(self.assets, self.root / "expired", "Test")
+        self.addCleanup(core.shutdown)
+        core.configured = True
+        core.role = "display"
+        ticket = Mock(verification="groups")
+        client = core.desktop.client = Mock(pending=ticket, profile=None)
+        client.cancel.side_effect = TransportError("already_approved", 403)
+        client.confirm.side_effect = TransportError("offline")
+
+        def closed(_):
+            client.pending = None
+            raise TransportError("request_closed", 403)
+
+        with patch.object(core.desktop, "device", return_value=Mock(pending=None, profile=None)) as device:
+            for action, error in (("confirm", "offline"), ("cancel", "already_approved")):
+                core.control({"action": action})
+                self.wait(core)
+                self.assertEqual(core.message.value, core.t(error))
+                self.assertTrue(core.configured)
+                self.assertIs(client.pending, ticket)
+                device.assert_not_called()
+            client.confirm.side_effect = closed
+            core.control({"action": "confirm"})
+            self.wait(core)
+            self.assertFalse(core.configured)
+            self.assertEqual(core.message.value, core.t("request_closed"))
+            device.assert_called_once_with(new=True)
+
+    def test_expired_invitation_returns_to_setup_and_clears_the_form(self):
+        core = DesktopCore(self.assets, self.root / "invitation", "Test")
+        self.addCleanup(core.shutdown)
+        core.configured = True
+        core.role = "display"
+        client = core.desktop.client = Mock(pending=Mock(verification="groups"), profile=None)
+
+        def closed(code, groups):
+            client.pending = None
+            raise TransportError("request_closed", 403)
+
+        client.accept_invitation.side_effect = closed
+        core.control({"action": "enter_invitation"})
+        values = {str(i): True if node.options["kind"] == "check" else "example"
+                  for i, node in enumerate(core.controls) if node.options["kind"] in ("check", "input")}
+        with patch.object(core.desktop, "device", return_value=Mock(pending=None, profile=None)):
+            core.control(dict(action="form", id=core.form_id, index=core.controls.index(core.buttons[0]), values=values))
+            self.wait(core)
+        client.accept_invitation.assert_called_once_with("example", "groups")
+        self.assertIsNone(core.form())
+        self.assertFalse(core.configured)
+
+    def test_link_recovery_ignores_stale_discovery_and_stops_on_authenticated_revocation(self):
+        core = DesktopCore(self.assets, self.root / "recover-link", "Test")
+        self.addCleanup(core.shutdown)
+        desktop = core.desktop
+        desktop.options = {"role": "display"}
+        client = desktop.client = Mock(profile=dict(host="127.0.0.1", port=5443, server_id="a", device_id="b"))
+        display = desktop.display = Mock(error="offline")
+        display.stopped.is_set.return_value = False
+        result = [Candidate("Name", "a", "127.0.0.2", 5444)]
+
+        def found(timeout):
+            display.error = None
+            return result
+
+        with patch("kiosk.windows_client.desktop_repair.discover", side_effect=found):
+            core.watch_network()
+            self.wait(core)
+            client.relocate.assert_not_called()
+            display.wake.set.assert_not_called()
+        core.network_due = 0
+        display.error = "offline"
+        client.relocate.side_effect = TransportError("revoked_device", 403)
+        with patch("kiosk.windows_client.desktop_repair.discover", return_value=result):
+            core.watch_network()
+            self.wait(core)
+            display.revoke.assert_called_once()
+            display.wake.set.assert_not_called()
+
+    def test_unique_relocation_saves_the_port_and_wakes_the_same_session(self):
+        core = DesktopCore(self.assets, self.root / "live-address", "Test")
+        self.addCleanup(core.shutdown)
+        desktop = core.desktop
+        desktop.options = {"role": "portable"}
+        client = desktop.client = Mock(profile=dict(host="127.0.0.1", port=5443, server_id="a", device_id="b"))
+        display = desktop.display = Mock(error="offline")
+        display.stopped.is_set.return_value = False
+        result = Candidate("Name", "a", "127.0.0.2", 5444)
+
+        def move(host, port):
+            client.profile = dict(client.profile, host=host, port=port)
+            return client.profile
+
+        client.relocate.side_effect = move
+        with patch("kiosk.windows_client.desktop_repair.discover", return_value=[result]):
+            core.watch_network()
+            self.wait(core)
+        display.wake.set.assert_called_once()
+        self.assertIs(desktop.display, display)
+        self.assertEqual(read_settings(desktop.settings), dict(role="portable", host=result.host, port=result.port))
+
+    def test_local_site_offers_an_explicit_named_network_and_does_not_send_on_cancel(self):
+        core = DesktopCore(self.assets, self.root / "offer", "Test")
+        self.addCleanup(core.shutdown)
+        core.configured, core.role = True, "server"
+        core.last_login = "local.user"
+        addresses = {"192.0.2.1": "Wi-Fi · 192.0.2.1", "192.0.2.2": "Local cable · 192.0.2.2"}
+        site = Mock(address=("127.0.0.1", 5443))
+        with patch.object(core.desktop, "site", site), patch("kiosk.windows_client.site_network.enable_network") as activate:
+            with patch("kiosk.launcher.windows.local_networks", return_value={}):
+                core.control({"action": "pending"})
+                self.assertEqual(core.buttons[0].options["key"], "network_refresh")
+            with patch("kiosk.launcher.windows.local_networks", return_value=addresses):
+                core.buttons[0].command()
+                self.assertEqual(core.network_address.get(), "")
+                self.assertTrue(core.network_address.options["labels"][""])
+                self.assertEqual(core.network_address.options["labels"]["192.0.2.1"], addresses["192.0.2.1"])
+                self.assertEqual(core.user.value, "local.user")
+                with self.assertRaisesRegex(UpdateError, "network_select"):
+                    core.apply_network()
+                core.buttons[1].command()
+                self.assertIsNone(core.form())
+            activate.assert_not_called()
+            site.announce.assert_not_called()
+            with patch("kiosk.launcher.windows.local_networks", return_value={"192.0.2.1": addresses["192.0.2.1"]}):
+                core.control({"action": "pending"})
+                self.assertEqual(core.network_address.get(), "192.0.2.1")
+                activate.assert_not_called()
+
+    def test_registered_folder_cannot_be_reconfigured_as_portable_from_the_page(self):
+        root = self.root / "installed"
+        root.mkdir()
+        write(root / "windows-install.json", {"test": True})
+        core = DesktopCore(self.assets, root / "ScreenAxisData", "Test")
+        self.addCleanup(core.shutdown)
+        core.launcher_host = Mock(csrf="approved")
+        self.assertTrue(self.api(core)["installed"])
+        with self.assertRaises(UpdateError):
+            core.control(dict(action="configure", role="portable", language="ru", host="192.0.2.1", port=5443))
+        self.assertFalse(core.desktop.settings.exists())
+
+    def test_empty_site_goes_to_the_real_editor_without_skipping_management(self):
+        core = DesktopCore(self.assets, self.root / "empty-site", "Test")
+        self.addCleanup(core.shutdown)
+        core.launcher_host = Mock(csrf="approved")
+        self.assertFalse(self.api(core)["editorOpen"])
+        with patch.object(core.views["editor"], "live", return_value=True):
+            self.assertTrue(self.api(core)["editorOpen"])
+        core.role, core.configured, core.empty = "server", True, True
+        with patch.object(core.desktop, "site", Mock()), patch("kiosk.windows_client.desktop_actions.manage") as gate:
+            core.control({"action": "manage"})
+            self.assertEqual(core.desktop.destination, "/admin/posts/create")
+            core.control({"action": "course"})
+            self.assertEqual(core.desktop.destination, "/admin/training")
+            core.empty = False
+            core.control({"action": "manage"})
+            self.assertEqual(core.desktop.destination, "/admin/posts")
+            self.assertEqual(gate.call_count, 3)
+
+    def test_remote_training_uses_the_approved_management_flow_and_resets_the_target(self):
+        core = DesktopCore(self.assets, self.root / "training-target", "Test")
+        self.addCleanup(core.shutdown)
+        core.configured = True
+        core.role = "display"
+        client = core.desktop.client = Mock(profile={"mode": "tv"}, pending=None)
+        client.exit_access.active = False
+        with patch("kiosk.windows_client.desktop_actions.remote_access") as access:
+            core.control({"action": "course"})
+            access.assert_called_once_with(core)
+            self.assertEqual(core.desktop.destination, "/admin/training")
+            core.control({"action": "manage"})
+            self.assertEqual(core.desktop.destination, "/admin/posts")
+            client.exit_access.active = True
+            with patch("kiosk.windows_client.exit_prompt.exit_prompt") as prompt:
+                core.control({"action": "course"})
+                prompt.assert_called_once_with(core)
+                self.assertEqual(access.call_count, 2)
 
     def test_editor_close_expires_the_management_session(self):
         core = DesktopCore(self.assets, self.root / "session", "Test")

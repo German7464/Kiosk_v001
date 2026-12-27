@@ -106,6 +106,8 @@ class DesktopFixture:
         QTest.keyClicks(self.window.view.focusProxy() or self.window.view, value)
 
     def picture(self, name):
+        self.javascript("window.testPainted=false;requestAnimationFrame(()=>requestAnimationFrame(()=>window.testPainted=true))")
+        self.until("window.testPainted", "render " + name)
         for _ in range(50 if self.window.kind == "playback" else 18):
             self.cycle()
         assert self.javascript("document.documentElement.scrollWidth <= innerWidth+1"), name
@@ -120,7 +122,31 @@ class DesktopFixture:
         from PySide6.QtTest import QTest
 
         self.click("#takeTour")
-        self.step("style")
+        self.step("role")
+        self.picture("training-highlight")
+        self.click("#create")
+        self.step("site_name")
+        self.type("#siteName", "North")
+        self.click("[data-command=next]")
+        self.step("login")
+        self.picture("training-account")
+        self.click("[data-command=next]")
+        self.step("practice_password")
+        self.javascript("document.querySelector('#password').value='Север-Demo-1234'")
+        self.click("[data-command=next]")
+        self.step("reveal")
+        self.click("#showPassword")
+        self.until("document.querySelector('#password').type==='text'", "synthetic reveal")
+        self.picture("training-reveal")
+        self.click("#showPassword")
+        self.step("local_display")
+        self.click("#showHere")
+        self.step("display_mode")
+        self.javascript("const mode=document.querySelector('#mode');mode.value='tv';"
+                        "mode.dispatchEvent(new Event('change',{bubbles:true}))")
+        self.step("level")
+        self.click("#volume")
+        self.step("network")
         self.click("[data-command=more]")
         self.click("[data-command=settings]")
         self.until("document.querySelector('dialog.training-settings').open", "appearance")
@@ -128,59 +154,90 @@ class DesktopFixture:
         self.javascript("const preset=document.querySelector('[name=preset]');"
                         "preset.value='contrast';preset.dispatchEvent(new Event('input',{bubbles:true}))")
         self.click("[data-settings-action=save]")
-        self.step("window")
-        assert self.core.lessons.appearance["opacity"] == 78
-        QTest.mouseDClick(self.window.frame.title, Qt.MouseButton.LeftButton)
-        self.step("role")
-        self.picture("training-highlight")
-        QTest.mouseClick(self.window.frame.title.toggle, Qt.MouseButton.LeftButton)
-        self.click("#practice [data-command=create]")
-        self.step("site_name")
-        self.type("#practice input", "North")
-        self.click("#practice [data-command=apply]")
+        self.until("!document.querySelector('dialog.training-settings').open", "settings saved")
         self.step("network")
         self.click("[data-command=exit]")
-        self.wait("pause", lambda: self.core.lessons.progress.get("step") == "network")
+        self.until("!Desktop.practicing && !document.querySelector('.training-card')", "return to setup")
+        self.wait("pause", lambda: self.core.lessons.progress.get("step") == "network" and any(
+            '"interrupted"' in line and '"network"' in line for line in self.core.journal.history))
+        self.javascript("window.beforeReload=true")
         self.window.page.triggerAction(self.window.page.WebAction.Reload)
-        self.until("window.Desktop?.state?.training?.step==='network'", "resumed state")
+        self.until("!window.beforeReload && window.Desktop?.state?.training?.step==='network'", "resumed state")
         self.click("#guide")
         self.click("#continue")
         self.step("network")
         assert self.javascript("TrainingSettings.value.opacity") == 78
-        self.click("#practiceNetwork")
-        self.step("display_mode")
-        self.click("[data-command=tv]")
+        self.click("#lan")
+        self.step("auto_start")
+        self.click("#serverStartup")
+        self.step("finish_site")
+        self.click("#saveSite")
+        self.step("device_requests")
+        self.click("[data-action=pending]")
+        self.step("join_display")
+        self.click("#join")
+        self.step("search_site")
+        self.click("#discover")
         self.step("find")
-        self.click("[data-command=search]")
-        self.click("[data-command=north]")
+        self.picture("training-search")
+        self.click("[data-training-id=north]")
+        self.step("verify")
+        self.click("[data-action=confirm]")
+        self.until("!document.querySelector('.training-card [data-note]').hidden", "recognize mismatch")
         self.step("verify")
         self.picture("training-verify")
-        self.click("[data-command=reject]")
+        self.click("[data-action=cancel]")
+        self.step("approval")
+        self.click("[data-action=confirm]")
+        self.step("style")
+        self.click("[data-command=more]")
+        self.click("[data-command=settings]")
+        self.until("document.querySelector('dialog.training-settings').open", "appearance")
+        self.javascript("const preset=document.querySelector('[name=preset]');preset.selectedIndex=1;"
+                        "if(preset.value==='contrast') preset.selectedIndex=0;"
+                        "preset.dispatchEvent(new Event('input',{bubbles:true}))")
+        self.click("[data-settings-action=save]")
+        self.step("window")
+        QTest.mouseDClick(self.window.frame.title, Qt.MouseButton.LeftButton)
+        self.step("settings_panel")
+        QTest.mouseClick(self.window.frame.title.toggle, Qt.MouseButton.LeftButton)
+        self.click("[data-tab=settings]")
         self.step("startup")
-        self.click("#practiceStartup")
+        self.click("#startup")
         self.step("play")
-        self.click("[data-command=open]")
-        self.javascript("const slider=document.querySelector('#practice input');slider.value='50';"
-                        "slider.dispatchEvent(new Event('change',{bubbles:true}))")
+        self.click("[data-action=open]")
         self.step("status")
-        self.click("[data-command=gallery]")
+        self.click("[data-tab=diagnostics]")
         self.step("outage")
-        self.click("[data-command=keep]")
+        self.click("[data-command=playing]")
         self.step("repair")
-        self.click("[data-command=repair]")
-        self.click("[data-command=recovered]")
+        self.click("#repairNow")
         self.step("publish")
-        self.click("[data-command=posts]")
-        self.click("[data-command=first]")
-        self.wait("all desktop steps", lambda: len(self.core.lessons.progress["done"]) == 14)
+        self.click("[data-action=manage]")
+        self.wait("all desktop steps", lambda: len(self.core.lessons.progress["done"]) == 26)
         assert not self.core.desktop.options and not self.core.desktop.site
         self.picture("training-catalogue")
         self.click("#leave")
 
     def site(self, posts):
         self.click("#create")
+        self.until("document.querySelector('#showHere').checked && !document.querySelector('#local').hidden",
+                   "combined setup")
+        if not posts:
+            for width, height, zoom in ((1280, 720, 1), (1366, 768, 1.25), (1600, 900, 1.5), (1920, 1080, 1)):
+                self.window.frame.resize(width, height)
+                self.window.view.setZoomFactor(zoom)
+                self.picture(f"setup-{width}-{zoom:g}")
+                position = self.javascript("JSON.stringify([innerWidth,innerHeight,"
+                                           "getComputedStyle(document.querySelector('#siteSubmit')).position,"
+                                           "document.querySelector('#saveSite').getBoundingClientRect().bottom])")
+                _, viewport, _, bottom = json.loads(position)
+                assert bottom <= viewport + 1, position
+            self.window.view.setZoomFactor(1)
+            self.window.frame.resize(1120, 740)
         self.click("#showHere")
-        self.until("!document.querySelector('#showHere').checked", "server only")
+        self.until("!document.querySelector('#showHere').checked && document.querySelector('#displayOptions').hidden",
+                   "server only")
         self.picture("server-setup")
         password = secrets.token_hex(16)
         self.type("#password", password)
@@ -191,7 +248,12 @@ class DesktopFixture:
         self.click("[data-tab=diagnostics]")
         self.picture("server-dashboard")
         self.click("#home [data-action=pending]")
-        self.until("document.querySelector('#utility input[type=password]')", "approval")
+        self.until("document.querySelector('#utility [data-control=network_enable],#utility [data-control=network_refresh]')",
+                   "explain local access")
+        self.picture("server-network")
+        self.click("#utility summary")
+        self.click("#utility [data-control=list]")
+        self.until("document.querySelector('#utility [data-control=publish_access]')", "approval")
         self.picture("server-confirmation")
         self.click("#utility [data-control=cancel]")
         self.until("!Desktop.state.form", "close approval")
@@ -210,8 +272,9 @@ class DesktopFixture:
         if posts:
             self.publish()
             return
-        if self.javascript("Boolean(document.querySelector('[data-training-menu]'))"):
-            self.click("[data-training-menu]")
+        self.until("document.querySelector('[data-training-menu][aria-current=page]') && "
+                   "document.querySelector('.training-menu [data-chapter=publish]')", "direct course after login")
+        self.picture("training-contents")
         self.click("[data-chapter=publish]")
         self.step("create")
         self.click("[data-training-create]")
@@ -248,8 +311,7 @@ class DesktopFixture:
             self.displays[mode] = DisplaySession(client, desktop.folder / "players", desktop.keys)
 
     def publish(self):
-        self.until("document.querySelector('[data-training-create]')", "post list")
-        self.click("[data-training-create]")
+        self.until("location.pathname==='/admin/posts/create'", "create shortcut")
         self.until("document.readyState==='complete' && document.querySelector('[data-editor-status]')?.innerText",
                    "editor ready")
         self.type("textarea[name=short_description]", "North")
@@ -374,19 +436,24 @@ class DesktopFixture:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("lab")
+    parser.add_argument("lab", nargs="?")
     parser.add_argument("--software", action="store_true")
+    parser.add_argument("--source", action="store_true")
     parser.add_argument("--posts", action="store_true")
     args = parser.parse_args()
-    if not args.lab.isalnum():
+    if bool(args.lab) == args.source or args.lab and not args.lab.isalnum():
         parser.error("Provide an isolated display LAB name.")
     build = Config.RESOURCE_DIR / "build"
-    resources = build / "display-lab" / args.lab / "ScreenAxis" / "_internal" / "display-lab"
-    load(resources / "lab.json")
     output = build / "qt-ui-checks" / ("qt-" + secrets.token_hex(5))
     output.mkdir(parents=True)
     print(output.name, flush=True)
     with tempfile.TemporaryDirectory(dir=output) as clean:
+        if args.source:
+            from tools.build_display_lab import prepare
+            resources = prepare(Path(clean), "f" * 40)
+        else:
+            resources = build / "display-lab" / args.lab / "ScreenAxis" / "_internal" / "display-lab"
+            load(resources / "lab.json")
         fixture = DesktopFixture(resources, output, Path(clean), args.software)
         try:
             fixture.run(args.posts)

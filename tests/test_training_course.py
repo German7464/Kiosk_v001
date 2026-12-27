@@ -4,7 +4,7 @@ import re
 import unittest
 from pathlib import Path
 
-from kiosk.features.training.course import CHAPTERS, catalogue
+from kiosk.features.training.course import CHAPTERS, catalogue, course_result
 from kiosk.features.training.routes import LABELS
 
 
@@ -12,6 +12,23 @@ ROOT = Path(__file__).resolve().parents[1] / "kiosk"
 
 
 class CourseTests(unittest.TestCase):
+    def test_available_steps_never_award_delivery_credit(self):
+        outcomes = {chapter + "." + step: "demonstrated" if item.get("demo") else "done"
+                    for chapter, details in CHAPTERS.items() for step, item in details["steps"].items()
+                    if item["check"] != "delivery"}
+        self.assertEqual(course_result(outcomes, False), {
+            "status": "unavailable", "available": 56, "passed": 56, "skipped": 0, "missed": 0,
+            "unavailable": ["publish.delivery", "delivery.check"],
+        })
+        self.assertEqual(course_result(outcomes, True)["missed"], 2)
+        outcomes.update({"publish.delivery": "pending", "delivery.check": "unavailable"})
+        self.assertEqual(course_result(outcomes, True)["status"], "interrupted")
+        outcomes.update({"publish.delivery": "done", "delivery.check": "done"})
+        for connected in (True, False):
+            self.assertEqual(course_result(outcomes, connected), {
+                "status": "done", "available": 58, "passed": 58, "skipped": 0, "missed": 0, "unavailable": [],
+            })
+
     def test_all_steps_and_controls_use_matching_localized_labels(self):
         required = {"training." + key for key in LABELS}
         for chapter, details in CHAPTERS.items():

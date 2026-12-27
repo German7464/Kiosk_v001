@@ -131,7 +131,7 @@ function updatePlaybackPause() {
 function showChrome(visible = true) {
     window.clearTimeout(chromeTimer);
     chromeVisible = visible;
-    for (const element of chrome) element.inert = !visible;
+    for (const element of chrome) element.inert = !visible && !(element === caption && caption.dataset.textOnly === "true");
     if (visible && !controlsOpen()) {
         chromeTimer = window.setTimeout(() => {
             if (!controlsOpen() && !feed.querySelector("[data-feed-chrome] :focus-visible")) showChrome(false);
@@ -225,12 +225,14 @@ function measureText() {
     moreButton.hidden = captionText.scrollHeight <= captionText.clientHeight + 1;
 }
 
-function setPostText(event) {
+function setPostText(event, textOnly) {
     const text = event ? postText(event) : "";
     if (captionText.textContent !== text) {
         captionText.textContent = text;
         fullText.textContent = text;
     }
+    caption.dataset.textOnly = String(textOnly);
+    caption.inert = !chromeVisible && !textOnly;
     caption.hidden = !text;
     measureText();
 }
@@ -252,7 +254,8 @@ function updateContext() {
 
 function renderEvent(prepared = null) {
     const event = events[currentEventIndex];
-    setPostText(event);
+    const playlist = event && storyPlaylist(event, "kiosk");
+    setPostText(event, isTextOnlyPost(event, playlist));
     if (!event) {
         stopKioskMedia();
         eventCard.replaceChildren(emptyState);
@@ -261,7 +264,6 @@ function renderEvent(prepared = null) {
         pausedStatus.hidden = true;
         return;
     }
-    const playlist = storyPlaylist(event, "kiosk");
     const key = playlist?.key || JSON.stringify([event.id, event.image_kiosk, event.image_tv, event.image_thumb]);
     if (currentKey === key) {
         updateContext();

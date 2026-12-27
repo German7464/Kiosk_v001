@@ -11,6 +11,7 @@ from kiosk.display_cache import DisplayCache, signed_pages
 from kiosk.display_cache.manifest import MAX_CHUNK
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, build_pages
 from kiosk.features.devices.sync import DeviceSync, SyncError
+from kiosk.updates.bundle import BRIDGE
 from kiosk.updates.storage import Installation, canonical, digest, write
 from tests import test_update_bundle
 from tools import build_bundle
@@ -75,7 +76,7 @@ class DeviceSyncTests(unittest.TestCase):
         archive = self.root / (version + ".zip")
         target = self.root / (version + ".kiosk-update")
         build_pages(self.app, archive, version, controls)
-        spec = {"pages": {"path": archive, "version": version, "requires": {"server": BUNDLED_WEB_VERSION}}}
+        spec = {"pages": {"path": archive, "version": version, "requires": {"server": BRIDGE}}}
         manifest = build_bundle.prepare(spec, self.fixture.key)
         build_bundle.pack(spec, manifest, self.fixture.sign(canonical(manifest)), self.fixture.keys, target)
         return target
@@ -181,7 +182,7 @@ class DeviceSyncTests(unittest.TestCase):
 
     def test_page_change_rollback_and_invalid_baseline(self):
         before = self.service.heartbeat(self.tv)
-        version = "1.0.0-light.16"
+        version = "1.0.0-light.19"
         path = self.bundle(version, b":root{--display-controls-ready:1}body{margin:0}")
         directory = self.site.state / "pages"
         directory.mkdir()
@@ -198,6 +199,37 @@ class DeviceSyncTests(unittest.TestCase):
         self.baseline.write_bytes(b"not signed")
         with self.assertRaisesRegex(SyncError, "sync_unavailable"):
             self.service.heartbeat(self.tv)
+
+    def test_running_server_detects_corrupt_web_files_and_falls_back_without_losing_the_version_floor(self):
+        directory = self.site.state / "pages"
+        directory.mkdir()
+        releases = []
+        for version in ("1.0.0-light.19", "1.0.0-light.20"):
+            path = self.bundle(version, b":root{--display-controls-ready:1;--axis-desktop-contract:2;--axis-desktop-guide:resume;}")
+            releases.append(path.rename(directory / (digest(path) + ".kiosk-update")))
+        previous, current = releases
+        pointer = directory / "current.json"
+        write(pointer, {"current": current.stem, "previous": previous.stem, "highest": version})
+        original = digest(pointer)
+        first = self.service.heartbeat(self.tv)
+        self.assertEqual(first["pages"]["sha256"], current.stem)
+        data = current.read_bytes()
+        current.write_bytes(bytes(len(data)))
+        with self.assertRaisesRegex(SyncError, "stale_generation"):
+            self.service.fetch(self.tv, first["generation"], current.stem, 0, 1)
+        fallback = self.service.heartbeat(self.tv, first["generation"])
+        self.assertEqual(fallback["pages"]["sha256"], previous.stem)
+        self.assertEqual(fallback["display"], first["display"])
+        with self.db:
+            self.db.execute("INSERT INTO settings VALUES (?, ?, 'now')", ("software_pages." + self.tv, "1.0.0-light.19"))
+        previous.unlink()
+        with self.assertRaisesRegex(SyncError, "sync_unavailable"):
+            self.service.heartbeat(self.tv, fallback["generation"])
+        self.assertEqual(self.service.heartbeat(self.kiosk)["web_version"], BUNDLED_WEB_VERSION)
+        current.write_bytes(data)
+        restored = self.service.heartbeat(self.tv, fallback["generation"])
+        self.assertEqual(restored["pages"]["sha256"], current.stem)
+        self.assertEqual(digest(pointer), original)
 
     def test_shared_bandwidth_and_concurrency_limits(self):
         now = [0]

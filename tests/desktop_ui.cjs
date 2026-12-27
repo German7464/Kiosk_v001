@@ -86,38 +86,82 @@ async function test() {
         await picture("launcher-welcome");
         await run("click('#create'); one('#siteName').value='Пример'; click('#showHere'); click('#lan')");
         await picture("launcher-site");
-        assert.deepEqual(await run("[one('#mode').hidden, one('#address').value]"), [true, "192.168.10.8"]);
+        assert.deepEqual(await run("[one('#displayOptions').hidden,one('#mode').disabled,one('#volume').disabled,one('#address').value,one('#pickAddress').hidden]"),
+            [true,true,true,"192.168.10.8",true]);
+        await run("fixture.addresses=[];click('#refresh')");
+        await find("!one('#missing').hidden && one('#saveSite').disabled && one('#networkChoice').hidden");
+        await run("fixture.addresses=['192.0.2.3','192.0.2.2'];click('#refresh')");
+        await find("!one('#pickAddress').hidden && !one('#address').value");
+        await run("one('#siteName').value='  ';click('#saveSite')");
+        assert.equal(await run("document.activeElement.id"), "siteName");
+        await run("one('#siteName').value='Пример';one('#username').value='не логин';click('#saveSite')");
+        assert.equal(await run("document.activeElement.id"), "username");
+        await run("one('#username').value='admin';click('#saveSite')");
+        assert.equal(await run("document.activeElement.id"), "password");
+        await run("one('#password').value='Only-a-test!';click('#showPassword')");
+        assert.equal(await run("one('#password').type==='text' && one('#password').value==='Only-a-test!'"),true);
+        await run("click('#saveSite')");
+        assert.deepEqual(await run("[document.activeElement.id,one('#password').type,one('#address').value]"),
+            ["address","password",""]);
+        await run("one('#address').value='192.0.2.2'");
         await run("click('#takeTour')");
-        await ready("style");
+        await ready("role");
+        await picture("launcher-lesson");
+        await run("click('#join');click('#saveSite')");
+        assert.equal(await run("one('.training-card').dataset.step"), "role");
+        for (const [step, perform] of [
+            ["site_name", "click('#create')"],
+            ["login", "one('#siteName').value='Север';click('[data-command=next]')"],
+            ["practice_password", "click('[data-command=next]')"],
+            ["reveal", "one('#password').value='Север-Demo-1234';click('[data-command=next]')"],
+            ["local_display", "click('#showPassword');click('#showPassword')"],
+            ["display_mode", "click('#showHere')"],
+            ["level", "one('#mode').value='tv';one('#mode').dispatchEvent(new Event('change',{bubbles:true}))"],
+            ["network", "one('#volume').value=50;one('#volume').dispatchEvent(new Event('change',{bubbles:true}))"],
+            ["auto_start", "click('#lan')"],
+            ["finish_site", "click('#serverStartup')"],
+            ["device_requests", "click('#saveSite')"],
+            ["join_display", "click('[data-action=pending]')"],
+            ["search_site", "click('#join')"],
+            ["find", "click('#discover')"],
+            ["verify", "click('[data-training-id=south]');click('[data-training-id=north]')"],
+            ["approval", "click('[data-action=confirm]');click('[data-action=cancel]')"],
+            ["style", "click('[data-action=confirm]')"],
+        ]) {
+            await run(perform);
+            await ready(step);
+            assert.equal(await run("!one('#lessons').getClientRects().length && Desktop.practicing"), true);
+            if (step === "login") {
+                assert.equal(await run("one('#password').type==='password' && !one('#password').value"),true);
+                await picture("launcher-real-form");
+                await run("click('[data-command=back]')");
+                await ready("site_name");
+                await run("one('#siteName').value='Север';click('[data-command=next]')");
+                await ready("login");
+            }
+        }
         await run("click('[data-command=more]');click('[data-command=settings]');");
         await find("one('dialog.training-settings').open");
         await run("const preset=one('[name=preset]');preset.value='contrast';preset.dispatchEvent(new Event('input',{bubbles:true}));click('[data-settings-action=save]')");
         await ready("window");
         assert.equal(await run("styleSaved.opacity"), 78);
         await run("dispatchEvent(new CustomEvent('axis-window-state',{detail:{maximized:false}}));dispatchEvent(new CustomEvent('axis-window-state',{detail:{maximized:true}}))");
-        await ready("role");
-        await picture("launcher-lesson");
-        await run("click('#practice [data-command=join]');click('#saveSite')");
-        assert.equal(await run("one('.training-card').dataset.step"), "role");
+        await ready("settings_panel");
         for (const [step, perform] of [
-            ["site_name", "click('#practice [data-command=create]')"],
-            ["network", "one('#practice input').value='Север';click('#practice [data-command=apply]')"],
-            ["display_mode", "click('#practiceNetwork')"], ["find", "click('#practice [data-command=tv]')"],
-            ["verify", "click('[data-command=search]');click('[data-command=north]')"],
-            ["startup", "click('[data-command=reject]')"], ["play", "click('#practiceStartup')"],
-            ["status", "click('[data-command=open]');one('#practice input').value=50;one('#practice input').dispatchEvent(new Event('change',{bubbles:true}))"],
-            ["outage", "click('[data-command=gallery]')"], ["repair", "click('[data-command=keep]')"],
-            ["publish", "click('[data-command=repair]');click('[data-command=recovered]')"],
+            ["startup", "click('[data-tab=settings]')"], ["play", "click('#startup')"],
+            ["status", "click('[data-action=open]')"], ["outage", "click('[data-tab=diagnostics]')"],
+            ["repair", "click('[data-command=playing]')"], ["publish", "click('#repairNow')"],
         ]) {
             await run(perform);
             await ready(step);
         }
-        await run("click('[data-command=posts]');click('[data-command=first]')");
-        await find("fixture.training.done.length===14");
+        await run("click('[data-action=manage]')");
+        await find("fixture.training.done.length===26");
         assert.equal(await run("commands.every(item=>item==='lesson')"), true);
         assert.equal(await run("one('.driver-overlay')===null && one('#continue').hidden"), true);
         await run("click('#leave')");
-        assert.equal(await run("one('#siteName').value"), "Пример");
+        assert.deepEqual(await run("[one('#siteName').value,one('#password').value,one('#address').value,one('#showHere').checked]"),
+            ["Пример","","192.0.2.2",false]);
         await run("click('#changeRole');click('#join')");
         await find("one('#servers button')!==null");
         assert.equal(await run("one('#servers strong').textContent"), "<site>");
@@ -128,9 +172,9 @@ async function test() {
         await run("click('[data-tab=diagnostics]')");
         await picture("launcher-dashboard");
         await run("click('#quit');click('#stay');click('#guide');click('[data-command=pairing]')");
-        await ready("find");
+        await ready("join_display");
         await run("click('[data-command=more]');click('[data-command=section]')");
-        await ready("startup");
+        await ready("style");
         await run("click('[data-command=exit]')");
         assert.equal(await run("!commands.includes('exit') && !one('.training-ring')"), true);
         await run(`fixture.form = {id:"fixture",focus:1,items:[
@@ -157,7 +201,7 @@ async function test() {
         await run("fixture.port=55321;click('#refresh')");
         await find("one('#port').value==='55321' && !one('#portTaken').hidden");
         await run("click('#guide');click('#continue')");
-        await ready("style");
+        await ready("role");
         for (const type of ["rawKeyDown", "keyUp"]) {
             await send("Input.dispatchKeyEvent", { type, key:"Escape", windowsVirtualKeyCode:27 });
         }

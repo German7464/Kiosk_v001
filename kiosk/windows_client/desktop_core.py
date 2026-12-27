@@ -7,7 +7,7 @@ import time
 from kiosk.config import Config
 from kiosk.core.diagnostics import DiagnosticJournal
 from kiosk.database import get_database
-from kiosk.launcher.windows import local_ipv4_addresses, startup_enabled
+from kiosk.launcher.windows import local_networks, startup_enabled
 from kiosk.updates.storage import load, require
 
 from .desktop import Desktop
@@ -49,9 +49,9 @@ class DesktopCore(Actions, Health):
         self.starter = app.program / "ScreenAxis.exe"
         self.startup = startup_enabled(identity, executable=self.starter)
         try:
-            self.addresses = list(local_ipv4_addresses())
+            self.networks = local_networks()
         except OSError:
-            self.addresses = []
+            self.networks = {}
         self.discovery_due = 0
         self.last_sync = 0
         self.last_sync_start = 0
@@ -142,8 +142,7 @@ class DesktopCore(Actions, Health):
             if command == "page":
                 return future.set_result((self.language, self.lessons.appearance))
             if command == "appearance":
-                self.lessons.appearance = values
-                self.lessons.persist()
+                self.lessons.persist(appearance=values)
             elif command == "action":
                 self.control(values)
             else:
@@ -317,7 +316,10 @@ class DesktopCore(Actions, Health):
             return
         if self.views["launcher"].loaded and now >= self.discovery_due:
             self.discovery_due = now + 15
-            self.addresses = list(local_ipv4_addresses())
+            try:
+                self.networks = local_networks()
+            except OSError:
+                self.networks = {}
             self.refresh_devices()
         self.watch_sync(now)
         if self.working:

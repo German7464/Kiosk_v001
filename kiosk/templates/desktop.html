@@ -35,7 +35,8 @@
 <div id="shell" class="desktop">
     <header class="row mast">
         <strong id="role"></strong>
-        <button id="guide" class="quiet">{{ icon("guide") }}{{ text.title }}</button>
+        <span id="practiceBanner" hidden>{{ text.safePractice }}</span>
+        <button id="guide" class="quiet">{{ icon("guide") }}<span data-presentation-label>{{ text.title }}</span></button>
         <label id="locale">{{ icon("globe") }}
             <select id="language" aria-label="{{ text.language }}">
                 {% for code, name in languages.items() %}
@@ -71,39 +72,66 @@
                 </button>
                 {% endfor %}
             </div>
-            <form class="stack panel" id="local" autocomplete="off" hidden>
-                <div class="pair">
-                    <label>{{ text.name }}<input required id="siteName" maxlength="80" value="{{ text.siteName }}"></label>
-                    <label>{{ text.password }}<input type="password" id="password" required minlength="12" maxlength="128"
-                        aria-describedby="hintPassword" autocomplete="new-password">
-                        <small class="muted" id="hintPassword">{{ text.hintPassword }}</small>
-                    </label>
-                </div>
-                <div class="stack group">
-                    <div class="row spread">
-                        <label class="toggle"><input type="checkbox" id="showHere">{{ text.showHere }}</label>
-                        <select id="mode" aria-label="{{ text.screen }}">
-                            <option value="tv">{{ text.tv }}</option><option value="kiosk">{{ text.kiosk }}</option>
-                        </select>
+            <form class="stack panel" id="local" autocomplete="off" novalidate hidden>
+                <label>{{ text.name }}<input required id="siteName" maxlength="80" value="{{ text.siteName }}" autocomplete="off"></label>
+                <section class="formGroup" aria-labelledby="accountHeading">
+                    <h2 id="accountHeading">{{ text.account }}</h2>
+                    <div class="pair">
+                        <label>{{ text.username }}<input id="username" required value="admin" maxlength="64" autocomplete="username"
+                            autocapitalize="off" spellcheck="false" aria-describedby="hintLogin">
+                            <small class="muted" id="hintLogin">{{ text.loginHint }}</small>
+                        </label>
+                        <div class="fieldGroup" id="passwordGroup">
+                            <label>{{ text.password }}<input type="password" id="password" required minlength="12" maxlength="128"
+                                aria-describedby="hintPassword" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+                                <small class="muted" id="hintPassword">{{ text.hintPassword }}</small>
+                            </label>
+                            <label class="toggle" id="showPasswordRow"><input type="checkbox" id="showPassword" data-password-toggle="password"
+                                aria-controls="password" autocomplete="off">{{ text.showPassword }}</label>
+                        </div>
                     </div>
-                    <div class="row spread">
-                        <label class="toggle"><input type="checkbox" id="lan">{{ text.network }}</label>
-                        <span class="muted" id="localOnly">{{ text.localOnly }}</span>
-                        <select id="address" hidden required aria-label="{{ text.address }}"></select>
-                    </div>
-                    <span class="muted" id="missing" hidden>{{ text.noAddress }}</span>
+                </section>
+                <div id="siteOptions" class="pair">
+                    <section class="formGroup" aria-labelledby="modeHeading">
+                        <h2 id="modeHeading">{{ text.displayOptions }}</h2>
+                        <label class="toggle" id="showHereRow"><input type="checkbox" id="showHere" aria-controls="displayOptions">{{ text.showHere }}</label>
+                        <div class="pair" id="displayOptions">
+                            <label>{{ text.screen }}
+                                <select id="mode">
+                                    <option value="tv">{{ text.tv }}</option><option value="kiosk">{{ text.kiosk }}</option>
+                                </select>
+                            </label>
+                            <label id="loudness">{{ text.volume }}<span class="row"><input type="range" min="0" max="100" value="75" id="volume"><output for="volume">75%</output></span></label>
+                        </div>
+                    </section>
+                    <section class="formGroup" aria-labelledby="networkHeading">
+                        <h2 id="networkHeading">{{ text.connections }}</h2>
+                        <div class="row spread">
+                            <label class="toggle" id="lanRow"><input type="checkbox" id="lan" aria-controls="networkChoice">{{ text.network }}</label>
+                            <span class="muted" id="localOnly">{{ text.localOnly }}</span>
+                        </div>
+                        <div id="networkChoice" hidden>
+                            <label id="pickAddress">{{ text.address }}
+                                <select id="address" required aria-describedby="networkHelp"></select>
+                            </label>
+                            <span id="selectedAddress"></span>
+                            <p class="muted" id="networkHelp"></p>
+                        </div>
+                        <p class="fieldError" role="status" id="missing" hidden>{{ text.noAddress }}</p>
+                    </section>
                 </div>
-                {{ startup('serverStartup') }}
-                <details id="advanced">
-                    <summary>{{ text.advanced }}</summary>
-                    <div class="row">
-                        <label>{{ text.username }}<input id="username" required value="admin" maxlength="80" autocomplete="off"></label>
+                <div class="row spread">
+                    {{ startup('serverStartup') }}
+                    <details id="advanced">
+                        <summary>{{ text.advanced }}</summary>
                         <label>{{ text.port }}<input id="port" type="number" min="1" max="65535" required></label>
-                        <label id="loudness">{{ text.volume }}<span class="row"><input type="range" min="0" max="100" value="75" id="volume"><output for="volume">75%</output></span></label>
-                    </div>
-                </details>
+                    </details>
+                </div>
                 <p id="portTaken" hidden>{{ text.portTaken }} <strong></strong></p>
-                <div class="row end"><button id="saveSite" class="primary">{{ text.createNow }}{{ icon("next") }}</button></div>
+                <div class="row spread" id="siteSubmit">
+                    <p class="muted formHint" id="createHint">{{ text.beforeCreate }}</p>
+                    <button id="saveSite" class="primary">{{ text.createNow }}{{ icon("next") }}</button>
+                </div>
             </form>
             <section class="stack panel" id="remote" hidden>
                 <div class="row spread">
@@ -113,7 +141,7 @@
                 <div class="stack" id="servers" role="status"></div>
                 <details id="manual">
                     <summary>{{ text.manual }}</summary>
-                    <form id="pair" class="stack" autocomplete="off">
+                    <form id="pair" class="stack" autocomplete="off" novalidate>
                         <div class="pair">
                             <label>{{ text.host }}<input id="host" required maxlength="255" spellcheck="false"></label>
                             <label>{{ text.port }}<input id="remotePort" type="number" min="1" max="65535" value="5443" required></label>
@@ -121,7 +149,7 @@
                         <div class="row spread"><span class="muted">{{ text.manualHint }}</span><button class="primary">{{ text.connect }}</button></div>
                     </form>
                 </details>
-                <label class="toggle"><input type="checkbox" id="portable">{{ text.portable }}</label>
+                <label class="toggle" id="portableRow"><input type="checkbox" id="portable">{{ text.portable }}</label>
                 <p class="muted" id="portableHint" hidden>{{ text.portableHint }}</p>
                 {{ startup('clientStartup') }}
             </section>
@@ -129,15 +157,18 @@
         <section id="pending" class="panel stack" hidden>
             <h1>{{ text.checkPair }}</h1>
             <h2 id="target"></h2>
-            <p>{{ text.sent }}</p>
+            <p id="pendingCaption">{{ text.sent }}</p>
             <div class="row spread"><strong id="code"></strong><strong id="remaining"></strong></div>
-            <p class="fingerprint" id="verification"></p>
-            <p class="muted">{{ text.verify }}</p>
-            <div class="row">
-                <button data-action="confirm" class="primary">{{ text.confirm }}</button>
-                <button data-action="show_qr">{{ text.show_qr }}</button>
-                <button data-action="enter_invitation">{{ text.invite_enter }}</button>
-                <button data-action="cancel" class="quiet">{{ text.cancel }}</button>
+            <div class="stack" id="verifyGroup">
+                <p class="fingerprint" id="verification"></p>
+                <p class="muted">{{ text.verify }}</p>
+                <p id="expiredHelp" role="status" hidden>{{ text.expiredHelp }}</p>
+                <div class="row">
+                    <button data-action="confirm" class="primary">{{ text.confirm }}</button>
+                    <button data-action="show_qr">{{ text.show_qr }}</button>
+                    <button data-action="enter_invitation">{{ text.invite_enter }}</button>
+                    <button data-action="cancel" class="quiet">{{ text.cancel }}</button>
+                </div>
             </div>
         </section>
         <section id="home" class="stack" hidden>
@@ -161,6 +192,7 @@
                 {{ startup('startup') }}
                 <div class="row" id="siteNetwork">
                     <strong id="hostInfo"></strong>
+                    <button id="enableNetwork">{{ text.network }}</button>
                     <button id="discovery"></button>
                 </div>
                 <button data-action="connection">{{ text.connection }}</button>
@@ -176,10 +208,11 @@
                 <button data-action="rotate">{{ text.tls_key }}</button>
             </section>
         </section>
-        <section id="utility" hidden></section>
+        <section id="utility" data-show-password="{{ text.showPassword }}" hidden></section>
         <section id="lessons" class="stack" hidden>
             <div class="row spread"><h1>{{ text.title }}</h1><button id="leave">{{ icon("back") }}{{ text.back }}</button></div>
             <div id="catalogue" class="panel stack">
+                <h2 id="courseResult" hidden></h2>
                 <p id="courseStats" class="muted"></p>
                 <div class="row">
                     <button id="continue" class="primary">{{ text.resume }}</button>
@@ -188,9 +221,10 @@
                 </div>
                 <div id="chapters" class="pair"></div>
                 <p id="onDevice" class="muted">{{ text.beforeLogin }}</p>
-                <button id="editorCourse" class="primary" data-action="course">{{ text.firstCourse }}{{ icon("next") }}</button>
+                <p id="openEditorHelp" hidden>{{ text.openEditorHelp }}</p>
+                <button id="editorCourse" class="primary" data-action="course"><span id="editorCourseLabel">{{ text.firstCourse }}</span>{{ icon("next") }}</button>
+                <button id="realSetup" hidden>{{ text.goSetup }}{{ icon("next") }}</button>
             </div>
-            <div id="practice" class="stack panel" hidden></div>
         </section>
     </main>
     <footer class="row spread">
@@ -212,7 +246,7 @@
 {% include 'training_settings.html' %}
 <script type="application/json" id="training-data">{{ training|tojson }}</script>
 <script type="application/json" id="desktop-data">{{ text|tojson }}</script>
-{% for script in ('driver', 'training_spotlight', 'training_settings', 'training_help', 'desktop', 'desktop_training', 'axis_utility') %}
+{% for script in ('driver', 'training_spotlight', 'training_settings', 'training_help', 'admin_password', 'desktop_presentation', 'desktop', 'desktop_training', 'axis_utility') %}
 <script src="/static/js/{{ script }}.js"></script>
 {% endfor %}
 </body>

@@ -75,6 +75,51 @@ class RecipientTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return response.json
 
+    def test_first_text_draft_previews_before_an_explicit_destination(self):
+        self.client = self.owner
+        form = self.client.get("/admin/posts/create")
+        self.assertEqual(form.status_code, 200)
+        self.assertIn("data-screen-notice hidden", form.text)
+        self.assertIn("data-photo-hint", form.text)
+        self.assertIn("data-editor-back", form.text)
+        draft = self.draft("Announcement")
+        self.assertEqual(draft["recipients"], {"version": 0, "devices": [], "shared": False})
+        self.assertEqual(self.state()["text"], "Announcement")
+        for screen in ("tv", "kiosk"):
+            preview = self.client.get(f"/admin/posts/0/preview/{screen}")
+            self.assertEqual(preview.status_code, 200)
+            self.assertIn("Announcement", preview.text)
+        self.assertEqual(self.publish(draft).status_code, 400)
+        draft["recipients"]["devices"] = [self.tv]
+        self.assertEqual(self.publish(self.save(draft).json).status_code, 200)
+        self.assertEqual(self.state(1)["recipients"]["devices"], [self.tv])
+        self.assertEqual(self.client.get("/api/display").json["events"], [])
+
+    def test_published_delivery_uses_confirmed_version_and_not_a_new_draft(self):
+        self.client = self.owner
+        self.assertEqual(self.publish(self.draft(selected=[self.tv])).status_code, 200)
+        page = self.client.get("/admin/posts/1/edit")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("0 of 1 selected screens", page.text)
+        self.assertIn('data-published-url="/admin/screens?event=1"', page.text)
+        self.assertIn("No new changes", page.text)
+        self.assertNotIn("data-flash-message", page.text)
+        with self.db:
+            self.db.execute("INSERT INTO delivery_receipts VALUES (1,1,?,1)", (self.tv,))
+        state = self.state(1)
+        state["recipients"]["devices"].append(self.kiosk)
+        draft = self.save(state, 1).json
+        self.assertIn("1 of 1 selected screens", self.client.get("/admin/posts/1/edit").text)
+        self.assertEqual(self.publish(draft, 1).status_code, 200)
+        self.assertIn("0 of 2 selected screens", self.client.get("/admin/posts/1/edit").text)
+        state = self.state(1)
+        state["recipients"].update(devices=[], shared=True)
+        self.assertEqual(self.publish(self.save(state, 1).json, 1).status_code, 200)
+        public = self.client.get("/admin/posts/1/edit").text
+        self.assertIn("public browser does not report delivery", public)
+        self.assertIn('data-published-url="/admin/posts"', public)
+        self.assertNotIn("0 of 0", public)
+
     def test_staff_defaults_group_selection_publication_and_restricted_media(self):
         self.assertEqual(self.owner.post("/admin/screens", data={
             "action": "group", "name": "Both", "device": [self.tv, self.separate],

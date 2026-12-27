@@ -5,6 +5,7 @@ function setupStoryEditor(form) {
     const add = find("[data-add-photos]");
     const stage = find("[data-photo-stage]");
     const stageAdd = find("[data-stage-add]");
+    const photoHint = find("[data-photo-hint]");
     const stagePhoto = find("[data-selected-photo]");
     const stageCaption = find("[data-stage-caption]");
     const stageStatus = find("[data-stage-status]");
@@ -18,6 +19,7 @@ function setupStoryEditor(form) {
     const discard = find("[data-editor-discard]");
     const actions = find("[data-publication-actions]");
     const save = find("[data-editor-save]");
+    const back = document.querySelector("[data-editor-back]");
     const publish = find("[data-publish-button]");
     const publishLabel = find("[data-publish-label]");
     const publishSpinner = find("[data-publish-spinner]");
@@ -33,6 +35,7 @@ function setupStoryEditor(form) {
     let saveTimer;
     let dirty = false;
     let busy = false;
+    let leaving = false;
     let inFlight;
     let error = false;
     let conflict = form.hasAttribute("data-conflict");
@@ -79,19 +82,35 @@ function setupStoryEditor(form) {
         syncActions();
     }
 
+    function blocked() {
+        return frozen || leaving || busy || checking || conflict || Boolean(unknown && !inFlight);
+    }
+
+    function unchangedPublication() {
+        return Boolean(form.dataset.publishedUrl && !state.revision && !dirty);
+    }
+
     function syncActions() {
-        const blocked = frozen || busy || checking || conflict || Boolean(unknown || pending.length);
-        for (const button of actions.querySelectorAll("button")) button.disabled = blocked;
-        if (recipients && !recipients.valid()) publish.disabled = true;
-        save.disabled = blocked;
-        retry.hidden = !(unknown || (!conflict && (pending.length || (error && dirty))));
+        const disabled = blocked() || Boolean(pending.length);
+        const published = unchangedPublication();
+        for (const button of actions.querySelectorAll("button")) button.disabled = disabled;
+        publish.type = published ? "button" : "submit";
+        if (!publish.hasAttribute("aria-busy")) publishLabel.textContent = published ? form.dataset.publishedLabel : labels.publish;
+        if (published) publish.setAttribute("aria-describedby", "publication-status");
+        else if (recipients) publish.setAttribute("aria-describedby", "screen-notice");
+        else publish.removeAttribute("aria-describedby");
+        if (!published && recipients && !recipients.valid()) publish.disabled = true;
+        save.disabled = disabled || published;
+        retry.hidden = busy || leaving || Boolean(inFlight) || !(unknown || (!conflict && (pending.length || (error && dirty))));
         retry.textContent = unknown ? labels.checkResult : retryLabel;
         retry.disabled = frozen || busy || checking;
         cancel.hidden = !pending.length;
         cancel.disabled = busy || checking || Boolean(unknown);
         discard.hidden = !state.revision;
-        discard.disabled = busy || checking || Boolean(unknown);
-        settings.disabled = frozen || busy || checking || conflict || Boolean(pending.length);
+        discard.disabled = busy || leaving || checking || Boolean(unknown);
+        settings.disabled = disabled;
+        if (busy || leaving || checking) back.setAttribute("aria-disabled", "true");
+        else back.removeAttribute("aria-disabled");
     }
 
     async function request(url, data) {
@@ -161,13 +180,17 @@ function setupStoryEditor(form) {
         message(problem.message && Object.values(labels).includes(problem.message) ? problem.message : labels.failed, true);
     }
 
+    function scheduleSave() {
+        clearTimeout(saveTimer);
+        if (dirty && !blocked() && !unknown && !pending.length) saveTimer = setTimeout(() => persist().catch(failed), 650);
+    }
+
     function markChanged() {
         editSequence++;
         dirty = true;
         message(labels.pending);
-        clearTimeout(saveTimer);
         checkpoint();
-        if (!frozen && !unknown && !pending.length && !busy && !conflict) saveTimer = setTimeout(() => persist().catch(failed), 650);
+        scheduleSave();
     }
 
     function saveRequest(snapshot, upload) {
@@ -186,6 +209,7 @@ function setupStoryEditor(form) {
         dirty = sequence !== editSequence;
         unknown = null;
         checkpoint();
+        scheduleSave();
         if (dirty) message(labels.pending);
         else message(labels.saved);
     }
@@ -228,6 +252,7 @@ function setupStoryEditor(form) {
         displayed = index;
         const frame = state.frames[index];
         stageAdd.hidden = Boolean(frame);
+        photoHint.hidden = Boolean(frame) || state.mode === "story";
         const url = frame && (localPhotos.get(frame.source) || frame.photo);
         if (url && stagePhoto.getAttribute("src") !== url) {
             stagePhoto.hidden = true;
@@ -345,9 +370,9 @@ function setupStoryEditor(form) {
         markChanged();
     });
     async function uploadPending() {
-        if (busy || frozen || unknown || conflict) return;
+        if (blocked()) return;
         busy = true;
-        syncActions();
+        message(labels.loading);
         timeline.stop();
         try {
             clearTimeout(saveTimer);
@@ -384,11 +409,7 @@ function setupStoryEditor(form) {
     }
 
     function queue(files, kind, index) {
-        if (form.practice && inFlight && !frozen && !busy) {
-            inFlight.then(() => queue(files, kind, index)).catch(failed);
-            return;
-        }
-        if (!files.length || frozen || busy || unknown || pending.length) return;
+        if (!files.length || blocked() || pending.length) return;
         if (files.some((file) => file.size > Number(form.dataset.fileLimit))) {
             message(labels.fileLimit, true);
             return;
@@ -505,7 +526,7 @@ function setupStoryEditor(form) {
     });
 
     async function runAction(action, publishing = false) {
-        if (busy || frozen || unknown || conflict) return;
+        if (blocked() || pending.length) return;
         busy = true;
         if (publishing) {
             publishLabel.textContent = labels.publishing;
@@ -516,7 +537,7 @@ function setupStoryEditor(form) {
         syncActions();
         timeline.stop();
         try {
-            await persist(true);
+            await persist(!unchangedPublication());
             if (publishing) message(labels.publishing);
             await action();
         } catch (problem) {
@@ -530,15 +551,47 @@ function setupStoryEditor(form) {
         }
     }
 
+    function navigate(url) {
+        if (frozen || leaving) return;
+        leaving = true;
+        syncActions();
+        try {
+            location.assign(url);
+        } catch (issue) {
+            leaving = false;
+            throw issue;
+        }
+    }
+
     async function afterPublish(url) {
         if (form.practice) await window.TrainingSettings?.whenClosed();
-        if (!frozen) location.assign(url);
+        navigate(url);
     }
+
+    back.addEventListener("click", event => {
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
+        if (leaving || busy || checking) {
+            event.preventDefault();
+            return;
+        }
+        if (form.practice || !dirty || error || blocked() || pending.length) return;
+        event.preventDefault();
+        runAction(() => navigate(back.href));
+    });
+
+    window.addEventListener("pageshow", event => {
+        if (event.persisted && leaving) location.reload();
+    });
+
+    publish.addEventListener("click", event => {
+        if (!unchangedPublication()) return;
+        event.preventDefault();
+        if (!publish.disabled) navigate(form.dataset.publishedUrl);
+    });
 
     form.addEventListener("submit", (event) => {
         event.preventDefault();
-        if (busy || conflict || frozen || unknown || pending.length) return;
-        if (recipients && !recipients.valid()) return;
+        if (unchangedPublication() || (recipients && !recipients.valid())) return;
         runAction(async () => {
             const result = await trackedRequest(form.dataset.publish, revisionData(), "publish");
             dirty = false;
@@ -549,7 +602,7 @@ function setupStoryEditor(form) {
     });
     find("[data-editor-preview]").addEventListener("click", () => runAction(async () => {
         if (form.practice) await window.TrainingSettings?.whenClosed();
-        if (!frozen) showPostPreview(form.dataset.preview);
+        if (!frozen) showPostPreview(unchangedPublication() ? form.dataset.publishedPreview : form.dataset.preview);
     }));
     save.addEventListener("click", () => runAction(() => message(labels.saved)));
     retry.addEventListener("click", async () => {

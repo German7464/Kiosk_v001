@@ -9,7 +9,7 @@ from kiosk.updates.storage import CLI, ENTRY, UpdateError, canonical, digest, fi
 from kiosk.windows_client.bridge import SOURCE
 from tools import prepare_bridge as bridge
 from tools.build_policy import APPROVED_KEY
-from tools.build_versions import START, update_plan
+from tools.build_versions import ADOPTED, NEXT, START, update_plan
 
 
 class PrepareBridgeTests(unittest.TestCase):
@@ -88,9 +88,16 @@ class PrepareBridgeTests(unittest.TestCase):
 
     def test_managed_adoption_precedes_format_two_update(self):
         self.assertEqual(bridge.STEPS[-1][1:3], (SOURCE, 2))
-        self.assertEqual(START["server"], SOURCE)
-        versions, parts, order = update_plan(["server", "pages"])
+        self.assertEqual(ADOPTED["server"], SOURCE)
+        previous = {"server": "1.0.0-light.17", "pages": "1.0.0-light.17"}
+        versions, parts, order = update_plan(["server", "pages"], previous, source=ADOPTED)
         self.assertEqual(order, ("server", "pages"))
         self.assertEqual(versions["server"], "1.0.0-light.17")
         self.assertEqual(parts["pages"]["requires"], {"server": versions["server"]})
         self.assertEqual(versions["pages"], "1.0.0-light.17")
+        with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
+            update_plan(["server", "pages"], previous)
+        current, parts, order = update_plan(["server", "pages"])
+        self.assertEqual(order, ("server", "pages"))
+        self.assertEqual(current, {**START, "server": NEXT["server"], "pages": NEXT["pages"]})
+        self.assertEqual(parts["pages"]["requires"], {"server": NEXT["server"]})

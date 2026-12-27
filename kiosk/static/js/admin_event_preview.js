@@ -1,12 +1,14 @@
 const postPreview = document.querySelector("[data-admin-preview-modal]");
 const postPreviewFrame = postPreview.querySelector("iframe");
 const postPreviewStatus = postPreview.querySelector("[data-preview-status]");
+const postPreviewSound = postPreview.querySelector("[data-preview-sound]");
 let postPreviewUrl;
 
 function selectPostPreview(screen) {
     const url = new URL(postPreviewUrl, location.href);
     url.pathname = url.pathname.replace(/\/(?:tv|kiosk)$/, "/" + screen);
     postPreview.dataset.screen = screen;
+    postPreviewSound.hidden = true;
     postPreviewFrame.setAttribute("aria-busy", "true");
     postPreviewStatus.textContent = postPreviewStatus.dataset.loading;
     postPreviewFrame.src = url.href;
@@ -32,7 +34,7 @@ postPreview.querySelector("[data-preview-expand]").addEventListener("click", asy
         postPreview.classList.toggle("publication-preview-expanded");
     }
 });
-postPreview.querySelector("[data-preview-sound]").addEventListener("click", () => {
+postPreviewSound.addEventListener("click", () => {
     postPreviewFrame.contentWindow?.dispatchEvent(new Event("kiosk-preview-sound"));
 });
 function finishPostPreview(message = "") {
@@ -42,9 +44,17 @@ function finishPostPreview(message = "") {
 
 postPreviewFrame.addEventListener("load", () => {
     if (!postPreview.open || !postPreviewFrame.hasAttribute("src")) return;
-    const document = postPreviewFrame.contentDocument;
-    if (document?.URL === "about:blank") return;
-    finishPostPreview(document ? "" : postPreviewStatus.dataset.failed);
+    const page = postPreviewFrame.contentDocument;
+    if (page?.URL === "about:blank") return;
+    try {
+        const snapshot = page.querySelector("[data-preview-snapshot]").dataset.previewSnapshot;
+        const [post] = JSON.parse(snapshot).events;
+        postPreviewSound.hidden = !post.story_audio;
+        finishPostPreview();
+    } catch {
+        postPreviewSound.hidden = true;
+        finishPostPreview(postPreviewStatus.dataset.failed);
+    }
 });
 postPreview.addEventListener("close", () => {
     if (postPreview.open) return;

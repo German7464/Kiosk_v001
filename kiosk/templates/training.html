@@ -17,17 +17,20 @@
             <button type="button" data-training-finish>{{ t('training.finish') }}</button>
             <button type="button" data-training-replay>{{ t('training.replay') }}</button>
             <button type="button" data-training-action="restart">{{ t('training.restart') }}</button>
-            <button type="button" data-training-details>{{ t('training.results') }}</button>
+            <button type="button" data-training-details aria-controls="training-results" aria-expanded="false">{{ t('training.results') }}</button>
         </div>
     </section>
     <p data-training-summary>{{ t('training.notice') }}</p>
+    {% if course.result.unavailable %}
+    <p data-training-receipt-help>{{ course.labels.receiptHelp }}</p>
+    {% endif %}
     <div class="training-actions" data-training-start>
         {% if course.resume or course.other %}<button type="button" data-training-action="resume">{{ t('training.resume') }}</button>{% endif %}
         <button type="button" data-training-action="start">{{ t('training.start') }}</button>
         <button type="button" data-training-action="skip_all">{{ t('training.all') }}</button>
     </div>
     <p role="alert" hidden data-training-error>{{ t('training.failed') }}</p>
-    <section data-training-result-list hidden></section>
+    <section id="training-results" data-training-result-list hidden></section>
     <h2 id="course-contents" tabindex="-1">{{ t('training.contents') }}</h2>
     <div class="training-chapters"></div>
     {% if course.history %}

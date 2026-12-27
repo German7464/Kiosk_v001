@@ -6,7 +6,7 @@ from flask import Flask, abort, request
 
 from kiosk.core.media import media_path
 from kiosk.display_cache import DisplayCache, media_urls, signed_pages
-from kiosk.features.api.pages import BUNDLED_WEB_VERSION, metadata
+from kiosk.features.api.pages import metadata
 from kiosk.windows_client.player import OfflinePlayer
 from tests.test_page_bundle import PageInstallTests
 from tools.build_display_lab import CONTROLS
@@ -29,7 +29,7 @@ def run(directory, prepare):
             prepare("pages")
 
         packages = {16: pages.candidate(16).read_bytes(), 17: pages.candidate(17, controls=CONTROLS).read_bytes()}
-        verify = signed_pages(pages.fixture.keys, {"server": BUNDLED_WEB_VERSION})
+        verify = signed_pages(pages.fixture.keys, {"server": "1.0.0-light.16"})
         players = {}
         for mode, label in (("tv", "a"), ("kiosk", "b")):
             display = pages.app.test_client().get("/api/display?screen=" + mode + "&include=settings").get_json()

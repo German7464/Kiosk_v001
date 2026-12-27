@@ -15,6 +15,7 @@
 {% endmacro %}
 
 {% macro credential_dialog() %}
+{% from "admin_password_field.html" import password_toggle with context %}
 <dialog class="kiosk-credential-dialog" data-kiosk-credentials aria-labelledby="kiosk-credential-title"
         data-unlock-title="{{ t('kiosk.fullscreen_unlock_title') }}"
         data-unlock-copy="{{ t('kiosk.fullscreen_unlock_description') }}"
@@ -36,12 +37,10 @@
         </label>
         <label>
             <span>{{ t("admin.password") }}</span>
-            <input type="password" name="password" autocomplete="current-password" maxlength="128" required>
+            <input id="kiosk-password" type="password" name="password" autocomplete="current-password"
+                autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="128" required>
         </label>
-        <label class="kiosk-show-password">
-            <input type="checkbox" data-show-password>
-            <span>{{ t("kiosk.show_password") }}</span>
-        </label>
+        {{ password_toggle("kiosk-password", "admin.password", kiosk=true) }}
         <p data-credential-attempts role="status"></p>
         <p class="form-error" data-credential-error role="alert" hidden></p>
         <div class="kiosk-unlock-actions">

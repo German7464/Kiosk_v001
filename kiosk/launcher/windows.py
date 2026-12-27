@@ -30,7 +30,7 @@ def api(library, name, result, *arguments):
     return function
 
 
-def local_ipv4_addresses():
+def ipv4_interfaces():
     class Address(ctypes.Structure):
         _fields_ = [("address", wt.DWORD), ("index", wt.DWORD), ("mask", wt.DWORD),
                     ("broadcast", wt.DWORD), ("reassembly", wt.DWORD),
@@ -49,9 +49,30 @@ def local_ipv4_addresses():
         raise ctypes.WinError(status)
     count = wt.DWORD.from_buffer(buffer).value
     rows = (Address * count).from_buffer(buffer, ctypes.sizeof(wt.DWORD))
-    addresses = {ipaddress.IPv4Address(row.address.to_bytes(4, "little")) for row in rows}
-    return [str(address) for address in sorted(addresses)
-            if not (address.is_loopback or address.is_unspecified or address.is_multicast or address.is_link_local)]
+    addresses = {ipaddress.IPv4Address(row.address.to_bytes(4, "little")): row.index for row in rows}
+    return {str(address): addresses[address] for address in sorted(addresses)
+            if not (address.is_loopback or address.is_unspecified or address.is_multicast or address.is_link_local)}
+
+
+def local_ipv4_addresses():
+    return list(ipv4_interfaces())
+
+
+def local_networks():
+    interfaces = ipv4_interfaces()
+    helper = ctypes.WinDLL("iphlpapi")
+    pointer = ctypes.POINTER(ctypes.c_uint64)
+    identify = api(helper, "ConvertInterfaceIndexToLuid", wt.DWORD, wt.DWORD, pointer)
+    resolve = api(helper, "ConvertInterfaceLuidToAlias", wt.DWORD, pointer, wt.LPWSTR, ctypes.c_size_t)
+    labels = {}
+    for host, index in interfaces.items():
+        alias = ctypes.create_unicode_buffer(257)
+        luid = ctypes.c_uint64()
+        if not identify(index, ctypes.byref(luid)) and not resolve(ctypes.byref(luid), alias, len(alias)) and alias.value:
+            labels[host] = f"{alias.value} · {host}"
+        else:
+            labels[host] = host
+    return labels
 
 
 get_std_handle = api(kernel, "GetStdHandle", wt.HANDLE, wt.DWORD)

@@ -5,13 +5,18 @@ import tempfile
 import time
 
 from kiosk.database import get_database
+from kiosk.device_transport import TransportError
 from kiosk.device_transport.discovery import discover
 from kiosk.features.devices.receipts import screen_statuses
 from kiosk.updates.storage import UpdateError, require
 
 from .desktop_settings import save_settings
 from .relocation import save_address
+from .site_network import LOOPBACK, network_pending
 from .supervision import ServiceWatch
+
+
+RETRY_CONNECTION = {"offline", "wrong_server", "download_failed"}
 
 
 def relocate_known(client, candidates):
@@ -19,11 +24,11 @@ def relocate_known(client, candidates):
     if not current:
         return False
     matches = {(item.host, item.port) for item in candidates if item.server_id == current["server_id"]}
-    matches.discard((current["host"], current["port"]))
-    if len(matches) != 1:
+    if len(matches) != 1 or (current["host"], current["port"]) in matches:
         return False
     result = client.relocate(*matches.pop())
-    require(result and result["device_id"] == current["device_id"], "wrong_server")
+    require(result and result["server_id"] == current["server_id"]
+            and result["device_id"] == current["device_id"], "wrong_server")
     return True
 
 
@@ -33,7 +38,8 @@ def resources(root, *, launcher=True):
              "PySide6/translations/qtwebengine_locales/en-US.pak")
     if launcher:
         paths += ("kiosk/templates/desktop.html", "kiosk/static/js/desktop.js", "kiosk/static/css/desktop.css",
-                  "kiosk/static/js/axis_utility.js")
+                  "kiosk/static/js/desktop_presentation.js", "kiosk/static/js/desktop_training.js",
+                  "kiosk/static/js/admin_password.js", "kiosk/static/js/axis_utility.js")
     return [name for name in paths if not (root / name).is_file()]
 
 
@@ -129,7 +135,10 @@ class Health:
             self.missing = resources(Config.RESOURCE_DIR) if getattr(sys, "frozen", False) else []
             check_storage(app.folder)
             require(not self.missing, "damaged_runtime")
-            if app.options:
+            if app.site and network_pending(app.folder):
+                if app.site.address:
+                    app.resume_server()
+            elif app.options:
                 save_settings(app.settings, app.options)
             if app.site and app.site.address:
                 with app.site.app.app_context():
@@ -170,28 +179,45 @@ class Health:
             return
         app = self.desktop
         site = app.site
-        if site and not site.address and not self.watch.exhausted and app.options:
+        if (site and app.options and not self.watch.exhausted
+                and (not site.address or site.address[0] == LOOPBACK and not site.server.interrupted
+                     and network_pending(app.folder))):
             self.network_due = now + min(90, 2 ** min(7, self.network_failures))
             self.network_failures += 1
             def reconnect():
-                site.backups.stop()
-                site.server.stop()
-                site.start(app.options["host"], app.options["port"])
+                if not site.address:
+                    site.backups.stop()
+                    site.server.stop()
+                    site.start(app.options["host"], app.options["port"])
                 app.resume_server()
             self.task(reconnect, self.reconnected)
-        elif (not site and app.display and app.display.error in {"offline", "wrong_server", "download_failed"}
+        elif (not site and app.display and app.display.error in RETRY_CONNECTION
               and not app.transfer and not app.display.stopped.is_set() and app.client.profile
               and app.options["role"] in ("display", "portable")):
             self.network_due = now + 90
-            client = app.client
+            client, display = app.client, app.display
+            profile = client.profile
 
             def check():
                 results = discover(timeout=2)
-                if client is app.client and not app.transfer and relocate_known(client, results):
-                    save_address(app)
-                    app.display.wake.set()
+                if (client is not app.client or display is not app.display or client.profile != profile
+                        or app.transfer or display.stopped.is_set() or display.error not in RETRY_CONNECTION):
+                    return
+                try:
+                    if relocate_known(client, results):
+                        saved = save_address(app)
+                        display.wake.set()
+                        return saved
+                except TransportError as error:
+                    if error.status != 403 or error.code != "revoked_device":
+                        raise
+                    display.revoke()
 
-            self.task(check, quiet=True)
+            def address_checked(result):
+                if result is False:
+                    self.message.set(self.t("address_partial"))
+
+            self.task(check, address_checked, quiet=True)
         elif site and site.address and site.discovery_allowed and site.discovery_error == "discovery_unavailable":
             self.network_due = now + 60
             self.task(site.announce, quiet=True)

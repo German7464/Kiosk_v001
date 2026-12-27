@@ -12,7 +12,7 @@ from zipfile import ZipFile
 from kiosk.database import get_database
 from kiosk.display_cache import DisplayCache, Limits, media_urls, signed_pages
 from kiosk.display_cache.manifest import MAX_CHUNK, MAX_MEDIA
-from kiosk.features.api.pages import BUNDLED_WEB_VERSION, STYLE, metadata
+from kiosk.features.api.pages import STYLE, metadata
 from kiosk.updates.platform import Busy
 from kiosk.updates.storage import UpdateError, canonical, load, write
 from tests import test_page_bundle
@@ -31,12 +31,11 @@ import os
 import sys
 from pathlib import Path
 from kiosk.display_cache import DisplayCache, signed_pages
-from kiosk.features.api.pages import BUNDLED_WEB_VERSION
 from kiosk.updates.storage import load
 
 root = Path(sys.argv[1])
 manifest = load(root.parent / "incoming.json")
-verify = signed_pages(load(root.parent / "keys.json"), {"server": BUNDLED_WEB_VERSION})
+verify = signed_pages(load(root.parent / "keys.json"), {"server": "1.0.0-light.16"})
 binding = {name: manifest[name] for name in ("server_id", "device_id", "screen")}
 cache = DisplayCache(root, **binding, verify_pages=verify)
 
@@ -85,7 +84,7 @@ class DisplayCacheFixture(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "screen"
         self.binding = {"server_id": "1" * 32, "device_id": "2" * 32, "screen": "tv"}
-        self.verify = Mock(wraps=signed_pages(self.keys, {"server": BUNDLED_WEB_VERSION}))
+        self.verify = Mock(wraps=signed_pages(self.keys, {"server": "1.0.0-light.16"}))
         self.cache = self.open()
         self.payload = {}
         self.ranges = []

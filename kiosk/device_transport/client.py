@@ -309,8 +309,11 @@ class DeviceClient:
         try:
             return self._post("status", {})
         except TransportError as error:
-            if error.code == "request_closed" and self.pending:
-                self._save()
+            if error.status == 403 and self.pending:
+                if error.code == "request_closed":
+                    self._save()
+                elif error.code == "revoked_device":
+                    self._save(revoked=True)
             raise
 
     def status(self):
@@ -342,7 +345,17 @@ class DeviceClient:
     def cancel(self):
         check(self.pending, "request_closed")
         ticket = self._identity.record["pending"]
-        result = self._post("cancel", {"request_id": ticket["request_id"], "cancel_token": ticket["cancel_token"]})
+        try:
+            result = self._post("cancel", {"request_id": ticket["request_id"], "cancel_token": ticket["cancel_token"]})
+        except TransportError as error:
+            if error.code != "request_closed" or error.status != 403:
+                raise
+            status = self._status()
+            if status == {"pending": True}:
+                raise
+            validate_profile(status, ticket["server_id"])
+            check(status["mode"] in ("kiosk", "tv"), "device_denied")
+            raise TransportError("already_approved", 403) from None
         check(result == {"cancelled": True})
         self._save()
 

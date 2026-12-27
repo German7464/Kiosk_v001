@@ -128,15 +128,31 @@ The [WebEngine deployment requirements](https://doc.qt.io/qt-6.11/qtwebengine-de
 
 | Component | New installation or source | Update target when selected |
 | --- | --- | --- |
-| Product and site server | 1.0.0-light.16 | 1.0.0-light.17 |
-| Web | 1.0.0-light.15 | 1.0.0-light.17 |
-| Windows display | 1.0.0-light.16 | 1.0.0-light.17 |
+| Product and site server | 1.0.0-light.19 | 1.0.0-light.20 |
+| Web | 1.0.0-light.18 | 1.0.0-light.20 |
+| Windows display | 1.0.0-light.19 | 1.0.0-light.20 |
 | Android | versionCode 17 | versionCode 18 |
 | Database and site update format | schema 2, format 2 | schema 2, format 2 |
 
-The Android protocol derives `1.0.0-light.N` from versionCode N. New LAB version names append `-lab`. Older lab APKs can report `0.6.0-lab` with different version codes. The .17 Web target also advances sites with .16 page history. This tool packages the checked source CSS without adding a test override. A version change alone may have no visible change. Use the paired server for renderer changes and test the installed predecessor. Never reuse a published version for different bytes.
+The Android protocol derives `1.0.0-light.N` from versionCode N. New LAB version names append `-lab`. Older lab APKs can report `0.6.0-lab` with different version codes. Keep the archived .16 server / .15 Web adoption and .17 update pair together. The revised LAB has a new renderer and a separate version range. An installer from an unrelated LAB cannot take ownership of an older site's trust. Retain the matching kit for repair, adoption or completion of an existing protected job. This tool packages the checked source CSS without adding a test override. A version change alone may have no visible change. Use the paired server for renderer changes and test the installed predecessor. Never reuse a published version for different bytes.
 
-The compatible display control stylesheet can carry a [launcher presentation contract](../kiosk/windows_client/desktop_skin.py). Supply a single `--axis-desktop-contract:1;` declaration. Accepted values include named six-digit hex colors, `--axis-desktop-radius` from 2 to 24 px, `--axis-desktop-width` from 48 to 80 rem and plain-text hints such as `--axis-hint-en-style:"Try a different outline.";` for existing desktop steps in ru, en and de. Other declarations grant no launcher capabilities. The launcher rebuilds a restricted stylesheet from verified page data and falls back to bundled values without a compatible selection. Changes to desktop code, lesson structure and native actions still require the appropriate runtime component.
+The compatible display control stylesheet carries a [launcher contract](../kiosk/updates/desktop_contract.py) through the existing signed Web component. Version 1 keeps the previous limited colors, size and hints. For version 2 put the contract and *all* launcher settings in a single `:root` block in `kiosk/static/css/display_controls.css`. Example for an update on a matching baseline
+
+```css
+:root {
+    --axis-desktop-contract: 2;
+    --axis-desktop-button: #00675a;
+    --axis-desktop-quick: open manage pending register;
+    --axis-desktop-tabs: diagnostics settings service;
+    --axis-desktop-guide: resume;
+    --axis-desktop-support: status repair outage publish;
+    --axis-desktop-repeat: outage;
+    --axis-text-ru-guide: "Обучение";
+    --axis-hint-ru-outage: "Как продолжить показ?";
+}
+```
+
+Keep the stylesheet readiness property. Use a full permutation of the declared group. Labels and hints are plain text. Repeating an existing support action adds practice without awarding a second credit. Unknown operations, unsupported contracts and malformed entries fail validation. No scripts, URLs, credentials or new native commands travel through this interface. The server verifies the signed part against the installed renderer. The launcher projects the checked settings, watches selection and file changes and falls back to the last compatible selection or built-in presentation. Restore previous pages through authenticated maintenance. New native actions or desktop scripts still require the Windows component. Account lessons remain server resources.
 
 Each run has a UTC timestamp and random suffix, private work in `build/runs/<id>`, and a separate output after validation. Read `report.json` for mode, source commit, local source edits and fingerprint, dependencies, component versions, file sizes and hashes, checks and pending steps. Keep the build report separate from end-user program data. Check `SHA256SUMS.txt` against each listed artifact, for example with `Get-FileHash -Algorithm SHA256 .\ScreenAxisSetup.exe`. A digest checks bytes. Trust still requires the correct signature. A clean rebuild follows the same procedure but timestamps and disposable keys may change hashes.
 

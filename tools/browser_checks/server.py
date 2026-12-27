@@ -51,9 +51,9 @@ def prepare_tv_cycles(mode):
 
 def saved_pages(app, directory):
     pages = app.extensions["display_pages"]
-    pages.prepare("1.0.0-light.16", b":root{--display-controls-ready:1} [data-tv-fullscreen]{border-radius:50%!important} "
+    pages.prepare("1.0.0-light.19", b":root{--display-controls-ready:1} [data-tv-fullscreen]{border-radius:50%!important} "
                   b"[data-repeat-post]{border-radius:12px!important}")
-    pages.prepare("1.0.0-light.17", b":root{--display-controls-ready:0}")
+    pages.prepare("1.0.0-light.20", b":root{--display-controls-ready:0}")
     bundle = directory / "pages.zip"
     build_pages(app, bundle, BUNDLED_WEB_VERSION)
     with ZipFile(bundle) as archive:
@@ -61,7 +61,7 @@ def saved_pages(app, directory):
 
     @app.before_request
     def select_fixture():
-        pages.active = next((f"1.0.0-light.{n}" for n in (17, 16) if (directory / f"controls-{n}").exists()),
+        pages.active = next((f"1.0.0-light.{n}" for n in (20, 19) if (directory / f"controls-{n}").exists()),
                             BUNDLED_WEB_VERSION)
         prefix = f"/web/{BUNDLED_WEB_VERSION}/"
         if request.path.startswith(prefix):

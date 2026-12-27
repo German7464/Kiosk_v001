@@ -13,10 +13,10 @@ from kiosk.updates.bundle import COMPONENTS, Delivery, dependency_order
 from kiosk.updates.package import open_package
 from kiosk.updates.storage import UpdateError, digest, load, write
 from tools import build_runner as runner
-from tools.build_components import Components, input_archive, original_pages, render, sign_lab
-from tools.build_display_lab import LabSigner
+from tools.build_components import Components, baseline_part, input_archive, original_pages, render, sign_lab
+from tools.build_display_lab import CONTROLS_WEB_VERSION, LabSigner
 from tools.build_policy import RELEASE_TRUST, ROOT, require_trust
-from tools.build_versions import START, describe, update_plan
+from tools.build_versions import NEXT, START, describe, update_plan
 
 
 class BuildTests(unittest.TestCase):
@@ -30,7 +30,7 @@ class BuildTests(unittest.TestCase):
     def original(self):
         from tools.build_policy import APPROVED_KEY
 
-        render(self.area, "baseline", {"version": START["pages"], "requires": {"server": START["pages"]}}, APPROVED_KEY)
+        render(self.area, "baseline", baseline_part(), APPROVED_KEY)
         record = {"versions": describe("release", START),
                   "artifacts": {"baseline.zip": {"sha256": digest(self.area / "baseline.zip")}}}
         self.enterContext(patch.object(runner, "original", return_value=(self.area, record)))
@@ -76,12 +76,18 @@ class BuildTests(unittest.TestCase):
         (folder / "runtime.sha256").write_text(digest(folder / "runtime.zip"), encoding="ascii")
         program = self.area / "ScreenAxis/_internal/display-lab"
         program.mkdir(parents=True)
+        helper = folder / "WindowsSetup.exe"
         for release, keys in [(True, load(RELEASE_TRUST)), (False, LabSigner().keys)]:
             write(program / "update-trust.json", keys)
             with patch("tools.clean_inventory.check_runtime"), patch("tools.clean_inventory.transfer"), \
                     patch("tools.clean_inventory.executable") as inspect:
+                helper.unlink(missing_ok=True)
+                with self.assertRaisesRegex(UpdateError, "missing_setup_assets"):
+                    check_windows(self.area, keys, "a" * 40, release=release)
+                helper.write_bytes(b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0\x64\x86")
                 check_windows(self.area, keys, "a" * 40, release=release)
                 expected = inspect.call_args.args[1]
+                self.assertEqual(expected[helper.relative_to(self.area)], digest(helper))
                 marker = Path("setup-assets/release")
                 self.assertEqual(marker in expected, release)
                 if release:
@@ -104,13 +110,21 @@ class BuildTests(unittest.TestCase):
         with self.assertRaisesRegex(UpdateError, "downgrade_or_same_version"):
             update_plan(["server"], START)
         with self.assertRaisesRegex(UpdateError, "missing_bundle_dependency"):
-            dependency_order({"pages": {"version": "1.0.0-light.17", "requires": {"server": "1.0.0-light.19"}}}, START)
+            dependency_order({"pages": {"version": NEXT["pages"], "requires": {"server": NEXT["server"]}}}, START)
 
     def test_versions_preserve_independent_baselines(self):
         info = describe("lab", START)
         self.assertEqual(info["android_version_code"], 17)
         self.assertEqual(info["android_version_name"], "1.0.0-light.17-lab")
         self.assertNotEqual(info["product"], info["components"]["pages"])
+        self.assertEqual(START["server"], "1.0.0-light.19")
+        self.assertEqual(START["windows"], "1.0.0-light.19")
+        self.assertEqual(START["pages"], "1.0.0-light.18")
+        self.assertEqual(CONTROLS_WEB_VERSION, "1.0.0-light.19")
+        self.assertEqual(baseline_part(), {"version": START["pages"], "requires": {"server": "1.0.0-light.15"}})
+        self.assertEqual({NEXT[name] for name in ("server", "windows", "pages")}, {"1.0.0-light.20"})
+        self.assertEqual(update_plan(["pages"])[2], ("pages",))
+        dependency_order(update_plan(["pages"])[1], dict(START, pages=CONTROLS_WEB_VERSION))
         self.assertEqual(info["schema"], 2)
         for bad in ("invalid", "1.0.0-light.0", "1.0.0-light.018", "1.1.1-light.18"):
             with self.assertRaisesRegex(UpdateError, "invalid_release_version"):
@@ -226,8 +240,7 @@ class BuildTests(unittest.TestCase):
         resources.mkdir(parents=True)
         write(resources / "lab.json", {"build": "a" * 40, "version": START["server"]})
         write(resources / "update-trust.json", issuer.keys)
-        pages, _ = render(base, "baseline", {"version": START["pages"], "requires": {"server": START["pages"]}},
-                          issuer.key)
+        pages, _ = render(base, "baseline", baseline_part(), issuer.key)
         sign_lab(pages, issuer, resources / "baseline.kiosk-update")
         build.update(plan, baseline=original_pages(base, {}, "lab", issuer.keys))
         stage = work / "final"

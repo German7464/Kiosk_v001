@@ -27,7 +27,13 @@ function setupRecipients(root, readState, onChange) {
         }
         if (shared) shared.checked = state.recipients.shared;
         count.textContent = String(selected().length);
+        const available = screens.some(input => !input.disabled);
+        const hasSelection = Boolean(state.recipients.devices.length || state.recipients.shared);
         notice.hidden = valid();
+        preset.hidden = !available && (!hasSelection || notice.hidden);
+        notice.classList.toggle("form-error", !notice.hidden && hasSelection);
+        const hint = available ? "choose" : screens.length ? "filtered" : "empty";
+        notice.textContent = notice.hidden ? "" : notice.dataset[hasSelection ? "check" : hint];
     }
 
     function update() {

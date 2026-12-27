@@ -12,7 +12,7 @@ from flask import abort, current_app, g, session
 from kiosk.database import get_database
 from kiosk.updates.storage import HEX, valid_id
 
-from .course import CHAPTERS, position, step_version
+from .course import CHAPTERS, PASSED, course_result, position, step_version
 from .journal import record_training
 
 
@@ -107,7 +107,12 @@ def log(run, action, result, source="ui", **fields):
                            action, result, source, run["attempt"], step_version=step_version(chapter, step), **fields)
 
 
-def preference_key():
+def training_site():
+    site = current_app.config.get("TRAINING_SITE")
+    return site if site and g.admin_user["id"] == site[2] else None
+
+
+def account_device():
     return g.admin_user["id"], g.management_binding[0]
 
 
@@ -115,7 +120,7 @@ def preferences(db):
     from .appearance import sanitize
 
     row = db.execute("SELECT appearance,dismissed FROM preferences WHERE owner=? AND device=?",
-                     preference_key()).fetchone()
+                     account_device()).fetchone()
     try:
         value = json.loads(row[0]) if row and row[0] else None
     except (ValueError, RecursionError):
@@ -136,7 +141,7 @@ def save_preferences(db, raw, run=None):
     if old != value:
         db.execute("""INSERT INTO preferences(owner,device,appearance) VALUES (?,?,?)
             ON CONFLICT(owner,device) DO UPDATE SET appearance=excluded.appearance""",
-                   (*preference_key(), json.dumps(value)))
+                   (*account_device(), json.dumps(value)))
         if run and run["state"] != "finish":
             log(run, "appearance", "saved", "server")
     return {"ok": True}
@@ -163,9 +168,6 @@ def marks(db, run=None, *, historical=False):
     return result
 
 
-PASSED = {"done", "read", "demonstrated"}
-
-
 def mark(db, run, chapter, step, result):
     db.execute("""INSERT INTO outcomes VALUES (?,?,?,?,?) ON CONFLICT(run,chapter,step,version)
         DO UPDATE SET result=excluded.result WHERE
@@ -180,9 +182,15 @@ def skip_remaining(db, run):
         ))
 
 
-def latest(db):
+def selected_run(db, identifier=None):
+    if identifier is not None:
+        row = db.execute("SELECT * FROM runs WHERE owner=? AND device=? AND id=?",
+                         (*account_device(), identifier)).fetchone()
+        if not row:
+            abort(410)
+        return row
     return db.execute("""SELECT * FROM runs WHERE owner=? AND device=?
-                       ORDER BY touched DESC,rowid DESC LIMIT 1""", (g.admin_user["id"], g.management_binding[0])).fetchone()
+                       ORDER BY touched DESC,rowid DESC LIMIT 1""", account_device()).fetchone()
 
 
 def last_chapter(db):
@@ -191,12 +199,11 @@ def last_chapter(db):
     return position(row[0])[0] if row else None
 
 
-def open_run(db, chapter, resume):
-    previous = latest(db) if resume else None
-    if previous and previous["state"] == "finish":
-        previous = None
+def open_run(db, chapter, resume, previous):
     if resume and not previous:
         chapter = last_chapter(db) or chapter
+    if not resume or previous and previous["state"] == "finish":
+        previous = None
     ticket = secrets.token_hex(16)
     now = time.time_ns()
     if previous:
@@ -265,9 +272,7 @@ def update(db, row, data):
     if action == "skip_all":
         skip_remaining(db, row["id"])
     elif action == "finish":
-        recorded = marks(db, row["id"])
-        result = "done" if all(recorded.get(c + "." + s) in PASSED
-                               for c, module in CHAPTERS.items() for s in module["steps"]) else "interrupted"
+        result = course_result(marks(db, row["id"]), bool(training_site()))["status"]
     elif result in PASSED or result in ("skipped", "pending", "unavailable", "interrupted", "failed"):
         steps = CHAPTERS[chapter]["steps"] if action == "skip_chapter" else (step,)
         for item in steps:

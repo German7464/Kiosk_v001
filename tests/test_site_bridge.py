@@ -19,7 +19,7 @@ from kiosk.windows_client.bridge import SOURCE, adopt_managed
 from kiosk.windows_client.site import ScreenSite
 from tests import test_device_schema
 from tools import build_update, site_recovery
-from tools.build_display_lab import LabSigner, prepare
+from tools.build_display_lab import CONTROLS_WEB_VERSION, LabSigner, prepare
 
 
 @unittest.skipUnless(os.name == "nt", "Windows CNG and DPAPI")
@@ -30,7 +30,7 @@ class ManagedBridgeTests(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         cls.assets = Path(temporary.name).resolve()
         cls.signer = LabSigner()
-        cls.resources = prepare(cls.assets, "a" * 40, issuer=cls.signer)
+        cls.resources = prepare(cls.assets, "a" * 40, server=SOURCE, issuer=cls.signer)
 
     def setUp(self):
         fixture = test_device_schema.DeviceSchemaTests()
@@ -72,7 +72,7 @@ class ManagedBridgeTests(unittest.TestCase):
         payload = self.assets / "controls.kiosk-update"
         identity = digest(payload)
         (pages / (identity + ".kiosk-update")).write_bytes(payload.read_bytes())
-        write(pages / "current.json", {"current": identity, "previous": None, "highest": SOURCE})
+        write(pages / "current.json", {"current": identity, "previous": None, "highest": CONTROLS_WEB_VERSION})
         browser = self.data / "instance/browser"
         browser.mkdir()
         (browser / "profile").touch()
@@ -82,7 +82,7 @@ class ManagedBridgeTests(unittest.TestCase):
             self.assertTrue(database.execute("SELECT 1 FROM admin_sessions").fetchone())
         result = self.adopt()
         self.assertEqual(result.active(), {**self.active, "build": "a" * 40})
-        self.assertEqual(verified_selection(result, result.active(), page_state(result)), (SOURCE, identity))
+        self.assertEqual(verified_selection(result, result.active(), page_state(result)), (CONTROLS_WEB_VERSION, identity))
         data = result.data(result.active()["slot"])
         self.assertFalse((data / "instance/browser").exists())
         with read_database(database_path(data)) as database:
@@ -136,6 +136,14 @@ class ManagedBridgeTests(unittest.TestCase):
             self.adopt()
         self.assertFalse(self.destination.exists())
 
+    def test_current_lab_cannot_replace_the_matching_archived_runtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            resources = prepare(Path(directory), "d" * 40, issuer=self.signer)
+            with self.assertRaisesRegex(UpdateError, "matching_runtime_required"):
+                adopt_managed(self.source.root, self.destination, resources, **self.owner)
+        self.assertFalse(self.destination.exists())
+        self.assertEqual(self.source.active(), self.active)
+
     def test_source_cannot_add_its_own_trust_or_skip_verification(self):
         alternative = LabSigner()
         write(self.source.root / "update-trust.json", alternative.keys)
@@ -168,7 +176,7 @@ class ManagedBridgeTests(unittest.TestCase):
         pages.mkdir()
         identity = digest(self.assets / "controls.kiosk-update")
         (pages / (identity + ".kiosk-update")).write_bytes(b"damaged")
-        selected = {"current": identity, "previous": None, "highest": SOURCE}
+        selected = {"current": identity, "previous": None, "highest": CONTROLS_WEB_VERSION}
         write(pages / "current.json", selected)
         with self.assertRaisesRegex(UpdateError, "payload_hash_mismatch"):
             self.adopt()

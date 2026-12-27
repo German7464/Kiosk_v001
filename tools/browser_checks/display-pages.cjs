@@ -6,9 +6,9 @@ const { openTab, wait } = require("./cdp.cjs");
 
 const origin = process.env.KIOSK_EDITOR_ORIGIN;
 const directory = process.env.KIOSK_BROWSER_RUN_DIR;
-const baseline = "1.0.0-light.15";
-const next = "1.0.0-light.16";
-const broken = "1.0.0-light.17";
+const baseline = "1.0.0-light.18";
+const next = "1.0.0-light.19";
+const broken = "1.0.0-light.20";
 const marker = version => path.join(directory, "controls-" + version.split(".").at(-1));
 
 function observeDisplay() {

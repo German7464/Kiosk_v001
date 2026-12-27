@@ -25,10 +25,15 @@
     let courseOpen = false;
     let changing = false;
     let offline = false;
+    let exercise = null;
+    let formError = null;
+    let lastFailure = "";
+    let firstScreen = null;
     let reading;
     let generation = 0;
 
     function busy() {
+        if (exercise) return;
         const waiting = requesting || Boolean(state?.busy);
         const progress = byId("progress");
         const percent = state?.progress;
@@ -60,11 +65,14 @@
             if (generation !== id) return;
             offline = false;
             const initial = !state;
-            if (data.web !== state?.web) {
-                const style = document.querySelector('link[href^="/presentation.css"]');
-                if (style) style.href = "/presentation.css?v=" + encodeURIComponent(data.web || "");
+            if (exercise) {
+                exercise.state = data;
+                state.maximized = data.maximized;
+                if (data.form) window.DesktopTraining.stop();
+                return;
             }
             state = data;
+            DesktopPresentation.apply(data.presentation);
             if (initial) initialize();
             render();
         } catch {
@@ -73,12 +81,13 @@
             busy();
         } finally {
             clearTimeout(cutoff);
-            if (generation === id) timer = setTimeout(read, offline ? 5000 : state.busy ? 450 : 1500);
+            if (generation === id) timer = setTimeout(read, offline ? 5000 : state?.busy ? 450 : 1500);
         }
     }
 
     async function dispatch(name, params = {}) {
         const lesson = name === "lesson";
+        if (exercise && !lesson) return false;
         if (!lesson && (requesting || changing || state?.busy || courseOpen && name !== "course")) return false;
         if (!lesson) {
             requesting = true;
@@ -97,12 +106,12 @@
             });
             const result = await response.json();
             if (!response.ok || !result.ok) {
-                error = result.error || text.error;
+                if (!lesson) error = result.error || text.error;
                 return false;
             }
             return true;
         } catch {
-            error = text.offlineUI;
+            if (!lesson) error = text.offlineUI;
             return false;
         } finally {
             if (!lesson) {
@@ -113,10 +122,13 @@
     }
 
     function choose(value) {
+        if (courseOpen) return;
         role = value;
-        byId("showHere").checked = role === "combined";
+        if (chosen(role)) byId("showHere").checked = role === "combined";
         byId("portable").checked = role === "portable";
-        byId("password").value = "";
+        AxisPassword.reset(byId("local"), true);
+        clearIssue();
+        error = "";
         searching = false;
         render();
     }
@@ -128,7 +140,7 @@
             sessionStorage.removeItem("setup-fields");
         } catch {}
         if (!saved || state.configured || !["", "server", "display", "combined", "portable"].includes(saved.role)) return;
-        role = state.portableOnly ? "portable" : saved.role;
+        role = state.portableOnly ? "portable" : state.installed && saved.role === "portable" ? "display" : saved.role;
         for (const name of draftFields) {
             const input = byId(name);
             if (input.type === "checkbox") input.checked = Boolean(saved[name]);
@@ -139,6 +151,7 @@
     }
 
     async function language() {
+        if (courseOpen) return;
         const value = field("language");
         if (!state.configured) {
             const values = { role, advanced: byId("advanced").open, manual: byId("manual").open };
@@ -157,21 +170,28 @@
     }
 
     function addresses() {
-        const available = (state.addresses || []).filter(host => host !== "127.0.0.1");
-        const key = JSON.stringify(available);
+        const available = [...new Set(state.addresses || [])].filter(host => host && host !== "127.0.0.1");
+        const key = JSON.stringify([available, state.networkLabels]);
         if (key !== previousAddresses) {
             const old = field("address");
-            const list = available.map(host => new Option(host, host));
-            if (list.length > 1 || old && !available.includes(old)) list.unshift(new Option(text.address, ""));
+            const list = available.map(host => new Option(state.networkLabels?.[host] || host, host));
+            if (list.length > 1) list.unshift(new Option(text.pickNetwork, ""));
             byId("address").replaceChildren(...list);
             if (available.includes(old)) byId("address").value = old;
+            if (formError?.input.id === "address") clearIssue();
             previousAddresses = key;
         }
         show("missing", checked("lan") && !available.length);
         show("localOnly", !checked("lan"));
-        show("address", checked("lan") && available.length);
-        byId("address").disabled = !checked("lan");
-        byId("saveSite").disabled = checked("lan") && !available.length;
+        const network = checked("lan");
+        const multiple = available.length > 1;
+        show("networkChoice", network && available.length);
+        show("pickAddress", network && multiple);
+        show("selectedAddress", network && available.length === 1);
+        set("selectedAddress", multiple || !network ? "" : state.networkLabels?.[available[0]] || available[0] || "");
+        set("networkHelp", multiple ? text.networkHelp : text.singleNetwork);
+        byId("address").disabled = !network || !multiple;
+        byId("saveSite").disabled = network && !available.length;
     }
 
     function initialize() {
@@ -184,7 +204,8 @@
         addresses();
         restoreDraft();
         byId("volume").nextElementSibling.value = field("volume") + "%";
-        byId("portable").disabled = Boolean(state.portableOnly);
+        byId("portable").disabled = Boolean(state.installed || state.portableOnly);
+        show("portableRow", !state.installed && !state.portableOnly);
         window.DesktopTraining.initialize(state.training);
     }
 
@@ -195,9 +216,10 @@
         show("choices", !role);
         show("local", local);
         show("remote", role && !local);
-        show("tourOffer", !window.DesktopTraining.dismissed);
-        show("mode", checked("showHere"));
-        show("loudness", checked("showHere"));
+        show("tourOffer", !courseOpen && !window.DesktopTraining.dismissed);
+        show("displayOptions", checked("showHere"));
+        byId("mode").disabled = byId("volume").disabled = !checked("showHere");
+        set("createHint", exercise ? text.safePractice : text.beforeCreate);
         show("portableHint", role === "portable");
         if (local) {
             addresses();
@@ -209,19 +231,22 @@
             byId("portTaken").querySelector("strong").textContent = suggested;
         }
         if (role && !local) {
-            if (!searching && !state.busy && !requesting) {
+            if (!exercise && !searching && !state.busy && !requesting) {
                 searching = true;
-                queueMicrotask(() => dispatch("discover"));
+                queueMicrotask(() => {
+                    if (searching && !courseOpen && !state.configured) dispatch("discover");
+                });
             }
             const list = state.servers || [];
-            const key = JSON.stringify([list, state.busy]);
+            const key = JSON.stringify([list, state.busy, !!exercise]);
             if (key === previousServers) return;
             previousServers = key;
-            const entries = list.map(({ host, port, name }) => {
+            const entries = list.map(({ host, port, name, lesson }) => {
                 const entry = make("div", "", "row spread");
                 const details = make("div", "");
                 details.append(make("strong", name), make("p", host + " · " + port, "muted"));
                 const button = make("button", text.connect, list.length === 1 ? "primary" : "");
+                if (exercise && lesson) button.dataset.trainingId = lesson;
                 button.addEventListener("click", () => connect(host, port));
                 entry.append(details, button);
                 return entry;
@@ -232,6 +257,7 @@
     }
 
     function connect(host, port) {
+        if (courseOpen) return;
         return dispatch("configure", { language: field("language"), role, host, port,
             startup: role !== "portable" && checked("clientStartup") });
     }
@@ -243,14 +269,20 @@
         set("code", ticket.code);
         set("verification", ticket.verification.replace(/\s/g, "").match(/.{1,4}/g)?.join(" ") || "");
         set("remaining", left ? Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : text.expired);
-        for (const key of ["confirm", "show_qr", "enter_invitation"]) action(key).disabled = !left;
+        show("expiredHelp", !left);
+        show("pendingCaption", !!left);
+        for (const key of ["show_qr", "enter_invitation"]) action(key).disabled = !left;
     }
 
     function dashboard() {
         const local = chosen(role);
         const display = role !== "server";
         const status = [];
-        if (local) status.push([text.connection, state.server ? text.running : text.unavailable, state.server]);
+        const restricted = local && state.host === "127.0.0.1";
+        if (local) {
+            status.push([text.connection, state.server ? text.running : text.unavailable, state.server]);
+            status.push([text.connections, !state.server ? text.unavailable : restricted ? text.localOnly : text.networkAvailable]);
+        }
         if (display) {
             status.push([text.here, state.playback ? text.showing : text.closed, state.playback]);
             status.push([text.sync, state.synced ? text.synced : text.waiting, state.synced]);
@@ -268,7 +300,8 @@
             byId("technical").replaceChildren(...(state.diagnostics || []).map(line => make("li", line)));
         }
         set("siteTitle", state.name || text[role]);
-        action("manage").querySelector("span").textContent = local && state.empty ? text.first : text.posts;
+        action("manage").querySelector("span").textContent = state.editorOpen ? text.returnEditor
+            : local && state.empty ? text.first : text.posts;
         action("manage").hidden = !local && !state.registered;
         action("manage").classList.toggle("primary", local);
         action("open").classList.toggle("primary", !local);
@@ -281,7 +314,8 @@
             document.querySelector('[data-tab="' + tab + '"]').hidden = !local && !state.registered;
         }
         show("siteNetwork", local);
-        set("hostInfo", (state.host || "") + " · " + state.port);
+        set("hostInfo", restricted ? text.localOnly : (state.host || "") + " · " + state.port);
+        show("enableNetwork", restricted && state.server);
         set("discovery", state.discovery ? text.disable_discovery : text.announce);
         show("discovery", state.host && state.host !== "127.0.0.1");
         show("repairNow", local && !state.server || display && state.registered && !state.playback);
@@ -291,13 +325,14 @@
     function render() {
         if (state.configured) role = state.role;
         if (state.form && courseOpen) window.DesktopTraining.stop();
-        const section = state.form ? "utility" : courseOpen ? "lessons"
+        const section = state.form ? "utility" : courseOpen && !exercise ? "lessons"
             : state.pending ? "pending" : state.configured ? "home" : "setup";
         for (const item of body) show(item, item === section);
         set("role", text[role] || text.setup);
         set("version", "SCREEN AXIS · " + (state.version || ""));
         show("locale", !state.form && !courseOpen);
         show("guide", !state.form && !courseOpen);
+        show("practiceBanner", !!exercise);
         show("quit", !state.form && !courseOpen);
         show("hideNote", state.configured);
         for (const control of document.querySelectorAll("[data-startup]")) {
@@ -306,30 +341,107 @@
         if (section === "setup") setup();
         if (section === "home") dashboard();
         if (section === "pending") pending();
+        if (section === "lessons") {
+            show("openEditorHelp", !!state.editorOpen);
+            set("editorCourseLabel", state.editorOpen ? text.returnEditor : text.firstCourse);
+        }
+        if (firstScreen !== section) {
+            if (firstScreen === "setup" && !exercise) {
+                AxisPassword.reset(byId("local"), true);
+                clearIssue();
+            }
+            if (!exercise) window.scrollTo(0, 0);
+            firstScreen = section;
+        }
         const signature = JSON.stringify(state.form);
         if (signature !== previousForm) {
             previousForm = signature;
             document.dispatchEvent(new CustomEvent("axis-form", { detail: state.form }));
         }
         busy();
+        if (!courseOpen && !state.busy && section === "setup") {
+            const failure = error || state.notice || "";
+            if (failure && failure !== lastFailure) {
+                const fieldName = chosen(role) ? { [text.invalid_password]: "password", [text.invalid_name]: "siteName",
+                    [text.invalid_credentials]: "password", [text.port_busy]: "port", [text.invalid_address]: "lan" }[failure]
+                    : failure === text.invalid_address ? "host" : null;
+                if (fieldName) issue(fieldName, failure);
+            }
+            lastFailure = failure;
+        }
+    }
+
+    function clearIssue() {
+        if (!formError) return;
+        const { input, message, original } = formError;
+        message.remove();
+        input.removeAttribute("aria-invalid");
+        if (original) input.setAttribute("aria-describedby", original);
+        else input.removeAttribute("aria-describedby");
+        formError = null;
+    }
+
+    function issue(id, description) {
+        clearIssue();
+        const input = byId(id);
+        if (id === "port") byId("advanced").open = true;
+        if (["host", "remotePort"].includes(id)) byId("manual").open = true;
+        const message = make("span", description, "fieldError");
+        message.id = id + "Error";
+        message.setAttribute("role", "alert");
+        const original = input.getAttribute("aria-describedby");
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", [original, message.id].filter(Boolean).join(" "));
+        input.after(message);
+        formError = { input, message, original };
+        input.focus();
+        input.scrollIntoView({ block: "center" });
+        return false;
+    }
+
+    function validPort(id) {
+        const value = Number(field(id));
+        return (Number.isInteger(value) && value >= 1 && value <= 65535) || issue(id, text.portHint);
+    }
+
+    function validSite() {
+        if (!field("siteName").trim()) return issue("siteName", text.invalid_name);
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(field("username").trim())) return issue("username", text.loginHint);
+        const value = field("password");
+        if (!value.trim() || Array.from(value).length < 12 || Array.from(value).length > 128) {
+            return issue("password", text.hintPassword);
+        }
+        if (checked("lan") && !field("address")) return issue("address", text.pickNetwork);
+        return validPort("port");
+    }
+
+    for (const form of [byId("local"), byId("pair")]) {
+        form.addEventListener("input", event => {
+            if (event.target === formError?.input || event.target.id === "lan") clearIssue();
+        });
     }
 
     byId("language").addEventListener("change", language);
     byId("refresh").addEventListener("click", read);
     byId("changeRole").addEventListener("click", () => choose(""));
-    byId("create").addEventListener("click", () => choose("combined"));
+    byId("create").addEventListener("click", () => choose(byId("showHere").dataset.changed && !checked("showHere") ? "server" : "combined"));
     byId("join").addEventListener("click", () => choose("display"));
-    byId("showHere").addEventListener("change", () => { role = checked("showHere") ? "combined" : "server"; render(); });
+    byId("showHere").addEventListener("change", () => {
+        if (!exercise) byId("showHere").dataset.changed = "true";
+        role = checked("showHere") ? "combined" : "server";
+        render();
+    });
     byId("portable").addEventListener("change", () => { role = checked("portable") ? "portable" : "display"; render(); });
     byId("lan").addEventListener("change", addresses);
     byId("volume").addEventListener("input", event => { event.target.nextElementSibling.value = field("volume") + "%"; });
     byId("startup").addEventListener("change", () => dispatch("startup", { enabled: checked("startup") }));
     byId("discovery").addEventListener("click", () => dispatch("discovery", { enabled: !state.discovery }));
+    byId("enableNetwork").addEventListener("click", () => dispatch("pending"));
     byId("local").addEventListener("submit", event => {
         event.preventDefault();
-        if (requesting || courseOpen || state.busy) return;
+        if (requesting || courseOpen || state.busy || !validSite()) return;
         const password = field("password");
-        byId("password").value = "";
+        clearIssue();
         dispatch("configure", { role, language: field("language"), name: field("siteName").trim(),
             host: checked("lan") ? field("address") : "127.0.0.1", port: Number(field("port")),
             username: field("username").trim(), password, mode: field("mode"),
@@ -337,6 +449,10 @@
     });
     byId("pair").addEventListener("submit", event => {
         event.preventDefault();
+        if (courseOpen || requesting || state.busy) return;
+        if (!field("host").trim() || /[\s/\\?#@]/.test(field("host").trim())) return issue("host", text.hostHint);
+        if (!validPort("remotePort")) return;
+        clearIssue();
         connect(field("host").trim(), Number(field("remotePort")));
     });
     for (const node of document.querySelectorAll("#shell [data-action]")) {
@@ -365,10 +481,90 @@
         byId("confirmExit").close();
         dispatch("exit");
     });
+    function values() {
+        return Object.fromEntries(draftFields.map(id => [id, byId(id).type === "checkbox" ? checked(id) : field(id)]));
+    }
+
+    function fill(fields) {
+        for (const [id, value] of Object.entries(fields)) {
+            if (byId(id).type === "checkbox") byId(id).checked = value;
+            else byId(id).value = value;
+        }
+        byId("volume").nextElementSibling.value = field("volume") + "%";
+    }
+
+    function panel(name) {
+        for (const tab of tabs) {
+            const enabled = tab.dataset.tab === name;
+            show(tab.dataset.tab, enabled);
+            tab.setAttribute("aria-expanded", String(enabled));
+        }
+    }
+
+    function practice(model) {
+        if (!courseOpen) return;
+        if (!exercise) {
+            exercise = { state, role, fields: values(), advanced: byId("advanced").open,
+                manual: byId("manual").open, tab: tabs.find(node => !byId(node.dataset.tab).hidden)?.dataset.tab };
+            AxisPassword.reset(byId("local"), true);
+            clearIssue();
+            for (const id of ["setup", "pending", "home"]) byId(id).inert = false;
+        }
+        role = model.role;
+        state = { configured: model.page === "home", name: text.north, role,
+            addresses: ["192.0.2.10"], host: "192.0.2.10", port: 5443, server: chosen(role),
+            registered: true, playback: true, synced: true, empty: true, discovery: true,
+            autostartAvailable: role !== "portable", installed: true, portableOnly: role === "portable",
+            maximized: exercise.state.maximized, version: exercise.state.version, ...model.state };
+        byId("advanced").open = false;
+        byId("manual").open = false;
+        show("portableRow", false);
+        show("toast", false);
+        previousServers = previousAddresses = previousStatus = null;
+        panel(model.tab);
+        AxisPassword.reset(byId("local"), true);
+        fill({ siteName: text.north, username: "admin", volume: 75, lan: false, mode: "tv", port: 5443,
+            showHere: role === "combined", portable: role === "portable", host: "", remotePort: 5443,
+            serverStartup: false, clientStartup: false, ...model.fields });
+        render();
+        if (state.notice) {
+            set("notice", state.notice);
+            show("toast", true);
+            show("progress", false);
+            show("refresh", false);
+        }
+    }
+
+    function course(active) {
+        if (exercise) {
+            const previous = exercise;
+            state = previous.state;
+            role = previous.role;
+            exercise = null;
+            AxisPassword.reset(byId("local"), true);
+            previousServers = previousAddresses = previousStatus = null;
+            suggested = state.port || 5443;
+            fill(previous.fields);
+            addresses();
+            if (previous.fields.address && state.addresses?.includes(previous.fields.address)) {
+                byId("address").value = previous.fields.address;
+            }
+            byId("manual").open = previous.manual;
+            byId("advanced").open = previous.advanced;
+            show("portableRow", !state.installed && !state.portableOnly);
+            panel(previous.tab);
+            DesktopPresentation.apply(state.presentation);
+        }
+        courseOpen = active && !state.form;
+        render();
+    }
+
     window.axisAction = dispatch;
     window.Desktop = {
-        byId, make, text, show, get state() { return state; },
-        course(active) { courseOpen = active; render(); },
+        byId, make, text, show, practice, course,
+        get state() { return exercise?.state || state; },
+        get role() { return exercise?.role ?? role; },
+        get practicing() { return !!exercise; },
     };
     document.addEventListener("DOMContentLoaded", read, { once: true });
 })();

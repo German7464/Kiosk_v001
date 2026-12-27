@@ -2,7 +2,7 @@ import re
 from dataclasses import dataclass
 from io import BytesIO
 
-from kiosk.features.api.pages import BUNDLED_WEB_VERSION
+from kiosk.features.api.pages import MIN_WEB_VERSION
 from kiosk.updates.bundle import BUNDLE_FORMAT, Delivery, dependency_order
 from kiosk.updates.package import open_package, validate_keys
 from kiosk.updates.page_install import MAX_PAGE_PACKAGE
@@ -42,7 +42,7 @@ def signed_pages(keys, installed):
             require(delivery.manifest["format"] == BUNDLE_FORMAT and set(delivery.members) == {"pages"},
                     "invalid_bundle_parts")
             require(delivery.members["pages"]["version"] == version
-                    and version_order(version) >= version_order(BUNDLED_WEB_VERSION), "invalid_page_version")
+                    and version_order(version) >= version_order(MIN_WEB_VERSION), "invalid_page_version")
             dependency_order(delivery.members, versions)
             delivery.transfer()
             return delivery.archive.read("parts/pages")

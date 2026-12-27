@@ -18,6 +18,7 @@ from .portable import profile_folder
 from .session import DisplaySession
 from .management import companion
 from .site import ScreenSite, open_device, private_folder
+from .site_network import recover_network, startup_options
 
 
 def view_folder(folder, kind, device):
@@ -57,7 +58,7 @@ class Desktop:
         self.program = folder.parent
         self.folder = private_folder(profile_folder(self.program) if folder.name == "ScreenAxisData" else folder)
         self.settings = self.folder / "screen.json"
-        self.options = read_settings(self.settings)
+        self.options = startup_options(self.folder, read_settings(self.settings))
         self.views = None
         self.notify = notify
         self.site = self.client = self.display = self.management = None
@@ -127,6 +128,8 @@ class Desktop:
         if self.options["role"] in ("combined", "server") and not self.site:
             self.site = ScreenSite(self.folder / "site", self.resources)
             self.site.start(self.options["host"], self.options["port"])
+        if self.site and self.site.address:
+            recover_network(self)
         if self.options["role"] == "combined" and self.client and self.client.profile:
             self.site.server.software.local_device = self.client.profile["device_id"]
 

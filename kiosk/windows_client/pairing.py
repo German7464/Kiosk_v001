@@ -49,7 +49,14 @@ def enter_invitation(window):
             return
         code = invitation.get().strip()
         invitation.delete(0, "end")
-        window.task(lambda: client.accept_invitation(code, ticket.verification), window.resume)
+
+        def accept():
+            return client.accept_invitation(code, ticket.verification)
+
+        if hasattr(window, "pairing_task"):
+            window.pairing_task(accept)
+        else:
+            window.task(accept, window.resume)
 
     window.actions(("connect", submit), ("back", window.dashboard))
     invitation.focus_set()

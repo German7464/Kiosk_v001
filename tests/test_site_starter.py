@@ -12,7 +12,7 @@ from kiosk.updates.platform import Busy, file_lock
 from kiosk.updates.storage import UpdateError, canonical, digest, load, write
 from kiosk.windows_client.site import ScreenSite, open_device
 from tools import build_bundle, refresh_site_starter as starter
-from tools.build_display_lab import LabSigner, prepare
+from tools.build_display_lab import CONTROLS_WEB_VERSION, LabSigner, prepare
 
 
 @unittest.skipUnless(os.name == "nt", "Windows CNG, DPAPI and file replacement")
@@ -26,7 +26,7 @@ class StarterTests(unittest.TestCase):
         for name, letter in (("old", "a"), ("new", "b")):
             program = cls.base / name
             program.mkdir()
-            assets = prepare(program, letter * 40, issuer=signer)
+            assets = prepare(program, letter * 40, server=starter.VERSION, issuer=signer)
             (program / "_internal").mkdir()
             assets.rename(program / "_internal/display-lab")
             (program / starter.EXE).write_bytes(name.encode())
@@ -91,7 +91,7 @@ class StarterTests(unittest.TestCase):
         site = ScreenSite(self.home / "site", self.resources)
         self.addCleanup(site.stop)
         site.start(*self.address)
-        self.assertEqual(self.remote.heartbeat()["web_version"], starter.VERSION)
+        self.assertEqual(self.remote.heartbeat()["web_version"], CONTROLS_WEB_VERSION)
         self.assertEqual(self.remote.status()["volume"], 39)
         self.assertEqual(site.local_manager().status()["mode"], "management")
 

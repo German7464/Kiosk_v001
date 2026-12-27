@@ -1,16 +1,54 @@
-for (const toggle of document.querySelectorAll("[data-password-toggle]")) {
-    const field = document.getElementById(toggle.dataset.passwordToggle);
-    function syncVisibility() {
-        field.type = toggle.checked ? "text" : "password";
+(() => {
+    const selector = "input[type=checkbox][data-password-toggle]";
+
+    function sync(toggle, clear = false) {
+        const field = document.getElementById(toggle.dataset.passwordToggle);
+        if (!field || field.form !== toggle.form || !["password", "text"].includes(field.type)) return;
+        const type = toggle.checked ? "text" : "password";
+        if (field.type !== type) {
+            const { selectionStart, selectionEnd, selectionDirection } = field;
+            field.type = type;
+            if (!clear) field.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+        }
+        if (clear) field.value = "";
     }
-    toggle.checked = false;
-    syncVisibility();
-    toggle.addEventListener("change", syncVisibility);
-    window.addEventListener("pageshow", () => {
-        toggle.checked = false;
-        syncVisibility();
+
+    function reset(container, clear = false) {
+        for (const toggle of container.querySelectorAll(selector)) {
+            toggle.checked = false;
+            sync(toggle, clear);
+        }
+    }
+
+    function control(field, caption, label) {
+        const row = document.createElement("label");
+        row.className = "toggle";
+        const toggle = document.createElement("input");
+        toggle.type = "checkbox";
+        toggle.autocomplete = "off";
+        toggle.dataset.passwordToggle = field.id;
+        toggle.setAttribute("aria-controls", field.id);
+        toggle.setAttribute("aria-label", caption + " · " + label);
+        row.append(toggle, caption);
+        return row;
+    }
+
+    window.AxisPassword = { control, reset };
+    reset(document);
+    document.addEventListener("change", event => {
+        if (event.target.matches?.(selector)) sync(event.target);
+    }, true);
+    document.addEventListener("reset", event => reset(event.target), true);
+    document.addEventListener("submit", event => reset(event.target), true);
+    document.addEventListener("toggle", event => {
+        if (event.target.matches?.("details:not([open])")) reset(event.target, true);
+    }, true);
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) reset(document);
     });
-}
+    window.addEventListener("pagehide", () => reset(document, true));
+    window.addEventListener("pageshow", () => reset(document));
+})();
 
 for (const disclosure of document.querySelectorAll("[data-account-action]")) {
     const form = disclosure.querySelector("form");
@@ -20,9 +58,6 @@ for (const disclosure of document.querySelectorAll("[data-account-action]")) {
         form.reset();
         const username = form.querySelector("[data-current-username]");
         if (username) username.value = username.dataset.currentUsername;
-        for (const toggle of form.querySelectorAll("[data-password-toggle]")) {
-            toggle.dispatchEvent(new Event("change"));
-        }
         for (const error of form.querySelectorAll(".form-error")) {
             error.remove();
         }

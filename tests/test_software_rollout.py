@@ -5,6 +5,7 @@ from unittest.mock import patch
 from kiosk.device_transport import DeviceClient, TransportError
 from kiosk.device_transport.protocol import binary
 from kiosk.device_transport.rollout import SoftwareRollout, participants, reserve_group
+from kiosk.features.api.pages import BUNDLED_WEB_VERSION
 from kiosk.updates.bundle import inspect_update
 from kiosk.updates.page_install import page_state, rollback_pages, selection_id
 from kiosk.updates.signature import verify
@@ -14,7 +15,7 @@ from tools import build_bundle
 
 
 OLD = "1.0.0-light.15"
-NEXT = "1.0.0-light.17"
+NEXT = "1.0.0-light.20"
 
 
 @unittest.skipUnless(os.name == "nt", "Device identities require Windows DPAPI")
@@ -176,7 +177,7 @@ class RolloutTests(unittest.TestCase):
         with self.assertRaisesRegex(UpdateError, "pages_required_by_client"):
             rollback_pages(site, active, **self.live.owner)
         self.live.server.revoke(self.profile["device_id"], **self.live.owner)
-        self.assertEqual(rollback_pages(site, active, **self.live.owner), OLD)
+        self.assertEqual(rollback_pages(site, active, **self.live.owner), BUNDLED_WEB_VERSION)
 
     def test_staged_file_failure_pauses_and_excludes_combined(self):
         self.service.local_device = self.profile["device_id"]

@@ -5,8 +5,9 @@ from kiosk.updates.storage import require, version_order
 from kiosk.windows_client.site import LAB_VERSION
 
 
+ADOPTED = {"server": "1.0.0-light.16", "pages": "1.0.0-light.15", "windows": "1.0.0-light.16", "android": "1.0.0-light.17"}
 START = {"server": LAB_VERSION, "pages": BUNDLED_WEB_VERSION, "windows": LAB_VERSION, "android": "1.0.0-light.17"}
-NEXT = {"server": "1.0.0-light.17", "pages": "1.0.0-light.17", "windows": "1.0.0-light.17", "android": "1.0.0-light.18"}
+NEXT = {"server": "1.0.0-light.20", "pages": "1.0.0-light.20", "windows": "1.0.0-light.20", "android": "1.0.0-light.18"}
 
 
 def describe(mode, versions):
@@ -20,11 +21,11 @@ def describe(mode, versions):
             "android_version_code": code, "android_version_name": android.version_name(mode, code)}
 
 
-def update_plan(selected, targets=None):
+def update_plan(selected, targets=None, *, source=START):
     require(selected and len(set(selected)) == len(selected) and set(selected) <= set(COMPONENTS),
             "invalid_bundle_parts")
     targets = NEXT if targets is None else targets
-    versions = {**START, **{name: targets[name] for name in selected}}
+    versions = {**source, **{name: targets[name] for name in selected}}
     plan = {}
     for name in COMPONENTS:
         if name in selected:
@@ -32,4 +33,4 @@ def update_plan(selected, targets=None):
             if name in ("windows", "android"):
                 needs["pages"] = versions["pages"]
             plan[name] = {"version": versions[name], "requires": needs}
-    return versions, plan, dependency_order(plan, START)
+    return versions, plan, dependency_order(plan, source)

@@ -877,7 +877,42 @@ function testRepeatCurrentPost() {
     console.log("Pinned photo, two story cycles with fresh audio and delay, filter retention and release passed.");
 }
 
+function testTextOnlyPosts() {
+    const text = { id: 8, short_description: "Notice without a photo" };
+    for (const screen of ["kiosk", "tv"]) {
+        const display = harness(screen);
+        const copy = display.read(screen === "kiosk" ? "[data-feed-copy]" : "[data-tv-copy]");
+        const description = display.read(screen === "kiosk" ? "[data-feed-text]" : "[data-tv-description]");
+        display.apply([text]);
+        assert.equal(display.find("story-placeholder").hidden, true);
+        assert.equal(display.requests().length, 0);
+        assert.equal(description.textContent, text.short_description);
+        assert.equal(copy.hidden, false);
+        if (screen === "kiosk") {
+            assert.equal(copy.inert, false);
+            assert.equal(copy.dataset.textOnly, "true");
+            display.tap();
+            display.advance(4500);
+            assert.equal(display.read("[data-feed-chrome]").inert, true);
+            assert.equal(copy.inert, false);
+        } else assert.equal(display.read("[data-tv-image]").hidden, true);
+        display.apply([{ ...text, image_kiosk: "/added.jpg" }]);
+        assert.equal(display.find("photo-front").src, "/added.jpg");
+        if (screen === "kiosk") {
+            assert.equal(copy.inert, true);
+            assert.equal(copy.dataset.textOnly, "false");
+        } else assert.equal(display.read("[data-tv-image]").hidden, false);
+        display.apply([text]);
+        assert.equal(display.find("photo-front"), null);
+        assert.equal(display.find("story-placeholder").hidden, true);
+        if (screen === "kiosk") assert.equal(copy.inert, false);
+        else assert.equal(display.read("[data-tv-image]").hidden, true);
+        assert.deepEqual(display.errors, []);
+    }
+}
+
 async function testPhotoRecovery() {
+    testTextOnlyPosts();
     for (const screen of ["kiosk", "tv"]) {
         const display = harness(screen);
         const url = "/photo.jpg";

@@ -7,6 +7,7 @@ from types import MappingProxyType
 from zipfile import ZipFile
 
 from kiosk.features.api.pages import STYLE, verify_pages
+from kiosk.updates.desktop_contract import desktop_contract
 from kiosk.updates.storage import UpdateError, canonical, require, safe_node
 
 from .manifest import media_urls
@@ -44,6 +45,9 @@ class Snapshot:
             pages = verify(package, version)
             require(isinstance(pages, bytes), "unverified_pages")
             files = verify_pages(BytesIO(pages), version)["files"]
+            with ZipFile(BytesIO(pages)) as archive:
+                self._controls = archive.read(STYLE)
+            desktop_contract(self._controls)
         except (ValueError, EOFError, zlib.error, NotImplementedError) as error:
             raise UpdateError("invalid_display_pages") from error
         self._pages = pages
@@ -74,6 +78,8 @@ class Snapshot:
 
     def page(self, name):
         self._guard()
+        if name == STYLE:
+            return self._controls
         if name not in self._files:
             raise KeyError(name)
         with ZipFile(BytesIO(self._pages)) as archive:

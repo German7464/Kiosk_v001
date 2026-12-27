@@ -523,10 +523,17 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
     tags, _ = event_tag_selection(database, post_id)
     actor = managed_actor()
     devices = groups = []
+    active = event is not None and event["status"] == "active"
+    delivery = None
+    shared = False
     if actor:
         devices = recipients.allowed_screens(database, actor)
         groups = recipients.screen_groups(database, devices)
-        state.setdefault("recipients", recipients.current_selection(database, actor, post_id, devices))
+        published = recipients.current_selection(database, actor, post_id, devices)
+        state.setdefault("recipients", published)
+        if active and not g.get("training"):
+            delivery = delivery_totals(database, author=owner if g.staff else None).get(post_id)
+            shared = published["shared"]
         if g.get("training") and not revision and not post_id:
             state["recipients"]["devices"] = []
     secret = current_app.secret_key
@@ -546,7 +553,9 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
         editor=drafts.editor_state(state, post_id, revision, event),
         editor_scope=scope if not g.get("training") else "training-" + g.training["run"] + "-" + scope,
         conflict=drafts.broken_draft(row, event),
-        active=event is not None and event["status"] == "active",
+        active=active,
+        delivery=delivery,
+        shared=shared,
     ), 400 if (error or story_error) else 200
 
 
@@ -623,7 +632,6 @@ def publish_post(post_id):
                                       actor=managed_actor())
     except (drafts.DraftError, recipients.SelectionError) as error:
         return {"error": error.code}, error.status
-    flash("flash.event_saved" if post_id else "flash.event_created")
     return {"url": url_for("admin.edit_event", event_id=result)}
 
 

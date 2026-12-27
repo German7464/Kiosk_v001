@@ -131,6 +131,51 @@ class TransportTests(unittest.TestCase):
         self.assertGreater(manifest["generation"], generation)
         self.assertEqual(DeviceClient(self.root / "display").profile["mode"], "kiosk")
 
+    def test_expired_cancellation_checks_the_server_before_releasing_the_request(self):
+        ticket = self.client.begin(self.host, self.port)
+        with self.lab.db as database:
+            database.execute("UPDATE pairing_requests SET created_at=1, expires_at=301 WHERE id=?", (ticket.request_id,))
+        with patch.object(self.client, "_post", side_effect=TransportError("request_closed", 503)):
+            with self.assertRaisesRegex(TransportError, "request_closed"):
+                self.client.confirm(ticket.verification)
+        self.assertEqual(self.client.pending, ticket)
+        with self.assertRaisesRegex(TransportError, "request_closed"):
+            self.client.cancel()
+        cold = DeviceClient(self.root / "display")
+        self.assertIsNone(cold.pending)
+        self.assertIsNone(cold.profile)
+        self.assertNotEqual(cold.begin(self.host, self.port).request_id, ticket.request_id)
+
+    def test_cancel_after_approval_keeps_the_request_and_key_for_explicit_confirmation(self):
+        ticket = self.client.begin(self.host, self.port)
+        device = self.approve(ticket)
+        with patch.object(self.client, "_status", side_effect=TransportError("offline")):
+            with self.assertRaisesRegex(TransportError, "offline"):
+                self.client.cancel()
+        cold = DeviceClient(self.root / "display")
+        self.assertEqual(cold.public_key, self.client.public_key)
+        self.assertEqual(cold.pending, ticket)
+        with self.assertRaisesRegex(TransportError, "already_approved"):
+            cold.cancel()
+        self.assertEqual(cold.pending, ticket)
+        self.assertIsNone(cold.profile)
+        with self.assertRaisesRegex(TransportError, "verification_mismatch"):
+            cold.confirm("different")
+        self.assertEqual(cold.confirm(ticket.verification)["device_id"], device)
+
+    def test_revocation_before_display_confirmation_retires_the_pending_key(self):
+        ticket = self.client.begin(self.host, self.port)
+        device = self.approve(ticket)
+        self.server.revoke(device, **self.owner)
+        with self.assertRaisesRegex(TransportError, "revoked_device"):
+            self.client.cancel()
+        cold = DeviceClient(self.root / "display")
+        self.assertIsNone(cold.pending)
+        self.assertIsNone(cold.profile)
+        self.assertTrue(cold.revoked)
+        with self.assertRaisesRegex(TransportError, "revoked_device"):
+            cold.begin(self.host, self.port)
+
     def test_identity_survives_restart_address_change_and_tls_rotation(self):
         profile = self.pair()
         previous = proposed_ca(self.host, self.port, 3)

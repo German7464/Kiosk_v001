@@ -46,6 +46,7 @@
 {% if not appearance_sample %}
 <script src="{{ url_for('static', filename='js/display_poll.js') }}"></script>
 {% if not public_display and not portable_display %}
+<script src="{{ url_for('static', filename='js/admin_password.js') }}"></script>
 <script src="{{ url_for('static', filename='js/kiosk_controls.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='js/kiosk_home.js') }}"></script>

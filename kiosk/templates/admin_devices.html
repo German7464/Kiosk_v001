@@ -1,4 +1,5 @@
 {% extends "admin_workspace.html" %}
+{% from "admin_password_field.html" import password_field with context %}
 {% block title %}{{ t("screens.title") }}{% endblock %}
 {% block workspace_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_devices.css') }}">
@@ -63,9 +64,7 @@
                 {{ token("exit_code",device) }}
                 <input type="hidden" name="previous" value="{{ device.exit_code.id }}">
                 <p>{{ t("screens.exit_help") }}</p>
-                <label>{{ t("admin.password") }}
-                    <input type="password" required name="password" maxlength="128" autocomplete="off">
-                </label>
+                {{ password_field("password", "admin.password", "off", field_id="exit-password-" ~ device.id, maxlength=128) }}
                 <button class="workspace-button workspace-primary" disabled>{{ t("screens.issue") }}</button>
                 <p class="form-error" role="alert" hidden></p>
             </form>
@@ -117,8 +116,9 @@
         <form method="post" class="workspace-form" autocomplete="off">
             {{ token("create") }}
             <label>{{ t("admin.username") }}<input type="text" name="username" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}"></label>
-            <label>{{ t("admin.password") }}<input type="password" name="password" required autocomplete="new-password" minlength="12" maxlength="128"></label>
-            <p class="workspace-field-help">{{ t("admin.password_length") }}</p>
+            {{ password_field("password", "admin.password", "new-password", field_id="staff-password",
+                minlength=12, maxlength=128, hint_id="staff-password-help") }}
+            <p class="workspace-field-help" id="staff-password-help">{{ t("admin.password_length") }}</p>
             {{ choices() }}
             <button class="workspace-button workspace-primary">{{ t("common.save") }}</button>
         </form>
@@ -138,5 +138,8 @@
 </section>
 {% endblock %}
 {% block scripts %}
+{% if not g.staff and not event %}
+<script src="{{ url_for('static',filename='js/admin_password.js') }}"></script>
+{% endif %}
 <script src="{{ url_for('static',filename='js/admin_devices.js') }}"></script>
 {% endblock %}

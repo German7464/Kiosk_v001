@@ -18,7 +18,8 @@ from kiosk.updates.platform import private_directory
 from kiosk.updates.storage import BUILD, HEX, TRUST_ENV, Installation, UpdateError, canonical, load, require, safe_node, valid_id, version_order, write
 
 
-LAB_VERSION = "1.0.0-light.16"
+MIN_SITE_VERSION = "1.0.0-light.16"
+LAB_VERSION = "1.0.0-light.19"
 
 
 def private_folder(path):
@@ -44,7 +45,7 @@ class ScreenSite:
         if getattr(sys, "frozen", False):
             os.environ[TRUST_ENV] = canonical(keys).decode("ascii")
         release = load(resources / "lab.json")
-        require(valid_id(release.get("build"), BUILD) and version_order(release.get("version")) >= version_order(LAB_VERSION), "wrong_release")
+        require(valid_id(release.get("build"), BUILD) and version_order(release.get("version")) >= version_order(MIN_SITE_VERSION), "wrong_release")
         stamp = self.home / "display-site.json"
         if not stamp.exists():
             require(not site.state.exists(), "existing_installation")

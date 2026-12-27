@@ -11,6 +11,7 @@ from zipfile import ZipFile
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, DOCUMENTS, STYLE, build_pages, metadata, verify_pages
 from kiosk.updates.bundle import BUNDLE_FORMAT, Delivery, dependency_order
 from kiosk.updates.data import database_path, read_database
+from kiosk.updates.desktop_contract import desktop_contract
 from kiosk.updates.package import SUFFIX, ensure_space, open_package, trust_keys
 from kiosk.updates.platform import file_lock, replace_durable
 from kiosk.updates.storage import SHA, TRIAL_ENV, UpdateError, decode, require, safe_node, valid_id, version_order, write
@@ -73,6 +74,7 @@ def checked_controls(source, version, app=None, *, baseline=None):
     require(0 < len(controls) <= 256 * 1024
             and re.search(rb":root\s*\{[^}]*--display-controls-ready\s*:\s*1\s*[;}]", controls),
             "incompatible_display_pages")
+    desktop_contract(controls)
     if baseline is not None:
         expected = candidate_reference(baseline, version, controls)
     else:
@@ -192,13 +194,30 @@ def rollback_pages(installation, expected, username, password):
         return version
 
 
+def page_stamp(path):
+    try:
+        info = safe_node(path)
+        return info.st_ino, info.st_size, info.st_mtime_ns
+    except (OSError, UpdateError):
+        return None
+
+
+def selection_stamp(installation, selected):
+    if not selected["current"]:
+        return installation.root, None
+    root = installation.state / "pages"
+    payloads = tuple((key, page_stamp(root / (key + SUFFIX))) for key in
+                     (selected["current"], selected["previous"]) if key)
+    return installation.root, payloads, page_stamp(installation.active_path), page_stamp(installation.root / "update-trust.json")
+
+
 def refresh_pages(installation, pages):
     if installation is None or os.environ.get(TRIAL_ENV):
         return
     with REFRESH_LOCK:
         try:
             selected = page_state(installation)
-            marker = (installation.root, selected["current"], selected["previous"])
+            marker = selection_stamp(installation, selected)
             if getattr(pages, "_selection", None) == marker:
                 return
             active = installation.active() if selected["current"] else None
