@@ -99,11 +99,15 @@ async function test() {
         assert.equal(await run("document.activeElement.id"), "username");
         await run("one('#username').value='admin';click('#saveSite')");
         assert.equal(await run("document.activeElement.id"), "password");
+        assert.deepEqual(await run("[one('#hintPassword').getClientRects().length,one('#password').getAttribute('aria-describedby'),one('#hintLogin').hidden]"),
+            [0,"passwordError",false]);
         await run("one('#password').value='Only-a-test!';click('#showPassword')");
         assert.equal(await run("one('#password').type==='text' && one('#password').value==='Only-a-test!'"),true);
         await run("click('#saveSite')");
         assert.deepEqual(await run("[document.activeElement.id,one('#password').type,one('#address').value]"),
             ["address","password",""]);
+        assert.deepEqual(await run("[one('#hintPassword').hidden,one('#password').getAttribute('aria-describedby')]"),
+            [false,"hintPassword"]);
         await run("one('#address').value='192.0.2.2'");
         await run("click('#takeTour')");
         await ready("role");
@@ -131,6 +135,13 @@ async function test() {
         ]) {
             await run(perform);
             await ready(step);
+            if (step === "practice_password") {
+                await run("one('#password').value='Wrong example';click('[data-command=next]')");
+                assert.equal(await run("one('.training-card').dataset.step"), "practice_password");
+                await run("click('[data-command=sample]')");
+                assert.deepEqual(await run("[one('#password').value,one('#password').type,document.activeElement.id]"),
+                    ["Север-Demo-1234", "password", "password"]);
+            }
             if (step === "find") {
                 await run("click('[data-training-id=south]')");
                 assert.match(await run("one('.training-card [data-note]').textContent"), /Север/);
@@ -179,6 +190,23 @@ async function test() {
         await find("!one('#home').hidden");
         await run("click('[data-tab=diagnostics]')");
         await picture("launcher-dashboard");
+        await run("Object.assign(fixture,{trial:true,notice:Desktop.text.checking_trial});click('#refresh')");
+        await find("one('[data-action=manage]').disabled && one('#notice').textContent===Desktop.text.checking_trial");
+        await run("click('[data-action=manage]');click('#quit')");
+        assert.equal(await run("one('#confirmExit').open"), true);
+        await run("click('#stay');click('#guide')");
+        await find("!one('#lessons').hidden && !one('#editorCourse').hidden && one('#editorCourse').disabled");
+        await run("click('#editorCourse');click('[data-command=pairing]')");
+        await ready("join_display");
+        await run("click('[data-command=exit]')");
+        await find("!one('#home').hidden && !one('#home').inert");
+        assert.equal(await run("!commands.includes('manage') && !commands.includes('course')"), true);
+        await run("click('#guide');Object.assign(fixture,{trial:false,notice:''});click('#refresh')");
+        await find("!one('#lessons').hidden && !one('#editorCourse').disabled");
+        await run("click('#editorCourse')");
+        await find("commands.includes('course') && !one('#shell').matches('[aria-busy=true]')");
+        await run("click('#leave');click('[data-action=manage]')");
+        await find("commands.includes('manage') && !one('#home').inert");
         await run("click('#quit');click('#stay');click('#guide');click('[data-command=pairing]')");
         await ready("join_display");
         await run("click('[data-command=more]');click('[data-command=section]')");

@@ -427,6 +427,56 @@ class SetupFlow(unittest.TestCase):
             self.assertEqual(core.desktop.destination, "/admin/posts")
             self.assertEqual(gate.call_count, 3)
 
+    def test_trial_blocks_real_editor_and_course_without_disabling_exit(self):
+        core = DesktopCore(self.assets, self.root / "trial-access", "Test")
+        self.addCleanup(core.shutdown)
+        core.launcher_host = Mock(csrf="approved")
+        core.configured = core.trial = True
+        state = self.api(core)
+        self.assertTrue(state["trial"])
+        self.assertFalse(state["busy"])
+        self.assertEqual(state["notice"], core.t("checking_trial"))
+        with patch("kiosk.windows_client.desktop_actions.manage") as gate:
+            for role in ("server", "combined", "display", "portable"):
+                core.role = role
+                site = Mock() if role in ("server", "combined") else None
+                with patch.object(core.desktop, "site", site), patch.object(core.desktop, "client", Mock(pending=None)):
+                    for action in ("manage", "course"):
+                        with self.subTest(role=role, action=action), self.assertRaisesRegex(UpdateError, "checking_trial"):
+                            core.control({"action": action})
+            gate.assert_not_called()
+            self.assertFalse(hasattr(core.desktop, "destination"))
+            with patch.object(core.desktop, "exit_locked", return_value=True), patch.object(core, "show"):
+                core.control({"action": "exit"})
+                self.assertIsNotNone(core.form_id)
+                self.assertEqual(core.buttons[0].options["key"], "check_exit_code")
+                core.buttons[-1].command()
+            core.trial = False
+            with patch.object(core.desktop, "site", Mock()):
+                core.control({"action": "course"})
+                self.assertEqual(core.desktop.destination, "/admin/training")
+                gate.assert_called_once()
+
+    def test_trial_remembers_only_a_loaded_launcher_hidden_by_the_user(self):
+        core = DesktopCore(self.assets, self.root / "trial-launcher", "Test")
+        self.addCleanup(core.shutdown)
+        core.configured = core.trial = True
+        view = core.views["launcher"]
+        view.wanted = True
+        core.view_event(view, None, {"event": "close"})
+        self.assertTrue(core.hidden)
+        self.assertFalse(core.launcher_ready)
+        core.hidden = False
+        view.wanted = True
+        core.view_event(view, None, {"event": "ready"})
+        self.assertTrue(core.launcher_ready)
+        core.view_event(view, None, {"event": "close"})
+        self.assertTrue(core.hidden)
+        self.assertFalse(view.loaded)
+        self.assertTrue(core.launcher_ready)
+        core.hidden = False
+        self.assertFalse(core.launcher_ready)
+
     def test_shutdown_error_does_not_restart_an_intentionally_closed_site(self):
         from kiosk.windows_client.supervision import supervise
 

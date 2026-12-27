@@ -132,7 +132,8 @@ class DesktopFixture:
         self.picture("training-account")
         self.click("[data-command=next]")
         self.step("practice_password")
-        self.javascript("document.querySelector('#password').value='Север-Demo-1234'")
+        self.click("[data-command=sample]")
+        self.until("document.querySelector('#password').value==='Север-Demo-1234'", "insert practice phrase")
         self.click("[data-command=next]")
         self.step("reveal")
         self.click("#showPassword")
@@ -145,6 +146,13 @@ class DesktopFixture:
         self.javascript("const mode=document.querySelector('#mode');mode.value='tv';"
                         "mode.dispatchEvent(new Event('change',{bubbles:true}))")
         self.step("level")
+        self.until("""(() => {
+            const box = document.querySelector('.training-spotlight').getBoundingClientRect();
+            const field = document.querySelector('#loudness').getBoundingClientRect();
+            const space = Math.max(box.left - field.right, field.left - box.right,
+                                   box.top - field.bottom, field.top - box.bottom);
+            return space >= 12 && !document.querySelector('.driver-popover-arrow').hidden;
+        })()""", "volume ring and arrow clearance")
         self.click("#volume")
         self.step("network")
         self.click("[data-command=more]")

@@ -124,13 +124,14 @@
         });
     }
 
-    function fit({ wrapper }, anchor, targets) {
+    function fit({ wrapper }, anchor, targets, prefs) {
         const viewport = window.visualViewport;
         const x = viewport?.offsetLeft || 0;
         const y = viewport?.offsetTop || 0;
         const width = viewport?.width || innerWidth;
         const height = viewport?.height || innerHeight;
         const margin = 8;
+        const gap = (prefs.outline ? prefs.padding + prefs.width : 4) + (prefs.arrow ? 13 : 5);
         const max = height - 2 * margin;
         wrapper.style.maxWidth = Math.max(1, width - 2 * margin) + "px";
         const box = wrapper.getBoundingClientRect();
@@ -145,9 +146,11 @@
             });
             return;
         }
-        const side = rect && (box.right <= rect.left || box.left >= rect.right);
-        const compact = width < 680 || box.left < x || box.top < y || box.bottom > y + height
-            || box.right > x + width || (!side && rect && box.top < rect.bottom && box.bottom > rect.top);
+        const side = rect && (box.right + gap <= rect.left || box.left >= rect.right + gap);
+        const natural = Math.min(max, Math.max(box.height, wrapper.scrollHeight));
+        const bottom = box.top + natural;
+        const compact = width < 680 || box.left < x || box.top < y || bottom > y + height
+            || box.right > x + width || (!side && rect && box.top < rect.bottom + gap && bottom + gap > rect.top);
         if (!compact) {
             wrapper.style.maxHeight = max + "px";
             return;
@@ -155,7 +158,24 @@
         const focus = targets.find(node => node.contains(document.activeElement)) || targets.find(visible);
         const area = rect && rect.height > height / 2 && focus ? focus.getBoundingClientRect() : rect;
         const below = area && area.top + area.height / 2 < y + height / 2;
-        const available = !area ? max : (below ? y + height - area.bottom : area.top - y) - 2 * margin;
+        const available = !area ? max : (below ? y + height - area.bottom : area.top - y) - gap - margin;
+        if (rect && available < natural) {
+            const left = rect.left - x - gap - margin;
+            const right = x + width - rect.right - gap - margin;
+            const space = Math.floor(Math.max(left, right));
+            if (space >= 248) {
+                wrapper.style.maxWidth = Math.min(space, width - 2 * margin) + "px";
+                wrapper.style.maxHeight = max + "px";
+                const panel = wrapper.getBoundingClientRect();
+                const center = area.top + (area.height - panel.height) / 2;
+                Object.assign(wrapper.style, {
+                    left: (left > right ? rect.left - gap - panel.width : rect.right + gap) + "px",
+                    top: Math.max(y + margin, Math.min(center, y + height - margin - panel.height)) + "px",
+                    right: "auto", bottom: "auto",
+                });
+                return;
+            }
+        }
         const limit = Math.min(max, Math.max(92, available));
         wrapper.style.maxHeight = Math.floor(limit) + "px";
         const h = wrapper.getBoundingClientRect().height;
@@ -216,7 +236,7 @@
         ring.className = "training-ring";
         ring.setAttribute("aria-hidden", "true");
         function position(popover) {
-            fit(popover, anchor, targets);
+            fit(popover, anchor, targets, prefs);
             const rect = anchor?.getBoundingClientRect();
             if (rect) {
                 Object.assign(ring.style, {

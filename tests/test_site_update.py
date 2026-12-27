@@ -396,8 +396,11 @@ class MaintenanceTests(unittest.TestCase):
         display.profile = {"server_version": LAB_VERSION}
         site.local_manager.return_value.status.return_value = {"mode": "management", "server_version": NEXT}
         trial.window = SimpleNamespace(role="combined", desktop=SimpleNamespace(display=display, site=site),
-                                       trial=True, closing=False, working=False, root=Mock(),
+                                       trial=True, closing=False, working=False, root=Mock(), launcher_ready=False, form_id=None,
                                        task=lambda action, done: done(action()), pages_update=Mock())
+        trial.poll()
+        trial.runtime.prepare_trial.assert_not_called()
+        trial.window.launcher_ready = True
         trial.poll()
         trial.runtime.prepare_trial.assert_called_once_with(trial.launch)
         display.wake.set.assert_called_once()
@@ -413,10 +416,34 @@ class MaintenanceTests(unittest.TestCase):
         self.assertTrue(trial.window.trial)
         trial.runtime.acknowledge.assert_not_called()
         display.snapshot.applied = True
+        trial.window.launcher_ready = False
+        trial.poll()
+        trial.runtime.acknowledge.assert_not_called()
+        trial.window.launcher_ready = True
         trial.poll()
         trial.runtime.acknowledge.assert_called_once_with(trial.launch, site.server.software, rendered=trial.rendered_web)
         self.assertFalse(trial.window.trial)
         trial.window.pages_update.assert_called_once()
+
+    def test_trial_confirmation_keeps_a_protected_exit_prompt_open(self):
+        trial = ServerTrial.__new__(ServerTrial)
+        trial.runtime = Mock()
+        trial.launch = SimpleNamespace(version=NEXT)
+        trial.deadline = float("inf")
+        trial.expected_web = WEB
+        display, site = Mock(), Mock()
+        display.snapshot = SimpleNamespace(generation=7, applied=True, version={"web_version": WEB})
+        display.player.displayed.return_value = (7, None)
+        display.profile = {"server_version": NEXT}
+        site.local_manager.return_value.status.return_value = {"mode": "management", "server_version": NEXT}
+        trial.window = SimpleNamespace(role="combined", desktop=SimpleNamespace(display=display, site=site),
+                                       trial=True, closing=False, working=False, root=Mock(), launcher_ready=True,
+                                       task=lambda action, done: done(action()), pages_update=Mock(), form_id="exit")
+        trial.poll()
+        trial.runtime.acknowledge.assert_called_once_with(trial.launch, site.server.software, rendered=trial.rendered_web)
+        self.assertFalse(trial.window.trial)
+        trial.window.pages_update.assert_not_called()
+        self.assertEqual(trial.window.form_id, "exit")
 
     def test_signed_restart_preserves_exit_lock_and_defers_for_editor(self):
         window = Mock()

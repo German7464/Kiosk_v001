@@ -140,7 +140,26 @@ async function main() {
         await press("#select");
         await wait(() => run("counts.cancel===1"));
         assert.equal(await run("get('select').classList.contains('driver-active-element')"), true);
-        await run("stopStep(); delete HTMLElement.prototype.inert");
+        await run("stopStep()");
+        await send("Emulation.setDeviceMetricsOverride", { width: 1262, height: 624, mobile: false, deviceScaleFactor: 1 });
+        await run("get('pair').style.cssText='position:fixed;left:309px;top:132px;width:880px;height:388px'");
+        await show("pair");
+        await run("get('stop').previousElementSibling.style.height='175px'");
+        assert.equal(await run(`(async () => {
+            const frames = new Set();
+            for(let i=0; i<10; i++) {
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                const panel = document.querySelector(".driver-popover").getBoundingClientRect();
+                const target = get("pair").getBoundingClientRect();
+                const button = get("stop").getBoundingClientRect();
+                if (i < 3) continue;
+                if (panel.right + 12 > target.left || panel.left < 0 || panel.bottom > innerHeight ||
+                    !get("stop").contains(document.elementFromPoint(button.left + button.width/2, button.top + button.height/2))) return false;
+                frames.add([panel.x,panel.y,panel.width,panel.height].join(","));
+            }
+            return frames.size === 1;
+        })()`), true, "Large list keeps its action and help side by side");
+        await run("stopStep(); get('pair').removeAttribute('style'); delete HTMLElement.prototype.inert");
         for (const [width, height] of [[360, 720], [360, 320], [720, 360]]) {
             await send("Emulation.setDeviceMetricsOverride", { width, height, mobile: true, deviceScaleFactor: 2 });
             await show("text", "text");

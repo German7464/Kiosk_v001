@@ -48,8 +48,7 @@ class ServerTrial:
                 window.outcome = 1
                 window.task(window.desktop.stop)
                 return
-            visible = not hasattr(window, "views") or window.views["launcher"].loaded
-            ready = visible and window.desktop.site and window.desktop.site.address
+            ready = window.launcher_ready and window.desktop.site and window.desktop.site.address
             if ready and window.role == "combined" and not self.expected_web:
                 deadline, self.deadline = self.deadline, 0
 
@@ -66,7 +65,8 @@ class ServerTrial:
                 def finished(_):
                     self.deadline = None
                     window.trial = False
-                    window.pages_update()
+                    if not window.form_id:
+                        window.pages_update()
 
                 window.task(self.verify, finished)
         if self.deadline is not None:

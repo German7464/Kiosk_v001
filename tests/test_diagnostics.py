@@ -17,7 +17,7 @@ from zipfile import ZipFile
 from kiosk.app import create_app
 from kiosk.core.credentials import local_admin_status, save_admin_password, validate_password
 from kiosk.core.diagnostic_review import clean_filters, export_zip, filter_rows, overview
-from kiosk.core.diagnostics import BUILD_VERSION, DiagnosticJournal, open_log, utc_timestamp
+from kiosk.core.diagnostics import BUILD_VERSION, DiagnosticJournal, build_identity, open_log, utc_timestamp, valid_record
 from kiosk.launcher.service import ServerProcess, WORKER_TOKEN
 from kiosk.launcher.settings import Settings
 
@@ -46,6 +46,26 @@ class DiagnosticTests(unittest.TestCase):
             "DATABASE_PATH": self.directory / "fixture.sqlite", "PUBLIC_UPLOAD_DIR": self.directory / "public",
             "PRIVATE_UPLOAD_DIR": self.directory / "private", "TESTING": True,
         }, diagnostics=journal)
+
+    def test_journal_uses_running_windows_kit_and_legacy_metadata(self):
+        release = self.directory / "update-release.json"
+        release.write_text(json.dumps({"version": "1.0.0-light.14"}))
+        desktop = self.directory / "display-lab/lab.json"
+        desktop.parent.mkdir()
+        with patch.object(sys, "frozen", True, create=True), patch.object(sys, "_MEIPASS", self.directory, create=True):
+            self.assertEqual(build_identity(), ("1.0.0-light.14", None))
+            (self.directory / "build-id.txt").write_text("a" * 40)
+            self.assertEqual(build_identity(), ("1.0.0-light.14", "a" * 40))
+            desktop.write_text(json.dumps({"version": "1.0.0-light.19", "build": "3" * 40}))
+            self.assertEqual(build_identity(), ("1.0.0-light.19", "3" * 40))
+            desktop.write_text(json.dumps({"version": "1.0.0-light.20", "build": "invalid value"}))
+            self.assertEqual(build_identity(), ("1.0.0-light.20", None))
+            for value in ('{"version":"UNVALIDATED"}', "{", "[]"):
+                desktop.write_text(value)
+                self.assertEqual(build_identity(), ("unknown", None))
+            record = {"time": utc_timestamp(), "event": "launcher_ready", "component": "launcher", "version": "unknown"}
+            self.assertTrue(valid_record(record))
+            self.assertFalse(valid_record({**record, "version": "UNVALIDATED"}))
 
     def test_identified_display_reports_deduplicate_recover_and_preserve_view(self):
         journal = DiagnosticJournal(self.directory / "logs", "server")

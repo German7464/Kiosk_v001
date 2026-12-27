@@ -72,6 +72,7 @@
                 return;
             }
             state = data;
+            if (!state.trial && error === text.checking_trial) error = "";
             DesktopPresentation.apply(data.presentation);
             if (initial) initialize();
             render();
@@ -88,6 +89,7 @@
     async function dispatch(name, params = {}) {
         const lesson = name === "lesson";
         if (exercise && !lesson) return false;
+        if (state?.trial && (name === "manage" || name === "course")) return false;
         if (!lesson && (requesting || changing || state?.busy || courseOpen && name !== "course")) return false;
         if (!lesson) {
             requesting = true;
@@ -315,6 +317,7 @@
         action("manage").querySelector("span").textContent = state.editorOpen ? text.returnEditor
             : local && state.empty ? text.first : text.posts;
         action("manage").hidden = !local && !state.registered;
+        action("manage").disabled = Boolean(state.trial);
         action("manage").classList.toggle("primary", local);
         action("open").classList.toggle("primary", !local);
         action("open").hidden = !display || !state.registered;
@@ -354,6 +357,7 @@
         if (section === "home") dashboard();
         if (section === "pending") pending();
         if (section === "lessons") {
+            window.DesktopTraining.refreshEditor();
             show("openEditorHelp", !!state.editorOpen);
             set("editorCourseLabel", state.editorOpen ? text.returnEditor : text.firstCourse);
         }
@@ -385,8 +389,9 @@
 
     function clearIssue() {
         if (!formError) return;
-        const { input, message, original } = formError;
+        const { input, message, original, hint } = formError;
         message.remove();
+        if (hint) hint.hidden = false;
         input.removeAttribute("aria-invalid");
         if (original) input.setAttribute("aria-describedby", original);
         else input.removeAttribute("aria-describedby");
@@ -402,10 +407,14 @@
         message.id = id + "Error";
         message.setAttribute("role", "alert");
         const original = input.getAttribute("aria-describedby");
+        const descriptionNode = original && byId(original);
+        const hint = descriptionNode && !descriptionNode.hidden && descriptionNode.textContent.trim() === description
+            ? descriptionNode : null;
+        if (hint) hint.hidden = true;
         input.setAttribute("aria-invalid", "true");
-        input.setAttribute("aria-describedby", [original, message.id].filter(Boolean).join(" "));
+        input.setAttribute("aria-describedby", hint ? message.id : [original, message.id].filter(Boolean).join(" "));
         input.after(message);
-        formError = { input, message, original };
+        formError = { input, message, original, hint };
         input.focus();
         input.scrollIntoView({ block: "center" });
         return false;

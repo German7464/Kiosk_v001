@@ -67,6 +67,7 @@ class DesktopCore(Actions, Health):
         self.watch = ServiceWatch(self)
         self.deferred = set()
         self.hidden = False
+        self.hidden_after_ready = False
         self.playback_paused = False
         self.waiting_for_post = False
         self.trial = TRIAL in sys.argv[1:]
@@ -244,6 +245,10 @@ class DesktopCore(Actions, Health):
         elif kind == "tray_exit":
             self.confirm_exit()
 
+    @property
+    def launcher_ready(self):
+        return self.views["launcher"].loaded or self.hidden and self.hidden_after_ready
+
     def view_event(self, view, process, data):
         event = view.accept(process, data)
         if event == "ready" and view.kind == "launcher":
@@ -251,6 +256,7 @@ class DesktopCore(Actions, Health):
             self.discovery_due = 0
         elif event == "close" and view.kind == "launcher":
             if self.configured or self.working:
+                self.hidden_after_ready = view.loaded
                 self.hidden = True
                 if self.launcher_host:
                     self.launcher_host.invalidate()

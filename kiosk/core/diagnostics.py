@@ -16,39 +16,42 @@ from kiosk.core.diagnostic_reports import REPORT_EXCLUSIONS, RETENTION, ReportSt
 from kiosk.core.diagnostic_training import valid_details
 
 
-BUILD_VERSION = "1.0.0-light.1"
+SOURCE_VERSION = "1.0.0-light.1"
+VERSION = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-light\.[0-9]{1,6}")
 IDENTIFIER = re.compile(r"[0-9a-f]{32}")
 BUILD_PATTERN = re.compile(r"[0-9a-f]{40}")
 LOCATION = re.compile(r"kiosk/(?:[a-z_]+/)*[a-z_]+\.py:[1-9][0-9]{0,5}")
 KINDS = {"Exception", "OSError", "RuntimeError", "ValueError", "TypeError", "KeyError", "AttributeError", "SQLiteError"}
 
 
-def build_id():
+def build_identity():
     import sys
 
     if not getattr(sys, "frozen", False):
-        return None
-    try:
-        value = (Path(sys._MEIPASS) / "build-id.txt").read_text(encoding="ascii").strip()
-        return value if BUILD_PATTERN.fullmatch(value) else None
-    except (OSError, UnicodeError):
-        return None
+        return SOURCE_VERSION, None
+    root = Path(sys._MEIPASS)
+    for path in (root / "display-lab/lab.json", root / "update-release.json"):
+        try:
+            with path.open("rb") as stream:
+                release = json.loads(stream.read(4097))
+            version, build = release["version"], release.get("build")
+            if not isinstance(version, str) or not VERSION.fullmatch(version):
+                return "unknown", None
+            if not build and path.parent == root:
+                try:
+                    with (root / "build-id.txt").open(encoding="ascii") as stream:
+                        build = stream.read(128).strip()
+                except (OSError, UnicodeError):
+                    build = None
+            return version, build if isinstance(build, str) and BUILD_PATTERN.fullmatch(build) else None
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, RecursionError, TypeError, KeyError):
+            return "unknown", None
+    return "unknown", None
 
 
-BUILD_ID = build_id()
-
-
-def build_version():
-    import sys
-
-    if getattr(sys, "frozen", False):
-        release_file = Path(sys._MEIPASS) / "update-release.json"
-        if release_file.exists():
-            return json.loads(release_file.read_bytes())["version"]
-    return BUILD_VERSION
-
-
-BUILD_VERSION = build_version()
+BUILD_VERSION, BUILD_ID = build_identity()
 MAX_BYTES = 2 * 1024 * 1024
 BACKUPS = 2
 COMPONENTS = ("launcher", "server")
@@ -74,7 +77,6 @@ RECOVERY_EVENTS = {
     "display_connection_restored": ("display_connection_lost",),
 }
 TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}\+00:00")
-VERSION = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-light\.[0-9]{1,6}")
 FIELDS = {"time", "version", "component", "event", "reason", "code", "count", "view", "screen", "device",
           "operation", "build", "location", "kind"}
 VIEW_ERRORS = {"image_failed": "display_image_failed", "audio_failed": "display_audio_failed", "update_failed": "display_update_failed"}
@@ -501,7 +503,7 @@ def valid_record(record):
     try:
         if not (
             isinstance(record, dict) and parse_timestamp(record["time"]) is not None
-            and matches(VERSION, record["version"])
+            and (record["version"] == "unknown" or matches(VERSION, record["version"]))
             and ("build" not in record or matches(BUILD_PATTERN, record["build"]))
         ):
             return False

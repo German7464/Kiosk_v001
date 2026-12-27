@@ -160,6 +160,7 @@ class Actions(Forms):
                 return self.task(app.open)
             return
         if action in ("manage", "course"):
+            require(not self.trial, "checking_trial")
             if site:
                 app.destination = ("/admin/training" if action == "course" else
                                    "/admin/posts/create" if self.empty else "/admin/posts")
@@ -210,13 +211,17 @@ class Actions(Forms):
         current = bool(generation and display.snapshot and generation == display.snapshot.generation)
         playing = bool(playback.live() and playback.loaded and current)
         notice = self.message.value
+        if self.trial and not self.form_id and notice in ("", self.t("ready")):
+            notice = self.t("checking_trial")
+        elif not self.trial and notice == self.t("checking_trial"):
+            notice = ""
         if notice == self.t("offline") and playing:
             notice = self.t("offline_cached")
         software = display and display.software
         phase = software and software.phase
         web, selected = presentation(app, self.language)
         return dict(web=web, presentation=selected, role=self.role, language=self.language, configured=self.configured,
-                    busy=self.working or self.closing,
+                    busy=self.working or self.closing, trial=self.trial,
                     notice=notice, host=app.options.get("host", ""), port=app.options.get("port", self.suggested_port),
                     addresses=list(self.networks), networkLabels=self.networks,
                     name=app.options.get("name") or profile.get("name", ""),

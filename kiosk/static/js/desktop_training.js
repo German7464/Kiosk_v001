@@ -74,6 +74,10 @@
         else refreshSave();
     }
 
+    function refreshEditor() {
+        byId("editorCourse").disabled = pending.length > 0 || Boolean(Desktop.state.trial);
+    }
+
     function refreshSave() {
         const waiting = pending.length > 0;
         status.hidden = !waiting;
@@ -84,7 +88,8 @@
             return;
         }
         byId("leave").disabled = sending;
-        for (const id of ["continue", "trainingStyle", "skipAll", "editorCourse"]) byId(id).disabled = waiting;
+        for (const id of ["continue", "trainingStyle", "skipAll"]) byId(id).disabled = waiting;
+        refreshEditor();
         show("chapters", !waiting);
         show("courseStats", !waiting);
         const finished = !waiting && !unfinished();
@@ -292,6 +297,14 @@
                 if (item.step === "login" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value)) site.login = value;
                 accept(!!value && value === (item.step === "site_name" ? site.name : site.login));
             };
+            if (item.step === "practice_password") {
+                button(task, text.insertSample, () => {
+                    if (signal.aborted || !Desktop.practicing) return;
+                    node.value = sample;
+                    node.dispatchEvent(new Event("input", { bubbles: true }));
+                    node.focus({ preventScroll: true });
+                }, "sample");
+            }
             const next = button(task, item.step === "login" ? text.continueLogin : text.check, check, "next");
             next.dataset.primary = "";
             listen(node, "input", () => feedback(""));
@@ -471,5 +484,5 @@
     byId("trainingStyle").addEventListener("click", async () => {
         if ((await TrainingSettings.open()).changed) save("settings");
     });
-    window.DesktopTraining = { initialize, stop, get dismissed() { return dismissed; } };
+    window.DesktopTraining = { initialize, stop, refreshEditor, get dismissed() { return dismissed; } };
 })();
