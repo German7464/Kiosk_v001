@@ -17,10 +17,10 @@ function selectPostPreview(screen) {
     }
 }
 
-function showPostPreview(url) {
+function showPostPreview(url, mode) {
     postPreviewUrl = url;
     if (!postPreview.open) postPreview.showModal();
-    selectPostPreview("kiosk");
+    selectPostPreview(mode === "tv" ? "tv" : "kiosk");
 }
 
 for (const button of postPreview.querySelectorAll("[data-preview-screen]")) {
@@ -63,5 +63,5 @@ postPreview.addEventListener("close", () => {
     postPreview.classList.remove("publication-preview-expanded");
 });
 for (const button of document.querySelectorAll("[data-publication-preview]")) {
-    button.addEventListener("click", () => showPostPreview(button.dataset.publicationPreview));
+    button.addEventListener("click", () => showPostPreview(button.dataset.publicationPreview, button.dataset.previewMode));
 }

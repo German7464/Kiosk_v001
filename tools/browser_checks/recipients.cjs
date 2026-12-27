@@ -34,6 +34,20 @@ async function main() {
             return range.getClientRects().length === 1;
         })()`));
         await saveImage("recipients");
+        await run(`
+            document.querySelector('[name=screens][value=tv]').click();
+            const field = document.querySelector('[name=short_description]');
+            field.value = 'Пример для ТВ';
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('[data-editor-preview]').click();
+        `);
+        await ready("document.querySelector('[data-admin-preview-modal][open]')?.dataset.screen === 'tv'");
+        await ready("!!document.querySelector('[data-admin-preview-modal] iframe').contentDocument?.querySelector('[data-preview-snapshot]')");
+        await saveImage("tv-first-preview");
+        await run(`
+            document.querySelector('[data-admin-preview-modal]').close();
+            document.querySelector('[name=screens][value=both]').click();
+        `);
         for (const [value, expected] of [["none", "0"], ["windows", "1"], ["android", "1"], ["group-1", "2"]]) {
             await run(`(() => {
                 const picker = document.querySelector('[data-screen-preset]');

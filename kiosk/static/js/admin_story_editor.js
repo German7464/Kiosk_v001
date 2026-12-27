@@ -121,6 +121,8 @@ function setupStoryEditor(form) {
         if (!response.ok) {
             const details = await response.json().catch(() => ({}));
             const issue = new Error(labels[details.error] || (response.status === 413 ? labels.fileLimit : labels.failed));
+            issue.invalidMedia = data.has("media") && (response.status === 413 ||
+                ["invalid_photo", "invalid_audio"].includes(details.error));
             issue.conflict = response.status === 409;
             issue.rejected = response.status < 500 || (response.status === 503 && details.error === "maintenance");
             if (details.error === "maintenance" && response.headers.get("X-Kiosk-Update") === details.operation) {
@@ -401,6 +403,11 @@ function setupStoryEditor(form) {
             }
             if (!pending.length) message(labels.saved);
         } catch (problem) {
+            if (problem.invalidMedia && problem.rejected && !unknown && !frozen) {
+                pending.shift();
+                checkpoint();
+                scheduleSave();
+            }
             failed(problem);
         } finally {
             busy = false;
@@ -602,7 +609,10 @@ function setupStoryEditor(form) {
     });
     find("[data-editor-preview]").addEventListener("click", () => runAction(async () => {
         if (form.practice) await window.TrainingSettings?.whenClosed();
-        if (!frozen) showPostPreview(unchangedPublication() ? form.dataset.publishedPreview : form.dataset.preview);
+        if (!frozen) {
+            const mode = state.screens === "both" ? recipients?.previewMode() : state.screens;
+            showPostPreview(unchangedPublication() ? form.dataset.publishedPreview : form.dataset.preview, mode);
+        }
     }));
     save.addEventListener("click", () => runAction(() => message(labels.saved)));
     retry.addEventListener("click", async () => {

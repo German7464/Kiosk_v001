@@ -66,6 +66,11 @@ class Snapshot:
         return deepcopy(self._display)
 
     @property
+    def has_posts(self):
+        self._guard()
+        return bool(self._display["events"])
+
+    @property
     def version(self):
         self._guard()
         return deepcopy(self._version)

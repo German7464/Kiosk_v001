@@ -68,6 +68,7 @@ class DesktopCore(Actions, Health):
         self.deferred = set()
         self.hidden = False
         self.playback_paused = False
+        self.waiting_for_post = False
         self.trial = TRIAL in sys.argv[1:]
         self.in_background = False
         self.device_count = None
@@ -105,6 +106,9 @@ class DesktopCore(Actions, Health):
         def done(state):
             self.dashboard()
             self.views.language = self.language
+            self.waiting_for_post = (self.role == "combined" and not self.trial and not self.playback_paused
+                                     and not self.views["playback"].live() and not self.desktop.exit_locked()
+                                     and "--autostart" not in sys.argv)
             if state and state["error"]:
                 self.message.set(self.t(state["error"]))
             if self.desktop.options and not self.desktop.settings.with_name("screen.valid.sha256").exists():
@@ -164,7 +168,10 @@ class DesktopCore(Actions, Health):
             quiet = self.in_background
             self.working = self.in_background = False
             if self.closing:
-                self.outcome = 1 if kind == "failed" else self.outcome
+                if kind == "failed":
+                    self.journal.record("ui_callback_failed", "unexpected")
+                    if self.outcome or self.trial:
+                        self.outcome = 1
                 self.root.running = False
                 return
             if self.hidden and not self.configured and not app.options:
@@ -184,6 +191,7 @@ class DesktopCore(Actions, Health):
         if kind in ("ready", "revoked", "reopen", "exit_prompt") and self.working:
             self.deferred.add(kind)
         elif kind == "revoked":
+            self.waiting_for_post = False
             self.online = False
             app.close_playback()
             self.views["editor"].stop()
@@ -202,9 +210,17 @@ class DesktopCore(Actions, Health):
         elif kind == "reopen":
             app.close_playback()
         elif kind == "ready":
+            if self.waiting_for_post:
+                return
             if app.display and app.display.player and not app.display.stopped.is_set() and not app.unlocked and not self.playback_paused:
                 if self.runtime_available(launcher=False):
-                    self.task(app.open, quiet=True)
+                    player = app.display.player
+
+                    def opened(_result):
+                        if app.display and app.display.player is player and "reopen" not in self.deferred:
+                            self.deferred.discard("ready")
+
+                    self.task(app.open, opened, quiet=True)
         elif kind == "error":
             self.online = False
             if not self.working:
@@ -247,7 +263,7 @@ class DesktopCore(Actions, Health):
             if self.desktop.site:
                 with self.desktop.site.app.app_context():
                     self.empty = not get_database().execute("SELECT 1 FROM events LIMIT 1").fetchone()
-            if event == "failed":
+            if event != "close":
                 self.journal.record("browser_start_failed", "browser_exited")
         elif event == "exit_prompt" and view.kind == "playback":
             self.notify("exit_prompt")
@@ -294,7 +310,23 @@ class DesktopCore(Actions, Health):
             self.views["editor"].wanted = False
             self.desktop.close_management()
             self.show()
-            self.message.set(self.t("close_editor"))
+            self.message.set(self.t("editor_interrupted"))
+
+    def first_playback(self):
+        if (not self.waiting_for_post or self.working or self.form_id or self.views["editor"].live()
+                or self.playback_paused or self.desktop.unlocked or {"revoked", "reopen", "exit_prompt"} & self.deferred):
+            return
+        display = self.desktop.display
+        snapshot = display and display.snapshot
+        if not snapshot or display.stopped.is_set():
+            return
+        available = snapshot.has_posts
+        if available or self.desktop.exit_locked():
+            self.waiting_for_post = False
+            if available:
+                self.empty = False
+            self.deferred.discard("ready")
+            self.dispatch("ready", snapshot.generation)
 
     def tick(self):
         if self.closing:
@@ -322,6 +354,9 @@ class DesktopCore(Actions, Health):
                 self.networks = {}
             self.refresh_devices()
         self.watch_sync(now)
+        if self.working:
+            return
+        self.first_playback()
         if self.working:
             return
         for kind in ("revoked", "reopen", "ready", "exit_prompt"):

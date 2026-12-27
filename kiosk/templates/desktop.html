@@ -129,7 +129,7 @@
                 </div>
                 <p id="portTaken" hidden>{{ text.portTaken }} <strong></strong></p>
                 <div class="row spread" id="siteSubmit">
-                    <p class="muted formHint" id="createHint">{{ text.beforeCreate }}</p>
+                    <p class="muted formHint" id="createHint"></p>
                     <button id="saveSite" class="primary">{{ text.createNow }}{{ icon("next") }}</button>
                 </div>
             </form>
@@ -174,6 +174,7 @@
         <section id="home" class="stack" hidden>
             <div class="panel hero stack">
                 <h1 id="siteTitle"></h1>
+                <p id="firstShow" class="muted" hidden>{{ text.firstShow }}</p>
                 <div class="row" id="quick">
                     <button class="primary" data-action="manage">{{ icon("site") }}<span></span></button>
                     <button data-action="open">{{ icon("screen") }}{{ text.open }}</button>

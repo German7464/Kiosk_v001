@@ -142,10 +142,12 @@ class Forms:
             self.text(self.t("local"))
         self.credentials()
         self.actions(("list", self.read_requests), ("cancel", self.dashboard))
+        if host == "127.0.0.1":
+            self.actions(("network_placeholder", self.offer_network))
         self.actions(("publish_access", lambda: review_access(self)), ("review_switch", lambda: review_transfers(self)),
                      ("browser_access", lambda: review_browser_access(self)),
                      ("restore_management", lambda: recover_management(self)))
-        for button in self.buttons[2:]:
+        for button in self.buttons[-4:]:
             button.configure(group=self.t("additional_actions"))
         (self.password if self.last_login else self.user).focus_set()
 

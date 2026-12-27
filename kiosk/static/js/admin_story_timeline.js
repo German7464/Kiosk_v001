@@ -248,7 +248,7 @@ function setupStoryTimeline(root, labels, actions) {
             quiet.textContent = tail.textContent = labels.silence;
             horizontalPosition(trimHandle, sourceEnd);
             const summary = sourceEnd > start ? `${labels.excerpt} ${format(start, true)}–${format(sourceEnd, true)} · ${format(sourceEnd - start, true)}` : "";
-            find("[data-audio-summary]").textContent = summary;
+            find("[data-audio-summary]").textContent = timeline.total ? summary : labels.addFrame;
         }
         updateWarning();
         cursor.max = timeline.total;

@@ -26,6 +26,7 @@ class View:
         self.wanted = False
         self.loaded = False
         self.software = False
+        self.choosing = False
 
     def live(self):
         return self.process is not None and self.process.poll() is None
@@ -37,6 +38,7 @@ class View:
         if self.process is not None:
             self.stop()
         self.wanted = True
+        self.choosing = False
         self.due = 0
         self.started = self.last = time.monotonic()
         self.loaded = False
@@ -114,7 +116,7 @@ class View:
             if now >= self.due:
                 self.due = 0
                 self.event("restart", self.kind)
-        elif not self.live() or now - self.last > 105:
+        elif not self.live() or (not self.choosing and now - self.last > 105):
             self.failed(now)
         elif self.loaded and now - self.started > 150:
             self.failures = 0
@@ -125,6 +127,9 @@ class View:
         name = data.get("event")
         if name == "close" and self.kind == "editor":
             self.wanted = self.loaded = False
+        if name == "picker" and self.kind in ("launcher", "editor"):
+            self.choosing = data.get("active") is True
+            self.last = time.monotonic()
         if name in ("ready", "heartbeat", "recovered"):
             self.last = time.monotonic()
             self.status.update(data)

@@ -50,7 +50,7 @@ def show_software(window):
     updates = display.software
     window.reset()
     window.text(window.t("software"), "Title.TLabel")
-    window.text(window.t("current_pages").format(version=updates.version))
+    window.text(window.t("current_windows").format(version=updates.version))
     status = window.text("")
     details = window.text("")
     selected = None

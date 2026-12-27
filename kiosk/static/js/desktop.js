@@ -209,6 +209,14 @@
         window.DesktopTraining.initialize(state.training);
     }
 
+    function summarizeSetup() {
+        const options = checked("showHere")
+            ? [text[field("mode")], text.volume + " " + field("volume") + "%"] : [text.server];
+        options.push(checked("lan") ? text.networkAvailable : text.localOnly);
+        if (state.autostartAvailable) options.push(checked("serverStartup") ? text.startupOn : text.startupOff);
+        set("createHint", exercise ? text.safePractice : options.join(" · "));
+    }
+
     function setup() {
         const local = chosen(role);
         set("setupHeading", !role ? text.welcome : local ? text.create : text.join);
@@ -219,7 +227,7 @@
         show("tourOffer", !courseOpen && !window.DesktopTraining.dismissed);
         show("displayOptions", checked("showHere"));
         byId("mode").disabled = byId("volume").disabled = !checked("showHere");
-        set("createHint", exercise ? text.safePractice : text.beforeCreate);
+        summarizeSetup();
         show("portableHint", role === "portable");
         if (local) {
             addresses();
@@ -283,10 +291,14 @@
             status.push([text.connection, state.server ? text.running : text.unavailable, state.server]);
             status.push([text.connections, !state.server ? text.unavailable : restricted ? text.localOnly : text.networkAvailable]);
         }
+        const idle = state.waitingForPost || state.playbackPaused;
         if (display) {
-            status.push([text.here, state.playback ? text.showing : text.closed, state.playback]);
+            const playback = state.playback ? text.showing : state.waitingForPost ? text.waitingForPost
+                : state.playbackPaused ? text.pausedByUser : text.closed;
+            status.push([text.here, playback, idle ? undefined : state.playback]);
             status.push([text.sync, state.synced ? text.synced : text.waiting, state.synced]);
         }
+        show("firstShow", state.waitingForPost);
         if (state.updates) status.push([text.pages_update, state.updates]);
         const key = JSON.stringify([status, state.diagnostics]);
         if (previousStatus !== key) {
@@ -318,7 +330,7 @@
         show("enableNetwork", restricted && state.server);
         set("discovery", state.discovery ? text.disable_discovery : text.announce);
         show("discovery", state.host && state.host !== "127.0.0.1");
-        show("repairNow", local && !state.server || display && state.registered && !state.playback);
+        show("repairNow", local && !state.server || display && state.registered && !state.playback && !idle);
         byId("startup").checked = Boolean(state.startup);
     }
 
@@ -433,6 +445,16 @@
     });
     byId("portable").addEventListener("change", () => { role = checked("portable") ? "portable" : "display"; render(); });
     byId("lan").addEventListener("change", addresses);
+    byId("local").addEventListener("input", summarizeSetup);
+    byId("local").addEventListener("focusin", ({ target }) => {
+        const submit = byId("siteSubmit");
+        if (exercise || submit.contains(target) || getComputedStyle(submit).position !== "sticky") return;
+        const control = target.closest(".toggle") || target;
+        const rect = control.getBoundingClientRect();
+        if (rect.bottom + 8 > submit.getBoundingClientRect().top || rect.top < 8) {
+            control.scrollIntoView({ block: "center", behavior: "instant" });
+        }
+    });
     byId("volume").addEventListener("input", event => { event.target.nextElementSibling.value = field("volume") + "%"; });
     byId("startup").addEventListener("change", () => dispatch("startup", { enabled: checked("startup") }));
     byId("discovery").addEventListener("click", () => dispatch("discovery", { enabled: !state.discovery }));

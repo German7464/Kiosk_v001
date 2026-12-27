@@ -38,7 +38,7 @@
                 {% if not g.training or event.id != g.training.state.get("comparison") %}
                 <div class="admin-event-actions">
                     <a data-training-edit class="workspace-button workspace-edit" href="{{ url_for('admin.edit_event', event_id=event.id) }}">{{ t("admin.edit") }}</a>
-                    <button type="button" data-publication-preview="{{ url_for('admin.post_preview', post_id=event.id, screen='kiosk', published=1) }}">{{ t("editor.preview") }}</button>
+                    <button type="button" data-publication-preview="{{ url_for('admin.post_preview', post_id=event.id, screen='kiosk', published=1) }}" data-preview-mode="{{ screens[event.screens] }}">{{ t("editor.preview") }}</button>
                 </div>
                 <details class="workspace-post-tools">
                     <summary>{{ t("admin.post_actions") }}</summary>

@@ -50,9 +50,15 @@ def save_settings(path, value):
     allowed = {"name", "language", "role", "host", "port", "browser"}
     data = {key: value[key] for key in allowed if key in value}
     require("host" in data and "port" in data, "invalid_address")
-    write(path.with_name("screen.valid.json"), data)
-    write(path.with_name("screen.valid.sha256"), fingerprint(data))
-    write(path, data)
+    backup = path.with_name("screen.valid.json")
+    stamp = path.with_name("screen.valid.sha256")
+    initial = not any(item.exists() for item in (path, backup, stamp))
+    if initial:
+        write(path, data)
+    write(backup, data)
+    write(stamp, fingerprint(data))
+    if not initial:
+        write(path, data)
 
 
 def proposed_port(host, port=5443):

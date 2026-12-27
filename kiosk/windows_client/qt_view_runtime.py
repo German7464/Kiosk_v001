@@ -128,12 +128,21 @@ class Host(QObject):
             kind = payload.get("kind")
             choices = {"update": "SCREEN AXIS (*.kiosk-update)", "qr": "QR (*.png *.jpg *.jpeg *.webp)"}
             if kind in choices:
-                self.choosing = True
-                try:
-                    path, _ = QFileDialog.getOpenFileName(self.frame, PRODUCT_NAME, "", choices[kind])
-                    self.send("chosen", kind=kind, path=path)
-                finally:
-                    self.choosing = False
+                path = self.choose(QFileDialog.getOpenFileName, "", choices[kind])
+                self.send("chosen", kind=kind, path=path)
+
+    def choose(self, dialog, default, filters):
+        if self.choosing or self.closing:
+            return ""
+        self.choosing = True
+        self.send("picker", active=True)
+        try:
+            path, _ = dialog(self.frame, PRODUCT_NAME, default, filters)
+            return "" if self.closing else path
+        finally:
+            self.choosing = False
+            self.last_response = time.monotonic()
+            self.send("picker", active=False)
 
     def request_close(self):
         if self.kind == "editor":
@@ -183,7 +192,7 @@ class Host(QObject):
             self.page.runJavaScript("dispatchEvent(new CustomEvent('axis-window-state',{detail:{maximized:" + state + "}}))")
 
     def ping(self):
-        if self.closing:
+        if self.closing or self.choosing:
             return
         now = time.monotonic()
         if now - self.last_response > (28 if self.kind != "editor" else 85):

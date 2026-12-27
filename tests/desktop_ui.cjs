@@ -86,6 +86,7 @@ async function test() {
         await picture("launcher-welcome");
         await run("click('#create'); one('#siteName').value='Пример'; click('#showHere'); click('#lan')");
         await picture("launcher-site");
+        assert.match(await run("one('#createHint').textContent"), /Только сервер · Локальная сеть/);
         assert.deepEqual(await run("[one('#displayOptions').hidden,one('#mode').disabled,one('#volume').disabled,one('#address').value,one('#pickAddress').hidden]"),
             [true,true,true,"192.168.10.8",true]);
         await run("fixture.addresses=[];click('#refresh')");
@@ -124,12 +125,19 @@ async function test() {
             ["join_display", "click('[data-action=pending]')"],
             ["search_site", "click('#join')"],
             ["find", "click('#discover')"],
-            ["verify", "click('[data-training-id=south]');click('[data-training-id=north]')"],
-            ["approval", "click('[data-action=confirm]');click('[data-action=cancel]')"],
+            ["verify", "click('[data-training-id=north]')"],
+            ["approval", "click('[data-action=cancel]')"],
             ["style", "click('[data-action=confirm]')"],
         ]) {
             await run(perform);
             await ready(step);
+            if (step === "find") {
+                await run("click('[data-training-id=south]')");
+                assert.match(await run("one('.training-card [data-note]').textContent"), /Север/);
+            } else if (step === "verify" || step === "approval") {
+                await run(step === "verify" ? "click('[data-action=confirm]')" : "click('[data-action=cancel]')");
+                assert.match(await run("one('.training-card [data-note]').textContent"), step === "verify" ? /Последняя группа/ : /шесть групп/);
+            }
             assert.equal(await run("!one('#lessons').getClientRects().length && Desktop.practicing"), true);
             if (step === "login") {
                 assert.equal(await run("one('#password').type==='password' && !one('#password').value"),true);

@@ -40,13 +40,18 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 
+[Messages]
+ru.ConfirmUninstall=Удалить программу %1 с выбранными параметрами?
+en.ConfirmUninstall=Remove %1 with the selected options?
+de.ConfirmUninstall=%1 mit den ausgewählten Optionen entfernen?
+ru.UninstalledAll=Программа %1 удалена. Если вы выбрали сохранение данных, установите тот же комплект в прежнюю папку, чтобы продолжить работу.
+en.UninstalledAll=%1 has been removed. If you kept your data, reinstall the same package in the original folder to continue.
+de.UninstalledAll=%1 wurde entfernt. Falls Sie Ihre Daten behalten haben, installieren Sie dasselbe Paket im ursprünglichen Ordner, um fortzufahren.
+
 [CustomMessages]
 ru.Broken=Не удалось проверить эту установку. Сначала восстановите программу из исходного установщика. Данные не удалены.
 en.Broken=This installation could not be verified. Repair it with the original installer first. No data was removed.
 de.Broken=Diese Installation konnte nicht geprüft werden. Reparieren Sie sie zuerst mit dem ursprünglichen Installationsprogramm. Die Daten bleiben erhalten.
-ru.Kept=Данные сохранены. Для продолжения установите тот же комплект в прежнюю папку.
-en.Kept=Your data was kept. Use the same installer and folder to continue.
-de.Kept=Ihre Daten bleiben erhalten. Installieren Sie dieselbe Version im ursprünglichen Ordner.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -73,6 +78,11 @@ var
 function InitializeSetup(): Boolean;
 begin
   Result := WizardSilent and FileExists(ExpandConstant('{src}\payload\windows-install.json'));
+end;
+
+procedure InitializeWizard();
+begin
+  WizardForm.FilenameLabel.Visible := False;
 end;
 
 function RunMaintenance(Action: String; var Status: Integer): Boolean;

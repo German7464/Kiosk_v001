@@ -117,6 +117,18 @@
     overflow: auto;
 }
 
+.screen-guidance {
+    display: grid;
+    margin-bottom: .35rem;
+}
+
+.screen-guidance p {
+    grid-area: 1 / 1;
+    margin: 0;
+}
+
+.screen-guidance [data-screen-notice]:not([hidden]) + p { visibility: hidden; }
+
 .screen-options [hidden],
 [data-exit-issue] [hidden] {
     display: none !important;

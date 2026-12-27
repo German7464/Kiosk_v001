@@ -8,3 +8,4 @@
 .desktop-utility pre { max-height: 12rem; white-space: pre-wrap; overflow: auto; font: inherit; }
 .desktop-utility .row { align-items: center; }
 .desktop-utility label { min-width: 0; }
+.desktop-utility p { white-space: pre-line; }

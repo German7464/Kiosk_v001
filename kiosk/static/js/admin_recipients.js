@@ -27,10 +27,10 @@ function setupRecipients(root, readState, onChange) {
         }
         if (shared) shared.checked = state.recipients.shared;
         count.textContent = String(selected().length);
-        const available = screens.some(input => !input.disabled);
+        const available = screens.filter(input => !input.disabled).length;
         const hasSelection = Boolean(state.recipients.devices.length || state.recipients.shared);
         notice.hidden = valid();
-        preset.hidden = !available && (!hasSelection || notice.hidden);
+        preset.hidden = available < 2 && (!hasSelection || notice.hidden);
         notice.classList.toggle("form-error", !notice.hidden && hasSelection);
         const hint = available ? "choose" : screens.length ? "filtered" : "empty";
         notice.textContent = notice.hidden ? "" : notice.dataset[hasSelection ? "check" : hint];
@@ -59,6 +59,10 @@ function setupRecipients(root, readState, onChange) {
 
     return {
         render, valid,
+        previewMode() {
+            const current = screens.filter(input => !input.disabled && input.checked);
+            return current.length && current.every(input => input.dataset.screenMode === "tv") ? "tv" : "kiosk";
+        },
         filter() {
             render();
             readState().recipients.devices = selected();

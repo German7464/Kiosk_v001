@@ -86,6 +86,22 @@ class Controls(unittest.TestCase):
             read_settings(path)
         self.assertEqual(load(path), {"role": "server"})
 
+    def test_interrupted_initial_settings_have_a_readable_primary_before_backups(self):
+        path = self.root / "screen.json"
+        data = dict(role="display", language="de", host="192.0.2.1", port=5443)
+
+        def partial(item, value):
+            if item.name.endswith(".sha256"):
+                raise OSError("no space")
+            write(item, value)
+
+        with patch("kiosk.windows_client.desktop_settings.write", partial), self.assertRaises(OSError):
+            save_settings(path, data)
+        self.assertEqual(read_settings(path), data)
+        save_settings(path, data)
+        path.unlink()
+        self.assertEqual(read_settings(path), data)
+
     def test_port_collision_and_relocation(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -148,6 +164,23 @@ class Controls(unittest.TestCase):
         self.assertEqual(restored.previous, previous)
         self.assertEqual(restored.progress["done"], ["style", "network"])
         self.assertEqual(load(path)["version"], 2)
+
+    def test_native_dialog_allows_time_to_choose_a_file_but_cannot_hide_a_crash(self):
+        item = View("editor", Mock())
+        item.wanted = item.loaded = True
+        item.process = Mock()
+        item.process.poll.return_value = None
+        with patch.object(item, "failed") as fail:
+            item.accept(item.process, {"event": "picker", "active": True})
+            item.poll(item.last + 500)
+            fail.assert_not_called()
+            item.process.poll.return_value = 1
+            item.poll(item.last + 501)
+            fail.assert_called_once()
+            item.process.poll.return_value = None
+            item.accept(item.process, {"event": "picker", "active": False})
+            item.poll(item.last + 106)
+            self.assertEqual(fail.call_count, 2)
 
     def test_stale_process_cannot_reopen_after_stop_and_recovery_is_bounded(self):
         notify = Mock()
@@ -348,6 +381,11 @@ class SetupFlow(unittest.TestCase):
                 self.assertTrue(core.network_address.options["labels"][""])
                 self.assertEqual(core.network_address.options["labels"]["192.0.2.1"], addresses["192.0.2.1"])
                 self.assertEqual(core.user.value, "local.user")
+                core.requests()
+                switch = next(button for button in core.buttons if button.options.get("key") == "network_placeholder")
+                self.assertNotIn("group", switch.options)
+                switch.command()
+                self.assertEqual(core.network_address.get(), "")
                 with self.assertRaisesRegex(UpdateError, "network_select"):
                     core.apply_network()
                 core.buttons[1].command()
@@ -388,6 +426,72 @@ class SetupFlow(unittest.TestCase):
             core.control({"action": "manage"})
             self.assertEqual(core.desktop.destination, "/admin/posts")
             self.assertEqual(gate.call_count, 3)
+
+    def test_shutdown_error_does_not_restart_an_intentionally_closed_site(self):
+        from kiosk.windows_client.supervision import supervise
+
+        core = DesktopCore(self.assets, self.root / "stop", "Test")
+        self.addCleanup(core.shutdown)
+
+        def stop():
+            core.exit()
+            self.wait(core)
+            self.assertFalse(core.root.running)
+            return core.outcome
+
+        with patch.object(core.desktop, "stop", side_effect=OSError("interrupted")) as shutdown:
+            self.assertEqual(supervise(stop, lambda: "en", Mock(), sleep=Mock()), 0)
+            shutdown.assert_called_once()
+        core.outcome = 72
+        core.dispatch("failed", OSError())
+        self.assertEqual(core.outcome, 1)
+
+    def test_new_combined_site_waits_for_content_and_editor_close(self):
+        core = DesktopCore(self.assets, self.root / "first-screen", "Test")
+        self.addCleanup(core.shutdown)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        with patch.object(core.desktop, "open") as start, patch.object(core, "runtime_available", return_value=True):
+            core.control(dict(action="configure", host="127.0.0.1", port=port, role="combined",
+                              language="en", name="First", username="admin", password=secrets.token_urlsafe(27),
+                              mode="tv", volume=75))
+            self.wait(core)
+            self.assertTrue(core.snapshot()["waitingForPost"])
+            display = core.desktop.display
+            deadline = time.monotonic() + 15
+            while not display.snapshot and time.monotonic() < deadline:
+                core.root.cycle()
+                time.sleep(.025)
+            self.assertIsNotNone(display.snapshot)
+            self.assertFalse(display.snapshot.has_posts)
+            core.dispatch("ready", None)
+            core.first_playback()
+            start.assert_not_called()
+            self.assertTrue(core.empty)
+            core.empty = False
+            core.deferred.update(("ready", "revoked"))
+            core.first_playback()
+            start.assert_not_called()
+            post = Mock(has_posts=True, generation="first")
+            with patch.object(display, "snapshot", post):
+                core.first_playback()
+                start.assert_not_called()
+                core.deferred.remove("revoked")
+                core.deferred.add("reopen")
+                core.first_playback()
+                start.assert_not_called()
+                core.deferred.remove("reopen")
+                with patch.object(core.views["editor"], "live", return_value=True):
+                    core.first_playback()
+                start.assert_not_called()
+                core.first_playback()
+                self.wait(core)
+                self.assertFalse(core.waiting_for_post)
+                self.assertNotIn("ready", core.deferred)
+                self.assertFalse(core.empty)
+                core.first_playback()
+                start.assert_called_once_with()
 
     def test_remote_training_uses_the_approved_management_flow_and_resets_the_target(self):
         core = DesktopCore(self.assets, self.root / "training-target", "Test")

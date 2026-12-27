@@ -10,6 +10,10 @@ Play the [Windows display cache](../display_cache/README.md) with the shared bro
 
 ## Desktop host
 
+After an interactive combined setup, the launcher waits for a post addressed to this screen before opening a blank display over the editor. Close the editor to see the first received post, or choose **Open screen** at any time. A protected screen, sign-in startup and an update trial still use the normal display sequence. Intentional exit does not trigger a restart after a cleanup error.
+
+The approved editor alone can open the system photo and MP3 pickers. [Page](qt_view_policy.py) maps recognized media to fixed native filters and ignores a supplied path. The parent still monitors process exit while an operator chooses a file. Closing a picker resumes the normal responsiveness deadline. After a management window crash, sign in again and check **Continue draft**. No request is automatically repeated.
+
 Windows 10 x64 (1809 or later) and Windows 11 x64 use the pinned Python and Qt components in [Build and release](../../docs/BUILD_AND_RELEASE.md). Allow space for the program, a staged replacement, rollback, the installation's data and the display cache. The test guest had 4 GiB and 4 vCPUs. Minimum memory and processor requirements still need measurement. Keep writable private storage on a local disk. The installer uses Qt Widgets, the regular pages use Qt WebEngine and only rescue and early error reporting use Tk.
 
 - [DesktopCore](desktop_core.py) owns the [Win32 scheduler](desktop_loop.py), [site](site.py), synchronization, update watchers and tray. No Qt event loop drives background work. The shortcut signals the existing controller. Close hides the launcher and frees its renderer. Use Quit for a deliberate stop and confirm the server warning. The tray and shortcut reopen the dashboard.

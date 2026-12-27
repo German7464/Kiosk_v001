@@ -76,8 +76,7 @@ class Actions(Forms):
     def discover(self):
         def found(results):
             self.servers = [dict(name=item.name, host=item.host, port=item.port) for item in results]
-            if not results:
-                self.message.set(self.t("none"))
+            self.message.set("")
 
         self.task(discover, found)
 
@@ -156,6 +155,7 @@ class Actions(Forms):
         if action == "open":
             require(app.display and app.display.player and not app.display.stopped.is_set(), "display_not_ready")
             if self.runtime_available(launcher=False):
+                self.waiting_for_post = False
                 self.playback_paused = False
                 return self.task(app.open)
             return
@@ -222,7 +222,8 @@ class Actions(Forms):
                     name=app.options.get("name") or profile.get("name", ""),
                     startup=self.startup, autostartAvailable=self.autostart_available, servers=self.servers,
                     pending=pending, registered=bool(profile), server=server,
-                    playback=playing, editorOpen=self.views["editor"].live(),
+                    playback=playing, playbackPaused=self.playback_paused, waitingForPost=self.waiting_for_post,
+                    editorOpen=self.views["editor"].live(),
                     synced=bool(display and display.snapshot and display.snapshot.applied and self.online),
                     mode=profile.get("mode", "tv"), volume=profile.get("volume", 75), locked=app.exit_locked(),
                     discovery=bool(site and site.broadcast), progress=self.progress,

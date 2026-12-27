@@ -46,9 +46,20 @@ class Page(QWebEnginePage):
 
     def chooseFiles(self, mode, old_files, accepted):
         modes = QWebEnginePage.FileSelectionMode
-        if self.host.kind == "editor" and mode in (modes.FileSelectOpen, modes.FileSelectOpenMultiple):
-            return super().chooseFiles(mode, [], accepted)
-        return []
+        if (self.host.kind != "editor" or not same_origin(self.url(), self.host.origin)
+                or mode not in (modes.FileSelectOpen, modes.FileSelectOpenMultiple)):
+            return []
+        types = {value.lower() for value in accepted}
+        if types and types <= {".mp3", "audio/mpeg", "audio/mp3"}:
+            filters = "MP3 (*.mp3)"
+        elif types and types <= {"image/jpeg", "image/png", "image/webp", "image/*", ".jpg", ".jpeg", ".png", ".webp"}:
+            filters = "JPEG, PNG, WebP (*.jpg *.jpeg *.png *.webp)"
+        else:
+            return []
+        many = mode == modes.FileSelectOpenMultiple
+        dialog = QFileDialog.getOpenFileNames if many else QFileDialog.getOpenFileName
+        files = self.host.choose(dialog, "", filters)
+        return (list(files) if many else [files]) if files else []
 
     def javaScriptConsoleMessage(self, level, message, line, source):
         pass
@@ -96,7 +107,7 @@ def save_download(owner, item):
         item.cancel()
         return
     default = "ScreenAxis" + suffix
-    choice, _ = QFileDialog.getSaveFileName(owner.frame, PRODUCT_NAME, default, f"SCREEN AXIS (*{suffix})")
+    choice = owner.choose(QFileDialog.getSaveFileName, default, f"{PRODUCT_NAME} (*{suffix})")
     path = Path(choice)
     if not choice or path.suffix.lower() != suffix:
         item.cancel()

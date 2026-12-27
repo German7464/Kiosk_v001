@@ -143,6 +143,12 @@
     gap: .35rem;
 }
 
+.training-card .exerciseChoices:not(:empty) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .45rem;
+}
+
 .training-card [hidden] {
     display: none;
 }

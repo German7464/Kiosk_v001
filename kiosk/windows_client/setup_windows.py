@@ -34,7 +34,7 @@ SERVER_FILE = re.compile(
     rf"manager(?:-{PROFILE_ID})?/(?:client|exit)\.(?:dpapi|lock)|"
     rf"store/(?:active\.json|update-(?:report|intent)\.json|(?:update|runtime|backup)\.lock|"
     rf"backup\.dpapi|backup-report\.json|identity/(?:server\.(?:lock|dpapi)|service\.lock)|"
-    rf"pages/(?:current\.json|[0-9a-f]{{64}}\.kiosk-update|{PROFILE_ID}\.tmp)|"
+    rf"pages/(?:(?:current|selection)\.json|[0-9a-f]{{64}}\.kiosk-update|{PROFILE_ID}\.tmp)|"
     rf"software/(?:plan\.json|{PROFILE_ID}/(?:pages|android|windows|server))|"
     rf"training/{PROFILE_ID}/progress\.sqlite(?:-wal|-shm|-journal)?|requests/{PROFILE_ID}\.json))"
 )
@@ -130,7 +130,7 @@ def ensure_tree(path):
 
 
 def browser_file(parts, *, qt):
-    if qt and parts == ("window.json",):
+    if qt and parts in (("window.json",), ("storage", "user_prefs.json")):
         return True
     if qt and (len(parts) < 2 or parts[0] not in ("storage", "cache")):
         return False
@@ -370,7 +370,7 @@ def setup_environment():
     return dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
 
 
-def integrate(assets, root, role, language, kind, shortcut, progress, commit):
+def integrate(assets, root, role, language, kind, shortcut, progress, commit, registration):
     release = (assets / "release").is_file()
     require(role in ROLES[:3], "unknown_role")
     with maintenance(release), tempfile.TemporaryDirectory() as work:
@@ -403,7 +403,9 @@ def integrate(assets, root, role, language, kind, shortcut, progress, commit):
                 write(data / OWNER, record)
             command = [str(helper), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-",
                        "/LANG=" + language, "/DIR=" + str(root), "/TASKS=" + ("desktopicon" if shortcut else "")]
-            code = launcher_process(command, cwd=stage, env=setup_environment()).wait()
+            installer = launcher_process(command, cwd=stage, env=setup_environment())
+            registration()
+            code = installer.wait()
             require(code == 0, "cancelled" if code in (2, 5) else "failed")
             require(check_record(root, release) == record and uninstaller(root, release).is_file(), "invalid_installation")
         except Exception:

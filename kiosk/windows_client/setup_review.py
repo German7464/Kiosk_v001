@@ -51,7 +51,6 @@ MESSAGES = {
                      "folder or choose to keep your data during uninstall.",
                      "Einige Dateien konnten nicht zugeordnet werden. Persönliche Dateien und Sicherungen aus dem "
                      "Installationsordner verschieben oder bei der Deinstallation die Daten behalten."),
-    "retained": ("Данные сохранены в папке", "Your data was kept in", "Daten gespeichert in"),
 }
 
 
@@ -174,7 +173,7 @@ def ask(root, title, server, text):
     keep = QRadioButton(text("keep"))
     keep.setChecked(True)
     box.addWidget(keep)
-    description(text("details"))
+    description(text("details") + "\n" + str(root / DATA))
     delete = QRadioButton(text("all"))
     box.addWidget(delete)
     row = QHBoxLayout()
@@ -202,7 +201,6 @@ def review(arguments):
     from kiosk.core.branding import WINDOWS_ICON
 
     app = QApplication([])
-    app.setStyle("Fusion")
     app.setFont(QFont("Segoe UI", 10))
     app.setWindowIcon(QIcon(str(Config.RESOURCE_STATIC_DIR / WINDOWS_ICON)))
     try:
@@ -239,7 +237,6 @@ def review(arguments):
                 remove_data(root, release)
                 return 11
             remove_startup(root)
-            QMessageBox.information(None, title, text("retained") + "\n" + str(root / DATA) + "\n\n" + text("details"))
             return 10
         except (OSError, ValueError, UpdateError) as error:
             reason = {"in_use": "stop", "foreign_data": "foreign_data"}.get(str(error), "unsafe")

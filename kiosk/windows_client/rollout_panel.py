@@ -1,4 +1,5 @@
 import tkinter as tk
+from collections import Counter
 from tkinter import ttk
 
 from kiosk.database import get_database
@@ -34,17 +35,40 @@ def recipients(site, inspection):
         return rows
 
 
+def part_name(window, name):
+    if name in ("android", "windows"):
+        return name.capitalize()
+    return window.t({"server": "connection", "pages": "software_pages"}[name])
+
+
+def requirements(window, part):
+    return ", ".join(f"{part_name(window, key)} ≥ {value}" for key, value in part["requires"].items())
+
+
+def storage_amount(window, size):
+    if size < 1024 ** 2:
+        return window.t("size_kb").format(size=(size + 1023) // 1024)
+    return window.t("size_mb").format(size=(size + 1024 ** 2 - 1) // 1024 ** 2)
+
+
+def device_labels(rows):
+    counts = Counter(row["name"].casefold() for row in rows.values())
+    return {key: row["name"] + (f" · {key[:8]}" if counts[row["name"].casefold()] > 1 else "")
+            for key, row in rows.items()}
+
+
 def target_lines(window, inspection, rows):
     site = window.desktop.site
     with site.app.app_context():
         database = get_database()
         status = {item["id"]: item for item in screen_statuses(database)}
         prior = site.server.software.status(database) or {"devices": {}}
+    names = device_labels(rows)
     for key, item in rows.items():
         name = item["part"]
         last = prior["devices"].get(key, {})
         version = last.get("version") if last.get("part") == name else None
-        values = [item["name"], name, key[:8]]
+        values = [names[key], part_name(window, name)]
         if version:
             values.append(version)
             if version_order(version) >= version_order(inspection.manifest["parts"][name]["version"]):
@@ -59,12 +83,13 @@ def review_clients(window, path, inspection, rows, targets):
     service = site.server.software
     window.reset()
     window.text(window.t("rollout_title"), "Title.TLabel")
-    window.text(window.t("rollout_review").format(space=f"{inspection.required_bytes:,}", count=len(rows)))
+    window.text(window.t("rollout_review").format(space=storage_amount(window, inspection.required_bytes), count=len(rows)))
     lines = [path.name]
     for name in inspection.order:
         part = inspection.manifest["parts"][name]
-        requirements = ", ".join(f"{key} ≥ {value}" for key, value in part["requires"].items())
-        lines.append(f'{name} {part["version"]} · {part["size"]:,} B · {requirements}')
+        needs = requirements(window, part)
+        line = f'{part_name(window, name)} {part["version"]} · {storage_amount(window, part["size"])}'
+        lines.append(line + (f" · {needs}" if needs else ""))
     lines.extend(targets)
     details(window, lines, 5)
     restarting = "server" in inspection.order
@@ -106,22 +131,21 @@ def status_lines(window, plan):
         yield f'SCREEN AXIS {plan["parts"]["server"]["version"]} · {window.t("rollout_launched")}'
     if "pages" in plan["parts"]:
         yield window.t("pages_installed").format(version=plan["parts"]["pages"]["version"])
+    names = device_labels(plan["devices"])
     for identifier, item in plan["devices"].items():
         part = plan["parts"][item["part"]]
         state = item["state"]
         message = window.t("rollout_" + state)
         if state == "downloading":
-            message += f' · {item["received"]:,} / {part["size"]:,} B'
+            message += f' · {int(100 * item["received"] / max(1, part["size"]))}%'
         if state == "error":
             reason = item["reason"]
             if reason in {"low_space", "software_storage", "software_damaged", "software_compatibility", "software_rollback",
                           "rollout_file_error", "permission_denied"}:
                 message = window.t(reason)
-            else:
-                message += " " + reason
         if item["offline"] and state not in {"revoked", "launched", "current"}:
             message = window.t("rollout_offline") + " · " + message
-        yield f'{item["name"]} · {identifier[:8]} · {item["part"]} {part["version"]}\n{message}'
+        yield f'{names[identifier]} · {part_name(window, item["part"])} {part["version"]}\n{message}'
 
 
 def show_status(window, plan):

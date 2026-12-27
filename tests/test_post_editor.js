@@ -44,7 +44,7 @@ function editor(mode = "post", published = false) {
     const previews = [];
     const timers = new Map();
     const labels = Object.fromEntries(["saved", "saving", "pending", "loading", "failed", "idle", "checkResult",
-        "publish", "publishing", "unknownResult", "checking"].map(key => [key, key]));
+        "publish", "publishing", "unknownResult", "checking", "invalid_photo", "invalid_audio"].map(key => [key, key]));
     let id = 0;
     form.dataset = {
         state: JSON.stringify({ revision: "", baseVersion: "", text: "", frames: [], tags: [], screens: "both", mode }),
@@ -203,6 +203,24 @@ async function testBackAndFailedSave() {
     assert.deepEqual(page.navigation, ["/posts"]);
 }
 
+async function testRefusedMediaLeavesPickerUsable(kind) {
+    const page = editor("story");
+    const picker = page.find(`[data-${kind}-picker]`);
+    picker.files = [new File(["bad"], "broken.txt")];
+    picker.fire("change");
+    await settle();
+    page.requests[0].reply({ error: "invalid_" + kind }, 400);
+    await settle();
+    assert.equal(page.find("[data-editor-status]").textContent, "invalid_" + kind);
+    assert.equal(page.find("[data-editor-fields]").disabled, false);
+    assert.equal(page.find("[data-editor-retry]").hidden, true);
+    assert.equal(page.local.at(-1).pending.length, 0);
+    picker.files = [new File(["replacement"], kind === "photo" ? "image.png" : "music.mp3")];
+    picker.fire("change");
+    await settle();
+    assert.equal(page.requests[1].body.get("media").name, picker.files[0].name);
+}
+
 async function testFailedSaveBeforeUpload() {
     const page = editor();
     page.type("Keep title and photo");
@@ -266,12 +284,12 @@ function testScreenHints() {
         assert.equal(notice.textContent, withScreens ? "Choose" : "Connect");
         assert.equal(notice.classes.has("form-error"), false);
         assert.equal(recipients.valid(), false);
-        assert.equal(preset.hidden, !withScreens);
+        assert.equal(preset.hidden, true);
         assert.equal(shared.checked, false);
         shared.checked = true;
         root.fire("change", shared);
         assert.equal(recipients.valid(), true);
-        assert.equal(preset.hidden, !withScreens);
+        assert.equal(preset.hidden, true);
         shared.checked = false;
         root.fire("change", shared);
         if (withScreens) {
@@ -279,8 +297,11 @@ function testScreenHints() {
             root.fire("change", screen);
             assert.equal(notice.hidden, true);
             assert.equal(recipients.valid(), true);
+            assert.equal(recipients.previewMode(), "tv");
+            assert.equal(preset.hidden, true);
             state.screens = "kiosk";
             recipients.filter();
+            assert.equal(recipients.previewMode(), "kiosk");
             assert.equal(notice.textContent, "Switch");
             assert.equal(recipients.valid(), false);
         }
@@ -326,6 +347,8 @@ async function testEditor() {
     await testConcurrentEdits();
     await testUploadDuringSave("photo");
     await testUploadDuringSave("audio");
+    await testRefusedMediaLeavesPickerUsable("photo");
+    await testRefusedMediaLeavesPickerUsable("audio");
     await testFailedSaveBeforeUpload();
     await testBackAndFailedSave();
     await testUncertainPublication();

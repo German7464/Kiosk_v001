@@ -168,6 +168,14 @@ class SetupTests(unittest.TestCase):
         with self.assertRaisesRegex(UpdateError, "foreign_data"):
             review.data_sources(self.root, False)
         write(cache / setup.OWNER, {"owner": record["id"]})
+        storage = cache / "storage"
+        storage.mkdir()
+        write(storage / "user_prefs.json", {})
+        extra = storage / "personal.json"
+        write(extra, {})
+        with self.assertRaisesRegex(UpdateError, "foreign_data"):
+            review.data_sources(self.root, False)
+        extra.unlink()
         self.assertEqual(review.data_sources(self.root, False), [cache, self.data])
         with patch.object(review, "previous", return_value=None):
             review.remove_data(self.root, False)

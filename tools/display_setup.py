@@ -34,7 +34,6 @@ def setup(assets, language, role):
             super().reject()
 
     app = QApplication([])
-    app.setStyle("Fusion")
     app.setWindowIcon(QIcon(str(assets / "screen-axis.ico")))
     app.setFont(QFont("Segoe UI", 10))
     release = (assets / "release").is_file()
@@ -223,7 +222,8 @@ def setup(assets, language, role):
             if selected == "portable":
                 executable = install(assets, folder, selected, language, progress=progress_value)
             else:
-                executable = integrate(assets, folder, selected, language, kind, shortcut, progress_value, committing)
+                executable = integrate(assets, folder, selected, language, kind, shortcut, progress_value, committing,
+                                       lambda: events.put(("registration", None)))
             events.put(("done", executable))
         except (OSError, ValueError, UpdateError, BadZipFile) as error:
             events.put(("failed", str(error)))
@@ -248,8 +248,15 @@ def setup(assets, language, role):
                 cancel.setEnabled(False)
                 report("finishing")
                 continue
+            if kind == "registration":
+                root.hide()
+                continue
             timer.stop()
             busy(False)
+            if not root.isVisible():
+                root.show()
+                root.raise_()
+                root.activateWindow()
             if kind == "done":
                 done = value
                 if portable.isChecked():

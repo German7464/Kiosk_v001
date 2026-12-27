@@ -6,6 +6,8 @@ Provides admin authentication, posts, stories, tags, system branding, language s
 
 Approved management sessions also expose [guided practice](../training/README.md). Practice reuses the post views in a separate request context and keeps editor recovery separate from live drafts.
 
+The post editor labels the basic photo or text mode and the timed story with music. A single TV target opens the TV preview. Select the destination itself, not just the type filter. A draft can have no targets. A rejected photo or MP3 leaves the previous media and fields available for correction. A lost response instead keeps the operation ID for reconciliation. The publish result links to the delivery report, where a screen acknowledgement can be checked separately.
+
 ## Related Files
 
 - `admin_maintenance.html`, `admin_maintenance.js` and `admin_editor_recovery.js` coordinate the update modal and per-tab IndexedDB recovery.

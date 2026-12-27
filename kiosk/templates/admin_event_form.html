@@ -21,6 +21,7 @@
             <strong>{{ t("editor.active_help") }}</strong>
             {% if tracked %}
             {{ t("editor.delivery_progress") | replace("{applied}", delivery.applied) | replace("{selected}", delivery.selected) }}
+            {% if delivery.applied < delivery.selected %}{{ t("editor.wait_for_screen") }}{% endif %}
             {% elif delivery and not shared %}
             {{ t("editor.no_screens") }}
             {% endif %}
@@ -57,7 +58,7 @@
             <section class="publication-content">
                 <fieldset class="publication-mode" aria-label="{{ t('editor.mode') }}">
                     {% for mode in ["post", "story"] %}
-                    <label><input type="radio" name="mode" value="{{ mode }}"><span>{{ t("editor." ~ mode) }}</span></label>
+                    <label><input type="radio" name="mode" value="{{ mode }}"><span>{{ t("editor." ~ mode) }}<small>{{ t("editor." ~ mode ~ "_hint") }}</small></span></label>
                     {% endfor %}
                 </fieldset>
                 <section class="publication-photos">
@@ -143,7 +144,7 @@
                         </div>
                         <div class="publication-frame-tools" data-frame-options>
                             <div class="publication-frame-fields">
-                                <label>{{ t("editor.frame_time") }}<input type="number" name="duration" min="1" max="60" step=".001" inputmode="decimal"></label>
+                                <label>{{ t("editor.frame_time") }}<input type="number" name="duration" min="1" max="60" step="any" inputmode="decimal"></label>
                                 <label>{{ t("editor.frame_text") }}<textarea name="caption" rows="2" maxlength="240"></textarea></label>
                             </div>
                             <div class="publication-actions">
@@ -157,7 +158,7 @@
             <section class="publication-details">
                 <label>{{ t("editor.post_text") }}<textarea name="short_description" rows="5" maxlength="20000"></textarea></label>
                 <fieldset>
-                    <legend>{{ t("editor.screens") }}</legend>
+                    <legend>{{ t("screens.filter" if g.scoped else "editor.screens") }}</legend>
                     <div class="publication-targets">
                         {% for screen in ["both", "kiosk", "tv"] %}
                         <label><input type="radio" name="screens" value="{{ screen }}"><span>{{ t("editor." ~ screen) }}</span></label>
@@ -167,6 +168,13 @@
                 {% if g.scoped %}
                 <fieldset class="screen-options" data-recipients>
                     <legend>{{ t("screens.recipients") }} <output data-screen-count aria-live="polite"></output></legend>
+                    <div class="screen-guidance">
+                        <p id="screen-notice" data-screen-notice hidden role="status"
+                            data-check="{{ t('screens.check') }}" data-choose="{{ t('screens.choose') }}"
+                            data-filtered="{{ t('screens.filtered') }}"
+                            data-empty="{{ t('screens.empty' if g.staff else 'screens.connect') }}"></p>
+                        <p>{{ t('screens.ready') }}</p>
+                    </div>
                     <select aria-label="{{ t('screens.select') }}" data-screen-preset>
                         <option value="">{{ t("screens.select") }}</option>
                         <option value="all">{{ t("screens.all") }}</option>
@@ -187,10 +195,6 @@
                     {% if not g.staff %}
                     <label><input type="checkbox" data-shared><span>{{ t("screens.shared") }}</span></label>
                     {% endif %}
-                    <p id="screen-notice" data-screen-notice hidden role="status"
-                        data-check="{{ t('screens.check') }}" data-choose="{{ t('screens.choose') }}"
-                        data-filtered="{{ t('screens.filtered') }}"
-                        data-empty="{{ t('screens.empty' if g.staff else 'screens.connect') }}"></p>
                 </fieldset>
                 {% endif %}
                 <details>
@@ -259,7 +263,7 @@
     invalid_photo=t("story.invalid_photo"), limit=t("story.too_many_photos"),
     fileLimit=t("security.upload_limit"), recipients=t("screens.denied"),
     confirmDiscard=t("editor.confirm_discard"), confirmMode=t("editor.confirm_mode"),
-    frames=t("editor.frames"),
+    frames=t("editor.frames"), addFrame=t("editor.add_frame"),
     addAudio=t("editor.add_mp3"), unavailable=t("editor.audio_unavailable"),
     unknown=t("editor.duration_unknown"), audio_outside=t("editor.audio_outside"),
     audio_clipped=t("editor.audio_clipped"),

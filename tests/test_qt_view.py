@@ -58,6 +58,38 @@ class WindowPipes(TestCase):
 
 @skipUnless(find_spec("PySide6"), "Requires the Windows Qt toolchain")
 class EmbeddedWindows(TestCase):
+    def test_native_editor_media_picker_uses_one_filter_even_for_mixed_mime_and_extension(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtWebEngineCore import QWebEnginePage
+        from kiosk.windows_client.qt_view_policy import Page
+        from kiosk.windows_client.qt_view_runtime import Host
+
+        page = Mock()
+        page.url.return_value = page.host.origin = QUrl(EDITOR)
+        page.host.kind = "editor"
+        page.host.choosing = page.host.closing = False
+        page.host.choose = lambda *args: Host.choose(page.host, *args)
+        modes = QWebEnginePage.FileSelectionMode
+        with patch("PySide6.QtWidgets.QFileDialog.getOpenFileName", return_value=("Piano.mp3", "")) as one, \
+                patch("PySide6.QtWidgets.QFileDialog.getOpenFileNames", return_value=(["A.jpg", "B.png"], "")) as many:
+            select = lambda *types: Page.chooseFiles(page, modes.FileSelectOpen, ["ignored"], types)
+            self.assertEqual(select(".mp3", "audio/mpeg"), ["Piano.mp3"])
+            self.assertEqual(one.call_args.args[2:], ("", "MP3 (*.mp3)"))
+            self.assertFalse(page.host.choosing)
+            self.assertEqual([call.kwargs["active"] for call in page.host.send.call_args_list], [True, False])
+            self.assertEqual(Page.chooseFiles(page, modes.FileSelectOpenMultiple, [], ["image/*"]), ["A.jpg", "B.png"])
+            self.assertIn("*.webp", many.call_args.args[-1])
+            one.return_value = ("", "")
+            self.assertEqual(select("image/jpeg", "image/png", "image/webp"), [])
+            self.assertEqual(select("text/html"), [])
+            self.assertEqual(Page.chooseFiles(page, modes.FileSelectSave, [], [".mp3"]), [])
+            page.host.kind = "playback"
+            self.assertEqual(select(".mp3"), [])
+            page.host.kind = "editor"
+            page.url.return_value = QUrl(PLAYBACK)
+            self.assertEqual(select(".mp3"), [])
+            self.assertEqual(one.call_count, 2)
+
     def test_saved_positions_follow_monitor_changes(self):
         from PySide6.QtCore import QRect
         from kiosk.windows_client.qt_frame import fitted

@@ -133,6 +133,16 @@ async function main() {
         await wait(() => run("location.pathname === '/admin/posts'"));
         assert.ok(photoFiles.length >= 10, photoFiles);
         await create(2);
+        assert.ok(await run("document.querySelector('[name=mode][value=story]').closest('label').querySelector('small')?.textContent.length > 4"));
+        await run("document.querySelector('[name=duration]').focus()");
+        for (const [key, windowsVirtualKeyCode, expected] of [["ArrowUp", 38, "6"], ["ArrowDown", 40, "5"]]) {
+            for (const type of ["rawKeyDown", "keyUp"]) {
+                await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode });
+            }
+            assert.equal(await val("[name=duration]"), expected);
+        }
+        await run("document.querySelector('[name=duration]').blur()");
+        await ready();
         await field("[data-row-start]", 69);
         await drag("[data-drag-row]", 48);
         await ready();

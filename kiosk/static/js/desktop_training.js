@@ -132,7 +132,8 @@
         Desktop.course(true);
         show("catalogue", true);
         byId("courseResult").before(status, retry);
-        const list = available().filter(item => !item.repeat);
+        const sequence = available();
+        const list = sequence.filter(item => !item.repeat);
         const next = unfinished();
         const done = list.filter(item => completed.has(item.step));
         const count = done.filter(item => real.has(item.step)).length;
@@ -148,7 +149,9 @@
             const group = list.filter(item => item.chapter === chapter);
             if (!group.length) continue;
             const score = group.filter(item => completed.has(item.step)).length;
-            const name = text[chapter] + " · " + score + "/" + group.length;
+            const review = sequence.some(item => item.chapter === chapter && item.repeat);
+            const name = text[chapter] + " · " + score + "/" + group.length +
+                (review ? " + " + text.practiceRepeat : "");
             button(chapters, name, () => start(group[0]), chapter);
         }
         const { configured, role, registered } = Desktop.state;
@@ -246,8 +249,8 @@
             note.textContent = value;
             note.hidden = !value;
         };
-        const accept = async condition => {
-            if (!condition) return feedback(text.tryAgain);
+        const accept = async (condition, hint = text.tryAgain) => {
+            if (!condition) return feedback(hint);
             if (signal.aborted || accepting) return;
             accepting = true;
             if (TrainingSettings.isOpen) await TrainingSettings.whenClosed();
@@ -331,12 +334,15 @@
             break;
         case "find":
             targets = [...node.querySelectorAll("[data-training-id]")];
-            for (const choice of targets) listen(choice, "click", () => accept(choice.dataset.trainingId === "north"));
+            for (const choice of targets) listen(choice, "click", () => accept(choice.dataset.trainingId === "north", text.wrongSite));
             break;
         case "verify":
         case "approval":
             targets = [...anchor.querySelectorAll("[data-action=confirm],[data-action=cancel]")];
-            for (const choice of targets) listen(choice, "click", () => accept(choice === node));
+            for (const choice of targets) listen(choice, "click", () => {
+                if (choice !== node) node.focus({ preventScroll: true });
+                accept(choice === node, item.step === "verify" ? text.differentGroups : text.equalGroups);
+            });
             break;
         case "outage":
             targets = [];
@@ -373,7 +379,8 @@
         card.dataset.step = item.step;
         card.setAttribute("aria-label", text.title + " · " + text[item.chapter]);
         const header = make("header", "");
-        const number = text.step.replace("{n}", group.indexOf(item) + 1).replace("{total}", group.length);
+        const number = item.repeat ? text.practiceRepeat : text.step.replace("{n}", group.indexOf(item) + 1)
+            .replace("{total}", group.filter(entry => !entry.repeat).length);
         header.append(make("span", text.practiceTag + " · " + number));
         button(header, text.stop, stop, "exit");
         const foot = make("footer", "");
