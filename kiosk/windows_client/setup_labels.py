@@ -40,9 +40,12 @@ COPY = {
                "Die Reparatur behält Inhalte und Einstellungen. Updates finden Sie in der App."),
     "repair": ("Восстановить", "Repair", "Reparieren"),
     "restore": ("Продолжить с сохранёнными данными", "Resume with saved data", "Mit gespeicherten Daten fortfahren"),
-    "restoring": ("В этой папке есть данные площадки. Их можно использовать с исходным установщиком.",
-                  "This folder contains saved data. You can resume with the original installer.",
-                  "Dieser Ordner enthält gespeicherte Daten. Nutzen Sie das ursprüngliche Installationsprogramm."),
+    "restoring": ("Здесь сохранены данные площадки. Используйте исходный установщик. "
+                  "После установки автозапуск можно снова включить в настройках SCREEN AXIS.",
+                  "This folder contains saved data. Use the original installer. "
+                  "After installation you can re-enable startup at sign-in in SCREEN AXIS settings.",
+                  "Dieser Ordner enthält gespeicherte Daten. Nutzen Sie das ursprüngliche Installationsprogramm. "
+                  "Aktivieren Sie den Autostart bei Bedarf wieder in den Einstellungen von SCREEN AXIS."),
     "uninstall": ("Удалить…", "Uninstall…", "Deinstallieren…"),
     "open": ("Открыть SCREEN AXIS", "Open SCREEN AXIS", "SCREEN AXIS öffnen"),
     "update": ("Проверить обновления", "Check for updates", "Updates prüfen"),

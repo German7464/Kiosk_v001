@@ -25,9 +25,9 @@ MESSAGES = {
                "Eine laufende Wiedergabe oder Synchronisierung auf diesem Computer wird beendet."),
     "keep": ("Сохранить публикации, настройки и данные площадки",
              "Keep publications, settings and site data", "Veröffentlichungen, Einstellungen und Standortdaten behalten"),
-    "details": ("Для продолжения установите этот же комплект в прежнюю папку.",
-                "To resume, reinstall the same package in the same folder.",
-                "Zur Fortsetzung dasselbe Paket im selben Ordner installieren."),
+    "details": ("Автозапуск будет отключён. Для продолжения установите этот же комплект в прежнюю папку.",
+                "Startup at sign-in will be disabled. To resume, reinstall the same package in the same folder.",
+                "Der Autostart wird deaktiviert. Zur Fortsetzung dasselbe Paket im selben Ordner installieren."),
     "all": ("Полностью удалить приложение и его данные", "Remove the application and all its data",
             "Anwendung und zugehörige Daten vollständig löschen"),
     "warning": ("Локальные публикации, фотографии, черновики, учётные записи, регистрации устройств, настройки и "

@@ -143,6 +143,22 @@ async function test() {
         ]) {
             await run(perform);
             await ready(step);
+            if (["level", "verify", "approval"].includes(step)) {
+                await picture("launcher-target-" + step);
+                const gap = await run(`(() => {
+                    const box = one(".training-spotlight").getBoundingClientRect();
+                    const ring = one(".training-ring").getBoundingClientRect();
+                    const dx = Math.max(box.left - ring.right, ring.left - box.right, 0);
+                    const dy = Math.max(box.top - ring.bottom, ring.top - box.bottom, 0);
+                    return Math.hypot(dx, dy);
+                })()`);
+                assert.ok(gap >= 12 && gap <= 32, step + " target gap " + gap);
+            }
+            if (step === "finish_site") {
+                const review = await run("one('.training-card').textContent");
+                assert.match(review, /ТВ.*50%.*Локальная сеть.*Автозапуск включён/);
+                assert.ok(!review.includes("Demo-1234"));
+            }
             if (step === "practice_password") {
                 await run("one('#password').value='Wrong example';click('[data-command=next]')");
                 assert.equal(await run("one('.training-card').dataset.step"), "practice_password");

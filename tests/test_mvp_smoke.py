@@ -455,6 +455,17 @@ class MvpSmokeTests(unittest.TestCase):
             self.assertNotIn("kiosk.inactivity_warning_message", translation_text)
             self.assertNotIn("kiosk.inactivity_warning_touch", translation_text)
 
+    def test_translation_keys_are_unique_and_available_in_all_site_languages(self):
+        catalogues = []
+        for language in ("ru", "en", "de"):
+            pairs = json.loads(Path(f"kiosk/translations/{language}.json").read_text(encoding="utf-8"),
+                               object_pairs_hook=list)
+            keys = [key for key, _ in pairs]
+            self.assertEqual(len(keys), len(set(keys)), language)
+            catalogues.append(set(keys))
+        self.assertEqual(catalogues[0], catalogues[1])
+        self.assertEqual(catalogues[1], catalogues[2])
+
     def test_display_languages_preserve_the_authors_text(self):
         self.login()
         text = "Встреча • Town Hall • Grüße"

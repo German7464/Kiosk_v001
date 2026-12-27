@@ -2,6 +2,8 @@
 
 ## Embedded Windows client
 
+In the launcher lesson, check the arrow and the actual distance to the volume slider after scrolling and resizing. Change the mode, volume, scope and startup option. The final hint must repeat the selected values without the login or password and leave the submit button usable. Check the first form again with the welcome strip present. Verify that the installer can display or reveal a long destination and explains startup after reinstall.
+
 For retained installations run `python -B -m unittest tests.test_retained_server tests.test_installed_version tests.test_site_update tests.test_windows_setup`. Exercise the normal setup user interface separately. Compare the registered version before confirmation, after a signed upgrade and after reinstalling from the original installer. Check one missing server record at a time on disposable data. Verify the selected server, page version, actual picture and receipt. An inconsistent plan must never select an unverified replacement. For the shared account and pairing forms run `node tests/test_admin_devices.js` and `node tests/test_password_fields.js`. Distinguish the adapter harness from testing an Android WebView.
 
 In the first-run form, enter a short password and submit. Check focus and one localized message. Scroll to the bottom with End outside a field. The primary action must not move onto Quit. Try both Quit and the title-bar close button. Cancel should have focus, restore the form and leave masked input intact. Complete setup, then check that the title-bar button hides the configured launcher. Verify Portable checksums and access with an ordinary user token after the packaging process exits.

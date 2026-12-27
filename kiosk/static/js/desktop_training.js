@@ -433,6 +433,7 @@
         const instruction = DesktopPresentation.hint(item.step) || text[item.step + "Training"] || text[item.step];
         const caption = make("p", instruction.replace("{sample}", sample));
         card.append(header, make("h2", text[item.chapter]), caption, note, task, menu, foot);
+        if (item.step === "finish_site") caption.after(make("p", Desktop.setupSummary(), "exerciseReview"));
         const recovery = () => {
             if (signal.aborted) return;
             caption.textContent = text.targetMissing;

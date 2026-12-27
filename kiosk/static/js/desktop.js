@@ -227,12 +227,16 @@
         window.DesktopTraining.initialize(state.training);
     }
 
-    function summarizeSetup() {
+    function setupSummary() {
         const options = checked("showHere")
             ? [text[field("mode")], text.volume + " " + field("volume") + "%"] : [text.server];
         options.push(checked("lan") ? text.networkAvailable : text.localOnly);
         if (state.autostartAvailable) options.push(checked("serverStartup") ? text.startupOn : text.startupOff);
-        set("createHint", exercise ? text.safePractice : options.join(" · "));
+        return options.join(" · ");
+    }
+
+    function summarizeSetup() {
+        set("createHint", exercise ? text.safePractice : setupSummary());
     }
 
     function setup() {
@@ -630,7 +634,7 @@
 
     window.axisAction = dispatch;
     window.Desktop = {
-        byId, make, text, show, practice, course, confirmSetupExit,
+        byId, make, text, show, practice, course, confirmSetupExit, setupSummary,
         get state() { return exercise?.state || state; },
         get role() { return exercise?.role ?? role; },
         get practicing() { return !!exercise; },

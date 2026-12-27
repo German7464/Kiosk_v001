@@ -149,8 +149,11 @@
         const side = rect && (box.right + gap <= rect.left || box.left >= rect.right + gap);
         const natural = Math.min(max, Math.max(box.height, wrapper.scrollHeight));
         const bottom = box.top + natural;
+        const distance = rect && Math.hypot(Math.max(box.left - rect.right, rect.left - box.right, 0),
+            Math.max(box.top - rect.bottom, rect.top - bottom, 0));
         const compact = width < 680 || box.left < x || box.top < y || bottom > y + height
-            || box.right > x + width || (!side && rect && box.top < rect.bottom + gap && bottom + gap > rect.top);
+            || box.right > x + width || distance > gap + 4
+            || (!side && rect && box.top < rect.bottom + gap && bottom + gap > rect.top);
         if (!compact) {
             wrapper.style.maxHeight = max + "px";
             return;
@@ -178,10 +181,14 @@
         }
         const limit = Math.min(max, Math.max(92, available));
         wrapper.style.maxHeight = Math.floor(limit) + "px";
-        const h = wrapper.getBoundingClientRect().height;
+        const panel = wrapper.getBoundingClientRect();
+        const center = area ? area.left + area.width / 2 : x + width / 2;
+        const top = !area ? y + (height - panel.height) / 2
+            : below ? area.bottom + gap : area.top - gap - panel.height;
         Object.assign(wrapper.style, {
-            left: (x + (width - box.width) / 2) + "px", right: "auto", bottom: "auto",
-            top: (y + (!area ? (height - h) / 2 : below ? height - h - margin : margin)) + "px",
+            left: Math.max(x + margin, Math.min(center - panel.width / 2, x + width - margin - panel.width)) + "px",
+            top: Math.max(y + margin, Math.min(top, y + height - margin - panel.height)) + "px",
+            right: "auto", bottom: "auto",
         });
     }
 

@@ -160,8 +160,9 @@ class DesktopFixture:
             const field = document.querySelector('#loudness').getBoundingClientRect();
             const space = Math.max(box.left - field.right, field.left - box.right,
                                    box.top - field.bottom, field.top - box.bottom);
-            return space >= 12 && !document.querySelector('.driver-popover-arrow').hidden;
+            return space >= 12 && space <= 32 && !document.querySelector('.driver-popover-arrow').hidden;
         })()""", "volume ring and arrow clearance")
+        self.picture("training-volume")
         self.click("#volume")
         self.step("network")
         self.click("[data-command=more]")
@@ -188,6 +189,12 @@ class DesktopFixture:
         self.step("auto_start")
         self.click("#serverStartup")
         self.step("finish_site")
+        self.until("""(() => {
+            const copy = document.querySelector('.training-card').textContent;
+            return copy.includes(document.querySelector('#volume').value + '%') &&
+                copy.includes(Desktop.text.networkAvailable) && copy.includes(Desktop.text.startupOn) && !copy.includes('Demo-1234');
+        })()""", "review active choices before practice submit")
+        self.picture("training-review")
         self.click("#saveSite")
         self.step("device_requests")
         self.click("[data-action=pending]")

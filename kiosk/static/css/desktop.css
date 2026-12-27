@@ -158,6 +158,11 @@ body:has(> .desktop) { overflow-x: clip; }
     border-radius: .4rem;
 }
 .desktop #practiceBanner { color: var(--theme-link); font-weight: 600; }
+.training-card .exerciseReview {
+    border-inline-start: .2rem solid var(--theme-accent);
+    padding-inline-start: .65rem;
+    font-weight: 600;
+}
 .desktop #locale {
     display: inline-flex;
     align-items: center;
@@ -255,6 +260,16 @@ body:has(> .desktop) { overflow-x: clip; }
     .desktop .panel { padding: 1rem; }
     .desktop .mast, .desktop > footer { padding-block: .2rem; }
     .desktop .group { padding-block: .65rem; }
+}
+@media (min-width: 52rem) and (max-height: 760px) {
+    .desktop:has(#practiceBanner[hidden]) #setup:has(#local:not([hidden])) {
+        gap: .5rem;
+        & #tourOffer { padding-block: .42rem; }
+        & #local { padding-block-start: .75rem; gap: .45rem; }
+        & #local .formGroup { padding-top: .5rem; gap: .32rem; }
+        & #local :is(.fieldGroup, label) { gap: .28rem; }
+        & #siteSubmit { padding-block: .48rem; }
+    }
 }
 @media (prefers-reduced-motion: reduce) {
     .desktop button { transition: none; }

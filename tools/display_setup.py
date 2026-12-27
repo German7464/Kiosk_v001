@@ -105,8 +105,9 @@ def setup(assets, language, role):
     explanation = note(fields)
     location = note(fields, heading=True)
     destination = QLineEdit(folders[0])
-    destination.setCursorPosition(0)
-    destination.setMinimumWidth(300)
+    available = min(680, app.primaryScreen().availableGeometry().width() - 230)
+    preferred = max(destination.fontMetrics().horizontalAdvance(folder) for folder in folders) + 32
+    destination.setMinimumWidth(max(300, min(preferred, available)))
     location.setBuddy(destination)
     choose = QPushButton()
     row(fields, (destination, 1), (choose, 0))
@@ -164,7 +165,6 @@ def setup(assets, language, role):
         index = int(portable.isChecked())
         folders[1 - index] = destination.text()
         destination.setText(folders[index])
-        destination.setCursorPosition(0)
         refresh()
 
     def translate():
@@ -188,7 +188,6 @@ def setup(assets, language, role):
             if not (path / PROGRAM).exists() and not (path / "ScreenAxisData").exists():
                 path /= "ScreenAxisPortable" if portable.isChecked() else product_id(release)
             destination.setText(str(path))
-            destination.setCursorPosition(0)
 
     def report(key):
         status.setText(label(language, key) if key == "insufficient_disk_space" else
