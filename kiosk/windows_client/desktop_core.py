@@ -8,7 +8,7 @@ from kiosk.config import Config
 from kiosk.core.diagnostics import DiagnosticJournal
 from kiosk.database import get_database
 from kiosk.launcher.windows import local_networks, startup_enabled
-from kiosk.updates.storage import load, require
+from kiosk.updates.storage import load
 
 from .desktop import Desktop
 from .desktop_actions import Actions
@@ -145,8 +145,10 @@ class DesktopCore(Actions, Health):
     def handle_request(self, command, values, future, token):
         if not future.set_running_or_notify_cancel():
             return
+        if self.closing or self.hidden or not token or not self.launcher_host or self.launcher_host.csrf != token:
+            future.set_result({"ok": False, "error": self.t("permission_expired")})
+            return
         try:
-            require(token and self.launcher_host and self.launcher_host.csrf == token, "permission_expired")
             if command == "state":
                 return future.set_result(self.snapshot())
             if command == "page":

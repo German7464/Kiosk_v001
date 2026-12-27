@@ -79,8 +79,12 @@ def fresh_setup(job, folder):
     require(post_message(frame, 0x0010, 0, 0), "ambiguous_trial_window")
     wait(lambda: process.poll() is not None and not job.pids(), "shutdown_timeout")
     require(process.poll() == 0, "unexpected_exit")
-    require([json.loads(line)["event"] for line in log.read_bytes().splitlines()] ==
-            ["launcher_started", "launcher_ready"], "unexpected_launch_events")
+    events = [json.loads(line)["event"] for line in log.read_bytes().splitlines()]
+    if events != ["launcher_started", "launcher_ready"]:
+        known = {"launcher_started", "launcher_ready", "ui_callback_failed", "browser_start_failed"}
+        print("Unexpected first launch events", [event if event in known else "other" for event in events[:12]],
+              flush=True)
+        raise UpdateError("unexpected_launch_events")
 
 
 def install(setup, work, role, hashes):

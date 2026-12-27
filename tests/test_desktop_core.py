@@ -626,6 +626,30 @@ class SetupFlow(unittest.TestCase):
         display.player.displayed.return_value = ("current", 1)
         self.assertEqual(core.snapshot()["notice"], core.t("offline"))
 
+    def test_launcher_requests_in_flight_at_close_expire_without_changing_the_live_window(self):
+        core = DesktopCore(self.assets, self.root / "closing-queue", "Test")
+        self.addCleanup(core.shutdown)
+        host = core.launcher_host = Mock(csrf="approved")
+        host.invalidate.side_effect = lambda: setattr(host, "csrf", None)
+        core.working = True
+        view = Mock(kind="launcher")
+        view.accept.return_value = "close"
+        core.view_event(view, None, {})
+        self.assertTrue(core.hidden)
+        with patch.object(core, "control") as action, patch.object(core, "failed", wraps=core.failed) as failure:
+            result = self.api(core, "action", {"action": "discover"})
+            self.assertEqual(result, {"ok": False, "error": core.t("permission_expired")})
+            core.hidden = False
+            host.csrf = "reopened"
+            core.message.set("Current window")
+            self.assertFalse(self.api(core)["ok"])
+            self.assertEqual(core.message.value, "Current window")
+            host.csrf = "approved"
+            core.closing = True
+            self.assertFalse(self.api(core, "action", {"action": "discover"})["ok"])
+            action.assert_not_called()
+            failure.assert_not_called()
+
     def test_scan_closed_during_discovery_exits_after_the_worker(self):
         core = DesktopCore(self.assets, self.root / "scan", "Test")
         self.addCleanup(core.shutdown)
