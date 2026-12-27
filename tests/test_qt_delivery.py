@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import os
 import struct
 import tempfile
 import unittest
@@ -12,6 +13,41 @@ from tools.qt_delivery import ENGINE, check_dependency, check_layout, notices, v
 
 
 class QtDelivery(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows native extension loader")
+    def test_discovery_module_loads_from_deep_portable_update(self):
+        import ctypes
+        import sysconfig
+        from importlib.machinery import EXTENSION_SUFFIXES
+        from tools.qt_delivery import DISCOVERY_MODULE, DISCOVERY_SHORT, shorten_discovery_module
+
+        with tempfile.TemporaryDirectory() as area:
+            depth = 179 - len(area.encode("utf-16-le")) // 2 - 1
+            self.assertGreater(depth, 0)
+            internal = Path(area) / ("x" * depth) / "_internal"
+            original = internal / DISCOVERY_MODULE
+            source = Path(sysconfig.get_path("purelib")) / DISCOVERY_MODULE
+            data = source.read_bytes()
+            original.parent.mkdir(parents=True)
+            original.write_bytes(data)
+            self.assertEqual(len(str(original).encode("utf-16-le")) // 2, 253)
+            shorten_discovery_module(internal)
+            compact = internal / DISCOVERY_SHORT
+            self.assertFalse(original.exists())
+            self.assertIn(compact.suffix, EXTENSION_SUFFIXES)
+            self.assertLessEqual(len(str(compact).encode("utf-16-le")) // 2, 250)
+            dependency(DISCOVERY_SHORT, compact.read_bytes(), qt=True)
+            with self.assertRaisesRegex(UpdateError, "unexpected_native_library"):
+                dependency(DISCOVERY_SHORT, data + b"bad", qt=True)
+            with self.assertRaises(UpdateError):
+                dependency(DISCOVERY_SHORT, data)
+            loader = ctypes.WinDLL("kernel32", use_last_error=True)
+            loader.LoadLibraryExW.argtypes = ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_ulong
+            loader.LoadLibraryExW.restype = ctypes.c_void_p
+            loader.FreeLibrary.argtypes = (ctypes.c_void_p,)
+            handle = loader.LoadLibraryExW(str(compact), None, 0x1100)
+            self.assertTrue(handle, ctypes.get_last_error())
+            self.assertTrue(loader.FreeLibrary(handle))
+
     def test_vendored_notice_uses_a_short_path_and_keeps_older_builds_verifiable(self):
         from tools.qt_delivery import VENDOR_FILE, VENDOR_NOTICE, place_notices
 

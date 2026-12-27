@@ -18,7 +18,7 @@ from kiosk.updates.storage import decode, digest, files, load, require
 from kiosk.windows_client.runtime_package import transfer, version
 from kiosk.windows_client.site import LAB_VERSION
 from tools.build_display_lab import ROOT, web_resources
-from tools.qt_delivery import check_dependency, check_layout, notices, verify_x64
+from tools.qt_delivery import DISCOVERY_MODULE, DISCOVERY_SHORT, check_dependency, check_layout, notices, verify_x64
 
 
 SITE_CONTENT = re.compile(
@@ -54,6 +54,11 @@ def dependency(path, data, *, qt=False):
     folder = path.parts[0]
     if qt and folder in ("PySide6", "shiboken6"):
         check_dependency(path, data)
+        return
+    if qt and path == DISCOVERY_SHORT:
+        require(data.startswith(b"MZ") and (Path(sysconfig.get_path("purelib")) / DISCOVERY_MODULE).read_bytes() == data,
+                "unexpected_native_library")
+        verify_x64(data)
         return
     if folder in TCL:
         source = Path(sys.base_prefix) / "tcl" / TCL[folder] / path.relative_to(folder)

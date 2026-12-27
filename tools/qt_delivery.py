@@ -5,6 +5,7 @@ import struct
 import sys
 import sysconfig
 from functools import cache
+from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.metadata import distribution
 from pathlib import Path
 
@@ -17,6 +18,8 @@ PATCH = "155.0.8059.85"
 WHEELS = ("PySide6", "PySide6_Addons", "PySide6_Essentials", "shiboken6")
 VENDOR_FILE = Path("setuptools/_vendor/importlib_metadata-8.7.1.dist-info/licenses/LICENSE")
 VENDOR_NOTICE = "importlib_metadata-8.7.1.txt"
+DISCOVERY_SHORT = Path("zeroconf/_handlers/multicast_outgoing_queue.pyd")
+DISCOVERY_MODULE = DISCOVERY_SHORT.with_suffix(sysconfig.get_config_var("EXT_SUFFIX"))
 CRT = {"msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "vcruntime140.dll", "vcruntime140_1.dll"}
 ENGINE = {
     "QtWebEngineProcess.exe", "Qt6WebEngineCore.dll", "Qt6WebEngineWidgets.dll", "Qt6WebChannel.dll",
@@ -56,6 +59,17 @@ def place_notices(internal):
             original.rename(documentation / name)
         else:
             shutil.copyfile(source, documentation / name)
+
+
+def shorten_discovery_module(internal):
+    source = internal / DISCOVERY_MODULE
+    target = internal / DISCOVERY_SHORT
+    require(target.suffix in EXTENSION_SUFFIXES and not target.exists() and not target.is_symlink(),
+            "unexpected_native_library")
+    require(source.resolve() == source.absolute() and safe_node(source).st_nlink == 1
+            and digest(source) == digest(Path(sysconfig.get_path("purelib")) / DISCOVERY_MODULE),
+            "dependency_changed")
+    source.rename(target)
 
 
 def runtime_arguments():

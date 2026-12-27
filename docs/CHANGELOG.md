@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep the signed Windows update loadable from deep Portable profiles by shortening the discovery module filename. Check the original x64 binary and exercise the Windows loader at the failing depth.
 - Explain the Windows firewall prompt when a site uses the LAN. Show received bytes as a percentage and distinguish local pause, server pause, lost contact, trust errors and waiting for the editor during screen updates.
 - Check the final Windows update path before extracting any program files. Store the complete vendored importlib metadata license under the shorter notices path so deep Portable profiles can finish a verified update.
 - Resume the editor when a short network interruption ends. Keep sign-in, draft recovery and maintenance prompts separate. Explain a stalled editor load and offer a retry before accepting input.
