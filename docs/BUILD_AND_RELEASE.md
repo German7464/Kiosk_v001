@@ -134,9 +134,9 @@ The [WebEngine deployment requirements](https://doc.qt.io/qt-6.11/qtwebengine-de
 
 | Component | New installation or source | Update target when selected |
 | --- | --- | --- |
-| Product and site server | 1.0.0-light.19 | 1.0.0-light.20 |
-| Web | 1.0.0-light.18 | 1.0.0-light.20 |
-| Windows display | 1.0.0-light.19 | 1.0.0-light.20 |
+| Product and site server | 1.0.0-light.22 | 1.0.0-light.23 |
+| Web | 1.0.0-light.21 | 1.0.0-light.23 |
+| Windows display | 1.0.0-light.22 | 1.0.0-light.23 |
 | Android | versionCode 17 | versionCode 18 |
 | Database and site update format | schema 2, format 2 | schema 2, format 2 |
 

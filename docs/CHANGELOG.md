@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Windows LAB 1.0.0-light.22 restores visible playback start and cancellation, hides the launcher on readiness and brings protected exit to the empty and populated kiosk feed. Keep common tasks on Home and group maintenance tools.
+- Compare highlighted groups once during Windows pairing, reveal or mask the code, renew expired requests and offer existing posts to the new screen. Distinguish no assignments from filtering or delivery failures.
+- Share the personal launcher and editor session within the approved device, default to ten idle minutes with administrator control, and separate editor asset reads from the connection check.
+
 - Keep the signed Windows update loadable from deep Portable profiles by shortening the discovery module filename. Check the original x64 binary and exercise the Windows loader at the failing depth.
 - Explain the Windows firewall prompt when a site uses the LAN. Show received bytes as a percentage and distinguish local pause, server pause, lost contact, trust errors and waiting for the editor during screen updates.
 - Check the final Windows update path before extracting any program files. Store the complete vendored importlib metadata license under the shorter notices path so deep Portable profiles can finish a verified update.

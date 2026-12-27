@@ -33,6 +33,10 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+### 2026-12-28 · Windows usability LAB
+
+The owner requested another Windows test kit after reviewing .19. Use the [new installer and Portable](LAUNCHER_PLAN.md#windows-usability-lab-22) together on a fresh isolated site. The previous .19 and .20 jobs below are historical and remain independent. Source `b4e110c351318964e0a2db628e728c4a21baa8e6`, LAB job `20261227-213144-e712cbdc`. Installer verification and Portable packaging passed on Windows 11. The server and Windows client are .22, embedded pages .21. No production release or migration. The next step is owner testing. Leave gates 21 and 22 unchanged.
+
 ### 2026-12-27 · Functional handover only
 
 The owner froze scope. [Matching files, sizes and checksums](LAUNCHER_PLAN.md#final-lab-delivery) are on the build workstation. The .19 installer, Portable and Android APK use LAB job `20261227-124122-1eeb3741` at `5cb738b9489e3fc010f01ffb53e9870946ef9b8c`. Use **only** update `20261227-133708-e3f68281` at `a376fd6d218f7e939249223688cf43c4b7eb6c4c` for this base. Keep the failed `20261227-124645-c3d01c89` out of use. Other sets below are historical. The main gate remains 21/23. No production authorization. No automatic follow-on test.

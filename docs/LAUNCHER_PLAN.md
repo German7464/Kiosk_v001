@@ -2,6 +2,28 @@
 
 [Progress](PROGRESS.md#resume-here) · [Windows guide](../kiosk/windows_client/README.md#desktop-host) · [Verification](TESTING.md#embedded-windows-client) · [Delivery](BUILD_AND_RELEASE.md)
 
+## Windows usability LAB .22
+
+2026-12-28. Reviewed all nine annotations for .19 and the .14 and .16 workflow through `175a34a5`. The current Qt host keeps primary actions together and moves diagnostics under Service tools. It restores direct control over playback. An upstream management session can survive a normal editor close on a private workstation. A fresh local entry still binds each window. See [Windows workflow](../kiosk/windows_client/README.md#desktop-host) and [session policy](../kiosk/features/admin/README.md#management-session-and-screen-assignment).
+
+Both Windows artifacts use `b4e110c351318964e0a2db628e728c4a21baa8e6` and the same LAB identity. Clean source fingerprint, Windows and server 1.0.0-light.22, embedded pages .21. Use a fresh LAB site. Extract the entire ZIP and run `ScreenAxis.exe`. Retain `first-run.json`. Keep the older LAB, its update and all existing data separate. These are local test artifacts without production signing. Each folder contains a report and SHA256SUMS.txt.
+
+| File relative to the checkout | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `dist/lab/20261227-213144-e712cbdc/ScreenAxisSetup.exe` | 251405860 | `5b269745a037db6d3ac558be2c192f122411b3c39426a9623a634130c4ee1b93` |
+| `dist/portable/20261227-213144-e712cbdc/ScreenAxisPortable.zip` | 189848698 | `18f05a71c0edebf307651c3dd482800d8743655bdffd872754adeb31510c20b7` |
+
+### Verification on the development computer
+
+Windows 11 x64 build 26300, Python 3.14.5, PyInstaller 6.22.3, Qt WebEngine 6.11.3. Local logs are under `build/ux-lab`. Keep generated profiles and test data private.
+
+- Python discovery passed 636 tests in 435.518 s during development. A focused run passed 82 tests. All 11 JavaScript test files passed. The first run exposed obsolete version fixtures, proof markup and a preview text regression. Updated the fixtures, retained the version rejection checks and corrected the template. The full run overlapped final UI refinements. Chrome and Qt checks covered those paths.
+- Managed Chrome passed launcher smoke, story editing on desktop and a mobile viewport, recipients, delivery, protected exit, management, companion access and mobile code and photo pairing. Wait for the stylesheet before checking computed visibility. Public routes `/kiosk`, `/kiosk/feed`, `/tv`, `/preview`, `/admin/login`, `/api/version`, `/api/events` and `/api/tags` returned 200. The administrative route returned 302 before sign-in and 200 after authentication. A fresh host rejects the previous browser cookie with 403, accepts its new entry with 303 and returns 401 on a JSON status request after expiry. Unauthorized staff assignments returned 403 and a stale selection returned 409.
+- A controlled Qt test added 180 ms to each static read. Serial requests blocked the status probe behind a single stalled stylesheet. With independent read requests the same six-second stall caused no connection alert. From the create page HTTP 200 to editor readiness the baseline took 3.713 s and the final run took 1.511 s. A new host reopened in 1.260 s from the same point without another login. A simulated 3.8 s loss of status responses raised the alert and automatic polling cleared it on recovery. These measurements describe the fixture. The owner's network was not measured. See `slow-before.log`, `slow-after.log` and `recheck22.log`.
+- Qt exercised enrollment renewal on the same site, approval, countdown cancellation, delay persistence, manual start and protected exit from the empty feed. With a published photo, approved one additional TV, masked and revealed the screen code, verified an empty authorized snapshot, assigned the existing post and checked three recipients. Original TV and kiosk playback also worked offline. See `flow23.log` and `assign-confirm22.log`.
+- The LAB runner verified first launch for all four roles, manual pairing, discovery, restart and signed empty delivery. Portable verified 1,477 runtime files. A separate run extracted the actual ZIP into a disposable profile, set a seven-second delay and used a local test server. From process start the launcher was visible at 3.92 s, fullscreen appeared at 15.97 s and only fullscreen remained at 16.47 s. The interval includes startup and synchronization. The server received the application receipt. No job listeners remained. See `lab22.log` and `portable-run22.log`.
+- Physical Samsung SM-A307FN over USB, Chrome with an isolated development fixture. Screen assignment, editor creation and status returned 200. Verified portrait keyboard, rotation and retained input. Direct entry into the Windows-only management host was denied with 403. No native Android installation, second PC, real Wi-Fi interruption or production upgrade was tested for this job.
+
 ## 2026-12-27 | First-use review
 
 Start at `481aab59`, installer `20261226-201945-38a0133c` below. The owner assigned PC5 as the isolated server for this review and the development computer as its client. Keep release acceptance 21/23 and the 115 previous LAB cases separate. P0 protects data, access and recovery. P1 blocks use, P2 causes confusion and P3 is cosmetic. Commit references below identify the implementation or test checkpoint.
