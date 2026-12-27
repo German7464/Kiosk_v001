@@ -51,7 +51,7 @@ class Host(QObject):
         self.profile.downloadRequested.connect(self.download)
         self.view = Canvas(self.frame)
         self.view.setAcceptDrops(self.kind == "editor")
-        self.frame.column.addWidget(self.view)
+        self.frame.attach_view(self.view)
         self.page = None
         self.popups = []
         self.ready = False
@@ -147,6 +147,14 @@ class Host(QObject):
     def request_close(self):
         if self.kind == "editor":
             self.page.triggerAction(QWebEnginePage.WebAction.RequestClose)
+        elif self.kind == "launcher" and self.ready and not self.closing:
+            page = self.page
+
+            def finish(handled):
+                if not self.closing and page is self.page and handled is not True:
+                    self.user_close()
+
+            page.runJavaScript("window.Desktop?.confirmSetupExit?.() === true", finish)
         else:
             self.user_close()
 
@@ -183,6 +191,7 @@ class Host(QObject):
             QTimer.singleShot(500, self.recover)
             return
         self.ready = True
+        self.frame.reveal_view(self.view)
         self.window_state()
         self.ping()
 

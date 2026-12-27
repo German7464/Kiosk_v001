@@ -10,6 +10,8 @@ Play the [Windows display cache](../display_cache/README.md) with the shared bro
 
 ## Desktop host
 
+Launcher and editor windows show a local opening indicator until the first page loads. During first setup, pressing the close button after entering data asks before discarding the form. Cancel preserves the current fields. A language change restores non-secret choices in the same session and drops the password. Once configured, closing the launcher leaves the site and playback running. Use the separate quit action to stop them.
+
 After an interactive combined setup, the launcher waits for a post addressed to this screen before opening a blank display over the editor. Close the editor to see the first received post, or choose **Open screen** at any time. A protected screen, sign-in startup and an update trial still use the normal display sequence. Intentional exit does not trigger a restart after a cleanup error.
 
 The approved editor alone can open the system photo and MP3 pickers. [Page](qt_view_policy.py) maps recognized media to fixed native filters and ignores a supplied path. The parent still monitors process exit while an operator chooses a file. Closing a picker resumes the normal responsiveness deadline. After a management window crash, sign in again and check **Continue draft**. No request is automatically repeated.

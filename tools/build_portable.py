@@ -3,11 +3,12 @@ import hashlib
 import os
 import shutil
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from kiosk.updates.package import ensure_space
-from kiosk.updates.storage import UpdateError, canonical, load, require, valid_id
+from kiosk.updates.storage import UpdateError, canonical, load, require, safe_node, valid_id
 from kiosk.windows_client.installation import portable_preset
 from kiosk.windows_client.labels import LANGUAGES
 from kiosk.windows_client.runtime_package import RELEASE, TRUST, checked_archive, version
@@ -110,21 +111,61 @@ def package(stage, record, directory, language):
     }
     checkpoint.describe(directory, report, [target])
     checkpoint.verify(directory, report, exact=True)
+    return report
+
+
+def same_node(path, original):
+    try:
+        current = safe_node(path)
+        return (os.path.samestat(original, current) and current.st_nlink == original.st_nlink
+                and path.resolve() == path)
+    except (OSError, UpdateError):
+        return False
+
+
+def publish(source, report, destination):
+    parent = destination.parent
+    require(parent.resolve() == parent and not os.path.lexists(destination), "fresh_destination_required")
+    ensure_space(parent, report["artifacts"][ARCHIVE]["size"] + 64 * 1024**2)
+    pending = checkpoint.fresh(parent)
+    identity = safe_node(pending)
+    created = {}
+    try:
+        for name in (ARCHIVE, checkpoint.SUMS, checkpoint.REPORT):
+            require(same_node(pending, identity), "changed_request")
+            path = pending / name
+            with checkpoint.regular(source / name).open("rb") as incoming, path.open("xb") as target:
+                created[path] = os.fstat(target.fileno())
+                shutil.copyfileobj(incoming, target)
+        require(same_node(pending, identity), "changed_request")
+        checkpoint.verify(pending, report, exact=True)
+        require(same_node(pending, identity) and all(same_node(path, info) for path, info in created.items()),
+                "changed_request")
+        require(not os.path.lexists(destination), "fresh_destination_required")
+        pending.rename(destination)
+    except BaseException:
+        if same_node(pending, identity):
+            for path, info in created.items():
+                if same_node(path, info):
+                    with suppress(OSError):
+                        path.unlink()
+            with suppress(OSError):
+                pending.rmdir()
+        raise
 
 
 def build(identifier, language="ru"):
     require(language in LANGUAGES, "invalid_language")
     require(valid_id(identifier, checkpoint.ID), "invalid_lab_id")
     destination = build_runner.DIST / "portable" / identifier
-    require(destination.resolve() == destination and not os.path.lexists(destination), "fresh_destination_required")
+    require(destination.parent.resolve() == destination.parent and not os.path.lexists(destination),
+            "fresh_destination_required")
     stage, record = verified_lab(identifier)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent) as work:
-        pending = Path(work) / "delivery"
-        pending.mkdir()
-        package(stage, record, pending, language)
-        require(destination.resolve() == destination and not os.path.lexists(destination), "fresh_destination_required")
-        pending.rename(destination)
+        source = Path(work)
+        report = package(stage, record, source, language)
+        publish(source, report, destination)
     return destination / ARCHIVE
 
 

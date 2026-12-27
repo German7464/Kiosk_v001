@@ -10,10 +10,12 @@ from unittest.mock import patch
 from uuid import UUID
 from zipfile import ZipFile
 
+from kiosk.updates.platform import private_directory
 from kiosk.updates.storage import UpdateError, canonical, decode, digest, load, write
 from kiosk.windows_client import installation, portable
 from tools import build_checkpoint as checkpoint
 from tools import build_portable, build_runner
+from tools.android_key import private_acl
 
 
 @unittest.skipUnless(os.name == "nt", "Windows runtime archive rules")
@@ -115,6 +117,21 @@ class PortableBuildTests(unittest.TestCase):
         with ZipFile(second) as archive:
             self.assertFalse(any(name.endswith(".apk") for name in archive.namelist()))
 
+    def test_delivery_inherits_portable_directory_access_without_changing_lab_or_work(self):
+        private_directory(self.destination.parent)
+        sibling = checkpoint.fresh(self.destination.parent)
+        sample = sibling / "ordinary.txt"
+        sample.write_bytes(b"ordinary")
+        original = {path: private_acl(path) for path in (self.stage, self.lab, self.destination.parent)}
+        archive = build_portable.build(self.identifier)
+        self.assertTrue(private_acl(self.destination) == private_acl(sibling), "unexpected directory permissions")
+        for path in (archive, self.destination / checkpoint.REPORT, self.destination / checkpoint.SUMS):
+            with self.subTest(path=path.name):
+                self.assertTrue(private_acl(path) == private_acl(sample), "unexpected file permissions")
+                self.assertTrue(path.read_bytes())
+        self.assertTrue(all(private_acl(path) == acl for path, acl in original.items()), "original permissions changed")
+        checkpoint.verify(self.destination, load(self.destination / checkpoint.REPORT), exact=True)
+
     def test_rejects_modified_setup_or_checksum_or_changed_ready_stage(self):
         for path in (self.lab / "ScreenAxisSetup.exe", self.lab / checkpoint.SUMS,
                      self.stage / "setup-assets/runtime.zip", self.program / "ScreenAxis.exe"):
@@ -184,3 +201,107 @@ class PortableBuildTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
         self.assertEqual(list(self.destination.parent.iterdir()), [])
         self.assertTrue(build_portable.build(self.identifier).is_file())
+
+    def test_delivery_write_error_or_cancellation_leaves_no_partial_files(self):
+        copy = build_portable.shutil.copyfileobj
+        for error, code in ((OSError, 1), (KeyboardInterrupt, 130)):
+            with self.subTest(error=error):
+                def interrupt(source, target):
+                    if Path(target.name).name == checkpoint.SUMS:
+                        self.assertFalse(self.destination.exists())
+                        target.write(b"incomplete")
+                        raise error
+                    copy(source, target)
+
+                with patch.object(build_portable.shutil, "copyfileobj", side_effect=interrupt):
+                    self.assertEqual(build_portable.main([self.identifier]), code)
+                self.assertEqual(list(self.destination.parent.iterdir()), [])
+        self.assertTrue(build_portable.build(self.identifier).is_file())
+
+    def test_delivery_rechecks_space_and_final_copy_integrity(self):
+        with patch.object(build_portable, "ensure_space", side_effect=[None, UpdateError("insufficient_disk_space")]):
+            with self.assertRaisesRegex(UpdateError, "insufficient_disk_space"):
+                build_portable.build(self.identifier)
+        self.assertEqual(list(self.destination.parent.iterdir()), [])
+        copy = build_portable.shutil.copyfileobj
+
+        def damaged_copy(source, target):
+            copy(source, target)
+            if Path(target.name).name == build_portable.ARCHIVE:
+                target.write(b"changed")
+
+        with patch.object(build_portable.shutil, "copyfileobj", side_effect=damaged_copy):
+            with self.assertRaisesRegex(UpdateError, "changed_request"):
+                build_portable.build(self.identifier)
+        self.assertEqual(list(self.destination.parent.iterdir()), [])
+
+    def test_delivery_does_not_overwrite_a_destination_created_during_copy(self):
+        copy = build_portable.shutil.copyfileobj
+        existing = self.destination / build_portable.ARCHIVE
+
+        def concurrent_output(source, target):
+            copy(source, target)
+            if Path(target.name).name == checkpoint.REPORT:
+                self.destination.mkdir()
+                existing.write_bytes(b"keep")
+
+        with patch.object(build_portable.shutil, "copyfileobj", side_effect=concurrent_output):
+            with self.assertRaisesRegex(UpdateError, "fresh_destination_required"):
+                build_portable.build(self.identifier)
+        self.assertEqual(list(self.destination.parent.iterdir()), [self.destination])
+        self.assertEqual(list(self.destination.iterdir()), [existing])
+        self.assertEqual(existing.read_bytes(), b"keep")
+
+    def test_delivery_never_writes_through_links_or_removes_foreign_files(self):
+        copy = build_portable.shutil.copyfileobj
+        original = self.root / "private.txt"
+        original.write_bytes(b"untouched")
+
+        def add_link(source, target):
+            copy(source, target)
+            path = Path(target.name)
+            if path.name == build_portable.ARCHIVE:
+                os.link(original, path.with_name(checkpoint.SUMS))
+                path.with_name("notes.txt").write_bytes(b"keep")
+
+        with patch.object(build_portable.shutil, "copyfileobj", side_effect=add_link):
+            with self.assertRaises(FileExistsError):
+                build_portable.build(self.identifier)
+        self.assertFalse(self.destination.exists())
+        pending, = self.destination.parent.iterdir()
+        self.assertCountEqual([path.name for path in pending.iterdir()], [checkpoint.SUMS, "notes.txt"])
+        self.assertEqual((pending / "notes.txt").read_bytes(), b"keep")
+        self.assertTrue((pending / checkpoint.SUMS).samefile(original))
+        self.assertEqual(original.read_bytes(), b"untouched")
+
+    def test_delivery_refuses_redirected_portable_parent(self):
+        import _winapi
+
+        other = self.root / "unrelated"
+        other.mkdir()
+        parent = self.destination.parent
+        _winapi.CreateJunction(str(other), str(parent))
+        self.addCleanup(parent.rmdir)
+        with self.assertRaisesRegex(UpdateError, "fresh_destination_required"):
+            build_portable.build(self.identifier)
+        self.assertEqual(list(other.iterdir()), [])
+
+    def test_cancel_does_not_remove_a_replacement_with_the_same_name(self):
+        copy = build_portable.shutil.copyfileobj
+
+        def replace_and_cancel(source, target):
+            path = Path(target.name)
+            if path.name == checkpoint.SUMS:
+                archive = path.with_name(build_portable.ARCHIVE)
+                archive.rename(self.root / "moved.zip")
+                archive.write_bytes(b"keep")
+                raise KeyboardInterrupt
+            copy(source, target)
+
+        with patch.object(build_portable.shutil, "copyfileobj", side_effect=replace_and_cancel):
+            self.assertEqual(build_portable.main([self.identifier]), 130)
+        self.assertFalse(self.destination.exists())
+        pending, = self.destination.parent.iterdir()
+        replacement, = pending.iterdir()
+        self.assertEqual(replacement.name, build_portable.ARCHIVE)
+        self.assertEqual(replacement.read_bytes(), b"keep")

@@ -23,6 +23,7 @@
     let requesting = false;
     let searching = false;
     let courseOpen = false;
+    let setupEdited = false;
     let changing = false;
     let offline = false;
     let exercise = null;
@@ -150,13 +151,14 @@
         }
         byId("advanced").open = saved.advanced;
         byId("manual").open = saved.manual;
+        setupEdited = saved.edited === true;
     }
 
     async function language() {
         if (courseOpen) return;
         const value = field("language");
         if (!state.configured) {
-            const values = { role, advanced: byId("advanced").open, manual: byId("manual").open };
+            const values = { role, edited: setupEdited, advanced: byId("advanced").open, manual: byId("manual").open };
             for (const key of draftFields) {
                 values[key] = byId(key).type === "checkbox" ? checked(key) : field(key);
             }
@@ -502,7 +504,25 @@
             if (visible) byId(button.dataset.tab).scrollIntoView({ block: "nearest" });
         });
     }
+    byId("setup").addEventListener("input", event => {
+        if (!courseOpen && !state?.configured && (draftFields.includes(event.target.id) || event.target.id === "password")) {
+            setupEdited = true;
+        }
+    });
+
+    function confirmSetupExit() {
+        if (!state || state.configured || courseOpen || state.pending || state.form || offline || !setupEdited) return false;
+        if (requesting || changing || state.busy) return true;
+        const dialog = byId("confirmExit");
+        if (!dialog.open) {
+            set("consequences", text.exitSetup);
+            dialog.showModal();
+        }
+        return true;
+    }
+
     byId("quit").addEventListener("click", () => {
+        if (confirmSetupExit()) return;
         if (!state.configured) return dispatch("exit");
         set("consequences", chosen(role) ? text.exitServer : text.exitDisplay);
         byId("confirmExit").showModal();
@@ -592,7 +612,7 @@
 
     window.axisAction = dispatch;
     window.Desktop = {
-        byId, make, text, show, practice, course,
+        byId, make, text, show, practice, course, confirmSetupExit,
         get state() { return exercise?.state || state; },
         get role() { return exercise?.role ?? role; },
         get practicing() { return !!exercise; },

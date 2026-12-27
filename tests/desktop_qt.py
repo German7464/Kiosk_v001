@@ -76,8 +76,16 @@ class DesktopFixture:
         self.qt.installEventFilter(self.window)
         self.window.frame.restore()
         self.window.view.setFocus()
+        if kind == "launcher":
+            from kiosk.windows_client.qt_frame import Opening
+            assert isinstance(self.window.frame.layers.currentWidget(), Opening)
+            self.qt.processEvents()
+            assert self.window.frame.grab().save(str(self.output / "launcher-starting.png"))
         self.window.page.load(QUrl(url))
         self.wait("Qt page", lambda: self.window.ready)
+        if kind != "playback":
+            assert self.window.frame.layers.count() == 1
+            assert self.window.frame.layers.currentWidget() is self.window.view
         self.window.timer.start()
 
     def click(self, selector):
@@ -249,10 +257,18 @@ class DesktopFixture:
         self.picture("server-setup")
         password = secrets.token_hex(16)
         self.type("#password", password)
+        self.window.frame.close()
+        self.until("document.querySelector('#confirmExit').open && document.activeElement.id === 'stay'",
+                   "cancel focused on pending setup")
+        self.picture("setup-close")
+        self.click("#stay")
+        self.until("!document.querySelector('#confirmExit').open && document.querySelector('#password').value.length === 32",
+                   "cancel preserves pending setup")
         self.click("#saveSite")
         self.until("window.Desktop.state?.server && !Desktop.state.busy", "local server")
         assert self.core.desktop.options["host"] == "127.0.0.1"
         assert self.core.desktop.options["role"] == "server"
+        assert self.javascript("Desktop.confirmSetupExit()") is False
         self.click("[data-tab=diagnostics]")
         self.picture("server-dashboard")
         self.click("#home [data-action=pending]")

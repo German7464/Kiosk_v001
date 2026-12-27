@@ -132,6 +132,7 @@ body:has(> .desktop) { overflow-x: clip; }
 }
 .desktop #local { padding-block-end: .5rem; }
 .desktop #siteSubmit button { margin-left: auto; }
+.desktop:has(#setup:not([hidden])) #quit { order: -1; }
 @media (min-height: 32rem) and (min-width: 44rem) {
     .desktop:has(#practiceBanner[hidden]) #siteSubmit { position: sticky; bottom: 0; z-index: 1; }
     .desktop #local :where(input,select,summary) { scroll-margin-block-end: 8rem; }

@@ -1,6 +1,6 @@
 from PySide6.QtCore import QEvent, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QStackedLayout, QVBoxLayout, QWidget
 
 from kiosk.config import Config
 from kiosk.core.branding import PRODUCT_NAME, WINDOWS_ICON
@@ -75,6 +75,23 @@ class CaptionButton(QPushButton):
         painter.end()
 
 
+class Opening(QWidget):
+    def __init__(self, owner, language):
+        super().__init__(owner)
+        self.setObjectName("axisOpening")
+        self.setStyleSheet("QWidget#axisOpening{background:#f5f7fb} QLabel{color:#172033}")
+        layout = QVBoxLayout(self)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.setSpacing(14)
+        icon = QLabel()
+        icon.setPixmap(owner.windowIcon().pixmap(56, 56))
+        layout.addWidget(icon, alignment=Qt.AlignmentFlag.AlignCenter)
+        messages = {"ru": "Открываем", "en": "Opening", "de": "Start von"}
+        message = QLabel(f"{messages[language]} {PRODUCT_NAME}…")
+        message.setFont(QFont("Segoe UI", 13, QFont.Weight.DemiBold))
+        layout.addWidget(message)
+
+
 class TitleBar(QWidget):
     def __init__(self, owner, names):
         super().__init__(owner)
@@ -121,6 +138,7 @@ class Frame(QWidget):
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowMinMaxButtonsHint | Qt.WindowType.WindowSystemMenuHint)
         self.kind = kind
+        self.language = language
         self.profile = profile
         self.restored = False
         self.resume_maximized = False
@@ -143,6 +161,24 @@ class Frame(QWidget):
         for screen in app.screens():
             self.watch(screen)
         self.refresh()
+
+    def attach_view(self, view):
+        if self.kind == "playback":
+            self.column.addWidget(view)
+            return
+        self.layers = QStackedLayout()
+        self.layers.setStackingMode(QStackedLayout.StackingMode.StackAll)
+        self.column.addLayout(self.layers)
+        self.layers.addWidget(Opening(self, self.language))
+        self.layers.addWidget(view)
+
+    def reveal_view(self, view):
+        if self.kind != "playback" and self.layers.count() > 1:
+            cover = self.layers.widget(0)
+            self.layers.setCurrentWidget(view)
+            self.layers.removeWidget(cover)
+            cover.hide()
+            cover.deleteLater()
 
     def watch(self, screen):
         screen.availableGeometryChanged.connect(self.check_bounds)

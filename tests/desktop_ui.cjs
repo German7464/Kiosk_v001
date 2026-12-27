@@ -99,6 +99,14 @@ async function test() {
         assert.equal(await run("document.activeElement.id"), "username");
         await run("one('#username').value='admin';click('#saveSite')");
         assert.equal(await run("document.activeElement.id"), "password");
+        assert.deepEqual(await run("[Desktop.confirmSetupExit(),document.activeElement.id,one('#hideNote').hidden]"),
+            [true,"stay",true]);
+        await run("click('#stay');one('#quit').scrollIntoView()");
+        assert.equal(await run("one('#quit').getBoundingClientRect().right < one('#saveSite').getBoundingClientRect().left"), true);
+        await run("click('#quit')");
+        assert.equal(await run("one('#confirmExit').open && !commands.includes('exit')"), true);
+        await run("click('#stay')");
+        assert.deepEqual(await run("[one('#siteName').value,one('#username').value]"), ["Пример","admin"]);
         assert.deepEqual(await run("[one('#hintPassword').getClientRects().length,one('#password').getAttribute('aria-describedby'),one('#hintLogin').hidden]"),
             [0,"passwordError",false]);
         await run("one('#password').value='Only-a-test!';click('#showPassword')");
@@ -188,6 +196,7 @@ async function test() {
         assert.equal(await run("one('#clientStartup').closest('label').hidden"), true);
         await run("Object.assign(fixture, {role:'combined',configured:true,name:'Галерея',registered:true,server:true,synced:true,playback:true,empty:true,diagnostics:['Qt WebEngine']});click('#refresh')");
         await find("!one('#home').hidden");
+        assert.equal(await run("Desktop.confirmSetupExit()"), false);
         await run("click('[data-tab=diagnostics]')");
         await picture("launcher-dashboard");
         await run("Object.assign(fixture,{trial:true,notice:Desktop.text.checking_trial});click('#refresh')");

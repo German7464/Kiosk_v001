@@ -2,6 +2,8 @@
 
 ## Embedded Windows client
 
+In the first-run form, enter a short password and submit. Check focus and one localized message. Scroll to the bottom with End outside a field. The primary action must not move onto Quit. Try both Quit and the title-bar close button. Cancel should have focus, restore the form and leave masked input intact. Complete setup, then check that the title-bar button hides the configured launcher. Verify Portable checksums and access with an ordinary user token after the packaging process exits.
+
 Use the [pinned Qt environment and clean LAB build](BUILD_AND_RELEASE.md). Keep all prior profiles and deliveries. Run with an unused lab name. The disposable setup and publication cases require a real desktop.
 
 ```powershell
