@@ -49,6 +49,12 @@ function createStoryClock(total) {
     };
 }
 
+function reportPreviewSound(state) {
+    if (document.documentElement.dataset.previewSound === state) return;
+    document.documentElement.dataset.previewSound = state;
+    document.dispatchEvent(new Event("kiosk-preview-audio"));
+}
+
 function createStorySound(audio, url, clip, clock, total, onState, onError) {
     const offset = clip?.offset || 0;
     const start = clip?.start || 0;

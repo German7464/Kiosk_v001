@@ -101,8 +101,27 @@ async function main() {
             catch { return false; }
         });
     }
-    async function create(n) {
-        await open(origin + "/admin/posts/create", "!!document.querySelector('[name=mode]:checked')");
+    async function create(n, retryLoading = false) {
+        const interactive = "!!document.querySelector('[data-story-editor]:not([inert]) [name=mode]:checked')";
+        if (retryLoading) {
+            await send("Network.enable");
+            await send("Network.setBlockedURLs", { urls: ["*admin_story_editor.js*"] });
+            try {
+                await open(origin + "/admin/posts/create", "!!document.querySelector('[data-story-editor][inert]')");
+                assert.equal(await run("document.querySelector('[data-publish-button]').disabled"), true);
+                assert.equal(await run("getComputedStyle(document.querySelector('[data-story-editor]')).visibility"), "hidden");
+                await wait(() => run("getComputedStyle(document.querySelector('.publication-reload a')).visibility === 'visible'"), 16);
+                assert.equal(await run("document.querySelector('.publication-reload a').pathname"), "/admin/posts/create");
+                assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+            } finally {
+                await send("Network.setBlockedURLs", { urls: [] });
+            }
+            await click(".publication-reload a");
+            await wait(() => run(interactive));
+            assert.equal(await has("[data-editor-loading]"), false);
+        } else {
+            await open(origin + "/admin/posts/create", interactive);
+        }
         await click("[name=mode][value=story]");
         await add("[data-photo-picker]", photoFiles.slice(0, n));
         assert.equal(await scene(), n);
@@ -111,6 +130,24 @@ async function main() {
         assert.equal(await has("[data-audio-editor]"), false);
         assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
     }
+    async function recoverConnection() {
+        const dialog = "[data-admin-maintenance]";
+        const path = await run(`new URL(${node(dialog)}.dataset.status, location.href).pathname`);
+        const field = "[data-tag-search]";
+        const value = await val(field);
+        await run(`${node(field)}.focus()`);
+        await send("Network.setBlockedURLs", { urls: ["*" + path + "*"] });
+        try {
+            await wait(() => run(`${node(dialog)}.open && document.querySelector("main").inert`));
+            assert.equal(await has("[data-update-continue]"), false);
+        } finally {
+            await send("Network.setBlockedURLs", { urls: [] });
+        }
+        await wait(() => run(`!${node(dialog)}.open && !document.querySelector("main").inert`));
+        assert.equal(await run(`document.activeElement === ${node(field)}`), true);
+        assert.equal(await val(field), value);
+        assert.equal(await scene(), 2);
+    }
     async function preview(screen, expected) {
         await click("[data-editor-preview]");
         await wait(() => run("document.querySelector('[data-admin-preview-modal]').open"));
@@ -118,10 +155,28 @@ async function main() {
         const result = await wait(() => run(`(() => {
             const iframe = document.querySelector('iframe');
             const state = iframe.contentDocument?.querySelector('[data-preview-snapshot]');
-            if (!state || !iframe.src.endsWith('/${screen}')) return null;
+            if (!state || !iframe.contentDocument.location.pathname.endsWith('/${screen}') ||
+                iframe.hasAttribute('aria-busy')) return null;
             return JSON.parse(state.dataset.previewSnapshot).events[0];
         })()`));
         assert.equal(comparison(result.story_audio_clip, expected), true, JSON.stringify(result.story_audio_clip));
+        const view = "document.querySelector('iframe').contentWindow";
+        assert.equal(await run(view + ".soundAttempts.length"), 0);
+        assert.equal(await text("[data-preview-sound]"), "Включить звук");
+        await click("[data-preview-sound]");
+        await wait(() => run(`(() => {
+            const last = ${view}.soundAttempts.at(-1);
+            return !!last && !last[0].muted && !last[0].paused && last[0].currentTime > last[1] + .1;
+        })()`));
+        assert.equal(await text("[data-preview-sound]"), "Выключить звук");
+        await click("[data-preview-sound]");
+        assert.equal(await run(view + ".soundAttempts.at(-1)[0].paused"), true);
+        assert.equal(await text("[data-preview-sound]"), "Включить звук");
+        await click("[data-preview-expand]");
+        await wait(async () => await text("[data-preview-expand]") === "Свернуть");
+        await saveImage(prefix + "-" + screen + "-preview-expanded");
+        await click("[data-preview-expand]");
+        await wait(async () => await text("[data-preview-expand]") === "Развернуть");
         await run("document.querySelector('[data-admin-preview-modal]').close()");
         return result;
     }
@@ -132,7 +187,7 @@ async function main() {
         await run(`document.querySelector('[name=username]').value='admin';document.querySelector('[name=password]').value=${JSON.stringify(password)};document.querySelector('form').requestSubmit()`);
         await wait(() => run("location.pathname === '/admin/posts'"));
         assert.ok(photoFiles.length >= 10, photoFiles);
-        await create(2);
+        await create(2, true);
         await run("document.querySelector('[data-tag-search]').closest('details').open=true");
         await field("[data-tag-search]", "  Клуб & <Зал>  ", "input");
         await run("document.querySelector('[data-tag-search]').focus()");
@@ -147,6 +202,7 @@ async function main() {
             ["Клуб & <Зал>"]);
         await field("[data-tag-search]", "клуб & <зал>", "input");
         assert.equal(await has("[data-create-tag]"), false);
+        await recoverConnection();
         await run("document.querySelector('[data-tag-search]').closest('details').open=false");
         assert.ok(await run("document.querySelector('[name=mode][value=story]').closest('label').querySelector('small')?.textContent.length > 4"));
         await run("document.querySelector('[name=duration]').focus()");

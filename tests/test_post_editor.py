@@ -48,11 +48,17 @@ class PostEditorTests(unittest.TestCase):
                 attributes = dict(attrs)
                 if tag == "form" and "data-story-editor" in attributes:
                     self.editor = json.loads(attributes["data-state"])
+                    self.form = attributes
+                if tag == "button" and "data-publish-button" in attributes:
+                    self.publish = attributes
 
         parser = EditorParser()
         page = self.client.get(f"/admin/posts/{post_id}/edit" if post_id else "/admin/posts/create")
         self.assertEqual(page.status_code, 200)
         parser.feed(page.text)
+        self.assertIn("inert", parser.form)
+        self.assertEqual(parser.form.get("aria-busy"), "true")
+        self.assertIn("disabled", parser.publish)
         return parser.editor
 
     def save(self, state, post_id=0, media=None, target=None):
@@ -244,6 +250,7 @@ class PostEditorTests(unittest.TestCase):
         self.assertIn('<div class="tv-status">', public.text)
         self.assertNotIn("data-tv-fullscreen hidden", public.text)
         self.assertIn("Frame 1", preview.text)
+        self.assertIn('"local_volume": 0', preview.text)
         self.assertIn('"offset": 2500', preview.text)
         self.assertIn("Draft \\u003ctext\\u003e", preview.text)
         audio = self.client.get(state["audio"]["url"], headers={"Range": "bytes=0-8"})

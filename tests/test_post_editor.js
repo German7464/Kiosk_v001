@@ -15,6 +15,7 @@ function controls() {
             nodes.set(selector, {
                 dataset: {}, textContent: "", classes, handlers,
                 classList: {
+                    contains(name) { return classes.has(name); },
                     toggle(name, active) { if (active) classes.add(name); else classes.delete(name); },
                     remove(name) { classes.delete(name); },
                 },
@@ -277,6 +278,8 @@ function testScreenHints() {
         const root = find("[data-recipients]");
         const screen = find("[data-screen-mode]");
         const notice = find("[data-screen-notice]");
+        const removed = find("[data-screen-removed]");
+        removed.hidden = true;
         const preset = find("[data-screen-preset]");
         const shared = find("[data-shared]");
         const state = { screens: "both", recipients: { version: 0, devices: [], shared: false } };
@@ -309,9 +312,16 @@ function testScreenHints() {
             assert.equal(preset.hidden, true);
             state.screens = "kiosk";
             recipients.filter();
+            assert.equal(removed.hidden, false);
             assert.equal(recipients.previewMode(), "kiosk");
             assert.equal(notice.textContent, "Switch");
             assert.equal(recipients.valid(), false);
+            state.screens = "both";
+            recipients.filter();
+            assert.equal(removed.hidden, false);
+            assert.equal(screen.checked, false);
+            root.fire("change", screen);
+            assert.equal(removed.hidden, true);
         }
         state.recipients.devices = ["revoked"];
         recipients.render();
@@ -322,27 +332,69 @@ function testScreenHints() {
     }
 }
 
-function testPreview() {
+async function testPreview() {
     const find = controls();
     const dialog = find("[data-admin-preview-modal]");
     dialog.showModal = () => { dialog.open = true; };
     const sound = find("[data-preview-sound]");
     const status = find("[data-preview-status]");
     const frame = find("iframe");
+    const expand = find("[data-preview-expand]");
+    expand.dataset = { expand: "Expand", collapse: "Restore" };
+    sound.dataset = { enable: "Enable", mute: "Mute", failed: "Unavailable" };
     status.dataset = { loading: "Loading", failed: "Failed" };
-    const context = vm.createContext({ URL, document: find("document"), location: { href: "http://localhost/" } });
+    const context = vm.createContext({
+        URL, document: find("document"), location: { href: "http://localhost/" },
+        CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+    });
     vm.runInContext(script("admin_event_preview"), context);
     for (const audio of ["", "track.mp3"]) {
         context.showPostPreview("/posts/1/preview/kiosk");
         assert.equal(sound.hidden, true);
         frame.contentDocument = find("frame");
+        frame.contentDocument.documentElement = find("html");
         find("[data-preview-snapshot]").dataset.previewSnapshot = JSON.stringify({ events: [{ story_audio: audio }] });
         frame.fire("load");
         assert.equal(status.textContent, "");
         assert.equal(sound.hidden, !audio);
     }
+    const page = frame.contentDocument;
+    const commands = [];
+    function report(state) {
+        page.documentElement.dataset.previewSound = state;
+        page.fire("kiosk-preview-audio");
+    }
+    frame.contentWindow = { dispatchEvent(event) {
+        assert.equal(event.type, "kiosk-preview-sound");
+        commands.push(event.detail.muted);
+        report(event.detail.muted ? "muted" : "enabled");
+    } };
+    assert.equal(sound.textContent, "Enable");
+    sound.fire("click");
+    assert.equal(sound.textContent, "Mute");
+    sound.fire("click");
+    assert.equal(sound.textContent, "Enable");
+    assert.deepEqual(commands, [false, true]);
+    report("blocked");
+    assert.equal(sound.textContent, "Enable");
+    assert.equal(status.textContent, "Unavailable");
+    sound.fire("click");
+    assert.equal(status.textContent, "");
+    report("failed");
+    assert.equal(sound.textContent, "Unavailable");
+    assert.equal(sound.disabled, true);
+    await expand.handlers.click();
+    assert.equal(expand.textContent, "Restore");
+    await expand.handlers.click();
+    assert.equal(expand.textContent, "Expand");
     context.selectPostPreview("tv");
     assert.equal(sound.hidden, true);
+    frame.contentDocument = find("new frame");
+    frame.contentDocument.documentElement = find("new html");
+    frame.fire("load");
+    report("enabled");
+    assert.equal(sound.disabled, false);
+    assert.equal(sound.textContent, "Enable");
     frame.contentDocument = { querySelector: () => null };
     frame.fire("load");
     assert.equal(status.textContent, "Failed");
@@ -350,7 +402,7 @@ function testPreview() {
 
 async function testEditor() {
     testScreenHints();
-    testPreview();
+    await testPreview();
     await testPublishedEditor();
     await testConcurrentEdits();
     await testUploadDuringSave("photo");

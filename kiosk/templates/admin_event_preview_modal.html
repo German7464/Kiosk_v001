@@ -4,8 +4,10 @@
         <div class="publication-actions">
             <button type="button" data-preview-screen="kiosk">{{ t("editor.kiosk") }}</button>
             <button type="button" data-preview-screen="tv">{{ t("editor.tv") }}</button>
-            <button type="button" data-preview-sound hidden>{{ t("story.enable_sound") }}</button>
-            <button type="button" data-preview-expand>{{ t("editor.expand") }}</button>
+            <button type="button" data-preview-sound hidden aria-live="polite" data-enable="{{ t('story.enable_sound') }}"
+                data-mute="{{ t('story.mute') }}" data-failed="{{ t('story.audio_unavailable') }}">{{ t("story.enable_sound") }}</button>
+            <button type="button" data-preview-expand data-expand="{{ t('editor.expand') }}"
+                data-collapse="{{ t('editor.collapse') }}">{{ t("editor.expand") }}</button>
             <form method="dialog"><button autofocus>{{ t("common.close") }}</button></form>
         </div>
     </div>

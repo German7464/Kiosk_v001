@@ -24,7 +24,7 @@ from kiosk.core.request_security import reserve_password_work, security_error, v
 from kiosk.core.security import admin_session_is_current, create_admin_session, revoke_admin_session
 from kiosk.database import get_database, increase_content_version, read_story_media
 from kiosk.features.admin import appearance, drafts, logo
-from kiosk.features.admin.devices import register_device_routes
+from kiosk.features.admin.devices import first_playback_device, register_device_routes
 from kiosk.features.admin.editor_receipts import OPERATION, receipt
 from kiosk.features.admin.story import InvalidStory, prepare_story_uploads, retire_event_story, save_event_story, stored_story
 from kiosk.features.api.routes import get_event_tags, row_to_event, content_version
@@ -570,7 +570,8 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
         published = recipients.current_selection(database, actor, post_id, devices)
         state.setdefault("recipients", published)
         if active and not g.get("training"):
-            delivery = delivery_totals(database, author=owner if g.staff else None, event=post_id).get(post_id)
+            delivery = delivery_totals(database, author=owner if g.staff else None, event=post_id,
+                                       waiting_device=first_playback_device()).get(post_id)
             shared = published["shared"]
         if g.get("training") and not revision and not post_id:
             state["recipients"]["devices"] = []
@@ -734,7 +735,8 @@ def post_preview(post_id, screen):
                 abort(409)
             state, revision = drafts.get_state(database, owner, post_id, event, read_duration=False)
             preview = drafts.draft_display(state, post_id, revision)
-        snapshot = {"events": [preview], "tags": preview["tags"], "content_version": content_version(database)}
+        snapshot = {"events": [preview], "tags": preview["tags"], "content_version": content_version(database),
+                    "local_volume": 0}
     return render_template("tv.html" if screen == "tv" else "kiosk_events.html",
                            has_active_events=True, preview_snapshot=snapshot, build_version=BUILD_VERSION), 200, {
         "Cache-Control": "private, no-store",

@@ -846,6 +846,10 @@ function setupStoryEditor(form) {
     const recoveryReady = recovery.list(restore, currentCopy);
     if (form.practice) form.practice.ready = recoveryReady;
     message(conflict ? labels.conflict : state.revision ? labels.restore : labels.idle, conflict);
+    form.removeAttribute("inert");
+    form.removeAttribute("aria-busy");
+    const loading = document.querySelector("[data-editor-loading]");
+    if (loading) loading.hidden = true;
 }
 
 const publicationForm = document.querySelector("[data-story-editor]");

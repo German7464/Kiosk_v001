@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 from kiosk.core.diagnostics import DiagnosticJournal, valid_record
 from kiosk.device_transport import TransportError
 from kiosk.device_transport.discovery import Candidate
+from kiosk.features.devices.registration import RegistrationError
 from kiosk.updates.storage import UpdateError, load, write
 from kiosk.windows_client.desktop_core import DesktopCore
 from kiosk.windows_client.desktop_host import LauncherHost
@@ -834,6 +835,33 @@ class SetupFlow(unittest.TestCase):
         rollback_pages(site.installation, summary(site.installation)[2], *credentials)
         self.assertEqual(presentation_css(desktop), "")
 
+    def test_review_retry_does_not_transfer_fields_to_a_different_identity(self):
+        core = DesktopCore(self.assets, self.root / "review-retry", "Test")
+        self.addCleanup(core.shutdown)
+        core.language = "en"
+        request = dict(platform="windows", id="a" * 32, verification="b" * 24)
+        other = dict(platform="windows", id="c" * 32, verification="d" * 24)
+        previous = ("admin", request["id"], request["verification"]), ("West", "TV", "65%", "English")
+        for user, second, expected in (("operator", request, False),
+                                       ("admin", {**request, "verification": "e" * 24}, False),
+                                       ("admin", request, True)):
+            core.user = Mock()
+            core.user.get.return_value = user
+            core.review_retry = previous
+            core.review(([other, second], Mock()))
+            self.assertEqual(core.device.get(), "West" if expected else "")
+            self.assertEqual(core.request.current(), int(expected))
+            self.assertIsNone(core.review_retry)
+            self.assertFalse(core.compare.get())
+        core.compare.set(True)
+        core.code.set("sample")
+        core.request.set(core.request.options["choices"][0])
+        core.request.selected(None)
+        self.assertEqual(core.device.get(), "")
+        self.assertEqual(core.volume.get(), "75%")
+        self.assertFalse(core.compare.get())
+        self.assertEqual(core.code.get(), "")
+
     def test_approval_session_requires_identity_and_expires(self):
         root = self.root
         core = DesktopCore(self.assets, root / "site-test", "Test")
@@ -872,6 +900,24 @@ class SetupFlow(unittest.TestCase):
         core.code.value = ticket.code
         with self.assertRaisesRegex(UpdateError, "verify"):
             core.approve()
+        core.compare.value = True
+        core.volume.value = "64%"
+        core.approval = Mock(side_effect=RegistrationError("permission_expired"))
+        core.approve()
+        self.wait(core)
+        self.assertIsNone(core.approval)
+        self.assertEqual(core.user.value, "admin")
+        self.assertEqual(core.password.value, "")
+        self.assertNotIn(ticket.code, json.dumps(core.form()))
+        self.assertNotIn("Station", json.dumps(core.form()))
+        core.password.value = password
+        core.read_requests()
+        self.wait(core)
+        self.assertEqual(core.device.value, "Station")
+        self.assertEqual(core.volume.value, "64%")
+        self.assertEqual(core.code.value, "")
+        self.assertFalse(core.compare.value)
+        core.code.value = ticket.code
         core.compare.value = True
         core.approve()
         self.wait(core)

@@ -44,6 +44,10 @@
         </header>
         <p>{{ device.platform|capitalize }} · {{ t('editor.' ~ device.mode) }}</p>
         {% if event %}<strong>{{ t("screens.applied" if device.applied_at is not none else "screens.pending") }}</strong>{% endif %}
+        {% if first_playback and first_playback.device == device.id %}
+        <p data-first-playback data-version="{{ first_playback.version }}"
+           data-delivery-read="{{ url_for('admin.screen_status', event=event.id, delivery=first_playback.version) }}">{{ t("editor.first_playback") }}</p>
+        {% endif %}
         <dl>
             <div><dt>{{ t("screens.last") }}</dt><dd>{% if device.contact %}<time data-epoch="{{ device.contact }}">{{ device.contact }}</time>{% else %}—{% endif %}</dd></div>
             <div><dt>{{ t("screens.current") }}</dt><dd>{{ device.post or "—" }}</dd></div>
@@ -142,4 +146,5 @@
 <script src="{{ url_for('static',filename='js/admin_password.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static',filename='js/admin_devices.js') }}"></script>
+{% if first_playback %}<script src="{{ url_for('static', filename='js/admin_delivery.js') }}"></script>{% endif %}
 {% endblock %}

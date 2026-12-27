@@ -215,7 +215,14 @@ function advanceTvWhenReady(playback) {
 
 function applyTvData(data) {
     if (Number.isInteger(data.local_volume) && data.local_volume >= 0 && data.local_volume <= 100) {
-        tvSound = { level: data.local_volume / 100, muted: false, onState() {} };
+        tvSound = {
+            level: data.local_volume / 100, muted: false,
+            onState(blocked) {
+                if (!tvPreview) return;
+                if (tvStory?.snapshot().audio?.state === "failed") reportPreviewSound("failed");
+                else reportPreviewSound(blocked ? "blocked" : "enabled");
+            },
+        };
     }
     const activeId = tvPlayback?.id;
     const previousIndex = tvEvents.findIndex((event) => event.id === activeId);
@@ -252,7 +259,14 @@ window.addEventListener("pageshow", (event) => {
 
 if (tvPreview) {
     applyTvData(JSON.parse(tvPreview));
-    window.addEventListener("kiosk-preview-sound", () => tvStory?.setSound(1, false, true));
+    window.addEventListener("kiosk-preview-sound", event => {
+        const audio = tvStory?.snapshot().audio;
+        if (!audio || audio.state === "failed") return reportPreviewSound("failed");
+        const muted = event.detail?.muted === true;
+        if (tvSound) Object.assign(tvSound, { level: 1, muted });
+        tvStory.setSound(1, muted, !muted);
+        reportPreviewSound(muted ? "muted" : "enabled");
+    });
 } else watchDisplay(labels, {
     pages: tvPages,
     snapshot: true,

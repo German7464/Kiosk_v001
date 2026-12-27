@@ -2,6 +2,8 @@
     const note = document.querySelector("[data-delivery-read]");
     if (!note) return;
     const count = document.querySelector("[data-delivery-count]");
+    const firstPlayback = document.querySelector("[data-first-playback]");
+    const report = note === firstPlayback;
     const { deliveryRead, version, progress, changed, signIn, offline } = note.dataset;
     const waiting = note.textContent;
     const selected = Number(note.dataset.selected);
@@ -17,6 +19,10 @@
 
     function outdated(message = changed) {
         ended = true;
+        if (report) {
+            note.hidden = true;
+            return;
+        }
         document.querySelector("[data-publication-status]").textContent = message;
         document.querySelector("[data-story-editor]").dispatchEvent(new Event("delivery-changed"));
     }
@@ -42,6 +48,11 @@
             if (!response.ok) throw new Error();
             const next = await response.json();
             if (pending !== request) return;
+            if (firstPlayback) firstPlayback.hidden = next.first_playback !== true || next.version !== Number(version);
+            if (report) {
+                ended = firstPlayback.hidden;
+                return;
+            }
             if (next.version !== Number(version) || next.selected !== selected ||
                 !Number.isInteger(next.applied) || next.applied > selected || next.applied < applied) return outdated();
             if (next.applied !== applied) {
@@ -49,15 +60,18 @@
                 count.textContent = progress.replace("{applied}", applied).replace("{selected}", selected);
             }
             ended = applied === selected;
-            describe(!ended && Date.now() - started > 90000 ? waiting : "");
+            describe(!ended && (!firstPlayback || firstPlayback.hidden) && Date.now() - started > 90000 ? waiting : "");
         } catch {
-            if (pending === request) describe(offline);
+            if (pending === request) {
+                if (firstPlayback) firstPlayback.hidden = true;
+                if (!report) describe(offline);
+            }
         } finally {
             clearTimeout(cutoff);
             if (pending === request) {
                 pending = null;
                 delay = Math.min(delay + 2000, 30000);
-                schedule(delay);
+                if (!report) schedule(delay);
             }
         }
     }
@@ -71,5 +85,6 @@
     document.addEventListener("visibilitychange", () => document.hidden ? pause() : schedule(250));
     window.addEventListener("pagehide", pause);
     window.addEventListener("pageshow", event => { if (event.persisted) schedule(250); });
-    schedule(delay);
+    if (firstPlayback) window.addEventListener("focus", () => schedule(250));
+    if (!report) schedule(delay);
 })();

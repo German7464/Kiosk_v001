@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function harness(screen) {
+function harness(screen, preview = null) {
     let time = 0;
     let id = 0;
     let display;
@@ -24,6 +24,7 @@ function harness(screen) {
         blocked: "Blocked", stopped: "Stopped", paused: "Paused", noAudio: "No audio", copied: "Copied",
         durationUnknown: "Duration unknown", photoTiming: "Photo {index} of {count} · {elapsed} s elapsed · {remaining} s remaining",
     };
+    if (preview) labels.previewSnapshot = JSON.stringify({ events: [preview], tags: [], local_volume: 0, content_version: 1 });
     const audio = [];
     let permitAudio = false;
     const windowEvents = new Map();
@@ -167,9 +168,11 @@ function harness(screen) {
     });
     informationModal.querySelectorAll = () => informationRows;
     const ctx = vm.createContext({
+        Event,
         document: {
             querySelector: query,
-            documentElement: { lang: "en" },
+            documentElement: { lang: "en", dataset: {} },
+            dispatchEvent() {},
             addEventListener() {},
             querySelectorAll: () => [],
             createElement(tag) {
@@ -305,11 +308,33 @@ const story = {
 };
 const regular = { id: 2, short_description: "Regular", image_kiosk: "regular-large", image_thumb: "regular-small" };
 
+function testLatePreviewSound() {
+    for (const screen of ["kiosk", "tv"]) {
+        const preview = harness(screen, {
+            ...story, short_description: "", story_slides: [{ ...story.story_slides[0], duration_ms: 5000 }],
+            story_audio_clip: { start: 0, end: 1000, loop: false },
+        });
+        preview.allowAudio();
+        const sound = preview.windowEvents.get("kiosk-preview-sound");
+        preview.advance(6500);
+        assert.ok(preview.audio.every(audio => audio.attempts === 0));
+        sound({ detail: { muted: false } });
+        assert.ok(preview.audio.at(-1).paused, "Respect trailing silence after the selected clip");
+        preview.advance(4000);
+        assert.equal(preview.audio.at(-1).paused, false, "Late enable must play on the next preview cycle in " + screen);
+        sound({ detail: { muted: true } });
+        assert.ok(preview.audio.at(-1).paused);
+        preview.advance(5000);
+        assert.ok(preview.audio.at(-1).paused);
+    }
+}
+
 function progress(harness) {
     return harness.find("story-progress").children.map(({ children }) => children[0].style.transform);
 }
 
 async function testFeedInputsAndInformation() {
+    testLatePreviewSound();
     const kiosk = harness("kiosk");
     const licensed = { ...story, story_slides: [story.story_slides[0], { image_kiosk: "/second.jpg" }, story.story_slides[2]] };
     const silent = { ...licensed, id: 3, story_audio: "" };

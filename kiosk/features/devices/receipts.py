@@ -46,11 +46,15 @@ def record_report(database, device_id, scope, report, generation, *, current):
     )
 
 
-def delivery_totals(database, *, author=None, event=None):
+def delivery_totals(database, *, author=None, event=None, waiting_device=None):
     match = " AND a.event_id=?" if event is not None else ""
     params = (author, author, author, author) + ((event,) if event is not None else ())
+    pending = ""
+    if waiting_device:
+        pending = ", COUNT(CASE WHEN r.device_id=? AND receipt.applied_at IS NULL THEN 1 END) AS first_playback"
+        params = (waiting_device, *params)
     rows = database.execute(
-        """SELECT a.event_id, a.version, COUNT(r.device_id) AS selected, COUNT(receipt.applied_at) AS applied
+        """SELECT a.event_id, a.version, COUNT(r.device_id) AS selected, COUNT(receipt.applied_at) AS applied""" + pending + """
            FROM post_access a JOIN events AS e ON e.id=a.event_id
            LEFT JOIN post_presentation p ON p.event_id=e.id
            LEFT JOIN post_recipients r ON r.event_id=e.id AND r.version=a.version AND EXISTS (

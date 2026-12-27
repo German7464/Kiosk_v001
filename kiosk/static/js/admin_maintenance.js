@@ -20,13 +20,16 @@ function setupAdminMaintenance(dialog) {
     let completed = null;
     let action;
     let previousFocus;
+    let waitingForConnection = false;
+    let reloadRequired = false;
     let consecutiveFailures = 0;
     let knownServer = false;
     const observedKey = "kiosk-update-observed";
     let seenOperation;
     try { seenOperation = sessionStorage.getItem(observedKey); } catch {}
 
-    function show(message, explanation, waiting, done = null) {
+    function show(message, explanation, waiting, done = null, disconnected = false) {
+        waitingForConnection = disconnected;
         title.textContent = message;
         detail.textContent = explanation;
         progress.hidden = !waiting;
@@ -36,13 +39,16 @@ function setupAdminMaintenance(dialog) {
         if (dialog.open) return;
         previousFocus = document.activeElement;
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-        for (const other of document.querySelectorAll("dialog[open]")) other.close();
+        if (!disconnected) {
+            for (const other of document.querySelectorAll("dialog[open]")) other.close();
+        }
         page.inert = true;
         dialog.showModal();
         title.focus();
     }
 
     function unlock() {
+        waitingForConnection = false;
         if (operation) {
             try { localStorage.setItem("kiosk-update-reviewed", operation); } catch {}
             try { sessionStorage.removeItem(observedKey); } catch {}
@@ -53,6 +59,25 @@ function setupAdminMaintenance(dialog) {
         dialog.close();
         editor?.resume();
         if (previousFocus?.isConnected) previousFocus.focus();
+    }
+
+    function requestReload(message, reviewed = null) {
+        if (reloadRequired) return;
+        reloadRequired = true;
+        show(message, localSaved ? "" : labels.retentionError, false, async () => {
+            continueButton.disabled = true;
+            try {
+                if ((await editor?.freeze()) === false) return show(message, labels.retentionError, false);
+                if (reviewed) {
+                    try { localStorage.setItem("kiosk-update-reviewed", reviewed); } catch {}
+                }
+                location.reload();
+            } catch {
+                show(message, labels.retentionError, false);
+            } finally {
+                continueButton.disabled = false;
+            }
+        });
     }
 
     function begin(id) {
@@ -89,9 +114,14 @@ function setupAdminMaintenance(dialog) {
             show(labels.preparing, localSaved ? labels.draining : labels.retentionError, true);
             return;
         }
+        const changed = Boolean((build && identity !== build) || result.protocol !== 1);
+        if (!operation && dialog.open && !waitingForConnection) return;
+        if (!operation && changed && (build || waitingForConnection)) {
+            requestReload(labels.reload, result.id);
+            return;
+        }
         if (operation && result.id === operation) {
             if (completed === operation) return;
-            const changed = Boolean((build && identity !== build) || result.protocol !== 1);
             await recovery;
             localSaved = (await editor?.reconcile()) !== false && localSaved;
             completed = operation;
@@ -110,25 +140,22 @@ function setupAdminMaintenance(dialog) {
                 show(result.state === "installed" ? labels.done : result.state === "cancelled" ? labels.cancelled
                     : labels.rolledBack, "", false, unlock);
             }
-        } else if (!operation && dialog.open) {
-            show(labels.offline, "", false, unlock);
         }
+        if (waitingForConnection && !operation && result.ready === true) unlock();
         build = identity;
     }
 
     async function poll() {
         try {
+            if (reloadRequired) return;
             const url = new URL(dialog.dataset.status, location.href);
             if (editor) url.searchParams.set("editor", tab);
             if (operation || seenOperation) url.searchParams.set("operation", operation || seenOperation);
             const response = await fetch(url, {
                 cache: "no-store", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(1800),
             });
-            if (response.status === 401 || response.redirected) {
-                if (knownServer) show(labels.signIn, localSaved ? "" : labels.retentionError, false, async () => {
-                    if ((await editor?.freeze()) !== false) location.reload();
-                    else show(labels.signIn, labels.retentionError, false, null);
-                });
+            if (response.status === 401 || response.status === 403 || response.redirected) {
+                if (knownServer || waitingForConnection) requestReload(labels.signIn);
             } else {
                 if (!response.ok) throw new Error();
                 const result = await response.json();
@@ -140,7 +167,7 @@ function setupAdminMaintenance(dialog) {
             if (++consecutiveFailures > 1 && completed !== operation) {
                 if (operation) show(labels.preparing, localSaved ? labels.waiting : labels.retentionError, true);
             }
-            if (!operation && consecutiveFailures > 1) show(labels.offline, labels.check, true);
+            if (!operation && consecutiveFailures > 1 && !dialog.open) show(labels.offline, labels.check, true, null, true);
         } finally {
             setTimeout(poll, 800);
         }

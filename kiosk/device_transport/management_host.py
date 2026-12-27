@@ -76,6 +76,10 @@ class ManagementHost:
     def interrupted(self):
         return self._closed.is_set()
 
+    def serves(self, binding):
+        profile = self.client.profile
+        return bool(profile and not self.interrupted and binding == [profile["device_id"], self._session])
+
     def stop(self):
         self._closed.set()
         if self._thread:

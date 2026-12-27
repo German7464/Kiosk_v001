@@ -5,7 +5,7 @@ const vm = require("node:vm");
 
 const script = fs.readFileSync(path.resolve(__dirname, "../kiosk/static/js/admin_delivery.js"), "utf8");
 
-function page() {
+function page(surface) {
     const note = {
         hidden: true, textContent: "Check playback",
         dataset: {
@@ -13,7 +13,9 @@ function page() {
             deliveryRead: "/admin/screens?event=5&delivery=23", changed: "Changed", offline: "Offline", signIn: "Sign in",
         },
     };
-    const count = { textContent: "0/2" };
+    const report = surface === "report";
+    const first = report ? Object.assign(note, { hidden: false }) : surface === "local" ? { hidden: false } : null;
+    const count = report ? null : { textContent: "0/2" };
     const banner = { textContent: "Published" };
     const form = { dispatchEvent(event) { this.action = event.type; } };
     const listeners = {};
@@ -23,11 +25,14 @@ function page() {
         hidden: false, addEventListener,
         querySelector: name => ({
             "[data-delivery-read]": note, "[data-delivery-count]": count,
+            "[data-first-playback]": first,
             "[data-publication-status]": banner, "[data-story-editor]": form,
         })[name],
     };
+    let now = 0;
     const context = {
         document, window: { addEventListener }, AbortController, Event,
+        Date: { now: () => now },
         setTimeout(handler, delay) { timers.set(handler, delay); return handler; },
         clearTimeout(handler) { timers.delete(handler); },
     };
@@ -35,6 +40,7 @@ function page() {
     function poll(reply) {
         assert.equal(timers.size, 1);
         const [task] = timers.keys();
+        now += timers.get(task);
         context.fetch = async (url, options) => {
             assert.equal(url, note.dataset.deliveryRead);
             assert.equal(options.cache, "no-store");
@@ -45,7 +51,7 @@ function page() {
         timers.delete(task);
         return task();
     }
-    return { note, count, banner, form, timers, listeners, document, poll };
+    return { note, first, count, banner, form, timers, listeners, document, poll };
 }
 
 function response(applied, version = 23, selected = 2) {
@@ -53,6 +59,26 @@ function response(applied, version = 23, selected = 2) {
 }
 
 async function test() {
+    const waiting = { ok: true, status: 200, json: async () => ({ applied: 0, selected: 2, version: 23, first_playback: true }) };
+    const local = page("local");
+    for (let n = 0; n < 10; n++) await local.poll(waiting);
+    assert.equal(local.first.hidden, false);
+    assert.equal(local.note.hidden, true);
+    local.listeners.focus();
+    await local.poll(response(1));
+    assert.equal(local.first.hidden, true);
+    assert.equal(local.note.textContent, "Check playback");
+    assert.equal(local.count.textContent, "1/2");
+    const report = page("report");
+    assert.equal(report.timers.size, 0);
+    for (const [result, hidden] of [[waiting, false], [{ status: 503 }, true], [waiting, false], [response(1), true]]) {
+        report.listeners.focus();
+        await report.poll(result);
+        assert.equal(report.first.hidden, hidden);
+        assert.equal(report.timers.size, 0);
+    }
+    report.listeners.focus();
+    assert.equal(report.timers.size, 0);
     const open = page();
     await open.poll(response(1));
     assert.equal(open.count.textContent, "1/2");

@@ -3,6 +3,7 @@ function setupRecipients(root, readState, onChange) {
     const shared = root.querySelector("[data-shared]");
     const preset = root.querySelector("[data-screen-preset]");
     const notice = root.querySelector("[data-screen-notice]");
+    const removed = root.querySelector("[data-screen-removed]");
     const count = root.querySelector("[data-screen-count]");
     const initial = structuredClone(readState().recipients);
 
@@ -37,6 +38,7 @@ function setupRecipients(root, readState, onChange) {
     }
 
     function update() {
+        if (removed) removed.hidden = true;
         const recipients = readState().recipients;
         recipients.devices = selected();
         recipients.shared = Boolean(shared?.checked);
@@ -65,7 +67,10 @@ function setupRecipients(root, readState, onChange) {
         },
         filter() {
             render();
-            readState().recipients.devices = selected();
+            const devices = selected();
+            const recipients = readState().recipients;
+            if (removed && recipients.devices.length > devices.length) removed.hidden = false;
+            recipients.devices = devices;
             render();
         },
     };

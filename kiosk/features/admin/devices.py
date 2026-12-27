@@ -2,7 +2,7 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 
-from flask import abort, flash, g, redirect, render_template, request, url_for
+from flask import abort, current_app, flash, g, redirect, render_template, request, url_for
 from werkzeug.security import generate_password_hash
 
 from kiosk.core.credentials import USERNAME_PATTERN, admin_password_matches, validate_password
@@ -107,6 +107,13 @@ def issue_exit_code():
     return {"code": code, "expires": grant["expires"]}, 200, {"Cache-Control": "no-store"}
 
 
+def first_playback_device():
+    pending = current_app.extensions.get("first_playback_device")
+    if pending and g.get("scoped") and not g.get("training"):
+        return pending(g.management_binding)
+    return None
+
+
 def panel(actor, event=None, error=None):
     db = get_database()
     with db:
@@ -119,20 +126,28 @@ def panel(actor, event=None, error=None):
                 abort(404)
         staff = actor.user if actor and actor.role == "staff" else None
         post = None
+        first_playback = None
         if event is not None:
             post = db.execute("SELECT id,title FROM events WHERE id=? AND status='active'", (event,)).fetchone()
             if not post:
                 abort(404)
             selection = current_selection(db, actor, event)
+            waiting = first_playback_device()
             if request.method == "GET" and "delivery" in request.args:
                 headers = {"Cache-Control": "no-store"}
                 if request.args["delivery"] != str(selection["version"]):
                     return {"error": "changed"}, 409, headers
-                totals = delivery_totals(db, author=staff, event=event).get(event)
+                totals = delivery_totals(db, author=staff, event=event, waiting_device=waiting).get(event)
                 if not totals:
                     abort(404)
-                return {key: totals[key] for key in ("version", "selected", "applied")}, 200, headers
+                result = {key: totals[key] for key in ("version", "selected", "applied")}
+                if totals.get("first_playback"):
+                    result["first_playback"] = True
+                return result, 200, headers
         screens = screen_statuses(db, staff=staff, event=event)
+        if event is not None and waiting and any(
+                screen["id"] == waiting and screen["applied_at"] is None for screen in screens):
+            first_playback = {"device": waiting, "version": selection["version"]}
         if not actor:
             screens = [screen for screen in screens if screen["mode"] == "kiosk"]
         accounts = []
@@ -146,7 +161,8 @@ def panel(actor, event=None, error=None):
             ):
                 ids = db.execute("SELECT device_id FROM device_grants WHERE user_id=?", (user["id"],))
                 accounts.append({**user, "devices": [row[0] for row in ids]})
-    return render_template("admin_devices.html", devices=screens, accounts=accounts, event=post, error=error)
+    return render_template("admin_devices.html", devices=screens, accounts=accounts, event=post, error=error,
+                           first_playback=first_playback)
 
 
 def register_device_routes(blueprint, admin_required, managed_actor):

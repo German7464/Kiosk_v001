@@ -106,6 +106,11 @@ function changeSound() {
         if (!kioskPreview) localStorage.setItem("kiosk.postSound", JSON.stringify(sound));
     } catch {}
     kioskStory?.setSound(sound.volume / 100, sound.muted, sound.volume > 0);
+    if (kioskPreview) {
+        const audio = kioskStory?.snapshot().audio;
+        if (!audio || audio.state === "failed") reportPreviewSound("failed");
+        else reportPreviewSound(sound.muted || !sound.volume ? "muted" : "enabled");
+    }
     updateSoundControls();
 }
 
@@ -279,7 +284,7 @@ function renderEvent(prepared = null) {
             showPosition: false,
             fill: true,
             preparedFrame: prepared?.cover,
-            onEnd: () => repeatingPostId === event.id,
+            onEnd: () => Boolean(kioskPreview) || repeatingPostId === event.id,
             onSlide(index, count) {
                 slide = index;
                 slideCount = count;
@@ -292,6 +297,9 @@ function renderEvent(prepared = null) {
                 onState(blocked) {
                     audioBlocked = blocked;
                     updateSoundControls();
+                    if (!kioskPreview) return;
+                    if (kioskStory?.snapshot().audio?.state === "failed") reportPreviewSound("failed");
+                    else reportPreviewSound(blocked ? "blocked" : "enabled");
                 },
             },
         });
@@ -749,8 +757,8 @@ updateSoundControls();
 if (kioskPreview) {
     applyEventsData(JSON.parse(kioskPreview));
     showChrome();
-    window.addEventListener("kiosk-preview-sound", () => {
-        sound = { volume: 100, muted: false };
+    window.addEventListener("kiosk-preview-sound", event => {
+        sound = { volume: sound.volume || 100, muted: event.detail?.muted === true };
         changeSound();
     });
 } else watchDisplay(labels, {

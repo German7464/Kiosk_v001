@@ -18,6 +18,12 @@
 .publication-heading [role="status"] { line-height: 1.5; }
 .publication-heading [role="status"] strong { color: var(--ink); }
 .publication-form { display: block; }
+.publication-form[inert][aria-busy="true"] { visibility: hidden; }
+.publication-reload { animation: editor-retry 0s 8s backwards; }
+@keyframes editor-retry {
+    from { visibility: hidden; }
+    to { visibility: visible; }
+}
 .publication-editor :is(button, summary, input, textarea):focus-visible {
     outline: 2px solid var(--theme-focus);
     outline-offset: 3px;

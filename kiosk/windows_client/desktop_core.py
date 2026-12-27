@@ -115,6 +115,8 @@ class DesktopCore(Actions, Health):
             self.waiting_for_post = (self.role == "combined" and not self.trial and not self.playback_paused
                                      and not self.views["playback"].live() and not self.desktop.exit_locked()
                                      and "--autostart" not in sys.argv)
+            if self.waiting_for_post and self.desktop.site:
+                self.desktop.site.app.extensions["first_playback_device"] = self.first_playback_device
             if state and state["error"]:
                 self.message.set(self.t(state["error"]))
             if self.desktop.options and not self.desktop.settings.with_name("screen.valid.sha256").exists():
@@ -331,6 +333,14 @@ class DesktopCore(Actions, Health):
             self.desktop.close_management()
             self.show()
             self.message.set(self.t("editor_interrupted"))
+
+    def first_playback_device(self, binding):
+        display, host = self.desktop.display, self.desktop.management
+        if (not self.waiting_for_post or self.playback_paused or self.desktop.unlocked or self.closing
+                or not display or display.stopped.is_set() or not host or not host.serves(binding)
+                or not self.views["editor"].live() or self.views["playback"].live()):
+            return None
+        return display.profile["device_id"]
 
     def first_playback(self):
         if (not self.waiting_for_post or self.working or self.form_id or self.views["editor"].live()

@@ -131,6 +131,11 @@
         return node;
     }
 
+    function chapterTitle(chapter) {
+        const portable = Desktop.state.portableOnly || Desktop.role === "portable";
+        return chapter === "playback" && portable ? text.portablePlayback : text[chapter];
+    }
+
     function catalogue() {
         if (current) save("contents");
         cleanup();
@@ -155,7 +160,7 @@
             if (!group.length) continue;
             const score = group.filter(item => completed.has(item.step)).length;
             const review = sequence.some(item => item.chapter === chapter && item.repeat);
-            const name = text[chapter] + " · " + score + "/" + group.length +
+            const name = chapterTitle(chapter) + " · " + score + "/" + group.length +
                 (review ? " + " + text.practiceRepeat : "");
             button(chapters, name, () => start(group[0]), chapter);
         }
@@ -163,7 +168,9 @@
         const canPublish = configured && (registered || ["combined", "server"].includes(role));
         show("editorCourse", canPublish);
         byId("courseResult").textContent = done.length === list.length ? text.completedCourse : text.savedPractice;
-        byId("onDevice").textContent = targetFailure ? text.failed : next || configured ? text.beforeLogin : text.after;
+        const display = Desktop.state.portableOnly || ["display", "portable"].includes(Desktop.role);
+        const after = display ? text.afterDisplay : text.after;
+        byId("onDevice").textContent = targetFailure ? text.failed : next || configured ? text.beforeLogin : after;
         refreshSave();
     }
 
@@ -390,7 +397,7 @@
         const card = make("section", "", "training-card");
         card.dataset.lesson = item.chapter;
         card.dataset.step = item.step;
-        card.setAttribute("aria-label", text.title + " · " + text[item.chapter]);
+        card.setAttribute("aria-label", text.title + " · " + chapterTitle(item.chapter));
         const header = make("header", "");
         const number = item.repeat ? text.practiceRepeat : text.step.replace("{n}", group.indexOf(item) + 1)
             .replace("{total}", group.filter(entry => !entry.repeat).length);
@@ -432,7 +439,7 @@
         button(foot, text.skip, () => advance("skip"), "skip");
         const instruction = DesktopPresentation.hint(item.step) || text[item.step + "Training"] || text[item.step];
         const caption = make("p", instruction.replace("{sample}", sample));
-        card.append(header, make("h2", text[item.chapter]), caption, note, task, menu, foot);
+        card.append(header, make("h2", chapterTitle(item.chapter)), caption, note, task, menu, foot);
         if (item.step === "finish_site") caption.after(make("p", Desktop.setupSummary(), "exerciseReview"));
         const recovery = () => {
             if (signal.aborted) return;

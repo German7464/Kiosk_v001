@@ -173,6 +173,10 @@ The default target for a new publication is **Kiosk and TV**. The target is inde
 
 ### Drafts and publication
 
+Controls stay unavailable while the editor loads. A delayed retry link provides a way back if the script fails. When a short outage ends and the same authenticated server and compatible editor are ready, the connection warning closes and focus returns to the previous control. Sign-in, a changed build, an actual maintenance operation and failure to preserve edits still require their own recovery paths. A connection check never publishes or resends a draft.
+
+Changing the display type can remove incompatible recipients. The editor calls this out before publication. On a new combined site the local management window can also show why its first selected TV has no playback receipt yet. This uses the existing delivery status and only the active authorized local management session. Remote users, lessons and other sites do not receive this hint.
+
 The editor saves after a short pause and offers explicit **Save draft**, **Retry**, and **Discard draft**. Administrators have one new draft and one draft per existing post. Media is uploaded one file per request, so a failed item can be retried without replaying successful items in the same selection. Each request still uses the installation's existing upload limits. The editor resumes the saved draft and media after reload or server restart. Concurrent views use a revision check. If a publication changed in another editor, discard the stale draft before starting from the new version.
 
 `post_drafts` stores the draft revision, base publication timestamp, and editing fields. Draft media lives under `instance/uploads/post-drafts/<administrator-id>/<post-id>/`, served only by authenticated draft routes. ID `0` is the new-post slot. `post_presentation` stores the display mask, format, frame settings, and audio excerpt for a publication. The cover, additional photos, original media and audio continue to use `events`, `event_story_slides`, and `event_story_audio`. Databases without presentation rows keep both-screen placement and original playback until edited.
@@ -180,6 +184,8 @@ The editor saves after a short pause and offers explicit **Save draft**, **Retry
 **Publish** shows a busy indicator as soon as it is pressed and locks a second submission until the server responds. It first saves the draft, then writes the active publication, tags, media references and content version in one transaction. Editing an existing publication keeps its ID. Pillow corrects EXIF orientation before the editor receives its working source and before Flask applies the recorded quarter-turn and crop for display. The source remains available for later edits. If an older photo lacks its original, the editor uses the first available TV, kiosk or thumbnail variant as its working source. An available published variant is reused in previews when the transform is unchanged. Previously published media remains in service until a successful commit. A failed operation cleans newly generated files and retains the draft for retry. Successful publication or discard removes the associated staged assets. The previous multipart POST handlers for create and edit still exist at their new URLs for compatibility.
 
 ### Sound and real preview
+
+The real preview starts muted. The toolbar indicates whether sound can be switched on or off, reports blocked or failed playback, and changes its expansion label when the view changes. The kiosk preview repeats a finished story so sound can still be started after its first pass. This does not change public kiosk timing or the saved device volume.
 
 Use **Add MP3** on the empty audio lane. The original waveform appears below the photos. Select the waveform or music-track button for **Replace music**, **Remove music** and **Repeat excerpt**. Replacing the file aligns the photos with the beginning of the replacement and keeps the repeat setting.
 

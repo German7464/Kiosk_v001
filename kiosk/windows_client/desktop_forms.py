@@ -155,6 +155,7 @@ class Forms:
         self.controls = []
         self.buttons = []
         self.focus = self.approval = self.file_action = None
+        self.review_retry = None
         self.message.set("")
         self.form_id = None
 
@@ -242,19 +243,32 @@ class Forms:
     def review(self, result):
         entries, grant = result
         self.last_login = self.user.get().strip()
+        retry, self.review_retry = self.review_retry, None
         if entries:
             self.reset()
             self.text(self.t("connect_devices"), "Title.TLabel")
             self.text(self.t("verify"))
             self.entries = entries
             names = [item["platform"] + " · " + groups(item["verification"]) for item in entries]
-            self.request = self.field("pending", names[0], names)
+            resume = next((i for i, item in enumerate(entries)
+                           if retry and retry[0] == (self.last_login, item["id"], item["verification"])), None)
+            self.request = self.field("pending", names[resume or 0], names)
             self.code = self.field("code")
             self.device = self.field("device")
             self.preferences()
             self.screen_language = self.field("language", LANGUAGES[self.language], list(LANGUAGES.values()))
             self.compare, _ = self.checkbox("groups_verified")
-            self.request.bind("<<ComboboxSelected>>", lambda _: self.compare.set(False))
+
+            def choose_request(_):
+                self.compare.set(False)
+                self.code.set("")
+                same_request = self.request.current() == resume
+                values = retry[1] if same_request else ("", self.t("tv"), "75%", LANGUAGES[self.language])
+                for field, value in zip((self.device, self.mode, self.volume, self.screen_language), values):
+                    field.set(value)
+
+            self.request.bind("<<ComboboxSelected>>", choose_request)
+            choose_request(None)
             self.approval = grant
             self.actions(("approve", self.approve), ("cancel", self.dashboard))
             self.code.focus_set()
@@ -265,6 +279,8 @@ class Forms:
     registration = SetupWindow.registration
 
     def approve(self):
+        from kiosk.features.devices.registration import RegistrationError
+
         require(self.compare.get(), "verify")
         entry = self.entries[self.request.current()]
         code = self.code.get().strip()
@@ -273,8 +289,26 @@ class Forms:
         settings = self.selection()
         grant = self.approval
 
-        def done(_device):
+        def submit():
+            try:
+                grant(entry["id"], code, entry["verification"], name=name, language=language, **settings)
+            except RegistrationError as error:
+                if str(error) not in {"permission_expired", "request_closed"}:
+                    raise
+                return str(error)
+
+        def done(failure):
+            if failure:
+                values = (name, self.mode.get(), self.volume.get(), self.screen_language.get())
+                self.code.set("")
+                self.requests()
+                if failure == "permission_expired":
+                    self.review_retry = (self.last_login, entry["id"], entry["verification"]), values
+                    self.message.set(self.t("review_expired"))
+                else:
+                    self.message.set(self.t("review_closed"))
+                return
             self.dashboard()
             self.message.set(self.t("approved"))
 
-        self.task(lambda: grant(entry["id"], code, entry["verification"], name=name, language=language, **settings), done)
+        self.task(submit, done)

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Resume the editor when a short network interruption ends. Keep sign-in, draft recovery and maintenance prompts separate. Explain a stalled editor load and offer a retry before accepting input.
+- Return an expired display review to sign-in and require a new comparison. Retain the screen settings only when the administrator and request still match.
+- Explain the first local playback wait, show when a screen choice is removed by a filter and make preview audio and fullscreen controls reflect their actual states. Correct the Portable course instructions.
 - Wait for visible photos before confirming playback, retry stalled image loads and reject stale slide confirmations.
 - Distinguish unpublished edits from confirmed posts when typing, reopening a draft and receiving delayed screen confirmations.
 - Resume the verified server after loss of one selection record. Reject inconsistent data, roll back damaged candidate plans and refresh the installed version only after confirmation. Show the scope of diagnostics and keep Windows and Android device forms usable on retry.

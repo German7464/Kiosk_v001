@@ -2,6 +2,7 @@ const postPreview = document.querySelector("[data-admin-preview-modal]");
 const postPreviewFrame = postPreview.querySelector("iframe");
 const postPreviewStatus = postPreview.querySelector("[data-preview-status]");
 const postPreviewSound = postPreview.querySelector("[data-preview-sound]");
+const postPreviewExpand = postPreview.querySelector("[data-preview-expand]");
 let postPreviewUrl;
 
 function selectPostPreview(screen) {
@@ -26,16 +27,31 @@ function showPostPreview(url, mode) {
 for (const button of postPreview.querySelectorAll("[data-preview-screen]")) {
     button.addEventListener("click", () => selectPostPreview(button.dataset.previewScreen));
 }
-postPreview.querySelector("[data-preview-expand]").addEventListener("click", async () => {
+function updatePreviewSize() {
+    const expanded = document.fullscreenElement === postPreview || postPreview.classList.contains("publication-preview-expanded");
+    postPreviewExpand.textContent = expanded ? postPreviewExpand.dataset.collapse : postPreviewExpand.dataset.expand;
+}
+
+document.addEventListener("fullscreenchange", updatePreviewSize);
+postPreviewExpand.addEventListener("click", async () => {
+    if (postPreviewExpand.disabled) return;
+    postPreviewExpand.disabled = true;
     try {
         if (document.fullscreenElement === postPreview) await document.exitFullscreen();
+        else if (postPreview.classList.contains("publication-preview-expanded")) postPreview.classList.remove("publication-preview-expanded");
         else await postPreview.requestFullscreen();
     } catch {
-        postPreview.classList.toggle("publication-preview-expanded");
+        if (postPreview.open && document.fullscreenElement !== postPreview) {
+            postPreview.classList.toggle("publication-preview-expanded", true);
+        }
+    } finally {
+        postPreviewExpand.disabled = false;
+        updatePreviewSize();
     }
 });
 postPreviewSound.addEventListener("click", () => {
-    postPreviewFrame.contentWindow?.dispatchEvent(new Event("kiosk-preview-sound"));
+    const muted = postPreviewSound.dataset.state === "enabled";
+    postPreviewFrame.contentWindow?.dispatchEvent(new CustomEvent("kiosk-preview-sound", { detail: { muted } }));
 });
 function finishPostPreview(message = "") {
     postPreviewFrame.removeAttribute("aria-busy");
@@ -51,6 +67,19 @@ postPreviewFrame.addEventListener("load", () => {
         const [post] = JSON.parse(snapshot).events;
         postPreviewSound.hidden = !post.story_audio;
         finishPostPreview();
+        if (post.story_audio) {
+            const updateSound = () => {
+                if (!postPreview.open || page !== postPreviewFrame.contentDocument || postPreviewSound.hidden) return;
+                const state = page.documentElement.dataset.previewSound || "muted";
+                const labels = postPreviewSound.dataset;
+                labels.state = state;
+                postPreviewSound.disabled = state === "failed";
+                postPreviewSound.textContent = state === "failed" ? labels.failed : state === "enabled" ? labels.mute : labels.enable;
+                postPreviewStatus.textContent = state === "blocked" ? labels.failed : "";
+            };
+            page.addEventListener("kiosk-preview-audio", updateSound);
+            updateSound();
+        }
     } catch {
         postPreviewSound.hidden = true;
         finishPostPreview(postPreviewStatus.dataset.failed);
@@ -61,6 +90,7 @@ postPreview.addEventListener("close", () => {
     finishPostPreview();
     postPreviewFrame.removeAttribute("src");
     postPreview.classList.remove("publication-preview-expanded");
+    updatePreviewSize();
 });
 for (const button of document.querySelectorAll("[data-publication-preview]")) {
     button.addEventListener("click", () => showPostPreview(button.dataset.publicationPreview, button.dataset.previewMode));
