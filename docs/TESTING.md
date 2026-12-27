@@ -2,6 +2,8 @@
 
 ## Embedded Windows client
 
+Run `node tests/test_story_player.js`, `node tests/test_tv_updates.js` and `python -B -m tests.desktop_qt --source --posts --stall-photo --software` for delayed image delivery. The Qt check holds the first image response on a disposable TV, verifies the loading indicator, checks that the player has not confirmed the blank frame, then verifies a new request, the actual post ID and the rendered photo. The feed and TV must also work from the saved copy with the server stopped. Inspect the window captures under `build/qt-ui-checks` independently of the receipt.
+
 Run `python -B -m unittest tests.test_desktop_core tests.test_qt_view tests.test_windows_setup` for launch, retry, stale close, first-load and maintenance boundaries. In a separate Windows profile, delay process creation beyond two polling intervals. Open the first publication during startup, verify a single login window, return to its existing draft and close it. Simulate an interrupted editor, reopen immediately and check that authentication is required. The server and image must remain available, with no background resubmission. When uninstalling from Windows Settings, check that the next confirmation is visible after Continue and that Cancel leaves the site running.
 
 In the launcher lesson, check the arrow and the actual distance to the volume slider after scrolling and resizing. Change the mode, volume, scope and startup option. The final hint must repeat the selected values without the login or password and leave the submit button usable. Check the first form again with the welcome strip present. Verify that the installer can display or reveal a long destination and explains startup after reinstall.

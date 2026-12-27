@@ -257,7 +257,7 @@ if (tvPreview) {
     pages: tvPages,
     snapshot: true,
     apply: applyTvData,
-    playback: () => ({ revision: tvRevision, post: tvPlayback?.id ?? null }),
+    playback: () => renderedPost(tvRevision, tvPlayback?.id, tvCover, tvStory),
     onFailure: tvDiagnostics.pollFailed,
     onSuccess: tvDiagnostics.pollSucceeded,
     onError() {

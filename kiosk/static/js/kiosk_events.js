@@ -759,7 +759,7 @@ if (kioskPreview) {
     }) : null,
     snapshot: true,
     apply: applyEventsData,
-    playback: () => ({ revision: feedRevision, post: events[currentEventIndex]?.id ?? null }),
+    playback: () => renderedPost(feedRevision, events[currentEventIndex]?.id, cover, kioskStory),
     onError() { version.textContent = labels.versionUnavailable; },
     onFailure: diagnostics.pollFailed,
     onSuccess: diagnostics.pollSucceeded,

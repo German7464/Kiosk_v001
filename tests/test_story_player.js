@@ -12,6 +12,8 @@ function harness(screen) {
     let clipboard;
     const errors = [];
     const unavailable = new Set();
+    const pending = new Set();
+    const decoding = new Map();
     const timers = new Map();
     const labels = {
         slideDuration: "10000", imageArea: "No photo", storyEnableSound: "Enable",
@@ -94,6 +96,11 @@ function harness(screen) {
         set src(url) {
             if (url) requested.push(url);
             this.url = url;
+            if (pending.has(url)) {
+                this.complete = false;
+                return;
+            }
+            if (decoding.has(url)) this.decode = () => decoding.get(url);
             this.complete = Boolean(url);
             this.naturalWidth = url && !url.includes("missing") && !unavailable.has(url.split("?")[0]) ? 50 : 0;
             this.naturalHeight = this.naturalWidth;
@@ -276,6 +283,9 @@ function harness(screen) {
             scroll.handlers.wheel(event);
         },
         apply(events, tags = []) { display.apply({ events, tags, content_version: 2 }); },
+        receipt() { return display.playback(); },
+        stall(url) { pending.add(url); },
+        decode(url, signal) { decoding.set(url, signal); },
         disconnect() { display.onError(); },
         read(selector) { return query(selector); },
         requests() { return requested; },
@@ -914,11 +924,51 @@ function testTextOnlyPosts() {
 async function testPhotoRecovery() {
     testTextOnlyPosts();
     for (const screen of ["kiosk", "tv"]) {
+        const slow = harness(screen);
+        slow.stall(regular.image_kiosk);
+        slow.apply([regular]);
+        const stale = slow.find("photo-front").onload;
+        assert.equal(slow.receipt(), null, "A waiting photo must not acknowledge the publication");
+        slow.advance(1199);
+        assert.equal(slow.find("story-placeholder").hidden, true);
+        slow.advance(1);
+        assert.equal(slow.find("story-placeholder").hidden, false);
+        slow.advance(10800);
+        assert.equal(slow.receipt(), null);
+        assert.equal(slow.find("story-placeholder").hidden, false);
+        stale();
+        assert.equal(slow.receipt(), null);
+        slow.advance(3000);
+        assert.equal(slow.receipt().post, regular.id);
+        assert.equal(slow.find("story-placeholder").hidden, true);
+        assert.ok(slow.requests().some(url => url.startsWith(regular.image_kiosk + "?photo_retry=")));
+        slow.apply([{ id: 11, short_description: "Text only" }]);
+        assert.equal(slow.receipt().post, 11);
+        slow.apply([]);
+        assert.equal(slow.receipt().post, null);
+
+        const pending = harness(screen);
+        let decode;
+        pending.decode(regular.image_kiosk, new Promise(resolve => { decode = resolve; }));
+        pending.apply([regular]);
+        assert.equal(pending.receipt(), null, "Network completion is not image readiness");
+        decode();
+        await Promise.resolve();
+        await Promise.resolve();
+        assert.equal(pending.receipt().post, regular.id);
+        const delayed = harness(screen);
+        delayed.stall(regular.image_kiosk);
+        delayed.apply([regular]);
+        delayed.apply([]);
+        delayed.advance(45000);
+        assert.deepEqual(delayed.requests(), [regular.image_kiosk], "Never restart a withdrawn image");
+
         const display = harness(screen);
         const url = "/photo.jpg";
         const photo = { id: 8, short_description: "Keep reading", image_kiosk: url, image_tv: url };
         display.block(url);
         display.apply([photo]);
+        assert.equal(display.receipt(), null);
         const placeholder = display.find("story-placeholder");
         assert.equal(placeholder.hidden, false);
         display.advance(8999);
@@ -937,10 +987,12 @@ async function testPhotoRecovery() {
         display.block(image);
         display.allowAudio();
         display.apply([{ ...story, story_slides: [{ image_kiosk: image, image_tv: image, duration_ms: 10000 }] }]);
+        assert.equal(display.receipt(), null);
         const soundtrack = display.audio[0];
         const audioSource = soundtrack.src;
         display.unblock(image);
         display.advance(3000);
+        assert.equal(display.receipt().post, story.id);
         assert.equal(display.find("story-placeholder").hidden, true);
         assert.equal(display.audio[0], soundtrack);
         assert.equal(soundtrack.src, audioSource);

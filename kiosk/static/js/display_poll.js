@@ -5,18 +5,34 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
     let sending = false;
     let lastReport = "";
     let sentAt = 0;
+    let reportTimer;
+
+    function awaitPresentation() {
+        if (nativeReport) window.screenAxisDisplayReport = null;
+        lastReport = "";
+        window.clearTimeout(reportTimer);
+        reportTimer = window.setTimeout(report, 500);
+    }
 
     function report() {
+        window.clearTimeout(reportTimer);
         if (!playback || !saved || !localGeneration || sending || stopped || document.hidden) return;
         const current = playback();
-        if (!current || current.revision !== localRevision) return;
-        const body = JSON.stringify({ generation: localGeneration, revision: localRevision,
-            pages: document.documentElement.dataset.webVersion, post: current.post });
+        if (!current || current.revision !== localRevision) return awaitPresentation();
+        const generation = localGeneration;
+        const pages = document.documentElement.dataset.webVersion;
+        const body = JSON.stringify({ generation, revision: localRevision, pages, post: current.post });
         if (body === lastReport && Date.now() - sentAt < 15000) return;
         sending = true;
         window.requestAnimationFrame(() => window.requestAnimationFrame(async () => {
             try {
-                if (stopped || document.hidden || playback()?.revision !== current.revision) return;
+                if (stopped || document.hidden) return;
+                const visible = playback();
+                if (!visible || visible.revision !== current.revision || visible.post !== current.post
+                        || visible.image !== current.image || current.revision !== localRevision
+                        || generation !== localGeneration || pages !== document.documentElement.dataset.webVersion) {
+                    return awaitPresentation();
+                }
                 if (nativeReport) {
                     window.screenAxisDisplayReport = body;
                     lastReport = body;
@@ -52,6 +68,7 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
         if (nativeReport) window.screenAxisDisplayReport = null;
         changes?.close();
         window.clearTimeout(timer);
+        window.clearTimeout(reportTimer);
         for (const media of document.querySelectorAll("audio, video")) media.pause();
         document.body.replaceChildren();
         window.location.replace("/disconnected");

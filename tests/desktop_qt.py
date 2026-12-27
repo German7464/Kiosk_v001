@@ -3,6 +3,7 @@ import json
 import queue
 import secrets
 import tempfile
+import threading
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -32,6 +33,7 @@ class DesktopFixture:
         self.windows = []
         self.displays = {}
         self.failure = ""
+        self.stall_photo = False
 
     def send(self, event, **fields):
         if event == "failed":
@@ -425,7 +427,10 @@ class DesktopFixture:
         for mode, display in self.displays.items():
             display.synchronize()
             assert len(display.snapshot.display["events"]) == 1
-            self.render(mode, display)
+            if self.stall_photo and mode == "tv":
+                self.delayed_photo(display)
+            else:
+                self.render(mode, display)
             display.synchronize()
             display.stop()
         self.core.desktop.site.stop()
@@ -435,17 +440,48 @@ class DesktopFixture:
             display.restore()
             self.render(mode, display, offline=True)
 
-    def render(self, mode, display, offline=False):
+    def delayed_photo(self, display):
+        opened = threading.Event()
+        release = threading.Event()
+        resolve = display.snapshot.media
+        requests = []
+
+        def delayed(url):
+            path = resolve(url)
+            requests.append(url)
+            if len(requests) == 1:
+                opened.set()
+                release.wait(30)
+            return path
+
+        try:
+            with patch.object(display.snapshot, "media", delayed):
+                self.render("tv", display, pending=opened)
+            assert requests.count(requests[0]) >= 2
+        finally:
+            release.set()
+
+    def render(self, mode, display, offline=False, pending=None):
         profile = private_folder(self.core.desktop.folder / ("playback-" + mode))
         self.requests.put(("playback", display.player.entry_url(), profile))
         self.open("playback")
         if mode == "kiosk":
             self.click("[data-kiosk-home] a[href='/kiosk/feed']")
+        if pending:
+            self.wait("photo request", pending.is_set)
+            self.until("tvCover?.snapshot().state === 'loading'", "waiting for photo")
+            self.until("document.querySelector('.photo-frame .story-placeholder')?.getClientRects().length",
+                       "waiting indicator")
+            self.picture("delayed-tv")
+            self.until("tvCover.snapshot().state === 'failed'", "image load deadline")
+            assert display.player.displayed() == (None, None), "The empty frame was acknowledged"
+            self.picture("delayed-tv-retrying")
         selector = "[data-feed-text]" if mode == "kiosk" else "[data-tv-description]"
         self.until("document.querySelector('" + selector + "')?.innerText.includes('North') && "
                    "[...document.images].some(img=>img.naturalHeight>img.naturalWidth && "
                    "img.naturalWidth>200 && img.getClientRects().length)", mode)
-        self.wait("confirmed", lambda: display.player.displayed()[0] == display.snapshot.generation)
+        expected = display.snapshot.display["events"][0]["id"]
+        self.wait("confirmed", lambda: display.player.displayed() == (display.snapshot.generation, expected))
         if mode == "kiosk":
             caption = "document.querySelector('[data-feed-copy]')"
             if self.javascript(caption + ".inert"):
@@ -493,7 +529,10 @@ def main():
     parser.add_argument("--software", action="store_true")
     parser.add_argument("--source", action="store_true")
     parser.add_argument("--posts", action="store_true")
+    parser.add_argument("--stall-photo", action="store_true")
     args = parser.parse_args()
+    if args.stall_photo and not args.posts:
+        parser.error("--stall-photo requires --posts")
     if bool(args.lab) == args.source or args.lab and not args.lab.isalnum():
         parser.error("Provide an isolated display LAB name.")
     build = Config.RESOURCE_DIR / "build"
@@ -508,6 +547,7 @@ def main():
             resources = build / "display-lab" / args.lab / "ScreenAxis" / "_internal" / "display-lab"
             load(resources / "lab.json")
         fixture = DesktopFixture(resources, output, Path(clean), args.software)
+        fixture.stall_photo = args.stall_photo
         try:
             fixture.run(args.posts)
         finally:

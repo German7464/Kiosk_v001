@@ -1,3 +1,12 @@
+function renderedPost(revision, post, cover, story) {
+    if (post == null) return { revision, post: null };
+    const image = story ? story.snapshot().image : cover?.snapshot();
+    if (!image) return null;
+    const textOnly = !story && image.state === "missing";
+    if (!textOnly && image.state !== "loaded") return null;
+    return { revision, post, image: image.url };
+}
+
 function createPhotoFrame(container, label, { fill = false, onError } = {}) {
     const frame = document.createElement("div");
     frame.className = "photo-frame";
@@ -16,6 +25,8 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
     let state;
     let paintedSource;
     let retryTimer;
+    let loadTimer;
+    let hintTimer;
     let failures = 0;
     let activeRetry = false;
     const soft = fill && new URLSearchParams(location.search).get("fill") === "soft";
@@ -81,8 +92,14 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
         picture.removeAttribute("src");
     }
 
+    function stopLoading() {
+        window.clearTimeout(loadTimer);
+        window.clearTimeout(hintTimer);
+    }
+
     function clear() {
         window.clearTimeout(retryTimer);
+        stopLoading();
         ready = false;
         clearFill();
         if (image) {
@@ -121,8 +138,10 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
         picture.className = "photo-front";
         picture.alt = "";
         picture.draggable = false;
-        picture.onload = () => {
-            if (image !== picture) return;
+        function loaded() {
+            if (image !== picture || state !== "loading") return;
+            if (!picture.naturalWidth || !picture.naturalHeight) return failed();
+            stopLoading();
             picture.onload = picture.onerror = null;
             failures = 0;
             ready = true;
@@ -131,9 +150,10 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
             placeholder.hidden = true;
             updateFill();
             clearPreview();
-        };
-        picture.onerror = () => {
-            if (image !== picture) return;
+        }
+        function failed() {
+            if (image !== picture || state !== "loading") return;
+            stopLoading();
             picture.onload = picture.onerror = null;
             ready = false;
             state = "failed";
@@ -146,7 +166,18 @@ function createPhotoFrame(container, label, { fill = false, onError } = {}) {
                 const delay = Math.min(30000, 3000 * 2 ** Math.min(failures++, 4));
                 retryTimer = window.setTimeout(() => show(photo, null, { reportError, retry }, true), delay);
             }
+        }
+        picture.onload = () => {
+            if (image !== picture || state !== "loading") return;
+            picture.onload = null;
+            if (retry && picture.decode) picture.decode().then(loaded, failed);
+            else loaded();
         };
+        picture.onerror = failed;
+        if (retry) {
+            loadTimer = window.setTimeout(failed, 12000);
+            if (!preview) hintTimer = window.setTimeout(() => { placeholder.hidden = false; }, 1200);
+        }
         frame.appendChild(picture);
         if (!prefetched) {
             const separator = photo.url.includes("?") ? "&" : "?";

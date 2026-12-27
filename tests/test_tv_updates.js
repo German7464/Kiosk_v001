@@ -351,6 +351,45 @@ async function nativeReceipt() {
     assert.deepEqual(traffic, ["/api/saved-display?screen=kiosk"]);
 }
 
+async function postChangedBeforePaint() {
+    const frames = [];
+    const timers = new Map();
+    let active = { revision: "same", post: 9, image: "slide-a" };
+    const source = {
+        content_version: 8, events: [], tags: [], local_generation: 9, local_revision: "same", local_report: true,
+    };
+    const context = vm.createContext({
+        AbortController, portableSettings() {},
+        document: { documentElement: { hasAttribute: () => true, dataset: { webVersion: "1.0.0-light.18" } } },
+        window: {
+            requestAnimationFrame(fn) { frames.push(fn); },
+            setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+        },
+        async fetch() { return { ok: true, json: async () => source }; },
+    });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../kiosk/static/js/display_poll.js"), "utf8"), context);
+    context.watchDisplay({ versionPollInterval: 10000, displayScreen: "tv" }, {
+        snapshot: true, apply() {}, playback: () => active,
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    for (const next of [{ revision: "same", post: 10, image: "slide-a" },
+                        { revision: "same", post: 10, image: "slide-b" }, null]) {
+        frames.shift()();
+        active = next;
+        await frames.shift()();
+        assert.equal(context.window.screenAxisDisplayReport ?? null, null, "Do not report a superseded frame");
+        active ??= { revision: "same", post: 10, image: "slide-c" };
+        const retry = [...timers].find(([,delay]) => delay < 1000)?.[0];
+        assert.ok(retry);
+        timers.delete(retry);
+        retry();
+    }
+    frames.shift()();
+    await frames.shift()();
+    assert.deepEqual(JSON.parse(context.window.screenAxisDisplayReport),
+        { generation: 9, revision: "same", pages: "1.0.0-light.18", post: 10 });
+}
+
 function stagedControls() {
     const root = { dataset: { webVersion: "1.0.0-light.15" } };
     const active = {
@@ -419,7 +458,7 @@ function stagedControls() {
     console.log("Interrupted, superseded and sleeping page changes keep the last rendered version.");
 }
 
-run().then(otherDisplays).then(independentVersions).then(localNotifications).then(nativeReceipt).then(stagedControls).catch(error => {
+run().then(otherDisplays).then(independentVersions).then(localNotifications).then(nativeReceipt).then(postChangedBeforePaint).then(stagedControls).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });
