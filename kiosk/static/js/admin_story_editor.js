@@ -14,6 +14,8 @@ function setupStoryEditor(form) {
     const frameSettings = find("[data-frame-settings]");
     const settings = find("[data-editor-fields]");
     const feedback = find("[data-editor-status]");
+    const publicationStatus = document.querySelector("[data-publication-status]");
+    const changesNotice = document.querySelector("[data-unpublished-changes]");
     const retry = find("[data-editor-retry]");
     const cancel = find("[data-editor-cancel]");
     const discard = find("[data-editor-discard]");
@@ -39,6 +41,7 @@ function setupStoryEditor(form) {
     let inFlight;
     let error = false;
     let conflict = form.hasAttribute("data-conflict");
+    let deliveryChanged = false;
     let panel = "frame";
     let displayed = 0;
     let editSequence = 0;
@@ -93,6 +96,12 @@ function setupStoryEditor(form) {
     function syncActions() {
         const disabled = blocked() || Boolean(pending.length);
         const published = unchangedPublication();
+        if (publicationStatus && changesNotice) {
+            const editing = !published || workExists() || conflict;
+            publicationStatus.hidden = editing && !deliveryChanged;
+            changesNotice.hidden = !editing || conflict || leaving || unknown?.kind === "publish" ||
+                publish.hasAttribute("aria-busy");
+        }
         for (const button of actions.querySelectorAll("button")) button.disabled = disabled;
         if (published && !form.dataset.publishedPreview) find("[data-editor-preview]").disabled = true;
         publish.type = published ? "button" : "submit";
@@ -597,6 +606,7 @@ function setupStoryEditor(form) {
     });
 
     form.addEventListener("delivery-changed", () => {
+        deliveryChanged = true;
         form.dataset.publishedUrl = back.href;
         form.dataset.publishedLabel = form.dataset.postsLabel;
         delete form.dataset.publishedPreview;

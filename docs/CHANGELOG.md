@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Distinguish unpublished edits from confirmed posts when typing, reopening a draft and receiving delayed screen confirmations.
 - Resume the verified server after loss of one selection record. Reject inconsistent data, roll back damaged candidate plans and refresh the installed version only after confirmation. Show the scope of diagnostics and keep Windows and Android device forms usable on retry.
 - Register per-user Windows installations and Start shortcuts with a pinned Inno Setup helper. Add explicit repair, keep-by-default removal and a separately verified Portable ZIP. Preserve isolated LAB and release identities.
 - Group the administrator login and password, add shared password visibility controls, explain network choices and support an authorized transition from a local site to the selected LAN.

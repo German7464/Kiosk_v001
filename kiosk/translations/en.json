@@ -524,6 +524,7 @@
     "diagnostics.display_stale": "No recent reports",
     "diagnostics.download_report": "Download report",
     "editor.active_help": "Post saved and published on the server.",
+    "editor.unpublished_changes": "Your changes are not published yet. Select Publish to show them on screens.",
     "editor.no_changes": "No new changes.",
     "editor.delivery_status": "Delivery status",
     "editor.delivery_progress": "{applied} of {selected} selected screens confirmed the update.",

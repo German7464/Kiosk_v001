@@ -524,6 +524,7 @@
     "diagnostics.display_stale": "Keine aktuellen Meldungen",
     "diagnostics.download_report": "Bericht herunterladen",
     "editor.active_help": "Beitrag auf dem Server gespeichert und veröffentlicht.",
+    "editor.unpublished_changes": "Ihre Änderungen sind noch nicht veröffentlicht. Wählen Sie „Veröffentlichen“, um sie auf den Bildschirmen zu zeigen.",
     "editor.no_changes": "Keine neuen Änderungen.",
     "editor.delivery_status": "Zustellstatus",
     "editor.delivery_progress": "{applied} von {selected} ausgewählten Bildschirmen haben die Aktualisierung bestätigt.",

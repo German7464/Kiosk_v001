@@ -17,7 +17,8 @@
         <a data-editor-back href="{{ url_for('admin.admin_events') }}">← {{ t("admin.events") }}</a>
         <h1>{{ t("admin.edit_event") if editing else t("admin.create_event") }}</h1>
         {% if published %}
-        <p id="publication-status" data-publication-status role="status">
+        <p data-unpublished-changes role="status"{% if not editor.revision or conflict %} hidden{% endif %}><strong>{{ t("editor.unpublished_changes") }}</strong></p>
+        <p id="publication-status" data-publication-status role="status"{% if editor.revision or conflict %} hidden{% endif %}>
             <strong>{{ t("editor.active_help") }}</strong>
             {% if tracked %}
             <span data-delivery-count>{{ t("editor.delivery_progress") | replace("{applied}", delivery.applied) | replace("{selected}", delivery.selected) }}</span>

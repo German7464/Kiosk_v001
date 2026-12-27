@@ -199,13 +199,28 @@ async function main() {
             range.selectNodeContents(preview);
             return range.getClientRects().length === 1;
         })()`));
+        const receipt = "document.querySelector('[data-delivery-count]')?.getClientRects().length > 0";
+        const editing = "document.querySelector('[data-unpublished-changes]')?.getClientRects().length > 0";
+        if (version === 3) assert.ok(await editor.run(receipt));
         await editor.run(`(() => {
             const text = document.querySelector('[name=caption]');
             text.value = ${JSON.stringify(caption)};
             text.dispatchEvent(new Event('input', { bubbles: true }));
-            document.querySelector('[data-publish-button]').click();
-        })()`, true);
+        })()`);
+        if (version === 3) {
+            assert.equal(await editor.run(receipt), false, "A previous receipt must not confirm an edit");
+            assert.ok(await editor.run(editing));
+            await ready(editor, "!document.querySelector('[data-editor-discard]').hidden && !document.querySelector('[data-publish-button]').disabled");
+            await editor.open(origin + "/admin/posts/3/edit", "!!document.querySelector('[data-screen-count]')?.textContent");
+            assert.equal(await editor.run("document.querySelector('[name=caption]').value"), caption);
+            assert.ok(await editor.run(editing));
+            assert.equal(await editor.run(receipt), false, "Reopening an unpublished draft must not show a receipt");
+            await editor.saveImage("unpublished-draft");
+        }
+        await editor.run("document.querySelector('[data-publish-button]').click()", true);
         await ready(editor, `JSON.parse(document.querySelector('[data-story-editor]').dataset.state).recipients.version === ${version}`);
+        assert.ok(await editor.run(receipt));
+        assert.equal(await editor.run(editing), false);
         assert.deepEqual(await editor.run("fetch('/api/display').then(r=>r.json()).then(data=>data.events)"), []);
     }
 
@@ -258,8 +273,19 @@ async function main() {
                 await editor.send("Page.bringToFront");
                 await ready(editor, `document.querySelector('[data-delivery-count]')?.textContent.match(/[0-9]+/g)?.join('/') === '${count}/2'`);
                 assert.equal(await editor.run("performance.timeOrigin"), opened);
-                assert.equal(await editor.run("document.querySelector('[name=caption]').value"), caption);
-                await editor.saveImage("live-count-" + count);
+                assert.equal(await editor.run("document.querySelector('[name=caption]').value"), count === 1 ? caption : caption + " — правка");
+                assert.equal(await editor.run("document.querySelector('[data-delivery-count]').getClientRects().length > 0"), count === 1);
+                await editor.saveImage(count === 1 ? "live-count-1" : "late-receipt-during-edit");
+                if (count === 1) {
+                    await editor.run(`(() => {
+                        const field = document.querySelector('[name=caption]');
+                        field.value += " — правка";
+                        field.dispatchEvent(new Event('input', { bubbles: true }));
+                    })()`);
+                    await ready(editor, "!document.querySelector('[data-editor-discard]').hidden && !document.querySelector('[data-publish-button]').disabled");
+                } else {
+                    assert.ok(await editor.run("document.querySelector('[data-unpublished-changes]').getClientRects().length > 0"));
+                }
             }
             console.log(JSON.stringify({ changed, captionMs: Date.now() - started }));
         }

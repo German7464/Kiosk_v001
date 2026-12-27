@@ -524,6 +524,7 @@
     "diagnostics.display_stale": "Давно нет сообщений",
     "diagnostics.download_report": "Скачать отчёт",
     "editor.active_help": "Пост сохранён и опубликован на сервере.",
+    "editor.unpublished_changes": "Изменения ещё не опубликованы. Чтобы показать их на экранах, нажмите «Опубликовать».",
     "editor.no_changes": "Новых изменений нет.",
     "editor.delivery_status": "Статус доставки",
     "editor.delivery_progress": "Обновление подтвердили {applied} из {selected} выбранных экранов.",
