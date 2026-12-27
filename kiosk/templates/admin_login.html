@@ -12,14 +12,14 @@
     <h1 id="admin-auth-title">{{ t("kiosk.admin_sign_in") }}</h1>
     <p class="kiosk-credential-copy">{{ t("kiosk.admin_sign_in_description") }}</p>
     {% if setup_message %}<p class="form-error" role="status">{{ t(setup_message) }}</p>{% endif %}
-    {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
     <form class="workspace-form kiosk-unlock-form" method="post" action="{{ url_for('admin.login_post') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>
             <span>{{ t("admin.username") }}</span>
-            <input type="text" name="username" autocomplete="username" required>
+            <input type="text" name="username" autocomplete="username" autocapitalize="off" spellcheck="false"
+                {% if error %}value="{{ request.form.get('username', '').strip()[:64] }}"{% endif %} required>
         </label>
-        {{ password_field("password", "admin.password", "current-password") }}
+        {{ password_field("password", "admin.password", "current-password", error=error) }}
         <button type="submit" class="kiosk-unlock-primary">{{ t("admin.login") }}</button>
     </form>
 </section>

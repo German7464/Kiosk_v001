@@ -47,14 +47,16 @@ def managed_actor():
 def admin_required(route_handler):
     @wraps(route_handler)
     def wrapped_route(*args, **kwargs):
+        delivery_read = request.endpoint == "admin.screen_status" and "delivery" in request.args
+        background = delivery_read or request.endpoint in {"admin.update_status", "admin.appearance_sample"}
         user = current_admin()
         token = session.get("credential_token")
         if (user is None or user["id"] != session.get("admin_user_id") or not isinstance(token, str)
                 or not hmac.compare_digest(token, session_credential_token(user))
                 or not admin_session_is_current(
-                    get_database(), user["id"], touch=request.endpoint not in {"admin.update_status", "admin.appearance_sample"},
+                    get_database(), user["id"], touch=not background,
                 )):
-            if request.endpoint == "admin.update_status" and request.accept_mimetypes.best == "application/json":
+            if delivery_read or request.endpoint == "admin.update_status" and request.accept_mimetypes.best == "application/json":
                 return {"error": "sign_in"}, 401, {"Cache-Control": "no-store"}
             session.clear()
             if request.method == "GET" and request.endpoint in {
@@ -568,7 +570,7 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
         published = recipients.current_selection(database, actor, post_id, devices)
         state.setdefault("recipients", published)
         if active and not g.get("training"):
-            delivery = delivery_totals(database, author=owner if g.staff else None).get(post_id)
+            delivery = delivery_totals(database, author=owner if g.staff else None, event=post_id).get(post_id)
             shared = published["shared"]
         if g.get("training") and not revision and not post_id:
             state["recipients"]["devices"] = []
@@ -964,7 +966,7 @@ def login_post():
     user = authenticate_admin_credentials(username, password)
 
     if user is None:
-        return render_login(error="Invalid username or password.", status=401)
+        return render_login(error="security.invalid_credentials", status=401)
 
     destination = session.get("admin_return") or url_for("admin.admin_home")
     start_admin_session(user)

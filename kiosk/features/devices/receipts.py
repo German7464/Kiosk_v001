@@ -46,7 +46,9 @@ def record_report(database, device_id, scope, report, generation, *, current):
     )
 
 
-def delivery_totals(database, *, author=None):
+def delivery_totals(database, *, author=None, event=None):
+    match = " AND a.event_id=?" if event is not None else ""
+    params = (author, author, author, author) + ((event,) if event is not None else ())
     rows = database.execute(
         """SELECT a.event_id, a.version, COUNT(r.device_id) AS selected, COUNT(receipt.applied_at) AS applied
            FROM post_access a JOIN events AS e ON e.id=a.event_id
@@ -58,8 +60,8 @@ def delivery_totals(database, *, author=None):
            )
            LEFT JOIN delivery_receipts receipt ON receipt.event_id=r.event_id AND receipt.version=r.version
                AND receipt.device_id=r.device_id
-           WHERE e.status='active' AND (? IS NULL OR a.author_id=?) GROUP BY a.event_id""",
-        (author, author, author, author),
+           WHERE e.status='active' AND (? IS NULL OR a.author_id=?)""" + match + " GROUP BY a.event_id",
+        params,
     )
     return {row["event_id"]: dict(row) for row in rows}
 

@@ -11,6 +11,8 @@ Use the [pinned Qt environment and clean LAB build](BUILD_AND_RELEASE.md). Keep 
 ```powershell
 python -B -m unittest tests.test_desktop_core tests.test_qt_view tests.test_qt_delivery tests.test_display_session tests.test_display_supervision
 python -B -m tools.browser_checks --scenario smoke --script tests/desktop_ui.cjs
+python -B -m tools.browser_checks --scenario delivery
+node tests/test_admin_delivery.js
 python -B -m tools.build_display_lab QtCheck1
 python -B -m tests.desktop_qt QtCheck1
 python -B -m tests.desktop_qt QtCheck1 --posts --software
@@ -21,6 +23,8 @@ The Chrome runner is a development check for the shared HTML. The Qt runner uses
 For the first-use review, run `python -B -m tools.browser_checks --scenario story` and repeat with `--case-arg mobile`. Confirm that pressing Enter in tag search leaves the draft unpublished, two creation attempts select one tag, and the selection survives publishing. Cancel removal of a post and tag using the focused Cancel button before confirming on disposable records. `tests.test_mvp_smoke` and `tests.test_recipients` cover changed content, a newer draft, staff permissions and identical tag retries. In the packaged program use actual Windows file selection, crop, rotate, MP3, six seconds, preview, draft and reopening before publishing. Check the visible caption at the destination separately from the transfer and receipt.
 
 For an EXE test, supervise only the isolated process tree. Check the launcher and renderer before interacting. Count the complete Job Object and keep trial data separate from owner kits. Verify that close hides only configured launchers. Reopen three times, confirm one display, stop its own helper, then its view, and finally its controller. Compare the applied generation, device, publication and version after reconnection. Stop a test listener with a verified cache, restart the TV, check the cached image and status, then reconnect and deliver a different image. Use only a disposable copy to corrupt `screen.json` or omit a Qt file. Never transfer registrations or profile data between PCs. Record physical machine results separately from source, hidden desktop and VM tests. See [the complete matrix](LAUNCHER_PLAN.md).
+
+Set `KIOSK_BROWSER_PYTHON` to the absolute path of the project interpreter if Node cannot start the Python fixture. On a two-screen post keep the editor visible, change the text and wait for each authorized screen to acknowledge. Check the original page instance, preserved edit and count from the server at each step. Hide or change the same post in another window and expect guidance to review its current version. Never count a download alone. Test wrong-password recovery in a non-English session, with the password cleared and hidden. On Android check the first and last controls while scrolling with system bars and keyboard, then restart without a server before checking reconnection. Keep synthetic codes, faces and passwords out of review evidence.
 
 ## Guided practice
 

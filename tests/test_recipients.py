@@ -120,6 +120,35 @@ class RecipientTests(unittest.TestCase):
         self.assertIn('data-published-url="/admin/posts"', public)
         self.assertNotIn("0 of 0", public)
 
+    def test_delivery_read_is_versioned_scoped_and_does_not_extend_sign_in(self):
+        self.assertEqual(self.publish(self.draft(selected=[self.tv, self.kiosk])).status_code, 200)
+        url = "/admin/screens?event=1&delivery=1"
+        page = self.client.get("/admin/posts/1/edit").text
+        self.assertIn("event=1&amp;delivery=1", page)
+        self.assertIn("js/admin_delivery.js", page)
+        with self.db:
+            self.db.execute("UPDATE admin_sessions SET seen_at=seen_at-120")
+            self.db.execute("INSERT INTO delivery_receipts VALUES (1,1,?,1)", (self.tv,))
+        before = self.db.execute("SELECT SUM(seen_at) FROM admin_sessions").fetchone()[0]
+        response = self.client.get(url)
+        self.assertEqual(response.json, {"applied": 1, "selected": 2, "version": 1})
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(before, self.db.execute("SELECT SUM(seen_at) FROM admin_sessions").fetchone()[0])
+        self.assertEqual(self.client.get("/admin/screens?event=1&delivery=2").status_code, 409)
+        self.assertEqual(self.client.get("/admin/screens?delivery=1").status_code, 404)
+        with self.db:
+            self.db.execute("DELETE FROM device_grants WHERE device_id=?", (self.tv,))
+        self.assertEqual(self.client.get(url).json, {"applied": 0, "selected": 1, "version": 1})
+        self.assertEqual(self.owner.get(url).json, {"applied": 1, "selected": 2, "version": 1})
+        with self.db:
+            self.db.execute("UPDATE events SET status='hidden' WHERE id=1")
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_staff_cannot_read_the_owners_delivery_count(self):
+        staff, self.client = self.client, self.owner
+        self.assertEqual(self.publish(self.draft(selected=[self.tv])).status_code, 200)
+        self.assertEqual(staff.get("/admin/screens?event=1&delivery=1").status_code, 403)
+
     def test_staff_defaults_group_selection_publication_and_restricted_media(self):
         self.assertEqual(self.owner.post("/admin/screens", data={
             "action": "group", "name": "Both", "device": [self.tv, self.separate],

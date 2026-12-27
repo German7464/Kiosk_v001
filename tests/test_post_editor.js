@@ -51,7 +51,7 @@ function editor(mode = "post", published = false) {
         save: "/draft", publish: "/publish", result: "/result/0", postId: "0", fileLimit: "100",
     };
     if (published) Object.assign(form.dataset, {
-        publishedUrl: "/screens?event=1", publishedLabel: "Delivery", publishedPreview: "/preview/kiosk?published=1",
+        publishedUrl: "/screens?event=1", publishedLabel: "Delivery", publishedPreview: "/preview/kiosk?published=1", postsLabel: "Posts",
     });
     form.elements = Object.fromEntries(["mode", "screens", "short_description", "duration", "caption", "sort_order"]
         .map(name => [name, find(name)]));
@@ -113,8 +113,16 @@ async function testPublishedEditor() {
     assert.equal(page.requests.length, 0);
     action.fire("click");
     assert.deepEqual(page.navigation, ["/screens?event=1"]);
+    const withdrawn = editor("post", true);
+    withdrawn.form.fire("delivery-changed");
+    assert.equal(withdrawn.find("[data-editor-preview]").disabled, true);
+    assert.equal(withdrawn.find("[data-publish-label]").textContent, "Posts");
+    withdrawn.find("[data-publish-button]").fire("click");
+    assert.deepEqual(withdrawn.navigation, ["/posts"]);
     const edited = editor("post", true);
     edited.type("Changed");
+    edited.form.fire("delivery-changed");
+    assert.equal(edited.find("[data-editor-preview]").disabled, false);
     assert.equal(edited.find("[data-publish-button]").type, "submit");
     await edited.autosave();
     await edited.saved(0);

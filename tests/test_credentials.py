@@ -75,6 +75,22 @@ class CredentialTests(unittest.TestCase):
         self.assertEqual(self.dump(), before)
         print("First-login Flask checks: /admin/login 200; blocked login 401; valid login 302; /admin 200")
 
+    def test_sign_in_error_uses_site_language_and_preserves_only_the_entered_login(self):
+        self.setup_admin()
+        for language, explanation in (("ru", "Неверный логин или пароль."), ("de", "Benutzername oder Passwort ist falsch.")):
+            with self.subTest(language=language), self.app.app_context():
+                database = get_database()
+                database.execute("INSERT OR REPLACE INTO settings(key, value, updated_at) VALUES('interface_language', ?, CURRENT_TIMESTAMP)", (language,))
+                database.commit()
+                page = self.login(username=" admin ", password="wrong-test-input")
+                self.assertEqual(page.status_code, 401)
+                self.assertIn(explanation, page.text)
+                self.assertIn('value="admin"', page.text)
+                self.assertIn('aria-describedby="password-error" autofocus', page.text)
+                self.assertNotIn("wrong-test-input", page.text)
+                self.assertNotIn('value="admin"', self.client.get("/admin/login").text)
+        self.assertNotIn("<bad-login>", self.login(username="<bad-login>").text)
+
     def test_concurrent_setup_has_one_winner(self):
         with ProcessPoolExecutor(max_workers=3) as pool:
             results = list(pool.map(concurrent_setup, [self.config] * 3))

@@ -22,6 +22,12 @@ class AndroidBuildTests(unittest.TestCase):
         self.root = Path(work).resolve() / "Проект с пробелами"
         self.root.mkdir()
 
+    def test_setup_viewport_clips_scrolled_content_at_system_insets(self):
+        layout = Path(build.__file__).parent / "res" / "layout" / "setup.xml"
+        viewport = ElementTree.parse(layout).getroot()
+        self.assertEqual(viewport.attrib[variants.ANDROID + "id"], "@+id/viewport")
+        self.assertEqual(viewport.get(variants.ANDROID + "clipToPadding", "true"), "true")
+
     def test_components_and_java_match_both_launchers_and_receiver_names(self):
         for mode, package in variants.PACKAGES.items():
             with self.subTest(mode=mode):

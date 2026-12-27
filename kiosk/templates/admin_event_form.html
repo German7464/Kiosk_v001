@@ -20,8 +20,14 @@
         <p id="publication-status" data-publication-status role="status">
             <strong>{{ t("editor.active_help") }}</strong>
             {% if tracked %}
-            {{ t("editor.delivery_progress") | replace("{applied}", delivery.applied) | replace("{selected}", delivery.selected) }}
-            {% if delivery.applied < delivery.selected %}{{ t("editor.wait_for_screen") }}{% endif %}
+            <span data-delivery-count>{{ t("editor.delivery_progress") | replace("{applied}", delivery.applied) | replace("{selected}", delivery.selected) }}</span>
+            {% if delivery.applied < delivery.selected %}
+            <span hidden data-delivery-read="{{ url_for('admin.screen_status', event=post_id, delivery=delivery.version) }}"
+                data-version="{{ delivery.version }}" data-selected="{{ delivery.selected }}"
+                data-applied="{{ delivery.applied }}" data-progress="{{ t('editor.delivery_progress') }}"
+                data-changed="{{ t('editor.delivery_changed') }}" data-sign-in="{{ t('maintenance.sign_in') }}"
+                data-offline="{{ t('editor.delivery_offline') }}">{{ t("editor.wait_for_screen") }}</span>
+            {% endif %}
             {% elif delivery and not shared %}
             {{ t("editor.no_screens") }}
             {% endif %}
@@ -43,6 +49,7 @@
         {% if published %}
         data-published-url="{{ url_for('admin.screen_status', event=post_id) if tracked else url_for('admin.admin_events') }}"
         data-published-label="{{ t('editor.delivery_status' if tracked else 'admin.events') }}"
+        data-posts-label="{{ t('admin.events') }}"
         data-published-preview="{{ url_for('admin.post_preview', post_id=post_id, screen='kiosk', published=1) }}"
         {% endif %}
         {% if conflict %}data-conflict{% endif %}>
@@ -292,4 +299,7 @@
 <script src="{{ url_for('static', filename='js/admin_recipients.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='js/admin_story_editor.js') }}"></script>
+{% if delivery and delivery.applied < delivery.selected %}
+<script src="{{ url_for('static', filename='js/admin_delivery.js') }}"></script>
+{% endif %}
 {% endblock %}

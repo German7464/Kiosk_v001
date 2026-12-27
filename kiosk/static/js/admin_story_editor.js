@@ -94,6 +94,7 @@ function setupStoryEditor(form) {
         const disabled = blocked() || Boolean(pending.length);
         const published = unchangedPublication();
         for (const button of actions.querySelectorAll("button")) button.disabled = disabled;
+        if (published && !form.dataset.publishedPreview) find("[data-editor-preview]").disabled = true;
         publish.type = published ? "button" : "submit";
         if (!publish.hasAttribute("aria-busy")) publishLabel.textContent = published ? form.dataset.publishedLabel : labels.publish;
         if (published) publish.setAttribute("aria-describedby", "publication-status");
@@ -593,6 +594,13 @@ function setupStoryEditor(form) {
 
     window.addEventListener("pageshow", event => {
         if (event.persisted && leaving) location.reload();
+    });
+
+    form.addEventListener("delivery-changed", () => {
+        form.dataset.publishedUrl = back.href;
+        form.dataset.publishedLabel = form.dataset.postsLabel;
+        delete form.dataset.publishedPreview;
+        syncActions();
     });
 
     publish.addEventListener("click", event => {

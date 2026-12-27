@@ -12,7 +12,7 @@ from kiosk.database import get_database
 from kiosk.features.admin.enrollment import pairing_panel
 from kiosk.features.devices import exit_code
 from kiosk.features.devices.management import approved_management, personal_user, revoke_device
-from kiosk.features.devices.receipts import screen_statuses
+from kiosk.features.devices.receipts import delivery_totals, screen_statuses
 from kiosk.features.devices.recipients import SelectionError, allowed_screens, current_selection
 from kiosk.features.devices.registration import display_name
 
@@ -123,7 +123,15 @@ def panel(actor, event=None, error=None):
             post = db.execute("SELECT id,title FROM events WHERE id=? AND status='active'", (event,)).fetchone()
             if not post:
                 abort(404)
-            current_selection(db, actor, event)
+            selection = current_selection(db, actor, event)
+            if request.method == "GET" and "delivery" in request.args:
+                headers = {"Cache-Control": "no-store"}
+                if request.args["delivery"] != str(selection["version"]):
+                    return {"error": "changed"}, 409, headers
+                totals = delivery_totals(db, author=staff, event=event).get(event)
+                if not totals:
+                    abort(404)
+                return {key: totals[key] for key in ("version", "selected", "applied")}, 200, headers
         screens = screen_statuses(db, staff=staff, event=event)
         if not actor:
             screens = [screen for screen in screens if screen["mode"] == "kiosk"]
@@ -148,7 +156,12 @@ def register_device_routes(blueprint, admin_required, managed_actor):
 
     @admin_required
     def screen_status():
-        return panel(managed_actor(), request.args.get("event", type=int))
+        event = request.args.get("event", type=int)
+        if "delivery" in request.args and (g.get("training") or not event):
+            abort(404)
+        if event is not None and not 0 < event < 2 ** 63:
+            abort(404)
+        return panel(managed_actor(), event)
 
     @admin_required
     def change_screen():

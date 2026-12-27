@@ -248,10 +248,18 @@ async function main() {
         } else {
             const started = Date.now();
             await publish("Сеанс в зале 2", 3);
+            await ready(editor, "document.querySelector('[data-delivery-read]')?.dataset.version === '3'");
+            const opened = await editor.run("performance.timeOrigin");
+            const caption = await editor.run("document.querySelector('[name=caption]').value");
             const changed = {};
             for (const [mode, count] of [["tv", 1], ["kiosk", 2]]) {
                 changed[mode] = await display(mode, screens[mode], "sync", "Сеанс в зале 2", count);
                 assert.equal(changed[mode], 0);
+                await editor.send("Page.bringToFront");
+                await ready(editor, `document.querySelector('[data-delivery-count]')?.textContent.match(/[0-9]+/g)?.join('/') === '${count}/2'`);
+                assert.equal(await editor.run("performance.timeOrigin"), opened);
+                assert.equal(await editor.run("document.querySelector('[name=caption]').value"), caption);
+                await editor.saveImage("live-count-" + count);
             }
             console.log(JSON.stringify({ changed, captionMs: Date.now() - started }));
         }

@@ -4,9 +4,13 @@
 
 Provides admin authentication, posts, stories, tags, system branding, language selection and installation-wide appearance.
 
+After an unsuccessful sign-in the site language is used for the inline error. The form shows only the submitted login on that response, focuses the empty masked password field and gives no indication whether that account exists. A fresh visit clears both fields.
+
 Approved management sessions also expose [guided practice](../training/README.md). Practice reuses the post views in a separate request context and keeps editor recovery separate from live drafts.
 
 The post editor labels the basic photo or text mode and the timed story with music. A single TV target opens the TV preview. Select the destination itself, not just the type filter. A draft can have no targets. A rejected photo or MP3 leaves the previous media and fields available for correction. A lost response instead keeps the operation ID for reconciliation. The publish result links to the delivery report, where a screen acknowledgement can be checked separately.
+
+A pending delivery in [the editor](../../templates/admin_event_form.html) loads [admin_delivery.js](../../static/js/admin_delivery.js). This updates only the count for the published revision while the editor is visible. Editing and autosaving do not change the published recipients. The first request runs after four seconds and the delay grows to thirty seconds. Stop on completion, revoked access, a different revision or a changed recipient count. Transient errors keep the last count and retry. The full [screen status](../devices/README.md#delivery-confirmation) remains available.
 
 An administrator can search for a tag in **Tags and order**. An unmatched name exposes **Create and select tag**. This changes the shared tag list immediately, selects the tag, then saves the draft. Staff can assign available tags. Practice and staff cannot create tags inline. POST `/admin/tags/create` requires the existing administrator session and CSRF check. An explicit editor selection with JSON response returns the existing tag on a retry of the same name. Only a new tag increases the content version.
 

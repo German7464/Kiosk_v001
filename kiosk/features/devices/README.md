@@ -1,5 +1,9 @@
 # Device registration
 
+## Delivery confirmation
+
+The approved management route `GET /admin/screens?event=<post>&delivery=<revision>` reads counts for a single active publication. The read uses the same session, device, ownership, assignment and screen-mode checks as the report. It returns only version, selected and applied counts, with no caching or extension of idle sign-in. A revision mismatch returns 409. This is a read of existing `delivery_receipts`. It changes neither content versions nor the kiosk or TV payload. See the [editor](../admin/README.md) for retry behavior.
+
 ## Windows approval session
 
 The Windows launcher can obtain the current pending requests and an in-memory approval callback from `review_pending` after authenticating the owner. Each decision rechecks the owner credential stamp, the two-minute expiry, reviewed request, displayed proof and pairing code in the original registration transaction. One successful approval consumes the grant. Closing the form discards it. New requests require another review. There is no new external endpoint or password store.
