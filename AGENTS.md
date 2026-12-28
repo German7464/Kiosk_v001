@@ -12,7 +12,7 @@ Use the [scenario map](docs/README.md) to trace requests through storage, templa
 
 For a development assignment, start at [Resume here](docs/PROGRESS.md#resume-here), then read the current [acceptance stage](PLANS.md) and [autonomous workflow](docs/CODEX_WORKFLOW.md#autonomous-development). The six stages define outcomes. Checks 00–22 do not require individual prompts. On a full-plan run, proceed across verified results and complete independent work even when another check is blocked. Respect a narrower user request.
 
-Resolve routine choices and test setup independently. The [approved lab](docs/LAB.md#development-devices) includes PC4, the designated USB phone and isolated client testing on the development computer. Apply the [retry limits](docs/CODEX_WORKFLOW.md#stop-repeating-failed-work) across sessions. Escalate only critical decisions. Do not infer completion from an old report.
+Resolve routine choices and test setup independently. In the [approved lab](docs/LAB.md#development-devices), PC4 and PC5 run on a dedicated VM host. Connect from the development laptop to the assigned guests over LAN using SSH. Leave local VM copies on the laptop powered off. Use the laptop for builds and isolated client tests, and the dedicated Android test phone for mobile checks. Follow the device permissions in the lab guide. Apply the [retry limits](docs/CODEX_WORKFLOW.md#stop-repeating-failed-work) across sessions. Escalate only critical decisions. Do not infer completion from an old report.
 
 ## Project goal
 
@@ -93,7 +93,7 @@ The owner grants standing permission for ordinary commits and pushes for assigne
 
 ## Testing and reporting
 
-Use the relevant [source, browser and release checks](docs/TESTING.md). Test mobile behavior on the [assigned USB device](docs/LAB.md#samsung-by-usb-with-adb). Test with isolated data and keep working credentials and profiles private. Use Chrome on Windows for practical browser verification. Run the existing managed checks first and use Windows-MCP when a visible check remains. Record physical-device checks separately.
+Use the relevant [source, browser and release checks](docs/TESTING.md). Test mobile behavior on the [dedicated Samsung phone connected to the laptop by USB](docs/LAB.md#samsung-by-usb-with-adb). Test with isolated data and keep working credentials and profiles private. Use Chrome on Windows for practical browser verification. Run the existing managed checks first and use Windows-MCP when a visible check remains. Record physical-device checks separately.
 
 Report changed files, checks and results, route status codes where applicable, verification limits, Git status, and the checkpoint and remote SHA. Include the relevant local URLs for visual changes.
 

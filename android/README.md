@@ -30,6 +30,8 @@ Start with the [build and release guide](../docs/BUILD_AND_RELEASE.md). `Build_L
 
 Provision [ZXing Core 3.6.0](https://central.sonatype.com/artifact/com.google.zxing/core/3.6.0) once with `python -B android/build.py --qr-only` on a connected build workstation (no APK or signing), or supply `android/.lab/core-3.6.0.jar` offline. Each build checks SHA-256 `79f35eddfe9d72b3a0c84324a712d6fd4c14263e34cff15cb2ab1f3fad6e5392` and includes its [Apache 2.0 license](assets/LICENSE-ZXing.txt) in the APK.
 
+For physical checks, connect the [dedicated Samsung test phone](../docs/LAB.md#samsung-by-usb-with-adb) to the development laptop by USB. Confirm its identity before using the single-device ADB commands below.
+
 ```powershell
 python -B android/build.py --page-trust build/android-client/trust.json
 Get-FileHash android/build/ScreenAxis-lab.apk

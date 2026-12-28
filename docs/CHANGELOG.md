@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Document [the dedicated VM host for PC4 and PC5](LAB.md#development-devices), SSH access from the development laptop and the dedicated Android test phone connected by USB.
+
 - Windows LAB 1.0.0-light.22 restores visible playback start and cancellation, hides the launcher on readiness and brings protected exit to the empty and populated kiosk feed. Keep common tasks on Home and group maintenance tools.
 - Compare highlighted groups once during Windows pairing, reveal or mask the code, renew expired requests and offer existing posts to the new screen. Distinguish no assignments from filtering or delivery failures.
 - Share the personal launcher and editor session within the approved device, default to ten idle minutes with administrator control, and separate editor asset reads from the connection check.

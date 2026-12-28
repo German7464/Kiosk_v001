@@ -1,10 +1,12 @@
 # SCREEN AXIS | Windows first-use review handoff
 
+**Current lab.** PC4 and PC5 run on a [dedicated VM host](LAB.md#development-devices). From the development laptop, [check the SSH key and hostname](LAB.md#connect-with-ssh) for the assigned guest. For Android work use the [dedicated Samsung phone over USB](LAB.md#samsung-by-usb-with-adb). The VM states, adapters and permissions recorded below describe the earlier review.
+
 ## Next decisions for the owner
 
 Development scope is frozen. Refer to [the final LAB files and checksums](LAUNCHER_PLAN.md#final-lab-delivery) and [the measured results](PROGRESS.md#resume-here). Use the .19 starter set from `5cb738b9489e3fc010f01ffb53e9870946ef9b8c` with the matching corrected update from `a376fd6d218f7e939249223688cf43c4b7eb6c4c`. Avoid the earlier .20 update folder `20261227-124645-c3d01c89`. Windows rejected a long extension path after extraction. The final base and update jobs are `20261227-124122-1eeb3741` and `20261227-133708-e3f68281`. The two computers used the original bridge after the owner adjusted the VPN. The physical machine required no firewall change. The temporary server rules were limited to the exact guest executable, one client and two ports on a private interface.
 
-The corrected update ran on both computers. The Windows client kept the picture on an offline cold start. After the server was removed and reinstalled with data retained, Windows and the site reported .20, the same account saw 2/2 applied and the client reconnected automatically. The temporary server is gone. PC5 is running at its original state and has no temporary shares or rules. Use the four files above in a separate LAB profile for owner review. Keep the existing observation and release stations separate. No more engineering steps are scheduled for this handover.
+The corrected update ran on both computers. The Windows client kept the picture on an offline cold start. After the server was removed and reinstalled with data retained, Windows and the site reported .20, the same account saw 2/2 applied and the client reconnected automatically. At handover the temporary server was gone and PC5 was running in its original state with no temporary shares or rules. Use the four files above in a separate LAB profile for owner review. Keep the existing observation and release stations separate. No more engineering steps are scheduled for this handover.
 
 **Only [21 and 22](../PLANS.md#f-update-a-site-and-recover-from-failure) remain open at 21/23.** These can proceed independently. A LAB pass cannot authorize a production signature. The optional G12 and G14 runs are deferred by the owner until a possible wider deployment. No timer or unattended continuation.
 
@@ -142,9 +144,9 @@ PC5 showed its first adapter up, network private, all three firewall profiles en
 
 ## Resume sequence
 
-**Do this only on explicit owner resumption.** The following are PowerShell commands for the next session. Nothing in this document schedules or auto-starts a task.
+**Do this only on explicit owner resumption.** This sequence belongs to the historical review. For a new assignment use the [current lab procedure](LAB.md#before-a-run). Run checkout checks on the laptop and any authorized VirtualBox operations on the dedicated VM host.
 
-1. From the assigned checkout first check identity, disk, host LAB ownership and guest state. Check for new owner edits or a changed branch. Never execute the older PC5 script as a setup script.
+1. From the assigned checkout first check identity, disk and laptop LAB ownership. Check for new owner edits or a changed branch. Never execute the older PC5 script as a setup script.
 
 ```powershell
 git rev-parse --show-toplevel --absolute-git-dir HEAD "@{upstream}"
@@ -153,16 +155,9 @@ git diff --cached --stat
 [IO.DriveInfo]::new('C').AvailableFreeSpace
 $arp = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ScreenAxisLab_is1' -ErrorAction SilentlyContinue
 $arp | Select-Object DisplayVersion, InstallLocation
-$vbox = Join-Path $env:ProgramFiles 'Oracle\VirtualBox\VBoxManage.exe'
-$pinLine = (Get-Content 'build/pilot11/run-pc5.ps1' | Where-Object { $_ -match '^\$pilotVm =' })
-$vmId = ([string]$pinLine).Split("'")[1]
-if ($vmId -notmatch '^[0-9a-fA-F-]{36}$') { throw 'Check the existing PC5 identity' }
-$vm = & $vbox showvminfo $vmId --machinereadable
-if ($LASTEXITCODE -or $vm -notcontains 'name="Windwos10Pro_PC5_локальное тестирование"') { throw 'Different guest' }
-$vm | Where-Object { $_ -match '^(VMState|CurrentSnapshotName|nic[12]|hostonlyadapter2|cableconnected[12])=' }
 ```
 
-2. Reconfirm the test point, current guest MACs and IPs through Guest Additions and Windows. Use only a newly verified address. Compare `Find-NetRoute -RemoteIPAddress $guestAddress` with the active bridge and Host-Only adapter. Check actual app listener, normal port 5443, and service discovery (Zeroconf IPv4 mDNS UDP 5353, `kiosk/device_transport/discovery.py`). Recheck whether the owner fixed the bridge first. If still blocked, prioritize the approved isolated direct PC5 link. Use only a dedicated VirtualBox segment and explicit interface choice in the application. Do not disable or work around VPN protection. Do not change unrelated routes. Scope any necessary guest rule to the verified LAB executable, required ports, correct interface and test peer. Keep Windows protections enabled. If Windows requires a person's elevation or network approval, request the specific local action without secrets and continue independent work. Reconfirm TLS/site identity. Compare remote enrollment groups visually without recording them. Repeat GUI discovery separately from manual input. `site_network.py` supports authenticated local-to-LAN activation. Do not edit the database to move a live registration. If necessary use a clean test site on the correct adapter with old data retained.
+2. [Find the current PC5 address](LAB.md#find-the-current-pc4-or-pc5-address) and verify the guest over SSH. Check the laptop route to the guest with `Find-NetRoute -RemoteIPAddress $guestAddress`. Check the actual app listener, normally port 5443, and service discovery (Zeroconf IPv4 mDNS UDP 5353, `kiosk/device_transport/discovery.py`). Do not disable or work around VPN protection. Do not change unrelated routes. Scope any necessary guest rule to the verified LAB executable, required ports, correct interface and test peer. Keep Windows protections enabled. If Windows requires a person's elevation or network approval, request the specific local action without secrets and continue independent work. Reconfirm TLS/site identity. Compare remote enrollment groups visually without recording them. Repeat GUI discovery separately from manual input. `site_network.py` supports authenticated local-to-LAN activation. Do not edit the database to move a live registration. If necessary use a clean test site on the correct adapter with old data retained.
 
 3. The old GUI automation helpers were session-local. The on-disk harness `build/ux-lab/host_check.py` uses `build/qt-ui-checks/winlaunch.py`, a separate desktop and kill-on-close job. It accepts a unique alphanumeric tag and executable path, scopes LOCALAPPDATA to that tag's `Local`, publishes window metadata in `windows.json`, and consumes an atomic `commands.json` list. Read the dispatch in that file first. Use `list`, a matching window target, mouse/keyboard events and a unique screenshot label, then `end`. Re-read window titles and geometry before each sensitive operation. Do not replay old coordinates. The installed test desktop and guest are different. Local permissions may require a reviewed elevated tool operation for the isolated profile. On PC5, use the project's VirtualBox identity gate, `controlvm screenshotpng` and scoped mouse/keyboard input. Only mount a checked LAB-only read-only transient media directory. Never share the repo, accounts or protected storage. Inspect captures locally and keep any identity material out of reports.
 

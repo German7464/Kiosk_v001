@@ -29,7 +29,7 @@ An already open .14 tab may need one initial refresh. Verify subsequent switches
 
 ## C. Keep two Windows screens playing offline
 
-**Result.** Use PC4 as server and display. Pair a second portable client on the development computer. Publish a story using the existing editor and change only the pages. Disconnect the network and stop or isolate the test server too. PC4 can otherwise reach it by loopback. Restart both clients from cold and verify the same story and updated button offline. Restore the server and link, then check catch-up.
+**Result.** Use PC4 on the [dedicated VM host](docs/LAB.md#development-devices) as server and display. Pair a second portable client on the development laptop. Publish a story using the existing editor and change only the pages. Disconnect the guest network and stop or isolate the test server too. PC4 can otherwise reach it by loopback. Restart both clients from cold and verify the same story and updated button offline. Restore the server and link, then check catch-up.
 
 Apply the [client trust rules](#e-deliver-to-selected-screens-and-protect-management) from the first pairing. Verify signatures on downloaded pages before activation. Use the single staggered heartbeat and bounded downloads from [check 20](#f-update-a-site-and-recover-from-failure) from the first synchronization. The later stages exercise these mechanisms at site scale.
 

@@ -45,6 +45,6 @@ Use [Build_Lab, Build_Release, Build_Update and Build_Finish](docs/BUILD_AND_REL
 - [Development Windows build](docs/LAUNCHER.md#build-and-cli). PyInstaller's regular onedir output is for local checks.
 - [Managed release build and signing](kiosk/updates/README.md#build-and-sign-a-release). Use this path to produce and verify a starter and compatible signed offline package.
 - [Automated checks and release evidence](docs/TESTING.md). Node is needed for JavaScript development checks.
-- [Device lab](docs/LAB.md) for VM, Chrome, Samsung, and Fully Kiosk checks. [Performance](docs/PERFORMANCE.md) for the isolated loopback benchmark.
+- [Device lab](docs/LAB.md#development-devices) covers PC4 and PC5 on the dedicated VM host, the development laptop and the dedicated Android test phone. See [Performance](docs/PERFORMANCE.md) for the isolated loopback benchmark.
 
 Generated builds, local data, logs and test evidence stay out of Git. [Working copy and publishing rules](docs/CODEX_WORKFLOW.md#working-copy)

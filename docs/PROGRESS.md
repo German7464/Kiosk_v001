@@ -33,6 +33,10 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+### 2026-12-28 · Lab access
+
+The owner moved PC4 and PC5 to a [dedicated VM host](LAB.md#development-devices). From the development laptop, both guests replied to two of two pings. SSH verified each saved host key and `hostname` returned `PC4` and `PC5` respectively, both with exit code 0. The laptop copies stayed off. For the next device task, [verify the current guest address and identity](LAB.md#find-the-current-pc4-or-pc5-address) or [connect the dedicated Android test phone by USB](LAB.md#samsung-by-usb-with-adb). This access check did not test the phone or application and leaves acceptance counts unchanged.
+
 ### 2026-12-28 · Windows usability LAB
 
 The owner requested another Windows test kit after reviewing .19. Use the [new installer and Portable](LAUNCHER_PLAN.md#windows-usability-lab-22) together on a fresh isolated site. The previous .19 and .20 jobs below are historical and remain independent. Source `b4e110c351318964e0a2db628e728c4a21baa8e6`, LAB job `20261227-213144-e712cbdc`. Installer verification and Portable packaging passed on Windows 11. The server and Windows client are .22, embedded pages .21. No production release or migration. The next step is owner testing. Leave gates 21 and 22 unchanged.
