@@ -273,6 +273,14 @@ The host Chrome run BrowserTwo saved post 2 v1 once. Two independent LAB players
 
 ## Admin panel concept review
 
+### 2026-12-31 · Post workspace review · Complete
+
+The containing commit builds on `fff231b1f657a67b3e0f569bcc1fd99e3602b149`. [Review the prototype](design/admin/workspace.html) with the [interaction notes](design/admin/README.md#current-workspace). The active workspace and portable archive contain only posts. The original comparison retains its own fixtures. Product and acceptance status are unchanged.
+
+- Managed Windows Chrome passed layout checks at 15 sizes from 320 to 1920 CSS pixels. File and loopback ZIP tests passed at 320, 390, 768, 1024 and 1440 widths. Covered direct preview, menus, creation, search, shared feed duration, deletion, independent copies, undo and protected moves. An initial order assertion targeted a restored post at the end. Checking the actual first row passed. Drag, keyboard, expansion fallback, hidden restoration, nested phone preview, the 13-item warning and the original four layouts also passed.
+- Physical Samsung SM-A307FN with Android 11 and Chrome over USB at 411 × 680 returned HTTP 200. Touch checks covered both preview entry lists, TV and kiosk, creation form, bulk removal, catalog deletion after copying, user moves and undo. Closed the test tab and removed the temporary mappings. Offscreen Qt WebEngine passed the frame and member checks with GPU warnings. Admin devices, post editor and story player Node suites passed.
+- Local evidence is in `build/panel-studio`. No installed Android app, OS fullscreen, live publishing or production data was tested. Review the proposed group transfer rules before product integration.
+
 ### 2026-12-31 · Selected workspace · Complete
 
 [Open the new prototype](design/admin/workspace.html) or the [interaction notes](design/admin/README.md#current-workspace). The containing commit builds on `e6ab6f3f9bd45f8e6e16f2371bcb21d9bc448b68`. The original examples, live application and unrelated in-progress work are preserved. No development acceptance status changes.

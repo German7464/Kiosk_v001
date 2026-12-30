@@ -1,3 +1,44 @@
+const layouts = [
+  ["01-workspace", "Рабочее пространство", "Слева группы, в центре порядок показа, справа каталог. Лучше всего для ежедневной работы. На телефоне лента и каталог открываются по очереди."],
+  ["02-library", "Медиатека", "Крупные обложки ускоряют поиск по изображению. Удобно для редактора. Для сверки нескольких групп их придётся переключать."],
+  ["03-board", "Доска групп", "Сравнивайте несколько очередей и копируйте материалы между ними. При большом числе групп потребуется горизонтальная прокрутка."],
+  ["04-matrix", "Матрица", "Видно, где используется каждый материал. Хорошо для массовых назначений. Для проверки порядка и вида показа нужно открыть группу."]
+]
+const rank = layouts.findIndex(([file]) => file.endsWith(view)) + 1
+paths.game="M9 6h6q5-2 6 5l1 6q0 5-5 1l-2-2H9l-2 2q-5 4-5-1l1-6q1-7 6-5ZM6 11h4m-2-2v4m7-1h.1m2-2h.1"
+formats.game="Игра"
+const samples = [
+  ...postSamples.slice(0,5),
+  ["game","Квиз о компании",0,2,"Десять вопросов о команде и наших продуктах.","game"],
+  ...postSamples.slice(5,9),
+  ["skyline","Узнай город",0,0,"Угадайте город по фотографии.","game"],
+  postSamples[9],
+  ["lights","Ночная смена",0,1,"Тренировка внимания на время.","game"]
+]
+const items = samples.map(([image,title,time,origin,description,kind="photo"],id) =>
+  ({id,image,title,time,origin,description,kind}))
+const groups = [
+  ["Офис Москва","office",[0,1,2,3,10]], ["Склад Север","box",[6,8,1,12]],
+  ["Столовая","coffee",[4,2,11,5]], ["Офис Казань","map",[7,9,3,10]]
+].map(([name,symbol,ids],id)=>({name,symbol,ids,id,shared:false,volume:40,mode:"TV",language:"Русский"}))
+const catalogOrder = [0,4,5,6,2,7,8,1,9,10,3,11,12]
+const base = {items:catalogOrder.map(id=>items[id]), groups, screens, people}
+let data = structuredClone(base)
+const ui = {
+  page:"home",group:0,role:0,tab:view==="library"?"library":"feed",
+  type:"all",origin:-1,search:"",games:false,slide:0,selecting:"",selection:new Set(),anchor:null,
+  descriptions:false,grid:view==="library",screenFilter:-1,offline:false
+}
+const groupItems = (id=ui.group,games=ui.games) => group(id).ids.map(item).filter(x=>(x.kind==="game")===games)
+const playback = (id,games) => [...new Set(audience(id).flatMap(g=>groupItems(g.id,games)))]
+const allowed = () => ui.role===2?[group(0)]:data.groups
+const details = it => formats[it.kind]+(it.time?" · "+it.time+" с":" · Интерактив")
+const filterItems = () => data.items.filter(it =>
+  (ui.origin<0 || it.origin===ui.origin) &&
+  (ui.type==="all" || (ui.type==="posts" ? it.kind!=="game" : it.kind===ui.type)) &&
+  (it.title+" "+it.description).toLocaleLowerCase().includes(ui.search.toLocaleLowerCase().trim()))
+const groupOptions = (id,all=false) => options([...(all?[[-1,"Все группы"]]:[]),...allowed().map(g=>[g.id,g.name])],id)
+
 function nav() {
   const links = [["home",view==="library"?"Медиатека":"Группы и контент",view==="library"?"grid":"layers","Контент"],["screens","Экраны","screen"],["users","Пользователи","users","Доступ"],["settings","Настройки","settings"]]
   return `<nav aria-label="Разделы панели">${links.filter(([id])=>ui.role!==2||["home","screens"].includes(id)).map(([id,name,symbol,short])=>

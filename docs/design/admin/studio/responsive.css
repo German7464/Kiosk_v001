@@ -28,7 +28,7 @@
   .tools{gap:5px}
   .profile{padding-left:12px}
   .context-status>span:first-child{display:none}
-  .context-status{gap:0}
+  .context-status{gap:3px 14px}
   .context-status .offline{width:100%;justify-content:end}
   .pane-heading{margin-bottom:6px;flex-wrap:wrap}
   .pane-heading h1{font-size:18px}
@@ -51,7 +51,7 @@
 }
 @media(max-width:890px){
   nav button{padding:7px}
-  .profile .icon,.tools .help-button,.context-status .i-users{display:none}
+  .profile .icon{display:none}
   .context{gap:8px}
   .pane-heading .commands .primary .icon{display:none}
   .type-tabs button{font-size:12px}
@@ -62,6 +62,7 @@
 @media(max-width:760px){
   :root{--pad:13px;--edge:12px;--gap:10px;--bottom:calc(59px + env(safe-area-inset-bottom))}
   #app{padding-bottom:var(--bottom)}
+  #app:not(:has(nav)){--bottom:env(safe-area-inset-bottom)}
   .mast{padding:env(safe-area-inset-top) 15px 0;min-height:calc(56px + env(safe-area-inset-top));justify-content:space-between}
   .brand img{width:34px;height:34px}
   .brand span{font-size:13px}
@@ -97,6 +98,10 @@
   .pane-heading .commands .primary .icon{display:block}
   .pane-heading .commands button{min-height:40px;padding-inline:9px}
   .pane-tools{min-height:45px}
+  .playback{font-size:13px;gap:6px}
+  .playback span{gap:5px;padding-left:11px;margin-left:5px}
+  .pane-tools:has(.catalog-search){gap:6px}
+  .catalog-search{padding-inline:9px;gap:6px}
   .type-tabs{gap:12px}
   .type-tabs button{font-size:14px;gap:5px}
   .local .type-tabs .icon{display:block}
@@ -161,12 +166,13 @@
 }
 @media(max-width:385px){
   :root{--pad:9px;--edge:9px}
-  .group-tools .create-group,.choose-group .marker,.local .type-tabs .icon{display:none}
+  .choose-group .marker,.local .type-tabs .icon{display:none}
   .choose-group .info strong{font-size:16px}
   .commands .select-button{padding-inline:7px}
   .commands .select-button .icon{width:15px}
   .pane-heading .commands button{font-size:12px;gap:4px;padding-inline:7px}
   .pane-heading h1{font-size:15px}
+  .pane-heading h1 .wide-title{display:none}
   .thumbnail{width:60px}
   .main-action{gap:6px}
   .main-action .info strong{font-size:13px}
@@ -178,14 +184,14 @@
   .bulk-commands .icon.i-remove{display:none}
   .bulk-commands button{padding:5px}
 }
-@media(max-height:570px){
+@media(max-height:610px){
   :root{--bottom:51px}
   .mast{min-height:45px}
   .context{margin:7px 0}
   .choose-group{min-height:48px;padding-block:4px}
   .workarea{overflow:auto}
   .panes{min-height:315px}
-  .pane:has(.bulk){overflow:auto}
-  .pane:has(.bulk) .rows{min-height:160px}
+  .pane{overflow:auto}
+  .pane .rows{min-height:160px}
   #sheet.popup{max-height:94dvh}
 }

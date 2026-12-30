@@ -1,4 +1,12 @@
 let previewItem
+const phoneDocument=self===top?"<!DOCTYPE html>"+document.documentElement.outerHTML:""
+
+function openPhone(){
+  show("Мобильная версия · копия",'<iframe title="Панель администратора на смартфоне"></iframe>',"",null,"phone-frame")
+  const frame=modal.querySelector("iframe")
+  frame.workspaceState=structuredClone({data,ui})
+  frame.srcdoc=phoneDocument
+}
 
 function previewPhoto(image) {
   const path = new URL("assets/" + image + ".jpg", document.baseURI).href
@@ -34,8 +42,7 @@ function prepareFrame(mode) {
 function openPreview(post) {
   closeSheet()
   previewItem=post
-  const mode=post.kind==="game"?"kiosk":group(post.origin).mode==="TV"?"tv":"kiosk"
-  postPreview.querySelector('[data-preview-screen="tv"]').hidden=post.kind==="game"
+  const mode=group(post.origin).mode==="TV"?"tv":"kiosk"
   prepareFrame(mode)
   showPostPreview(location.href,mode)
 }
@@ -45,6 +52,7 @@ postPreview.addEventListener("click",event=>{
   if(button) prepareFrame(button.dataset.previewScreen)
 },true)
 postPreview.addEventListener("close",()=>{
+  if(postPreview.open)return
   postPreviewFrame.removeAttribute("srcdoc")
   previewItem=null
 })

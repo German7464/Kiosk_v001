@@ -6,20 +6,19 @@ function notify(message,undo=false,close=false){
   notice.innerHTML=`<span>${escapeText(message)}</span>${undo?action("undo","Отменить","undo"):""}${only("dismiss","close","Закрыть уведомление")}`
   timer=setTimeout(()=>notice.replaceChildren(),undo?8000:4200)
 }
-function commitChange(message,change) {
-  undoSnapshot=structuredClone({data,group:ui.group,tab:ui.tab,source:ui.source})
+function commitChange(message,change,keepSelection=false) {
+  undoSnapshot=structuredClone({data,ui})
   change()
   closeSheet()
-  deselect()
+  if(!keepSelection)deselect()
   render()
   notify(message,true)
 }
 function restore(){
   if(!undoSnapshot)return
   data=undoSnapshot.data
-  switchGroup(undoSnapshot.group)
-  if(categories().some(([tab])=>tab===undoSnapshot.tab))ui.tab=undoSnapshot.tab
-  ui.source=undoSnapshot.source
+  Object.assign(ui,undoSnapshot.ui)
+  deselect()
   undoSnapshot=null
   render()
   notify("Изменение отменено")
@@ -27,7 +26,7 @@ function restore(){
 function copyItems(records,gid,hidden=false,before=null) {
   const versions=new Set(group(gid).ids.map(id=>item(id).edition))
   const fresh=records.filter(r=>{
-    if(versions.has(r.edition)||r.hidden)return false
+    if(versions.has(r.edition)||!canAdd(r,gid))return false
     versions.add(r.edition)
     return true
   })
@@ -42,13 +41,14 @@ function copyItems(records,gid,hidden=false,before=null) {
         post.hidden=hidden
       }else duplicate(post,gid,hidden,before)
     }
-    if(gid===ui.group && fresh.every(r=>entityType(r)===entityType(fresh[0])))ui.tab=entityType(fresh[0])
   })
 }
 function toggle(side,key,range) {
+  if(!isSelectable(recordByKey(key)))return
   if(ui.selecting!==side)deselect()
   ui.selecting=side
-  const keys=visibleRecords(side).map(recordKey)
+  ui.side=side
+  const keys=selectableRecords(side).map(recordKey)
   if(range&&keys.includes(ui.anchor)){
     const [a,b]=[keys.indexOf(key),keys.indexOf(ui.anchor)].sort((x,y)=>x-y)
     keys.slice(a,b+1).forEach(id=>ui.selection.add(id))
@@ -67,9 +67,15 @@ function runCommand(command,event) {
     case "undo":return restore()
     case "dismiss":return notice.replaceChildren()
     case "help":return help()
-    case "phone":return show("Мобильная версия",'<iframe title="Панель администратора на смартфоне" src="workspace.html"></iframe>',"",null,"phone-frame")
+    case "phone":return openPhone()
     case "profile":return profile()
-    case "restart":return show("Сбросить пример?",hint("Все изменения в этой вкладке будут потеряны."),"Сбросить",()=>location.reload(),"danger-sheet")
+    case "restart":return show("Сбросить пример?",hint("Изменения в этом примере будут потеряны."),"Сбросить",()=>{
+      if(window.frameElement?.workspaceState){
+        const frame=window.frameElement
+        delete frame.workspaceState
+        frame.srcdoc=frame.srcdoc
+      }else location.reload()
+    },"danger-sheet")
     case "role":
       ui.role=id
       undoSnapshot=null
@@ -79,11 +85,13 @@ function runCommand(command,event) {
       closeSheet()
       return render(true)
     case "section":
+      if(key===ui.page||!isAdmin())return
       openSection(key,extra)
       return render(true)
     case "groups":return showGroups()
     case "group":
       closeSheet()
+      if(ui.group===id)return
       switchGroup(id)
       return render(true)
     case "configure":return groupMenu(group(id))
@@ -92,15 +100,17 @@ function runCommand(command,event) {
     case "browse":
       resetFilters()
       ui.side="all"
-      ui.catalog=ui.tab
+      if(!isContent())ui.catalog=ui.tab
       render(true)
       $(".all .main-action")?.focus({preventScroll:true})
       return
     case "side":
+      if(ui.side===key)return
       deselect()
       ui.side=key
       break
     case "tab":
+      if((key==="local"?ui.tab:ui.catalog)===extra)return
       ui.side=key
       deselect()
       if(key==="local")ui.tab=extra
@@ -114,6 +124,13 @@ function runCommand(command,event) {
     case "filter":return filters()
     case "sourceReset":ui.source=-1;deselect();break
     case "offlineReset":ui.offline=false;deselect();break
+    case "resetSource":
+      ui.source=-1
+      ui.offline=false
+      if(isContent())ui.descriptions=false
+      deselect()
+      closeSheet()
+      break
     case "reset":resetFilters();closeSheet();break
     case "find":
       ui.find=!ui.find
@@ -123,22 +140,23 @@ function runCommand(command,event) {
       if(ui.find)$("#query").focus()
       return
     case "grid":ui.grid=!ui.grid;break
-    case "create":return create()
-    case "make":return isContent()?postForm(null,key==="games"?"game":"photo"):memberForm(null,key)
+    case "create":return isContent()?postForm():memberForm(null,ui.tab)
     case "edit":{
       const r=recordByKey(key)
       return r.kind?postForm(r):memberForm(r,entityType(r))
     }
-    case "open":
+    case "open":{
       if(ui.selecting===key||event.ctrlKey||event.metaKey||event.shiftKey)return toggle(key,extra,event.shiftKey)
-      return showMenu(recordByKey(extra),key)
+      const record=recordByKey(extra)
+      return record.kind?openPreview(record):memberForm(record,entityType(record))
+    }
     case "menu":return showMenu(recordByKey(extra),key)
     case "preview":return openPreview(recordByKey(key))
     case "copy":return copyDialog([recordByKey(key)])
     case "relocate":return moveDialog([recordByKey(key)])
     case "visibility":{
       const r=recordByKey(key)
-      if(!canControl(r))return
+      if(!canControl(r)||!placed(r))return
       return commitChange((r.hidden?"Показано · ":"Скрыто · ")+r.title,()=>r.hidden=!r.hidden)
     }
     case "move":{
@@ -149,7 +167,7 @@ function runCommand(command,event) {
     case "delete":return confirmDelete([recordByKey(extra)],key)
     case "quick":{
       const record=recordByKey(key)
-      if(record.kind)return copyItems([record],ui.group)
+      if(record.kind)return copyItems([record],ui.group,record.hidden)
       return moveDialog([record],ui.group)
     }
     case "select":{
@@ -160,7 +178,7 @@ function runCommand(command,event) {
       break
     }
     case "all":{
-      const keys=visibleRecords(ui.selecting).map(recordKey)
+      const keys=selectableRecords(ui.selecting).map(recordKey)
       ui.selection=new Set(ui.selection.size===keys.length?[]:keys)
       ui.anchor=null
       break
@@ -184,9 +202,10 @@ document.addEventListener("input",event=>{
   if(ui.selecting==="all"){
     deselect()
     $(".all .bulk")?.remove()
-    $(".all .select-button").outerHTML=selectButton("all")
   }
-  $(".all .type-tabs").outerHTML=tabs("all")
+  $(".all .select-button").outerHTML=selectButton("all")
+  if(isContent())$("#catalog-total").textContent=visibleRecords("all").length
+  else $(".all .type-tabs").outerHTML=tabs("all")
   $(".all .rows").innerHTML=rows("all")
   $(".all .rows").scrollTop=0
 })
@@ -205,12 +224,13 @@ document.addEventListener("keydown",event=>{
   if(event.key==="Escape"){
     if(dragging)return endDrag()
     if(ui.selecting){deselect();render()}
-    else if(event.target.id==="query"&&!ui.query){ui.find=false;render();$('[data-do="find"]').focus()}
+    else if(!isContent()&&event.target.id==="query"&&!ui.query){ui.find=false;render();$('[data-do="find"]').focus()}
   }
   if(event.key==="/"&&event.target.id!=="query"){
     event.preventDefault()
+    deselect()
     ui.side="all"
-    ui.find=true
+    ui.find=!isContent()
     render()
     $("#query").focus()
   }
@@ -240,7 +260,7 @@ document.addEventListener("dragover",event=>{
   if(!dragging)return
   clearDrop()
   const area=event.target.closest('[data-list="local"]')
-  if(!area||dragging.records.some(p=>!matchesType(p,ui.tab)||dragging.side==="all"&&p.hidden))return
+  if(!area||dragging.side==="all"&&dragging.records.some(p=>p.hidden||!canAdd(p,ui.group)))return
   event.preventDefault()
   event.dataTransfer.dropEffect=dragging.side==="local"?"move":"copy"
   const bounds=area.getBoundingClientRect()
@@ -267,4 +287,9 @@ document.addEventListener("drop",e=>{
   else copyItems(payload.records,ui.group,false,id)
 })
 document.addEventListener("dragend",endDrag)
+if(window.frameElement?.workspaceState){
+  const snapshot=window.frameElement.workspaceState
+  data=snapshot.data
+  Object.assign(ui,snapshot.ui)
+}
 render()

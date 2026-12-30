@@ -1,9 +1,9 @@
 function masthead(){
   const profile=currentUser()
   return `<header class="mast">
-    <button class="brand" data-do="section:home"><img src="../../../kiosk/static/img/screen-axis.png" alt=""><span>SCREEN AXIS<small>Панель администратора</small></span></button>
-    <nav aria-label="Разделы">${[["home","Контент","layers"],["team","Экраны и пользователи","screen"]].filter(([key])=>key==="home"||isAdmin()).map(([key,title,symbol])=>
-      action("section:"+key,title,symbol,"",title,ui.page===key?'aria-current="page"':"")).join("")}</nav>
+    <div class="brand"><img src="../../../kiosk/static/img/screen-axis.png" alt=""><span>SCREEN AXIS<small>Панель администратора</small></span></div>
+    ${isAdmin()?`<nav aria-label="Разделы">${[["home","Контент","layers"],["team","Экраны и пользователи","screen"]].map(([key,title,symbol])=>
+      action("section:"+key,title,symbol,"",title,ui.page===key?'aria-current="page"':"")).join("")}</nav>`:""}
     <div class="tools">${self===top?only("phone","phone","Мобильная версия","test-phone"):""}
       ${only("help","help","Как пользоваться","help-button")}
       <button class="profile" data-do="profile" title="Профиль и смена роли"><b class="avatar">${escapeText(identity(profile.name))}</b>
@@ -18,17 +18,17 @@ function contextBar(){
   const units=assigned(g.id)
   const offline=units.filter(x=>!x.online).length
   return `<div class="context">
-    <button class="choose-group" data-do="groups" aria-haspopup="dialog" aria-label="Сменить группу. ${escapeText(g.name)}">
+    <button class="choose-group" title="${escapeText(g.name)}" ${isAdmin()?'data-do="groups" aria-haspopup="dialog" aria-label="Сменить группу. '+escapeText(g.name)+'"':'disabled'}>
       ${marker(g)}<span class="info"><small>Группа</small><strong>${escapeText(g.name)}</strong></span>
-      <i class="drop-arrow">${icon("down")}</i>
+      ${isAdmin()?`<i class="drop-arrow">${icon("down")}</i>`:""}
     </button>
     ${isAdmin()?`<div class="group-tools">
-      ${only("configure:"+g.id,"more","Действия с группой «"+g.name+"»","outline",'aria-haspopup="dialog"')}
+      ${g.id===unassigned?"":only("configure:"+g.id,"more","Действия с группой «"+g.name+"»","outline",'aria-haspopup="dialog"')}
       ${action("groupForm:new","Создать группу","add","outline create-group")}
     </div>`:""}
     <div class="context-status">
       <span>${icon(g.shared?"link":"lock")}${g.shared?"Общая лента":"Своя лента"}</span>
-      ${isAdmin()?action("section:team:screens",screenCount(units.length),"screen","quiet")+action("section:team:people",countText(team(g.id).length),"users","quiet"):""}
+      ${isAdmin()&&isContent()?`<span>${icon("screen")}${screenCount(units.length)}</span><span>${icon("users")}${countText(team(g.id).length)}</span>`:""}
       ${offline?`<span class="offline"><i class="warn-dot"></i>Нет связи · ${offline}</span>`:""}
     </div>
   </div>`
@@ -39,7 +39,7 @@ function mobileTabs(){
 function selectButton(side) {
   const active=ui.selecting===side
   const label=active?"Готово":"Выбрать"
-  return action("select:"+side,label,active?"check":"select","select-button "+(active?"accent":"outline"),label,`aria-pressed="${active}"`)
+  return action("select:"+side,label,active?"check":"select","select-button "+(active?"accent":"outline"),label,`aria-pressed="${active}" ${!active&&!selectableRecords(side).length?"disabled":""}`)
 }
 function tabs(side) {
   const local=side==="local"
@@ -54,25 +54,28 @@ function tabs(side) {
 function toolbar(side) {
   if(ui.selecting!==side)return ""
   const selected=selectedRecords()
-  const all=visibleRecords(side)
+  const all=selectableRecords(side)
   const none=!selected.length
   const button=(cmd,label,symbol,cls,active=true)=>action(cmd,label,symbol,cls,label,none||!active?"disabled":"")
   const local=side==="local"
+  const order=local&&isContent()?all.map(r=>ui.selection.has(recordKey(r))):[]
+  const movable=n=>order.some((on,i)=>on&&order[i+n]===false)
   return `<div class="bulk">
-    ${action("all",selected.length===all.length&&all.length?"Снять все":"Все","select","quiet")}
+    ${action("all",selected.length===all.length&&all.length?"Снять выбор":"Выбрать все","select","quiet")}
     <span class="bulk-total" role="status">Выбрано · ${selected.length}</span>
     <div class="bulk-commands">
       ${isContent()?`
-        ${local && isAdmin()?[-1,1].map(n=>only("shift:"+n,n===-1?"up":"down",n===-1?"Выше":"Ниже","outline",none?"disabled":"")).join(""):""}
-        ${button("batchCopy","Копировать","copy","outline",selected.every(p=>!p.hidden))}
+        ${local && isAdmin()?[-1,1].map(n=>only("shift:"+n,n===-1?"up":"down",n===-1?"Выше":"Ниже","outline",movable(n)?"":"disabled")).join(""):""}
+        ${button("batchCopy","Копировать","copy","outline",selected.every(p=>!p.hidden)&&copyTargets(selected).length)}
         ${button("batchDelete","Удалить","remove","danger-text",selected.every(canControl))}`:
         button("batchMove","Перенести","transfer","outline",selected.every(mayMove))}
     </div>
-    ${!none && (isContent()?!selected.every(canControl):!selected.every(mayMove))?'<small>В выборе есть защищённые записи.</small>':""}
+    ${!none&&isContent()&&!selected.every(canControl)?'<small>Удалять можно только свои посты.</small>':""}
+    ${selected.some(p=>p.hidden)?'<small>Скрытые посты нельзя копировать.</small>':""}
   </div>`
 }
 
-const thumb=post=>`<span class="thumbnail">${asset(post)}${post.kind==="photo"?"":`<i>${icon(post.kind==="game"?"game":"play")}</i>`}</span>`
+const thumb=post=>`<span class="thumbnail">${asset(post)}${post.kind==="film"?`<i>${icon("play")}</i>`:""}</span>`
 const status=(active,label)=>`<span class="state ${active?"live":"paused"}"><i></i>${label}</span>`
 const checkbox=on=>`<span class="tick ${on?"ticked":""}">${on?icon("check"):""}</span>`
 
@@ -86,27 +89,28 @@ function metadata(r,local){
   const place=escapeText(origin.name)
   if(r.kind){
     const author=data.people[r.author]
-    return `<small class="meta-pair"><span>${icon(r.kind)}${details(r).replace(" с"," с")}</span><span>${local?escapeText(author.name):place}</span></small>
-      ${ui.descriptions?`<small class="description">${escapeText(r.description)}</small>`:""}`
+    return `<small class="meta-pair"><span>${icon(r.kind)}${details(r)}</span><span>${local?escapeText(author.name):place}</span></small>
+      ${!local&&ui.descriptions&&r.description?`<small class="description">${escapeText(r.description)}</small>`:""}`
   }
-  return `<small>${r.mode?(r.mode==="TV"?"ТВ":"Киоск"):roles[r.role]} · ${place}</small>`
+  return `<small>${r.mode?(r.mode==="TV"?"ТВ":"Киоск"):roles[r.role]}${local?"":" · "+place}</small>`
 }
 function indicator(r,local) {
   if(r.kind){
-    if(!placed(r))return status(false,"Только в каталоге")
-    if(r.hidden)return status(false,"Скрыто")
-    if(local)return status(true,r.kind==="game"?"Доступна":"Опубликован")
+    if(!placed(r))return status(false,r.hidden?"В каталоге · скрыт":"Только в каталоге")
+    if(r.hidden)return status(false,"Скрыт")
+    if(local)return status(true,"Опубликован")
     return ""
   }
   if(r.mode)return status(r.online,r.online?"В сети":"Нет связи")
-  return r.role===0?`<span class="protected">${icon("lock")}Защищён</span>`:""
+  return !mayEditMember(r)?`<span class="protected">${icon("lock")}Защищён</span>`:""
 }
 function quickAction(record) {
   const key=recordKey(record)
   const present=record.kind?copyIn(record,ui.group):originOf(record)===ui.group
   if(present)return `<span class="included" role="img" aria-label="Уже в группе" title="Уже в группе">${icon("check")}</span>`
-  if(record.kind && record.hidden || !record.kind && !mayMove(record))return ""
-  return only("quick:"+key,record.kind?"add":"transfer",(record.kind?"Добавить в «":"Перенести в «")+group().name+"»","quick")
+  if(record.kind?!canAdd(record,ui.group):!mayMove(record))return ""
+  const verb=record.kind?(record.origin===ui.group?"Вернуть в «":"Добавить копию в «"):"Перенести в «"
+  return only("quick:"+key,record.kind?"add":"transfer",verb+group().name+"»","quick")
 }
 function recordRow(record,side,index) {
   const local=side==="local"
@@ -114,44 +118,66 @@ function recordRow(record,side,index) {
   const picking=ui.selecting===side
   const selected=picking&&ui.selection.has(key)
   const ordered=isContent()&&local
-  const drag=isContent()&&(!local&&!record.hidden||local&&isAdmin())
+  const drag=isContent()&&(local?isAdmin():!record.hidden&&canAdd(record,ui.group))
   const name=recordTitle(record)
   return `<article class="line-item ${selected?"chosen":""}" data-key="${key}" data-side="${side}" draggable="${drag}">
     ${ordered&&isAdmin()?`<i class="grip">${icon("grip")}</i>`:""}
-    <button class="main-action" data-do="open:${side}:${key}" ${picking?`aria-pressed="${selected}"`:'aria-haspopup="dialog"'}>
-      ${picking?checkbox(selected):ordered?`<span class="ordinal">${index+1}</span>`:""}
+    <button class="main-action" data-do="open:${side}:${key}" ${picking?`aria-pressed="${selected}" ${isSelectable(record)?"":"disabled"}`:'aria-haspopup="dialog"'} ${record.kind&&!picking?'title="Предпросмотр"':""}>
+      ${picking&&isSelectable(record)?checkbox(selected):ordered?`<span class="ordinal">${index+1}</span>`:""}
       ${visual(record)}
       <span class="info"><strong>${escapeText(name)}</strong>${metadata(record,local)}${indicator(record,local)}</span>
     </button>
     ${!picking?`<div class="row-actions">
       ${local?"":quickAction(record)}
-      ${only("menu:"+side+":"+key,"more","Действия · "+name,"more-button",'aria-haspopup="dialog"')}
+      ${record.kind||mayEditMember(record)?only("menu:"+side+":"+key,"more","Действия · "+name,"more-button",'aria-haspopup="dialog"'):""}
     </div>`:""}
   </article>`
 }
 function rows(side){
   const local=side==="local"
   const records=visibleRecords(side)
-  if(!records.length)return local?empty("В группе пока нет записей",action("browse",isContent()?"Открыть каталог":"Открыть общий список","library","outline")):empty("Ничего не найдено",action("reset","Сбросить фильтры","close","outline"))
+  if(!records.length){
+    if(local){
+      const what=isContent()?"постов":ui.tab==="screens"?"экранов":"пользователей"
+      const browse=action("browse",isContent()?"Открыть каталог":"Открыть общий список","library","outline")
+      return empty("В группе пока нет "+what,browse)
+    }
+    if(hasFilters())return empty("Ничего не найдено",action("reset","Сбросить фильтры","close","outline"))
+    return empty(isContent()?"В каталоге пока нет постов":"Список пуст")
+  }
   return records.map((r,i)=>recordRow(r,side,i)).join("")
+}
+function playbackSummary(){
+  const {count,duration}=feedSummary()
+  const label=group().shared?"В общей ленте":"В ленте"
+  return `<div class="playback">${icon("layers")}${label} <em>${count}</em>
+    ${duration?`<span>${icon("clock")}${duration}</span>`:""}</div>`
+}
+function searchBox(){
+  return `<label class="catalog-search">${icon("search")}<input type="search" id="query" aria-label="Поиск" placeholder="${isContent()?"Поиск по каталогу":"Экран, имя или группа"}" value="${escapeText(ui.query)}"></label>`
 }
 function pane(side){
   const local=side==="local"
-  const title=local?(isContent()?"Контент группы":"Состав группы"):(isContent()?"Общий каталог":"Общий список")
+  const title=local?(isContent()?"Посты группы":"Состав группы"):(isContent()?"Общий каталог":"Общий список")
+  const heading=local?title.replace(" группы",'<span class="wide-title"> группы</span>'):title
+  const createLabel=isContent()?"Создать пост":ui.tab==="screens"?"Добавить экран":"Добавить пользователя"
+  const createButton=action("create",isContent()?"Создать":"Добавить","add","primary",createLabel)
+  const showSearch=!isContent()&&(ui.find||ui.query)
+  const filtered=ui.source!==-1||ui.offline
   return `<section class="pane ${side}" aria-label="${title}">
-    <div class="pane-heading"><h1>${title}</h1>
-      <div class="commands">${selectButton(side)}${local?action("create","Создать","add","primary"):""}</div>
+    <div class="pane-heading"><h1>${heading}${!local&&isContent()?` <em id="catalog-total">${visibleRecords(side).length}</em>`:""}</h1>
+      <div class="commands">${selectButton(side)}${local&&ui.selecting!==side?createButton:""}</div>
     </div>
     <div class="pane-tools">
-      ${tabs(side)}
+      ${isContent()?(local?playbackSummary():searchBox()):tabs(side)}
       ${local?"":`<div class="utilities">
-        ${only("find","search","Поиск",ui.query||ui.find?"accent":"outline")}
-        ${only("filter","filter","Фильтры",ui.source!==-1||ui.offline||ui.descriptions?"accent":"outline")}
+        ${isContent()?"":only("find","search",showSearch?"Закрыть поиск":"Поиск",showSearch?"accent":"outline")}
+        ${only("filter","filter","Фильтры",filtered||isContent()&&ui.descriptions?"accent":"outline")}
         ${isContent()?only("grid",ui.grid?"list":"grid",ui.grid?"Список":"Плитки","outline"):""}
       </div>`}
     </div>
-    ${!local?`<div class="search-tools" ${!ui.find&&!ui.query&&ui.source===-1&&!ui.offline?"hidden":""}>
-      <label class="catalog-search" ${!ui.find&&!ui.query?"hidden":""}>${icon("search")}<input type="search" id="query" aria-label="Поиск" placeholder="${isContent()?"Название, описание или группа":"Устройство, имя или группа"}" value="${escapeText(ui.query)}"></label>
+    ${!local&&(showSearch||filtered)?`<div class="search-tools">
+      ${showSearch?searchBox():""}
       ${ui.source===-1?"":action("sourceReset",group(ui.source).name,"close","accent filter-tag")}
       ${ui.offline?action("offlineReset","Нет связи","close","accent filter-tag"):""}
     </div>`:""}

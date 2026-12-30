@@ -2,32 +2,52 @@ Object.assign(paths,{
   eye:"M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   hide:"M3 3l18 18M9 5Q17 2 22 12l-3 4m-3 2Q8 23 2 12l3-4m4 2a3.5 3.5 0 0 0 5 5",
   transfer:"M3 7h17l-4-4M21 17H4l4 4",
-  chevrons:"m7 9 5-5 5 5m-10 6 5 5 5-5",
-  minus:"M5 12h14",
   person:"M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21q0-7 8-7t8 7",
   undo:"M9 4 3 10l6 6M3 10h11q7 0 7 6t-7 5"
 })
 formats.film="История"
+const details=post=>formats[post.kind]+" · "+post.time+" с"
+const posts=postSamples.map(([image,title,time,origin,description,kind="photo"],id)=>
+  ({id,image,title,time,origin,description,kind,edition:id,author:id===1?2:0,hidden:false}))
+const dataGroups=[
+  ["Офис Москва","office",[0,1,2,3]],["Склад Север","box",[5,7,1]],
+  ["Столовая","coffee",[4,2,9]],["Офис Казань","map",[6,8,3]]
+].map(([name,symbol,ids],id)=>({name,symbol,ids,id,shared:false,mode:"TV"}))
+let data={items:[0,4,5,2,6,7,1,8,3,9].map(id=>posts[id]),groups:dataGroups,screens,people}
+const ui={
+  page:"home",group:0,role:0,side:"local",tab:"posts",catalog:"all",query:"",source:-1,
+  offline:false,find:false,grid:false,descriptions:false,selecting:"",selection:new Set(),anchor:null
+}
 const unassigned=data.groups.length
 data.groups.push({id:unassigned,name:"Нераспределённые",ids:[],symbol:"group",shared:false,mode:"TV"})
 data.nextGroup=data.groups.length
 data.nextItem=data.items.length
 data.people.push({name:"Алексей Белов",role:2,group:1},{name:"Дина Соколова",role:2,group:3})
 data.people.forEach((p,i)=>p.id=i)
-data.items.forEach(post=>Object.assign(post,{edition:post.id,author:post.origin===0 && post.id===1?2:0,hidden:false}))
 const allGroups=()=>data.groups.filter(Boolean)
-const inGroup=(id,kind)=>group(id).ids.map(item).filter(p=>(p.kind==="game")===kind)
 const isAdmin=()=>ui.role!==2
-const currentUser=()=>data.people[ui.role]
+const currentUser=()=>data.people.find(p=>p.role===ui.role)
 const team=gid=>data.people.filter(p=>p.group===gid)
 const isContent=()=>ui.page==="home"
-const noun=post=>post.kind==="game"?"игру":"пост"
 const inScope=post=>isAdmin()||audience(currentUser().group).some(g=>g.id===post.origin)
 const canControl=post=>isAdmin()||inScope(post)&&post.author===currentUser().id
-const canEdit=post=>inScope(post)&&(!post.hidden||canControl(post))
 const placed=post=>group(post.origin).ids.includes(post.id)
+const published=post=>placed(post)&&!post.hidden
+const canRead=post=>published(post)||canControl(post)
+const canEdit=post=>inScope(post)&&canRead(post)
 const copyIn=(post,gid)=>group(gid).ids.map(item).find(x=>x.edition===post.edition)
 const accessibleGroups=()=>isAdmin()?allGroups():[group(currentUser().group)]
+const canAdd=(post,gid)=>!copyIn(post,gid)&&(!post.hidden||post.origin===gid&&canControl(post))
+const copyTargets=records=>accessibleGroups().filter(g=>records.some(p=>canAdd(p,g.id)))
+const contentOf=gid=>data.items.filter(p=>p.origin===gid)
+function feedSummary(){
+  const live=audience(ui.group).flatMap(g=>g.ids.map(item)).filter(p=>!p.hidden)
+  const unique=new Map(live.map(p=>[p.edition,p.time]))
+  const seconds=[...unique.values()].reduce((sum,time)=>sum+time,0)
+  const minutes=Math.floor(seconds/60)
+  const duration=[minutes&&minutes+" мин",seconds%60&&seconds%60+" с"].filter(Boolean).join(" ")
+  return {count:unique.size,duration}
+}
 function duplicate(post,gid,hidden=false,before=null) {
   const copy={...post,id:data.nextItem++,origin:gid,author:currentUser().id,hidden}
   data.items.push(copy)
@@ -45,8 +65,7 @@ for(const g of allGroups()){
     g.ids[g.ids.indexOf(id)]=copy.id
   }
 }
-Object.assign(ui,{side:"local",tab:"posts",catalog:"all",query:"",source:-1,offline:false,grid:false,descriptions:false})
-const entityType=record=>record.kind?record.kind==="game"?"games":"posts":record.mode?"screens":"people"
+const entityType=record=>record.kind?"posts":record.mode?"screens":"people"
 const recordKey=record=>entityType(record)+"-"+record.id
 const recordTitle=record=>record.title||record.name
 const originOf=record=>record.kind?record.origin:record.group
@@ -56,23 +75,27 @@ const recordByKey=key=>{
   const [type,id]=key.split("-")
   return type==="screens"?data.screens[+id]:type==="people"?data.people[+id]:item(+id)
 }
-const categories=()=>isContent()?[["posts","Посты","photo"],["games","Игры","game"]]:[["screens","Экраны","screen"],["people","Пользователи","users"]]
+const categories=()=>isContent()?[["posts","Посты","photo"]]:[["screens","Экраны","screen"],["people","Пользователи","users"]]
 const matchesType=(record,type)=>type==="all"||entityType(record)===type
-const mayMove=record=>entityType(record)!=="people"||record.role>ui.role
+const mayEditMember=record=>entityType(record)!=="people"||record.role>ui.role
+const mayMove=record=>mayEditMember(record)&&accessibleGroups().length>1
+const isSelectable=record=>!!record.kind||mayMove(record)
+const hasFilters=()=>!!ui.query||ui.source!==-1||ui.offline||ui.catalog!=="all"
 function localRecords() {
-  return isContent()?group().ids.map(item).filter(p=>!p.hidden||canControl(p)):[...assigned(ui.group),...team(ui.group)]
+  return isContent()?group().ids.map(item).filter(canRead):[...assigned(ui.group),...team(ui.group)]
 }
 function catalogRecords() {
-  const records=isContent()?data.items.filter(p=>!p.hidden||canControl(p)):[...data.screens,...data.people]
+  const records=isContent()?data.items.filter(canRead):[...data.screens,...data.people]
   const words=ui.query.toLowerCase().trim().split(/\s+/)
   return records.filter(record=>{
     if(ui.source!==-1 && originOf(record)!==ui.source) return false
     if(ui.offline && record.online!==false) return false
-    const text=[recordTitle(record),record.description,group(originOf(record)).name,record.mode,roles[record.role]].join(" ").toLowerCase()
+    const text=[recordTitle(record),record.description,group(originOf(record)).name,record.mode,record.mode==="TV"?"ТВ":"",roles[record.role]].join(" ").toLowerCase()
     return words.every(word=>text.includes(word))
   })
 }
 const visibleRecords=side=>side==="local"?localRecords().filter(x=>matchesType(x,ui.tab)):catalogRecords().filter(x=>matchesType(x,ui.catalog))
+const selectableRecords=side=>visibleRecords(side).filter(isSelectable)
 const selectedRecords=()=>visibleRecords(ui.selecting).filter(x=>ui.selection.has(recordKey(x)))
 function deselect(){
   ui.selecting=""
@@ -80,7 +103,7 @@ function deselect(){
   ui.anchor=null
 }
 function resetFilters(){
-  Object.assign(ui,{catalog:"all",query:"",source:-1,offline:false})
+  Object.assign(ui,{catalog:"all",query:"",source:-1,offline:false,find:false})
   deselect()
 }
 function switchGroup(id) {
@@ -96,8 +119,12 @@ function openSection(page,tab) {
 }
 function deletePosts(posts,fromGroup){
   const ids=new Set(posts.map(p=>p.id))
+  if(fromGroup){
+    group().ids=group().ids.filter(id=>!ids.has(id))
+    return
+  }
   for(const g of allGroups())g.ids=g.ids.filter(id=>!ids.has(id))
-  if(!fromGroup)data.items=data.items.filter(p=>!ids.has(p.id))
+  data.items=data.items.filter(p=>!ids.has(p.id))
 }
 function removeGroup(gid,target) {
   const removed=group(gid)
@@ -127,5 +154,5 @@ function changeOrder(records,offset,before) {
     rest.splice(index,0,...moving)
   }
   if(rest.every((id,i)=>id===current[i]))return notify("Порядок не изменился")
-  commitChange("Порядок изменён",()=>group().ids=ids.map(id=>current.includes(id)?rest.shift():id))
+  commitChange("Порядок изменён",()=>group().ids=ids.map(id=>current.includes(id)?rest.shift():id),ui.selecting==="local")
 }
