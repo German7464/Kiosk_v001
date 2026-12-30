@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="ru" data-view="workspace">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#131d2e">
+  <title>Панель администратора · SCREEN AXIS</title>
+  <link rel="icon" href="../../../kiosk/static/img/screen-axis.png">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="../../../kiosk/static/css/post_editor.css">
+  <link rel="stylesheet" href="studio/workspace.css">
+  <link rel="stylesheet" href="studio/responsive.css">
+  <script defer src="model.js"></script>
+  <script defer src="studio/data.js"></script>
+  <script defer src="studio/panes.js"></script>
+  <script defer src="studio/forms.js"></script>
+  <script defer src="../../../kiosk/static/js/admin_event_preview.js"></script>
+  <script defer src="studio/preview.js"></script>
+  <script defer src="studio/actions.js"></script>
+</head>
+<body>
+  <div id="app"></div>
+  <dialog id="sheet" aria-labelledby="modal-title"></dialog>
+  <div id="notice" role="status" aria-live="polite"></div>
+<dialog class="publication-dialog publication-preview" data-admin-preview-modal aria-labelledby="publication-preview-title">
+    <div class="publication-dialog-toolbar">
+        <h2 id="publication-preview-title">Предпросмотр</h2>
+        <div class="publication-actions">
+            <button type="button" data-preview-screen="kiosk">Киоск</button>
+            <button type="button" data-preview-screen="tv">ТВ</button>
+            <button type="button" data-preview-sound hidden aria-live="polite" data-enable="Включить звук"
+                data-mute="Выключить звук" data-failed="Звук недоступен">Включить звук</button>
+            <button type="button" data-preview-expand data-expand="Развернуть"
+                data-collapse="Свернуть">Развернуть</button>
+            <form method="dialog"><button autofocus>Закрыть</button></form>
+        </div>
+    </div>
+    <div class="publication-preview-stage">
+        <iframe title="Предпросмотр" allow="fullscreen; autoplay"></iframe>
+        <output data-preview-status data-loading="Загружается"
+            data-failed="Ошибка загрузки" role="status"></output>
+    </div>
+</dialog>
+<template id="frame-kiosk">
+    <div lang="ru" data-public-display data-theme-background="gradient"
+        data-theme-font="system" data-theme-tone="light"
+        >
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+        <title>SCREEN AXIS · Посты</title>
+        <link rel="icon" type="image/x-icon" sizes="16x16 24x24 32x32 48x48 256x256" href="../../../kiosk/static/img/screen-axis.png">
+        <link rel="stylesheet" href="../../../kiosk/static/css/base.css">
+        <link rel="stylesheet" href="../../../kiosk/static/css/posts.css">
+    <div>
+        <main class="page">
+    <section class="post-feed"
+        data-post-feed
+        data-display-screen="kiosk"
+        data-preview-snapshot='{}'
+        data-build-version="DEMO"
+        data-slide-duration="15000"
+        data-version-poll-interval="5000"
+        data-update-delay-max="10000"
+        data-version-label="Версия"
+        data-version-unavailable="Версия недоступна"
+        data-image-area="Загружаем фотографию…"
+        data-no-tags="Теги пока недоступны."
+        data-no-results="Подходящих тегов нет"
+        data-enable-sound="Включить звук"
+        data-volume="Громкость">
+        <div class="post-feed-version" data-content-version>Загрузка версии</div>
+        <div class="post-feed-scroll" data-feed-scroll tabindex="0" role="region"
+            aria-label="Посты" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Space">
+            <div class="post-feed-slot" data-feed-previous aria-hidden="true"></div>
+            <article class="post-feed-slot" data-event-card>
+                <div class="post-feed-empty" data-empty-state
+                    data-empty-title="Пока нет опубликованных постов"
+                    data-empty-description="Опубликованные посты появятся здесь автоматически."
+                    data-filter-title="В этой подборке нет постов" data-filter-description="Выберите другой тег или сбросьте фильтр, чтобы увидеть все опубликованные посты."
+                    >
+                    <h1>Пока нет опубликованных постов</h1>
+                    <p>Опубликованные посты появятся здесь автоматически.</p>
+                </div>
+            </article>
+            <div class="post-feed-slot" data-feed-next aria-hidden="true"></div>
+        </div>
+        <aside class="post-feed-tools" data-feed-chrome inert aria-label="Управление лентой"
+            >
+            <button type="button" class="feed-icon" data-open-tags aria-haspopup="dialog"
+                aria-label="Поиск по тегам" title="Поиск по тегам">
+    <img src="../../../kiosk/static/img/fluent/search.svg" alt="">
+    </button>
+            <button type="button" class="feed-icon" data-open-volume aria-expanded="false" aria-controls="feed-volume-panel"
+                aria-label="Громкость" title="Громкость">
+                <img data-volume-icon src="../../../kiosk/static/img/fluent/speaker.svg"
+                    data-on="../../../kiosk/static/img/fluent/speaker.svg"
+                    data-off="../../../kiosk/static/img/fluent/speaker-off.svg" alt="">
+            </button>
+            <div class="post-feed-volume" id="feed-volume-panel" data-volume-panel hidden>
+                <output for="feed-volume" data-volume-value>100%</output>
+                <input id="feed-volume" type="range" min="0" max="100" step="1" value="100" data-volume-level
+                    aria-label="Громкость">
+            </div>
+            <button type="button" class="feed-icon" data-open-settings aria-expanded="false" aria-controls="feed-settings"
+                aria-label="Настройки" title="Настройки">
+    <img src="../../../kiosk/static/img/fluent/settings.svg" alt="">
+    </button>
+            <div class="post-feed-settings" id="feed-settings" data-settings-panel hidden>
+                <a class="feed-action" href="#">
+    <img src="../../../kiosk/static/img/fluent/home.svg" alt="">
+    <span>На главный экран</span></a>
+                <button type="button" class="feed-action" data-open-information aria-haspopup="dialog">
+                    <span class="feed-information-icon" aria-hidden="true">i</span><span>Информация</span>
+                </button>
+            </div>
+        </aside>
+        <div class="post-feed-copy" data-feed-chrome data-feed-copy inert hidden>
+            <p data-feed-text></p>
+            <button type="button" class="feed-more" data-open-copy aria-haspopup="dialog" hidden>Ещё</button>
+        </div>
+        <dialog class="post-feed-dialog post-feed-reading" data-copy-modal aria-label="Текст публикации">
+            <form method="dialog"><button class="close-button" type="submit" autofocus>Закрыть</button></form>
+            <div class="post-feed-full-text" tabindex="0" data-full-text></div>
+        </dialog>
+        <dialog class="post-feed-dialog post-feed-information" data-information-modal aria-labelledby="feed-information-title"
+            data-unavailable="Недоступно"
+            data-photo-timing="Фото {index} из {count} · прошло {elapsed} с · осталось {remaining} с"
+            data-playing="Играет"
+            data-stopped="Остановлено"
+            data-paused="На паузе"
+            data-blocked="Автозапуск заблокирован"
+            data-muted="Звук выключен"
+            data-loaded="Загружено"
+            data-loading="Загружается"
+            data-preview="Показано превью"
+            data-failed="Ошибка загрузки"
+            data-missing="Нет изображения"
+            data-duration-unknown="Длительность неизвестна"
+            data-no-audio="Нет аудио"
+            data-copied="Сведения скопированы"
+            data-copy-manually="Выделенный текст можно скопировать вручную.">
+            <header class="post-feed-info-header">
+                <h2 id="feed-information-title">Информация</h2>
+                <form method="dialog"><button class="close-button" type="submit" autofocus>Закрыть</button></form>
+            </header>
+            <div class="post-feed-info-body" tabindex="0">
+                <dl class="post-feed-info-values">
+                    <div data-information-row="app"><dt>Версия приложения</dt><dd></dd></div>
+                    <div data-information-row="content"><dt>Версия контента</dt><dd></dd></div>
+                    <div data-information-row="time"><dt>Время снимка</dt><dd></dd></div>
+                    <div data-information-row="post"><dt>Пост</dt><dd></dd></div>
+                    <div data-information-row="tag"><dt>Тег</dt><dd></dd></div>
+                    <div data-information-row="photo"><dt>Кадр сторис</dt><dd></dd></div>
+                    <div data-information-row="image"><dt>Изображение</dt><dd></dd></div>
+                    <div data-information-row="audio"><dt>Аудио</dt><dd></dd></div>
+                </dl>
+                <textarea data-information-fallback readonly hidden aria-label="Скопировать сведения"></textarea>
+            </div>
+            <footer class="post-feed-info-actions">
+                <button type="button" class="close-button" data-copy-information>Скопировать сведения</button>
+                <output data-information-status role="status"></output>
+            </footer>
+        </dialog>
+        <p class="post-feed-paused" data-feed-paused hidden role="status">На паузе</p>
+        <div class="post-feed-warning" data-inactivity-warning hidden role="status">
+            <strong data-inactivity-warning-countdown>30</strong>
+            <p>Скоро начнётся автопоказ. Коснитесь экрана, чтобы продолжить просмотр вручную.</p>
+        </div>
+        <p class="post-feed-auto" data-autoplay-status role="status" hidden>Автопоказ</p>
+        <dialog class="post-feed-dialog" data-tags-modal aria-labelledby="tags-modal-title">
+            <div class="tags-modal-header">
+                <h2 id="tags-modal-title">Поиск по тегам</h2>
+            </div>
+            <div class="post-feed-search">
+                <input type="search" data-tag-search aria-label="Поиск по тегам"
+                    placeholder="Название тега" autofocus>
+                <button type="button" class="close-button" data-reset-tags disabled>Сброс тегов</button>
+                <form method="dialog"><button class="close-button" type="submit">Закрыть</button></form>
+            </div>
+            <div class="tags-modal-body" data-all-tags></div>
+        </dialog>
+    </section>
+        </main>
+        <script src="../../../kiosk/static/js/appearance.js"></script>
+    <script src="../../../kiosk/static/js/display_poll.js"></script>
+    <script src="../../../kiosk/static/js/display_diagnostics.js"></script>
+    <script src="../../../kiosk/static/js/photo_frame.js"></script>
+    <script src="../../../kiosk/static/js/story_player.js"></script>
+    <script src="../../../kiosk/static/js/post_timing.js"></script>
+    <script src="../../../kiosk/static/js/feed_information.js"></script>
+    <script src="../../../kiosk/static/js/kiosk_events.js"></script>
+    </div>
+    </div>
+</template>
+<template id="frame-tv">
+    <div lang="ru" data-public-display data-theme-background="gradient"
+        data-theme-font="system" data-theme-tone="light"
+        >
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>SCREEN AXIS · Открыть TV-экран</title>
+        <link rel="icon" type="image/x-icon" sizes="16x16 24x24 32x32 48x48 256x256" href="../../../kiosk/static/img/screen-axis.png">
+        <link rel="stylesheet" href="../../../kiosk/static/css/base.css">
+        <link rel="stylesheet" href="../../../kiosk/static/css/posts.css">
+    <link rel="stylesheet" href="../../../kiosk/static/css/tv.css">
+    <div class="tv-page">
+        <main class="page">
+    <section class="tv-screen"
+        data-display-screen="tv"
+        data-preview-snapshot='{}'
+        data-slide-duration="15000"
+        data-version-poll-interval="10000"
+        data-update-delay-max="10000"
+        data-version-label="Версия"
+        data-version-unavailable="Версия недоступна"
+        data-image-area="Загружаем фотографию…">
+        <header class="tv-header">
+            <div class="tv-system-name">SCREEN AXIS</div>
+            <div class="tv-status" hidden>
+                <span class="tv-version" data-tv-version>Загрузка версии</span>
+                <span class="tv-post-status" data-tv-post-status hidden></span>
+            </div>
+            <button
+                class="tv-fullscreen-button"
+                type="button"
+                data-tv-fullscreen hidden
+                data-fullscreen-enter="Открыть TV на весь экран"
+                data-fullscreen-exit="Выйти из полноэкранного режима"
+                aria-label="Открыть TV на весь экран"
+                title="Открыть TV на весь экран">⛶</button>
+        </header>
+        <article class="tv-card" data-tv-card >
+            <div class="tv-image-area" data-tv-image>
+                <span>Загружаем фотографию…</span>
+            </div>
+            <div class="tv-card-content" data-tv-copy hidden>
+                <div class="tv-reading-window" data-tv-reading-window>
+                    <p class="tv-description" data-tv-description></p>
+                </div>
+            </div>
+        </article>
+        <div class="tv-empty-state" data-tv-empty-state hidden>
+            <p class="label">Нет опубликованных постов</p>
+            <h1>Пока нет опубликованных постов</h1>
+            <p>Опубликованные посты появятся здесь автоматически.</p>
+        </div>
+    </section>
+        </main>
+        <script src="../../../kiosk/static/js/appearance.js"></script>
+    <script src="../../../kiosk/static/js/display_poll.js"></script>
+    <script src="../../../kiosk/static/js/display_diagnostics.js"></script>
+    <script src="../../../kiosk/static/js/photo_frame.js"></script>
+    <script src="../../../kiosk/static/js/story_player.js"></script>
+    <script src="../../../kiosk/static/js/post_timing.js"></script>
+    <script src="../../../kiosk/static/js/tv_caption.js"></script>
+    <script src="../../../kiosk/static/js/tv.js"></script>
+    </div>
+    </div>
+</template>
+</body>
+</html>

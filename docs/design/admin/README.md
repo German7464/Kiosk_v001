@@ -2,6 +2,19 @@
 
 ## Purpose
 
+Open [workspace.html](workspace.html) directly in Chrome for the current single prototype, based on the first concept. Both sections use the same prominent group selector, two panes and one selection control. Small screens switch between the current group and the full list. The avatar changes the demo role and resets the example.
+
+### Current workspace
+
+- **Content.** Use the group menu for creation, editing and removal. Removing a populated group requires a destination for its materials, screens and users. The permanent Unassigned group is the default. Group changes here are design proposals.
+- **Selection and removal.** Both lists use the same item menu and selection toolbar. Ctrl or Command toggles an item and Shift selects a range. Deleting in the group removes that placement and keeps the catalog entry. Catalog deletion removes the selected original and its own placement. Independent copies retain their own content and order. Both scopes list affected items before confirmation and offer one-step undo.
+- **Screens and users.** The current group is on the left. Filter the shared directory by device, user, offline status or group. A move changes membership after confirmation. The fixture restricts actions by role.
+- **Kiosk and TV preview.** The item menu opens the Posts preview on demand. The HTML includes Russian markup rendered from [the preview dialog](../../../kiosk/templates/admin_event_preview_modal.html), [kiosk](../../../kiosk/templates/kiosk_events.html) and [TV](../../../kiosk/templates/tv.html). The [adapter](studio/preview.js) supplies a synthetic snapshot via the frame's `srcdoc`. The prototype loads the existing [preview controller](../../../kiosk/static/js/admin_event_preview.js), player scripts and styles from the checkout. The sample stories cycle local pictures. Game entries show a cover only. No account or media service is needed.
+- **Related files.** [Data](studio/data.js), [panes](studio/panes.js), [forms](studio/forms.js), [commands](studio/actions.js), [desktop styles](studio/workspace.css) and [responsive styles](studio/responsive.css) share the sample assets, model and base styles below.
+- **Database, routes, APIs and content version.** No database access, application requests or version updates. All changes are local to the page and disappear on reload. The admin panel models selected tasks from `/admin/posts` and `/admin/screens`. Live publishing, authorization, delivery and the full story editor are outside the mockup.
+
+## Original four concepts
+
 Compare four ways to manage a group’s display order and a common catalog on a PC, tablet or phone. These Russian prototypes use the same sample content. Their ranking is a design recommendation for routine operations, pending operator feedback.
 
 Open [01-workspace.html](01-workspace.html) directly in Chrome. The numbered menu switches concepts. The phone button on a wide screen opens a separate narrow instance. The initials open the demo role selector and reset command. Reloading a page resets its data.
@@ -24,7 +37,7 @@ Open [01-workspace.html](01-workspace.html) directly in Chrome. The numbered men
 
 The four HTML entry points share [base styles](panel.css), [layout rules](layouts.css), [small-screen behavior](mobile.css), [sample data](model.js), [rendering](views.js), [dialogs](dialogs.js) and [input handling](controls.js). The project provides the SCREEN AXIS icon.
 
-## Application boundaries
+## Original comparison boundaries
 
 - **Related database tables and content version**. No database calls or version updates. All changes are held in memory for the current page.
 - **Related routes and API endpoints**. No Flask routes or APIs are called. The design explores tasks from `/admin/screens` and `/admin/posts`. No connection, publication or delivery receipt is simulated as a real server response.

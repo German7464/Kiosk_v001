@@ -273,6 +273,14 @@ The host Chrome run BrowserTwo saved post 2 v1 once. Two independent LAB players
 
 ## Admin panel concept review
 
+### 2026-12-31 · Selected workspace · Complete
+
+[Open the new prototype](design/admin/workspace.html) or the [interaction notes](design/admin/README.md#current-workspace). The containing commit builds on `e6ab6f3f9bd45f8e6e16f2371bcb21d9bc448b68`. The original examples, live application and unrelated in-progress work are preserved. No development acceptance status changes.
+
+- Managed Chrome on Windows checked the layout at 15 viewport sizes from 320 to 1920 CSS pixels. The isolated file and locally served portable archive each passed workflows at 320, 390, 768, 1024 and 1440 widths. Group create, rename, delete with transfer, selecting, copying, editing, scoped removal, undo, roles, devices, user moves and the real TV and kiosk preview players were exercised. An early ordering check addressed the first row after re-adding a post at the end. Correcting the test to move the second row passed. Mouse drag, keyboard focus return and the preview expansion fallback passed separately.
+- Physical Samsung SM-A307FN, Android 11, Chrome over USB at 411 × 680. The static HTML returned 200. Touch events switched groups, opened TV and kiosk frames, removed two group placements with originals retained, undid the change, copied a post, deleted its catalog original and verified the independent copy. Moving a user and undoing the move passed. Removed the test tab and USB mappings. A separate Qt WebEngine 6.11.3 offscreen check at 1200 × 820 loaded the TV image and group members despite GPU initialization warnings.
+- Reproduce with the [workspace](design/admin/workspace.html) and the [removal rules](design/admin/README.md#current-workspace). Local harnesses and evidence are in `build/panel-studio`. This is a review prototype. It does not publish or modify live groups. Review the proposed group transfer before integrating with the server. No installed Android app, OS fullscreen, production database or real user study was tested.
+
 ### 2026-12-30 · Four responsive prototypes · Complete
 
 [Open the comparison guide](design/admin/README.md). This standalone design task uses the assets in the containing commit on base `ccc37aa110aeeb2a71701f71b14f337e40bd7804`. Existing group and launcher work was left outside this change. Acceptance counts and the development handoff above are unchanged.
