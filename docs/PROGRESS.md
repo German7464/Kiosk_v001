@@ -271,6 +271,17 @@ The host Chrome run BrowserTwo saved post 2 v1 once. Two independent LAB players
 
 </details>
 
+## Admin panel concept review
+
+### 2026-12-30 · Four responsive prototypes · Complete
+
+[Open the comparison guide](design/admin/README.md). This standalone design task uses the assets in the containing commit on base `ccc37aa110aeeb2a71701f71b14f337e40bd7804`. Existing group and launcher work was left outside this change. Acceptance counts and the development handoff above are unchanged.
+
+- Windows Chrome 159.0.8154.113 loaded all four files at 320, 360, 390, 768, 860, 1024, 1120, 1280 and 1440 CSS pixels. No main-page horizontal overflow was found. All twelve task runs at 320, 390 and 1440 passed, including search, assignment, undo, order, preview, offline screens, roles and group edits. Mouse reorder, drag to copy or assign, Enter and Escape with focus return passed on layouts 1–3. The matrix uses buttons. The embedded phone preview also loaded locally.
+- An isolated Qt WebEngine view with PySide6 6.11.3 loaded each file at 1200 × 820 and filtered offline screens. GPU context warnings occurred in the offscreen harness. This covers DOM behavior only. The existing managed admin scenario and Node device checks passed using the project Qt environment after the default virtual environment lacked a dependency.
+- Physical Samsung SM-A307FN, Android 11, Chrome 159.0.8154.112 over USB. All four static pages returned 200. At 411 × 680 CSS pixels, touch input added a game, undid the change, filtered offline screens and opened the device on each page. The temporary server, test tab and USB mappings were removed.
+- Local evidence and scripts are under `build/panel-review`. Reproduce the review by opening each HTML file in Chrome and following the [comparison steps](design/admin/README.md#how-to-compare). Next decision for the owner is the preferred layout. No production integration, native Android app change, actual media playback, deployment or unaided operator test was part of this review.
+
 ## Two-backup verification
 
 ### 2026-12-24 · Read-only utility
