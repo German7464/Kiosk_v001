@@ -273,6 +273,14 @@ The host Chrome run BrowserTwo saved post 2 v1 once. Two independent LAB players
 
 ## Admin panel concept review
 
+### 2026-12-31 · Workspace integration review · Complete
+
+The containing commit builds on `58d7b0e90375f1d54977a59bb295422bbb4b33ab`. See the [integration map](design/admin/README.md#integration-map). The offline prototype models isolated groups, scoped removal, inheritance and status. Editor and registration destinations are informational. No production changes or acceptance credits.
+
+Windows Chrome passed 15 sizes from 320 to 1920 px, five interaction sizes for source and ZIP including TV and kiosk, and the original four concepts at three widths. Qt WebEngine passed the local smoke check with GPU warnings. Node device, editor and player checks passed. Dedicated Samsung SM-A307FN Android 11 Chrome at 411 × 680 passed USB HTTP 200, touch preview, scoped removal, retained copy, timer, pairing destination, diagnostics and staff move with undo. No live reports, enrollment or release app tested.
+
+Portable ZIP SHA-256 `8129e3a67f509ae1ee2a2b77fff64da641f045c36228d12302dbfef089654db7`. Before product integration resolve catalog-only storage, group deletion and the existing visibility policy separately. Continue the active plan from Resume here.
+
 ### 2026-12-31 · Post workspace review · Complete
 
 The containing commit builds on `fff231b1f657a67b3e0f569bcc1fd99e3602b149`. [Review the prototype](design/admin/workspace.html) with the [interaction notes](design/admin/README.md#current-workspace). The active workspace and portable archive contain only posts. The original comparison retains its own fixtures. Product and acceptance status are unchanged.

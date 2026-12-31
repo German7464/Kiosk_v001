@@ -67,7 +67,6 @@ const asset = it => `<img src="assets/${it.image}.jpg" alt="" draggable="false">
 const group = (id=ui.group) => data.groups[id]
 const item = id => data.items.find(x=>x.id===id)
 const assigned = id => data.screens.filter(x=>x.group===id)
-const audience = id => group(id).shared ? data.groups.filter(g=>g?.shared) : [group(id)]
 const screenCount = n => n+" "+(n%10===1 && n%100!==11?"экран":n%10>=2 && n%10<=4 && (n%100<12 || n%100>14)?"экрана":"экранов")
 const options = (values,selected) => values.map(([val,label])=>`<option value="${val}" ${val==selected?"selected":""}>${escapeText(label)}</option>`).join("")
 const empty = (text,button="") => `<div class="empty">${icon("layers")}<p>${escapeText(text)}</p>${button}</div>`

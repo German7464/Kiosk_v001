@@ -9,27 +9,31 @@ formats.film="История"
 const details=post=>formats[post.kind]+" · "+post.time+" с"
 const posts=postSamples.map(([image,title,time,origin,description,kind="photo"],id)=>
   ({id,image,title,time,origin,description,kind,edition:id,author:id===1?2:0,hidden:false}))
+const defaults={mode:"TV",volume:75,language:"ru",theme:""}
 const dataGroups=[
   ["Офис Москва","office",[0,1,2,3]],["Склад Север","box",[5,7,1]],
   ["Столовая","coffee",[4,2,9]],["Офис Казань","map",[6,8,3]]
-].map(([name,symbol,ids],id)=>({name,symbol,ids,id,shared:false,mode:"TV"}))
+].map(([name,symbol,ids],id)=>({name,symbol,ids,id,...defaults}))
 let data={items:[0,4,5,2,6,7,1,8,3,9].map(id=>posts[id]),groups:dataGroups,screens,people}
 const ui={
   page:"home",group:0,role:0,side:"local",tab:"posts",catalog:"all",query:"",source:-1,
   offline:false,find:false,grid:false,descriptions:false,selecting:"",selection:new Set(),anchor:null
 }
 const unassigned=data.groups.length
-data.groups.push({id:unassigned,name:"Нераспределённые",ids:[],symbol:"group",shared:false,mode:"TV"})
+data.groups.push({id:unassigned,name:"Нераспределённые",ids:[],symbol:"inbox",...defaults})
+data.idle=10
+data.screens.forEach(s=>Object.assign(s,{inherit:s.mode===data.groups[s.group].mode,theme:"",language:"ru",volume:75,error:s.id===2?"Недостаточно места":""}))
 data.nextGroup=data.groups.length
 data.nextItem=data.items.length
 data.people.push({name:"Алексей Белов",role:2,group:1},{name:"Дина Соколова",role:2,group:3})
+data.nextPerson=data.people.length
 data.people.forEach((p,i)=>p.id=i)
 const allGroups=()=>data.groups.filter(Boolean)
 const isAdmin=()=>ui.role!==2
-const currentUser=()=>data.people.find(p=>p.role===ui.role)
+const currentUser=()=>data.people.find(p=>p.role===ui.role&&!p.blocked)
 const team=gid=>data.people.filter(p=>p.group===gid)
 const isContent=()=>ui.page==="home"
-const inScope=post=>isAdmin()||audience(currentUser().group).some(g=>g.id===post.origin)
+const inScope=post=>isAdmin()||currentUser().group===post.origin
 const canControl=post=>isAdmin()||inScope(post)&&post.author===currentUser().id
 const placed=post=>group(post.origin).ids.includes(post.id)
 const published=post=>placed(post)&&!post.hidden
@@ -41,7 +45,7 @@ const canAdd=(post,gid)=>!copyIn(post,gid)&&(!post.hidden||post.origin===gid&&ca
 const copyTargets=records=>accessibleGroups().filter(g=>records.some(p=>canAdd(p,g.id)))
 const contentOf=gid=>data.items.filter(p=>p.origin===gid)
 function feedSummary(){
-  const live=audience(ui.group).flatMap(g=>g.ids.map(item)).filter(p=>!p.hidden)
+  const live=group().ids.map(item).filter(p=>!p.hidden)
   const unique=new Map(live.map(p=>[p.edition,p.time]))
   const seconds=[...unique.values()].reduce((sum,time)=>sum+time,0)
   const minutes=Math.floor(seconds/60)
@@ -73,7 +77,7 @@ const identity=name=>name.split(/\s+/).slice(0,2).map(part=>part[0]).join("").to
 const countText=n=>n+" "+(n%10===1 && n%100!==11?"человек":n%10>=2 && n%10<=4 && (n%100<12 || n%100>14)?"человека":"человек")
 const recordByKey=key=>{
   const [type,id]=key.split("-")
-  return type==="screens"?data.screens[+id]:type==="people"?data.people[+id]:item(+id)
+  return type==="screens"?data.screens.find(s=>s.id===+id):type==="people"?data.people.find(p=>p.id===+id):item(+id)
 }
 const categories=()=>isContent()?[["posts","Посты","photo"]]:[["screens","Экраны","screen"],["people","Пользователи","users"]]
 const matchesType=(record,type)=>type==="all"||entityType(record)===type
@@ -128,7 +132,7 @@ function deletePosts(posts,fromGroup){
 }
 function removeGroup(gid,target) {
   const removed=group(gid)
-  for(const record of [...assigned(gid),...team(gid)]) record.group=target
+  for(const record of [...assigned(gid),...team(gid)]) transferMember(record,target)
   for(const post of data.items)if(post.origin===gid)post.origin=target
   group(target).ids.push(...removed.ids)
   data.groups[gid]=null

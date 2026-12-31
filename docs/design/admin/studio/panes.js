@@ -23,13 +23,13 @@ function contextBar(){
       ${isAdmin()?`<i class="drop-arrow">${icon("down")}</i>`:""}
     </button>
     ${isAdmin()?`<div class="group-tools">
-      ${g.id===unassigned?"":only("configure:"+g.id,"more","Действия с группой «"+g.name+"»","outline",'aria-haspopup="dialog"')}
+      ${only("configure:"+g.id,"more","Действия с группой «"+g.name+"»","outline",'aria-haspopup="dialog"')}
       ${action("groupForm:new","Создать группу","add","outline create-group")}
     </div>`:""}
     <div class="context-status">
-      <span>${icon(g.shared?"link":"lock")}${g.shared?"Общая лента":"Своя лента"}</span>
       ${isAdmin()&&isContent()?`<span>${icon("screen")}${screenCount(units.length)}</span><span>${icon("users")}${countText(team(g.id).length)}</span>`:""}
-      ${offline?`<span class="offline"><i class="warn-dot"></i>Нет связи · ${offline}</span>`:""}
+      ${offline?`<span class="offline">${icon("disconnected")}Нет связи · ${offline}</span>`:""}
+      ${units.some(s=>s.error)?`<span class="offline">${icon("alert")}Ошибки · ${units.filter(s=>s.error).length}</span>`:""}
     </div>
   </div>`
 }
@@ -67,6 +67,7 @@ function toolbar(side) {
       ${isContent()?`
         ${local && isAdmin()?[-1,1].map(n=>only("shift:"+n,n===-1?"up":"down",n===-1?"Выше":"Ниже","outline",movable(n)?"":"disabled")).join(""):""}
         ${button("batchCopy","Копировать","copy","outline",selected.every(p=>!p.hidden)&&copyTargets(selected).length)}
+        ${local?button("batchRemove","Убрать","minus","outline",selected.every(canControl)):""}
         ${button("batchDelete","Удалить","remove","danger-text",selected.every(canControl))}`:
         button("batchMove","Перенести","transfer","outline",selected.every(mayMove))}
     </div>
@@ -86,10 +87,10 @@ function visual(record){
 }
 function metadata(r,local){
   const origin=group(originOf(r))
-  const place=escapeText(origin.name)
+  const place=icon(origin.symbol)+escapeText(origin.name)
   if(r.kind){
-    const author=data.people[r.author]
-    return `<small class="meta-pair"><span>${icon(r.kind)}${details(r)}</span><span>${local?escapeText(author.name):place}</span></small>
+    const author=data.people.find(p=>p.id===r.author)
+    return `<small class="meta-pair"><span>${icon(r.kind)}${details(r)}</span><span>${local?escapeText(author?.name||"Удалённый пользователь"):place}</span></small>
       ${!local&&ui.descriptions&&r.description?`<small class="description">${escapeText(r.description)}</small>`:""}`
   }
   return `<small>${r.mode?(r.mode==="TV"?"ТВ":"Киоск"):roles[r.role]}${local?"":" · "+place}</small>`
@@ -101,7 +102,11 @@ function indicator(r,local) {
     if(local)return status(true,"Опубликован")
     return ""
   }
-  if(r.mode)return status(r.online,r.online?"В сети":"Нет связи")
+  if(r.mode){
+    if(!r.online||r.error)return `<span class="state issue">${icon(r.online?"alert":"disconnected")}${r.online?"Ошибка":"Нет связи"}</span>`
+    return status(true,"В сети")
+  }
+  if(r.blocked)return status(false,"Заблокирован")
   return !mayEditMember(r)?`<span class="protected">${icon("lock")}Защищён</span>`:""
 }
 function quickAction(record) {
@@ -129,7 +134,7 @@ function recordRow(record,side,index) {
     </button>
     ${!picking?`<div class="row-actions">
       ${local?"":quickAction(record)}
-      ${record.kind||mayEditMember(record)?only("menu:"+side+":"+key,"more","Действия · "+name,"more-button",'aria-haspopup="dialog"'):""}
+      ${only("menu:"+side+":"+key,"more","Действия · "+name,"more-button",'aria-haspopup="dialog"')}
     </div>`:""}
   </article>`
 }
@@ -149,7 +154,7 @@ function rows(side){
 }
 function playbackSummary(){
   const {count,duration}=feedSummary()
-  const label=group().shared?"В общей ленте":"В ленте"
+  const label="В ленте"
   return `<div class="playback">${icon("layers")}${label} <em>${count}</em>
     ${duration?`<span>${icon("clock")}${duration}</span>`:""}</div>`
 }

@@ -6,13 +6,13 @@ function notify(message,undo=false,close=false){
   notice.innerHTML=`<span>${escapeText(message)}</span>${undo?action("undo","Отменить","undo"):""}${only("dismiss","close","Закрыть уведомление")}`
   timer=setTimeout(()=>notice.replaceChildren(),undo?8000:4200)
 }
-function commitChange(message,change,keepSelection=false) {
-  undoSnapshot=structuredClone({data,ui})
+function commitChange(message,change,keepSelection=false,reversible=true) {
+  undoSnapshot=reversible?structuredClone({data,ui}):null
   change()
   closeSheet()
   if(!keepSelection)deselect()
   render()
-  notify(message,true)
+  notify(message,reversible)
 }
 function restore(){
   if(!undoSnapshot)return
@@ -68,6 +68,8 @@ function runCommand(command,event) {
     case "dismiss":return notice.replaceChildren()
     case "help":return help()
     case "phone":return openPhone()
+    case "sessions":return routeCard("Мои сеансы",null,"Проверить активные устройства и завершить сеанс управления.","/admin/sessions","На странице доступны личные сеансы и уведомления о входе.")
+    case "access":return routeCard("Запросы доступа",null,"Проверить запросы на управление и переход между устройствами.","/admin/screens","Сверьте данные запроса до подтверждения. Здесь же можно отозвать доступ устройства управления.")
     case "profile":return profile()
     case "restart":return show("Сбросить пример?",hint("Изменения в этом примере будут потеряны."),"Сбросить",()=>{
       if(window.frameElement?.workspaceState){
@@ -95,6 +97,12 @@ function runCommand(command,event) {
       switchGroup(id)
       return render(true)
     case "configure":return groupMenu(group(id))
+    case "groupInfo":return groupInfo(group(id))
+    case "idle":return idleForm()
+    case "info":return memberInfo(recordByKey(key))
+    case "removeMember":return removeMember(recordByKey(key))
+    case "block":return blockMember(recordByKey(key))
+    case "service":return serviceInfo(recordByKey(key))
     case "groupForm":return groupForm(id)
     case "groupDelete":return confirmGroup(id)
     case "browse":
@@ -185,7 +193,8 @@ function runCommand(command,event) {
     }
     case "shift":return changeOrder(selectedRecords(),id)
     case "batchCopy":return copyDialog(selectedRecords())
-    case "batchDelete":return confirmDelete(selectedRecords(),ui.selecting)
+    case "batchRemove":return confirmDelete(selectedRecords(),"local")
+    case "batchDelete":return confirmDelete(selectedRecords(),"all")
     case "batchMove":return moveDialog(selectedRecords())
   }
   render()

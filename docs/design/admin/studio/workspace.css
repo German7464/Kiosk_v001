@@ -143,9 +143,28 @@ nav [aria-current] .icon{stroke-width:2}
 .group-options{padding:6px 0}
 .group-option{gap:5px}
 .group-row{flex:1;justify-content:start;text-align:left;padding-block:10px;gap:13px}
-.images{min-width:0;margin:0;padding:0;border:none}
-.images legend{margin-bottom:8px;font-size:13px}
-.covers input{height:100%;width:100%;margin:0}
+.symbols{border:0;min-width:0;padding:0;margin:0}
+.symbols legend,.meter{font-size:13px;font-weight:560}
+.symbols>div{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;margin-top:8px}
+.symbols label{position:relative}
+.symbols input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.symbols span{display:grid;place-items:center;height:42px;border-radius:10px;color:var(--sub);background:var(--row);border:1px solid var(--line)}
+.symbols :checked+span{color:var(--accent);border-color:currentColor;background:var(--tint)}
+.symbols input:focus-visible+span{outline:2px solid white}
+.group-label,.route-card{display:flex;align-items:center;gap:10px}
+.route-card{flex-wrap:wrap;padding:16px;border-radius:12px;background:var(--tint);color:var(--accent)}
+.route-card code{width:100%;font-size:14px;color:var(--text);overflow-wrap:anywhere}
+.facts{margin:0;font-size:14px}
+.facts div{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.facts dt,.meter small{color:var(--sub)}
+.facts dd{margin:0;text-align:right;font-weight:550;overflow-wrap:anywhere}
+.display-fields:not([hidden]){display:grid;gap:14px}
+.meter{display:grid;grid-template-columns:1fr auto;align-items:center}
+.meter output{font-size:16px;color:var(--accent)}
+.meter input{grid-column:1/-1;padding:0;accent-color:var(--accent);cursor:pointer}
+.meter small:last-child{text-align:right}
+.main-action small .icon,.state.issue .icon{width:15px;height:15px;vertical-align:-3px;margin-right:4px}
+.state.issue{color:#ffbf88;white-space:nowrap;gap:2px}
 .affected{display:grid;gap:8px;padding:1px 5px 1px 0;list-style:none;margin:0;max-height:min(28dvh,230px);overflow:auto;scrollbar-width:thin}
 .affected li{display:grid;padding:10px 12px;background:var(--row);border-radius:9px;gap:3px}
 .affected li strong{font-weight:560}

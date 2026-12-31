@@ -303,3 +303,4 @@ function render() {
   document.querySelectorAll("#app .scroll").forEach(el=>el.scrollTo(...(previous.get(el.classList[0])||[0,0])))
   if(active) document.querySelector(`#app [data-do="${active}"]`)?.focus({preventScroll:true})
 }
+const audience = id => group(id).shared ? data.groups.filter(g=>g?.shared) : [group(id)]
