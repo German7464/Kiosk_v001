@@ -32,6 +32,8 @@ public final class ManagementActivity extends Activity {
     private ManagementSession session;
     private ValueCallback<Uri[]> chooser;
     private boolean leaving;
+    private Uri picture;
+    private String device;
     private FrameLayout content;
 
     @Override
@@ -56,11 +58,13 @@ public final class ManagementActivity extends Activity {
             DeviceSettings settings = new DeviceSettings(this);
             Data.require(settings.canManage());
             JSONObject profile = settings.profile();
-            SiteConnection connection = new SiteConnection(settings.pendingServer(), profile, new DeviceKey(false, true, profile.optBoolean("alternate")));
+            SiteConnection connection = new SiteConnection(settings.pendingServer(), profile, settings.mode() == 2 ? null : new DeviceKey(false, true, profile.optBoolean("alternate")));
             JSONObject current = connection.invoke("status", new JSONObject());
             Data.require(settings.sameManager(current.getString("device_id")) && "management".equals(current.getString("mode"))
                 && connection.serverId.equals(current.getString("server_id"))
-                && current.getString("parent_device_id").equals(profile.getString("device_id")));
+                && (settings.mode() == 2 ? current.getString("device_id").equals(profile.getString("device_id"))
+                    : current.getString("parent_device_id").equals(profile.getString("device_id"))));
+            device = current.getString("device_id");
             try (InputStream stream = getAssets().open("management.js")) {
                 byte[] script = Data.read(stream, 65536);
                 runOnUiThread(() -> open(connection, script));
@@ -80,7 +84,7 @@ public final class ManagementActivity extends Activity {
 
     private void open(SiteConnection connection, byte[] script) {
         if (isFinishing() || isDestroyed()) return;
-        session = new ManagementSession(connection, script, this::fail);
+        session = new ManagementSession(connection, device, script, this::fail);
         editor = new WebView(this);
         editor.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         WebSettings web = editor.getSettings();
@@ -97,6 +101,7 @@ public final class ManagementActivity extends Activity {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (chooser != null || view != editor) return false;
+                clearPicture();
                 Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 open.addCategory(Intent.CATEGORY_OPENABLE);
                 open.setType("*/*");
@@ -104,6 +109,18 @@ public final class ManagementActivity extends Activity {
                 open.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 chooser = callback;
                 try {
+                    if (params.isCaptureEnabled()) {
+                        clearPicture();
+                        android.content.ContentValues meta = new android.content.ContentValues();
+                        meta.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                        meta.put(android.provider.MediaStore.Images.Media.IS_PENDING, 1);
+                        picture = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, meta);
+                        if (picture == null) throw new IllegalStateException();
+                        open = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                        open.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, picture);
+                        open.setClipData(android.content.ClipData.newRawUri("QR", picture));
+                        open.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    }
                     startActivityForResult(open, PICK_MEDIA);
                 } catch (RuntimeException error) {
                     chooser.onReceiveValue(null);
@@ -122,7 +139,9 @@ public final class ManagementActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != PICK_MEDIA || chooser == null) return;
         ArrayList<Uri> files = new ArrayList<>();
-        if (resultCode == RESULT_OK && data != null) {
+        if (resultCode == RESULT_OK && picture != null) {
+            files.add(picture);
+        } else if (resultCode == RESULT_OK && data != null) {
             if (data.getClipData() != null) {
                 for (int i = 0; i < Math.min(20, data.getClipData().getItemCount()); i++) {
                     files.add(data.getClipData().getItemAt(i).getUri());
@@ -157,8 +176,19 @@ public final class ManagementActivity extends Activity {
             .setOnDismissListener(dialog -> leaving = false).show();
     }
 
+    private void clearPicture() {
+        if (picture != null) {
+            try {
+                getContentResolver().delete(picture, null, null);
+            } catch (RuntimeException ignored) {
+            }
+            picture = null;
+        }
+    }
+
     @Override
     protected void onDestroy() {
+        clearPicture();
         worker.shutdownNow();
         if (chooser != null) chooser.onReceiveValue(null);
         if (session != null) session.close();

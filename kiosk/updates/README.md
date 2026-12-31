@@ -1,5 +1,13 @@
 # Offline Windows updates
 
+## Group feed transition
+
+New ScreenSite databases start with isolated groups. Existing v1 sites keep their previous behavior until the local owner reviews the proposed copies at `/admin/screens/review`, verifies an encrypted backup and confirms the transition. The server rechecks the comparison and creates independent copies for displays previously sharing a feed. It clears old open-group flags, expires sessions and verifies the updated data before committing. The storage marker prevents old group servers from accepting a switched database. Display clients keep their heartbeat contract. A restricted site using individual recipients completes the earlier group review first. For an existing site, complete the previous browser restriction review first. [Review](../features/admin/feed_review.py) requires a local owner session. Assign one group per machine and person. Select zero, one or several placements for each old live item. Zero preserves a hidden record. Additional placements create separate copies. Check the proposed screen audience, cross-group copying, editing and browser approval. Existing rules remain active until confirmation.
+
+[Activation](../features/devices/group_transition.py) rechecks the proposal, readiness of registered displays and a digest over content, users, devices and rights after a verified encrypted backup. It clears old grants and receipts, downgrades non-owner accounts to staff and verifies the group invariants in one transaction. Schema 2 retains its existing table structure. Page installation never initiates this operation. Existing rollback guards and signature checks still apply.
+
+The feed marker is a capability requirement. Do not deploy older code against a switched database. A full multi-component rollback including older management clients and later writes still requires isolated upgrade qualification. Never restore an old snapshot over a newer working database. See [evidence](../../docs/PROGRESS.md#resume-here).
+
 ## Purpose
 
 Install a complete, signed SCREEN AXIS Windows release from a local file. The launcher checks compatibility and creates a verified recovery point before preparing data for the next release. For the optional manual refresh of the permanent file icons and Windows version metadata, see the [operator guide](../../docs/PILOT_OPERATOR.md#5-refresh-the-starter-exes-on-an-existing-installation).

@@ -39,10 +39,17 @@ async function display(mode, tab, action, caption, applied) {
     await ready(tab, `document.querySelector('.story-frame-caption')?.innerText === ${JSON.stringify(caption)}`);
     const story = mode === "kiosk" ? "kioskStory" : "tvStory";
     await ready(tab, `${story}?.snapshot()?.image.state === 'loaded'`);
-    await wait(async () => {
-        const status = await command(mode, "status");
-        return status.displayed === synced.generation && status.post === 3;
-    }, 8);
+    let latest;
+    try {
+        await wait(async () => {
+            latest = await command(mode, "status");
+            return latest.displayed === synced.generation && latest.post === 3;
+        }, 8);
+    } catch (error) {
+        console.error({ mode, expected: synced.generation, current: latest?.displayed, post: latest?.post });
+        await tab.saveImage(mode + "-receipt-failed");
+        throw error;
+    }
     const confirmed = await command(mode, "sync");
     assert.equal(confirmed.totals.applied, applied);
     assert.equal(confirmed.totals.selected, 2);
@@ -111,11 +118,15 @@ async function scheduled(editor, screens, publish) {
     for (const mode of modes) await launch(mode, screens[mode]);
 }
 
+const grouped = process.argv.includes("groups");
+const selectionReady = grouped ? "!!document.querySelector('[data-feed-name]')?.textContent" :
+    "!!document.querySelector('[data-screen-count]')?.textContent";
+
 async function lifecycle(editor, screens) {
     const origin = process.env.KIOSK_EDITOR_ORIGIN;
     async function device(action, name, changes = {}) {
         await editor.send("Page.bringToFront");
-        await editor.open(origin + "/admin/screens", "document.querySelectorAll('[data-screen]').length === 2");
+        await editor.open(origin + (grouped ? "/admin/screens?service=1" : "/admin/screens"), "document.querySelectorAll('[data-screen]').length === " + (grouped ? 3 : 2));
         await editor.run(`(() => {
             const card = [...document.querySelectorAll("[data-screen]")].find(node =>
                 node.querySelector("h2").textContent === ${JSON.stringify(name)});
@@ -133,13 +144,22 @@ async function lifecycle(editor, screens) {
 
     async function post(action) {
         await editor.send("Page.bringToFront");
-        await editor.open(origin + "/admin/posts", "!!document.querySelector('.admin-event-card')");
+        await editor.open(origin + "/admin/posts", grouped ? "!!document.querySelector('.local [data-key=posts-3]')" : "!!document.querySelector('.admin-event-card')");
         await editor.run(`(() => {
+            if (document.querySelector(".mast")) {
+                document.querySelector('[data-do="menu:local:posts-3"]').click();
+                if ("${action}" === "delete") {
+                    document.querySelector('[data-do="delete:all:posts-3"]').click();
+                    document.querySelector("#sheet form").requestSubmit();
+                } else document.querySelector('[data-do="visibility:posts-3"]').click();
+                return;
+            }
             const form = document.querySelector('form[action="/admin/posts/3/${action}"]');
             form.closest('details').open = true;
             form.requestSubmit();
         })()`, true);
-        await ready(editor, "!!document.querySelector('.flash-message') && document.readyState === 'complete'");
+        await ready(editor, grouped ? "!!document.querySelector('#notice span') && !document.querySelector('#sheet').open" :
+            "!!document.querySelector('.flash-message') && document.readyState === 'complete'");
     }
 
     const before = await command("tv", "status");
@@ -184,15 +204,20 @@ async function main() {
     const screens = {};
     async function publish(caption, version) {
         await editor.send("Page.bringToFront");
-        await editor.open(origin + "/admin/posts/3/edit", "!!document.querySelector('[data-screen-count]')?.textContent");
-        if (version === 2) {
+        await editor.open(origin + "/admin/posts/3/edit", selectionReady);
+        if (version === 2 && !grouped) {
             await editor.run(`(() => {
                 const picker = document.querySelector('[data-screen-preset]');
                 picker.value = 'all';
                 picker.dispatchEvent(new Event('change', { bubbles: true }));
             })()`);
         }
-        assert.equal(await editor.run("document.querySelector('[data-screen-count]').textContent"), "2");
+        if (grouped) {
+            assert.equal(await editor.run("document.querySelector('[data-group]').value"), "0");
+            assert.equal(await editor.run("document.querySelectorAll('[data-screen-preset],[data-screen-mode]').length"), 0);
+        } else {
+            assert.equal(await editor.run("document.querySelector('[data-screen-count]').textContent"), "2");
+        }
         assert.ok(await editor.run(`(() => {
             const preview = document.querySelector('[data-editor-preview]');
             const range = document.createRange();
@@ -211,7 +236,7 @@ async function main() {
             assert.equal(await editor.run(receipt), false, "A previous receipt must not confirm an edit");
             assert.ok(await editor.run(editing));
             await ready(editor, "!document.querySelector('[data-editor-discard]').hidden && !document.querySelector('[data-publish-button]').disabled");
-            await editor.open(origin + "/admin/posts/3/edit", "!!document.querySelector('[data-screen-count]')?.textContent");
+            await editor.open(origin + "/admin/posts/3/edit", selectionReady);
             assert.equal(await editor.run("document.querySelector('[name=caption]').value"), caption);
             assert.ok(await editor.run(editing));
             assert.equal(await editor.run(receipt), false, "Reopening an unpublished draft must not show a receipt");
@@ -226,10 +251,13 @@ async function main() {
 
     async function checkReceipt(expected) {
         await editor.send("Page.bringToFront");
-        await editor.open(origin + "/admin/posts", "!!document.querySelector('.admin-event-card')");
-        const selector = ".publication-badges a[href$='event=3']";
-        assert.ok(await editor.run(`document.querySelector("${selector}").textContent.endsWith("${expected} / 2")`));
-        await editor.run(`document.querySelector("${selector}").click()`, true);
+        await editor.open(origin + "/admin/posts", grouped ? "!!document.querySelector('.local [data-key=posts-3]')" : "!!document.querySelector('.admin-event-card')");
+        const selector = grouped ? ".local [data-key=posts-3] .state" : ".publication-badges a[href$='event=3']";
+        assert.equal(await editor.run(`document.querySelector("${selector}").textContent.match(/[0-9]+/g).join('/')`), expected + "/2");
+        if (grouped) {
+            await editor.run(`document.querySelector('[data-do="menu:local:posts-3"]').click();
+                document.querySelector('[data-do="delivery:3"]').click()`, true);
+        } else await editor.run(`document.querySelector("${selector}").click()`, true);
         await ready(editor, "document.querySelectorAll('[data-screen]').length === 2");
         await ready(editor, "document.querySelectorAll('time[datetime]').length === 2");
         assert.equal(await editor.run("document.querySelectorAll('[data-screen] > strong').length"), 2);
@@ -242,7 +270,8 @@ async function main() {
             document.querySelector('[name=password]').value = ${JSON.stringify(process.env.KIOSK_EDITOR_TEST_PASSWORD)};
             document.querySelector('form').requestSubmit();
         `, true);
-        await ready(editor, "location.pathname === '/admin/posts' && !!document.querySelector('.admin-events-panel')");
+        await ready(editor, grouped ? "location.pathname === '/admin/posts' && !!document.querySelector('.mast')" :
+            "location.pathname === '/admin/posts' && !!document.querySelector('.admin-events-panel')");
         await publish("Сеанс в зале", 2);
         if (process.argv.includes("exit")) {
             screens.kiosk = await openTab({ newTab: true });

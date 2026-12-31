@@ -45,6 +45,8 @@ class BackupTests(unittest.TestCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(self.media)
         with self.site.app.app_context(), get_database() as db:
+            db.execute("DELETE FROM settings WHERE key GLOB 'axis.*'")
+            db.execute("DELETE FROM device_groups")
             db.execute(
                 """INSERT INTO events(title,status,image_tv,created_at,updated_at)
                    VALUES ('Private lab post','active',?,'now','now')""", (self.photo,),
@@ -63,6 +65,39 @@ class BackupTests(unittest.TestCase):
 
     def approve(self, challenge):
         return transfer_approval(self.site, challenge, **self.owner)
+
+    def test_owner_review_requires_ready_client_and_verified_backup(self):
+        import re
+        from urllib.parse import urlsplit
+        from types import SimpleNamespace
+        from kiosk.device_transport.management_host import ManagementHost
+        from tests.test_device_management import ManagementTests
+
+        host = ManagementHost(self.site.manager)
+        self.addCleanup(host.stop)
+        console = ManagementTests()
+        console.host = host
+        console.entry = urlsplit(host.start())
+        console.cookie = ""
+        console.lab = SimpleNamespace(owner=self.owner)
+        console.login()
+        path = "/admin/screens/review"
+        status, page = console.request(path)
+        self.assertEqual(status, 200)
+        csrf = re.search(rb'name="csrf_token" value="([a-f0-9]{64})"', page)[1].decode()
+        proposal = {"csrf_token": csrf, "post_1": "0"}
+        self.assertNotIn(b'name="confirm"', console.request(path, form=proposal)[1])
+        self.client.heartbeat()
+        status, page = console.request(path, form=proposal)
+        self.assertEqual(status, 200)
+        ref = re.search(rb'name="confirm" value="([a-f0-9]{64})"', page)[1].decode()
+        data = dict(proposal, confirm=ref, password=self.owner["password"], passphrase=self.secret, folder=str(self.backup))
+        self.assertEqual(console.request(path, form=dict(data, private="0"))[0], 409)
+        self.assertFalse(list(self.backup.iterdir()))
+        self.assertEqual(console.request(path, form=data)[0], 302)
+        self.assertEqual(len(list(self.backup.glob("*.axis-backup"))), 1)
+        self.assertEqual(console.request("/admin/posts")[0], 302)
+        self.assertEqual(len(self.client.heartbeat()["display"]["events"]), 1)
 
     def test_encrypted_restore_reconciles_revocation_and_keeps_pages_and_trust(self):
         other = DeviceClient(self.folder / "other", create=True)

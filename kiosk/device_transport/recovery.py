@@ -72,7 +72,8 @@ def reconcile(database, pages, identity, approval):
     database.execute(
         """UPDATE devices SET revoked_at=MAX(approved_at,?),management_allowed=0,mode='kiosk'
            WHERE mode='management' AND revoked_at IS NULL AND NOT EXISTS
-           (SELECT 1 FROM settings WHERE key='management_parent.' || devices.id)""", (int(time.time()),),
+           (SELECT 1 FROM settings WHERE key='management_parent.' || devices.id)
+           AND NOT EXISTS (SELECT 1 FROM settings WHERE key='axis.remote.' || devices.id)""", (int(time.time()),),
     )
 
 

@@ -60,6 +60,31 @@ class Enrollment:
                 }
                 return Invitation(request_id, row["expires_at"], code[:3] + "-" + code[3:], token)
 
+    def pending_screens(self, database):
+        now = int(time.time())
+        return [dict(id=key, platform=platform, verification=verification(self._server._ca, public),
+                     expires=expires) for key, platform, public, expires in database.execute(
+            """SELECT id,platform,public_key,expires_at FROM pairing_requests
+               WHERE created_at<=? AND expires_at>? AND status='pending' ORDER BY created_at""", (now, now))]
+
+    def issue_for_screen(self, database, actor, identifier, comparison, **preferences):
+        actor.check(database, admin=True)
+        group = preferences.pop("group", 0)
+        settings = device_settings(**preferences)
+        row = self._registration.open_request(database, identifier)
+        require(matches(comparison, verification(self._server._ca, row["public_key"])), "verification_mismatch")
+        with self._lock:
+            self._expire()
+            require(len(self._invitations) < 256, "rate_limited")
+            code, token = new_code(), secrets.token_hex(16)
+            self._invitations[identifier] = {
+                "token": token, "group": group, "owner": actor.user, "settings": settings, "expires_at": row["expires_at"],
+                "digest": self._registration._digest(b"invitation", code),
+                "credentials": self._registration.owner_stamp(database), "issuer": actor.device,
+                "password_stamp": database.execute("SELECT password_hash FROM users WHERE id=?", (actor.user,)).fetchone()[0],
+            }
+            return Invitation(identifier, row["expires_at"], code[:3] + "-" + code[3:], token)
+
     def cancel(self, invitation):
         with self._lock:
             self._expire()
@@ -80,9 +105,23 @@ class Enrollment:
                 require(item, "invalid_code")
                 require(hmac.compare_digest(self._registration.owner_stamp(database), item["credentials"]),
                         "invalid_code")
+                if "issuer" in item:
+                    from kiosk.features.devices import feeds
+                    from kiosk.features.devices.management import approved_management
+
+                    require(approved_management(database, item["issuer"]) and
+                            feeds.role(database, item["owner"]) in ("admin", "system") and
+                            database.execute("SELECT 1 FROM users WHERE id=? AND password_hash=?",
+                                             (item["owner"], item["password_stamp"])).fetchone(), "invalid_code")
                 digest = self._registration._digest(b"invitation", normalize_code(invitation))
                 if hmac.compare_digest(item["digest"], digest):
-                    self._registration.finish_request(database, row, item["owner"], **item["settings"])
+                    group = item.get("group", 0)
+                    if group:
+                        require(feeds.workspace(database) and database.execute(
+                            "SELECT 1 FROM device_groups WHERE id=?", (group,)).fetchone(), "request_closed")
+                    device = self._registration.finish_request(database, row, item["owner"], **item["settings"])
+                    if group:
+                        feeds.move_screen(database, device, group)
                     del self._invitations[request_id]
                     return
                 self._registration.reject_code(database, request_id)
@@ -101,8 +140,12 @@ class Enrollment:
             """SELECT * FROM pairing_requests WHERE code_digest=? AND status='pending'
                AND created_at<=? AND expires_at>?""", (digest, now, now),
         ).fetchone()
+        companion = None
+        if not row and len(binding) == 4 and binding[3]:
+            companion = self._server.management.review_code(database, normalize_code(code))
+        row = row or companion
         require(row, "invalid_code")
-        proof = verification(self._server._ca, row["public_key"])
+        proof = companion["verification"] if companion else verification(self._server._ca, row["public_key"])
         if qr:
             require(qr["request_id"] == row["id"] and matches(qr["verification"], proof), "verification_mismatch")
         with self._lock:
@@ -110,18 +153,25 @@ class Enrollment:
             require(len(self._reviews) < 256, "rate_limited")
             token = secrets.token_hex(16)
             self._reviews[token] = {"id": row["id"], "binding": tuple(binding), "expires_at": row["expires_at"],
-                                    "verification": proof}
-        return {"token": token, "platform": row["platform"], "verification": proof}
+                                    "verification": proof, "companion": companion}
+        return {"token": token, "platform": row["platform"], "verification": proof,
+                "words": companion and companion["words"], "parent": companion and companion["name"]}
 
     def approve(self, database, binding, owner, token, *, name, language, mode, volume):
-        settings = device_settings(name, mode, language, volume)
+        workstation = len(binding) == 4 and binding[3] is True
+        settings = device_settings(name, mode, language, volume, local=workstation)
         with self._lock:
             self._expire()
             item = self._reviews.get(token)
             require(item and item["binding"] == tuple(binding), "request_closed")
+            if item.get("companion"):
+                require(workstation, "request_closed")
+                companion = item["companion"]
+                del self._reviews[token]
+                return self._server.management.accept_code(database, item["id"], companion["words"], owner)
             row = self._registration.open_request(database, item["id"])
             require(matches(item["verification"], verification(self._server._ca, row["public_key"])),
                     "verification_mismatch")
-            device = self._registration.finish_request(database, row, owner, **settings)
+            device = self._registration.finish_request(database, row, owner, workstation=workstation, **settings)
             del self._reviews[token]
             return device

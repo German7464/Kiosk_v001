@@ -9,8 +9,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from kiosk.core.request_security import AuthenticationLimiter
+from kiosk.features.devices import feeds
 from kiosk.features.devices.management import revoke_device
-from kiosk.features.devices.registration import LIFETIME, RegistrationError
+from kiosk.features.devices.registration import LIFETIME, RegistrationError, new_code
 
 from .protocol import SIGNATURE, TransportError, binary, check, encode, public_bytes
 
@@ -86,12 +87,23 @@ class ManagementPermissions:
             identifier = uuid4().hex
             item = {"id": identifier, "device_id": parent, "key": key, "words": words,
                     "expires_at": int(time.time()) + LIFETIME}
+            if feeds.enabled(database):
+                from .protocol import verification
+
+                item["code"] = new_code()
+                display_key = database.execute("SELECT public_key FROM devices WHERE id=?", (parent,)).fetchone()[0]
+                item["verification"] = verification(self._server._ca, display_key)
+                item["server_id"] = self._server.server_id
             self._requests[identifier] = item
             return self._ticket(item)
 
     @staticmethod
     def _ticket(item):
-        return {"request_id": item["id"], "words": item["words"], "expires_at": item["expires_at"]}
+        data = {"request_id": item["id"], "words": item["words"], "expires_at": item["expires_at"]}
+        if "code" in item:
+            data.update(code=item["code"][:3] + "-" + item["code"][3:], verification=item["verification"],
+                        server_id=item["server_id"])
+        return data
 
     def cancel(self, parent, request_id):
         with self._lock:
@@ -134,25 +146,43 @@ class ManagementPermissions:
         with self._server.app.app_context():
             database, _ = self._server._checked_database()
             with self._server.registration._owner(database, username, password) as (_, owner), self._lock:
-                self._expire()
-                item = self._requests.pop(request_id, None)
-                if not item:
-                    raise RegistrationError("permission_expired")
-                if item["words"] != words:
-                    raise RegistrationError("verification_mismatch")
-                parent = available(database, item["key"], item["device_id"])
-                identifier = uuid4().hex
-                database.execute(
-                    """INSERT INTO devices(id,name,platform,public_key,mode,language,volume,approved_by,approved_at,
-                                           management_allowed) VALUES (?,?,?,?,'management',?,100,?,?,1)""",
-                    (identifier, parent["name"], parent["platform"], item["key"], parent["language"], owner,
-                     int(time.time())),
-                )
-                database.execute(
-                    "INSERT INTO settings (key,value,updated_at) VALUES (?,?,?)",
-                    ("management_parent." + identifier, item["device_id"], datetime.now(timezone.utc).isoformat()),
-                )
-                return identifier
+                return self._finish(database, request_id, words, owner)
+
+    def review_code(self, database, code):
+        with self._lock:
+            self._expire()
+            matches = [item for item in self._requests.values() if item.get("code") == code and code]
+            if len(matches) != 1:
+                return None
+            item, = matches
+            parent = available(database, item["key"], item["device_id"])
+            return dict(item, name=parent["name"], platform=parent["platform"])
+
+    def accept_code(self, database, identifier, words, owner):
+        with self._lock:
+            return self._finish(database, identifier, words, owner)
+
+    def _finish(self, database, request_id, words, owner):
+        self._expire()
+        item = self._requests.pop(request_id, None)
+        if not item:
+            raise RegistrationError("permission_expired")
+        if item["words"] != words:
+            raise RegistrationError("verification_mismatch")
+        parent = available(database, item["key"], item["device_id"])
+        identifier = uuid4().hex
+        database.execute(
+            """INSERT INTO devices(id,name,platform,public_key,mode,language,volume,approved_by,approved_at,
+                                   management_allowed) VALUES (?,?,?,?,'management',?,100,?,?,1)""",
+            (identifier, parent["name"], parent["platform"], item["key"], parent["language"], owner,
+             int(time.time())),
+        )
+        database.execute(
+            "INSERT INTO settings (key,value,updated_at) VALUES (?,?,?)",
+            ("management_parent." + identifier, item["device_id"], datetime.now(timezone.utc).isoformat()),
+        )
+        return identifier
+
 
     def deny(self, identifier, *, username, password):
         with self._server.app.app_context():

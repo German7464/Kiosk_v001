@@ -22,6 +22,7 @@ from kiosk.display_cache.manifest import (
 )
 from kiosk.features.api.pages import BUNDLED_WEB_VERSION, system_settings
 from kiosk.features.api.routes import DISPLAY_SCREENS, active_events, all_tags, content_version
+from kiosk.features.devices import feeds, group_delivery, preferences
 from kiosk.features.devices.receipts import record_report, valid_report
 from kiosk.updates.package import SUFFIX, trust_keys
 from kiosk.updates.page_install import compatible_pages, page_state, read_payload, refresh_pages, validate_payload
@@ -44,6 +45,8 @@ class Access:
     mode: str
     posts: tuple
     retry: int
+    feed_stamp: str = ""
+    theme: str = ""
 
 
 def access(database, device_id):
@@ -61,6 +64,12 @@ def access(database, device_id):
     require(mode in ("legacy", "targeted", "restricted"), "invalid_access_mode")
     if mode == "legacy" and database.execute("SELECT 1 FROM post_access LIMIT 1").fetchone():
         mode = "targeted"
+    if mode == "restricted" and feeds.enabled(database):
+        retry = database.execute("SELECT value FROM settings WHERE key=?", ("device_retry." + device_id,)).fetchone()
+        posts = feeds.feed(database, device_id)
+        return Access(device["server_id"], screen, content_version(database), feeds.MODEL, posts,
+                      int(retry[0]) if retry else 0, group_delivery.signature(database, device_id, posts, screen),
+                      preferences.theme_for(database, device_id))
     posts = database.execute(
         """SELECT e.id, a.version FROM events e
            LEFT JOIN post_presentation p ON p.event_id=e.id
@@ -78,11 +87,14 @@ def access(database, device_id):
 def display_for(database, scope):
     allowed = dict(scope.posts)
     events = [event for event in active_events(database, DISPLAY_SCREENS[scope.screen]) if event["id"] in allowed]
+    if scope.mode == feeds.MODEL:
+        events = list(feeds.distinct(database, events))
     tags = all_tags(database)
     if scope.mode != "legacy":
         visible = {tag["id"] for event in events for tag in event["tags"]}
         tags = [tag for tag in tags if tag["id"] in visible]
-    return {"content_version": scope.content_version, "appearance": public_appearance(database),
+    return {"content_version": scope.content_version,
+            "appearance": public_appearance(database, preferences.palette(database, scope.theme)),
             "settings": system_settings(), "events": events, "tags": tags}
 
 
@@ -253,6 +265,8 @@ class DeviceSync:
                 media[url] = item.describe()
             manifest = {**binding, "display": display, "web_version": version, "pages": pages.describe(), "media": media}
             identity = [manifest, scope.mode, scope.posts]
+            if scope.feed_stamp:
+                identity.append(scope.feed_stamp)
             if scope.retry:
                 identity.append(scope.retry)
             checksum = hashlib.sha256(canonical(identity)).hexdigest()
@@ -273,6 +287,8 @@ class DeviceSync:
                            ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at""",
                         (key, f"{number}:{checksum}", datetime.now(timezone.utc).isoformat()),
                     )
+                if scope.mode == feeds.MODEL:
+                    feeds.put(database, "expected." + device_id, group_delivery.signature(database, device_id, scope.posts, scope.screen))
                 record_report(database, device_id, scope, report, generation,
                               current=checksum == previous and generation == number)
             with self._lock:

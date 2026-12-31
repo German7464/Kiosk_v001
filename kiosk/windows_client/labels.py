@@ -1,5 +1,30 @@
 LANGUAGES = {"ru": "Русский", "en": "English", "de": "Deutsch"}
 LABELS = {
+    "display_exit": ("Выход из показа", "Leave playback", "Wiedergabe beenden"),
+    "employee": ("Логин", "Username", "Benutzername"),
+    "recovery_hint": ("Без связи оставьте логин и пароль пустыми. Введите одноразовый код или передайте владельцу номер {number} для восстановления в панели администратора.",
+                      "Offline, leave both fields blank. Enter the one-time code or give the owner {number} for recovery in the admin panel.",
+                      "Offline beide Felder leer lassen. Einmalcode eingeben oder dem Eigentümer {number} zur Wiederherstellung in der Administration mitteilen."),
+    "exit_denied": ("Выход не подтверждён. Проверьте связь, данные и доступ к группе экрана.",
+                    "Exit denied. Check the connection, credentials and screen group access.",
+                    "Zugriff verweigert. Verbindung, Anmeldedaten und Gruppenrechte prüfen."),
+    "editor_profile_unavailable": (
+        "Windows не разрешила открыть профиль редактора. Публикации сохранены. Проверьте права на папку "
+        "профиля SCREEN AXIS в своей учётной записи Windows и снова откройте нужный раздел.",
+        "Windows denied access to the editor profile. Publications are intact. Check your Windows account's "
+        "access to the SCREEN AXIS profile folder and reopen the section.",
+        "Windows verweigert den Zugriff auf das Editorprofil. Die Beiträge bleiben erhalten. Prüfen Sie die "
+        "Zugriffsrechte Ihres Windows-Kontos für den SCREEN AXIS-Profilordner und öffnen Sie den Bereich erneut."),
+    "display_not_ready": ("Экран ещё не готов. Дождитесь синхронизации или запустите диагностику.",
+                          "Display not ready. Wait for synchronization or run diagnostics.",
+                          "Bildschirm noch nicht bereit. Auf Synchronisation warten oder Diagnose starten."),
+    "profile_unavailable": (
+        "Windows не смогла открыть или сохранить защищённый профиль. Войдите в свою учётную запись Windows, "
+        "проверьте доступ к папке программы и повторите попытку. Сохраните имеющиеся файлы профиля.",
+        "Windows could not read or save the protected profile. Sign in to your Windows account, check access "
+        "to the application folder and retry. Keep existing profile files.",
+        "Windows konnte das geschützte Profil nicht lesen oder speichern. Bei Windows anmelden, Ordnerzugriff "
+        "prüfen und erneut versuchen. Vorhandene Profildateien aufbewahren."),
     "signed_out": ("Вы вышли из управления.", "Signed out of management.", "Von der Verwaltung abgemeldet."),
     "exit_codes": ("Выдать код в управлении", "Issue code in management", "Code in Verwaltung erstellen"),
     "waiting_access": ("После одобрения на сервере управление откроется автоматически.",

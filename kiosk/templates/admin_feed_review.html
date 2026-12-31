@@ -1,0 +1,72 @@
+{% extends "admin_workspace.html" %}
+{% from "admin_password_field.html" import password_field with context %}
+{% block title %}{{ t("group.review") }}{% endblock %}
+{% macro group_name(key) %}{{ (plan.groups|selectattr("id","equalto",key)|first).name if plan.copies is defined and key else plan.names[key] if key else t('group.unassigned') }}{% endmacro %}
+{% macro groups(field, mapping, items) %}
+{% for id,name in items.items() %}
+<label>{{ name }}
+    <select name="{{ field }}_{{ id }}">
+        {% for key in plan.names %}<option value="{{ key }}"{% if mapping[id] == key %} selected{% endif %}>{{ group_name(key) }}</option>{% endfor %}
+    </select>
+</label>
+{% endfor %}
+{% endmacro %}
+{% macro names(keys, entries) %}{% for key in keys %}{{ entries[key] }}{% if not loop.last %}, {% endif %}{% else %}0{% endfor %}{% endmacro %}
+{% block workspace %}
+<section class="workspace-panel">
+    <h1>{{ t('group.review') }}</h1>
+    {% if error %}
+    <p class="form-error" role="alert">{{ t("group.review_failed") }}</p>
+    <a class="workspace-button" href="{{ url_for('admin.feed_review') }}">{{ t("screens.refresh") }}</a>
+    {% else %}
+    <p>{{ t("group.review_help") }}</p>
+    {% if pending %}<p role="alert">{{ t("group.clients") }} · {{ pending | join(", ") }}</p>{% endif %}
+    <form method="post" class="workspace-form" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if plan.copies is defined %}
+        {% for group in plan.groups %}
+        <fieldset><legend>{{ group_name(group.id) }}</legend>
+            <p>{{ t("screens.title") }} · {% for name,id in plan.screens if id == group.id %}{{ name }} {% endfor %}</p>
+            <p>{{ t("group.people") }} · {% for name,id in plan.people if id == group.id %}{{ name }} {% endfor %}</p>
+            <p>{{ t("group.copy") }} · {% for key,title,id in plan.copies if id == group.id %}#{{ key }} {{ title }} {% else %}0{% endfor %}</p>
+        </fieldset>
+        {% endfor %}
+        {% else %}
+        <fieldset><legend>{{ t("group.private") }} </legend>
+            {% for key in plan.names %}
+            <label><input type="checkbox" name="private" value="{{ key }}"{% if key in plan.private %} checked{% endif %}> {{ group_name(key) }}</label>
+            {% endfor %}
+        </fieldset>
+        <fieldset><legend>{{ t("screens.title") }}</legend>{{ groups("machine",plan.mapping,plan.machines) }}</fieldset>
+        <fieldset><legend>{{ t("group.people") }}</legend>{{ groups("user",plan.staff,plan.people) }}</fieldset>
+        {% for item in plan.posts %}
+        <fieldset>
+            <legend>#{{ item.id }} · {{ item.text }}</legend>
+            {% if item.active %}
+            {% for key in plan.names %}
+            <label><input type="checkbox" name="post_{{ item.id }}" value="{{ key }}"{% if key in item.groups %} checked{% endif %}> {{ group_name(key) }}</label>
+            {% endfor %}
+            {% if item.eligible %}<label><input type="checkbox" name="public" value="{{ item.id }}"{% if item.shared %} checked{% endif %}> {{ t('group.browser') }}</label>{% endif %}
+            {% endif %}
+            <p>{{ t("group.previous") }} · {{ names(item.previous,plan.machines) }}{% if item.before_public %} + {{ t("group.browser") }}{% endif %}</p>
+            <p>{{ t("group.after") }} · {{ names(item.screens,plan.machines) }}{% if item.shared %} + {{ t("group.browser") }}{% endif %}</p>
+            {% if item.groups %}
+            <p>{{ t("group.copy_access") }} · {{ names(plan.people,plan.people) }}</p>
+            <p>{{ t("group.edit_access") }} · {{ names(item.editors,plan.people) }}</p>
+            {% else %}<p>{{ t("group.keep_hidden") }}</p>{% endif %}
+        </fieldset>
+        {% endfor %}
+        {% endif %}
+        <button class="workspace-button" type="submit" formnovalidate>{{ t("group.compare") }}</button>
+        {% if confirmation and not pending %}
+        <fieldset><legend>{{ t("group.backup") }}</legend>
+        <label>{{ t("group.folder") }}<input required name="folder"></label>
+        {{ password_field("passphrase","group.backup_password","new-password",minlength=12) }}
+        {{ password_field("password","admin.current_password","current-password") }}
+        <button class="workspace-button workspace-primary" name="confirm" value="{{ confirmation }}">{{ t("group.migrate") }}</button>
+        </fieldset>
+        {% endif %}
+    </form>
+    {% endif %}
+</section>
+{% endblock %}

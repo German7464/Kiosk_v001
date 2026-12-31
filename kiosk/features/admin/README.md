@@ -1,5 +1,21 @@
 # Admin Feature
 
+## Content and tools panel
+
+On new sites the [panel](../../templates/content_panel.html) opens at `/admin/posts`. Administrators can switch to `/admin/screens`. [The controller](../../static/js/content_panel.js) uses the [panel styles](../../static/css/content_panel.css), the existing editor and the protected TV and kiosk preview. Use the profile to reach account management, training, sessions and the administrator service view. The service view retains recovery, credential generation, device access and ownership transfer.
+
+[Workspace operations](workspace.py) read the authorized catalog through GET `/admin/workspace/status` without extending the idle session. POST `/admin/workspace/action` accepts a CSRF-protected JSON command with a snapshot revision. The server rechecks the actor, group, objects and revision inside one write transaction. A stale selection returns 409. Screen and user forms reuse POST `/admin/screens` with a workspace revision. New users and screens default to group 0 for administrators. Staff pairing uses the current work group from the database, regardless of submitted group.
+
+A post has an owning group, an independent event ID and a shared initial edition ID. Only published posts are visible across groups to staff. Hiding keeps the row in its group. Detaching removes it from playback and preserves the catalog record. Restoring to its own group keeps its ID. Copying elsewhere preserves referenced media and allocates an independent ID. Permanent deletion retires the selected records and drafts. The player keeps independent copies. Each workspace command uses one content-version transaction. Group deletion transfers members and materials before removing the source. Site-wide management timeout and account changes use existing session rules.
+
+## Group management
+
+On grouped sites, start at Posts inside a bound client. Add screen uses `/admin/screens/pair`. Account management links to `/admin/sessions` and `/admin/sessions/pair`. [Personal sessions](personal.py) track lock state, notices and revocation by login and device. The status route does not count as activity. A password-only resume requires an existing locked session, unchanged credentials and valid device admission. Switching discards that local session.
+
+The panel at `/admin/screens` uses [people.py](people.py) and [admin_groups.html](../../templates/admin_groups.html). System administrators manage all roles. Administrators manage ordinary users, screens, published material and groups. Ownership transfer requires another active system administrator. Password generation records only a digest. The local owner can review an existing restricted site at `/admin/screens/review`.
+
+[Publications](publications.py) expose published versions for copying across groups. Save a separate hidden placement or publish the copy. Media references survive deletion of either placement. [Conflicts](conflicts.py) keep concurrent drafts for explicit recovery. A group selection carries the policy revision and the post version. Editing preserves placement and author. Publishing records the last editor. Only administrators grant a browser version, change common ordering or manage the tag directory. Staff can associate existing tags. The legacy recipient workflow below applies before transition. Draft saves leave playback unchanged. See [delivery](../devices/README.md#group-feeds).
+
 ## Purpose
 
 Provides admin authentication, posts, stories, tags, system branding, language selection and installation-wide appearance.

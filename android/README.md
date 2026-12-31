@@ -1,5 +1,11 @@
 # SCREEN AXIS Android client
 
+## Group site client
+
+Setup supports separate display and management registration and a companion on an existing display. The management WebView starts at Posts, uses the shared device and session pages, and can request QR capture, an existing image or manual entry. A login remains in process memory only. Starting playback clears the retained personal context. Read the HTML form action attribute explicitly because a control named action can shadow it.
+
+The signed connection negotiates feed support. The native display uses a separate online personal exit check and protected challenge storage for offline recovery. Preserve the existing kiosk code, delay and retry logic. Application access and display mode do not change the placement group. See [physical test boundaries](../docs/PROGRESS.md#resume-here).
+
 ## Purpose
 
 One APK per build variant provides setup, discovery, display approval and saved playback for phones, tablets and TV launchers. The system locale selects English, Russian or German setup controls. The administrator assigns the mode, display language and volume. A saved or discovered address has no authority. Production preparation stops at an unsigned APK. For [check 11](../PLANS.md#d-publish-from-an-approved-computer-or-phone), the owner accepts the Android TV emulator together with the designated physical Samsung. Real televisions remain a future compatibility test.

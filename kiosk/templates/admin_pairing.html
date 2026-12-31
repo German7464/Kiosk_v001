@@ -6,11 +6,22 @@
 {% block workspace %}
 <section class="workspace-panel screen-directory" data-pairing data-wait="{{ t('pair.wait') }}">
     <header>
-        <h1>{{ t("pair.title") }}</h1>
-        <a class="workspace-button" href="{{ url_for('admin.screen_status') }}">{{ t("common.cancel") }}</a>
+        <h1>{{ t("group.bind" if workstation else "group.add" if g.group_feeds else "pair.title") }}</h1>
+        <a class="workspace-button" href="{{ url_for('admin.sessions' if workstation else 'admin.admin_events' if g.group_feeds else 'admin.screen_status') }}">{{ t("common.cancel") }}</a>
     </header>
     {% if error %}<p role="alert" class="form-error">{{ t(error) }}</p>{% endif %}
-    {% if review %}
+    {% if issued %}
+    <form method="post" class="workspace-form">
+        <p>{{ t("group.enter_invitation") }}</p>
+        <strong class="screen-proof">{{ issued.code }}</strong>
+        <time data-epoch="{{ issued.expires_at }}"></time>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="cancel_invitation">
+        <input type="hidden" name="ticket" value="{{ issued.request_id }}">
+        <input type="hidden" name="invitation_token" value="{{ issued.token }}">
+        <button class="workspace-button">{{ t("common.cancel") }}</button>
+    </form>
+    {% elif review %}
     <form method="post" class="workspace-form" autocomplete="off">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="approve">
@@ -22,30 +33,48 @@
         <label class="workspace-password-toggle">
             <input type="checkbox" name="match" required value="yes">{{ t("pair.match") }}
         </label>
+        {% if review.parent %}
+        <strong>{{ review.parent }} · {{ review.words }}</strong>
+        <input type="hidden" name="name" value="{{ review.parent }}">
+        {% else %}
         <label>{{ t("screens.name") }}<input required maxlength="120" type="text" name="name"></label>
+        {% endif %}
+        {% if workstation %}
+        <input type="hidden" name="language" value="{{ active_language }}">
+        <input type="hidden" name="volume" value="100">
+        <p>{{ t("group.personal") }}</p>
+        {% else %}
+        {% if g.group_feeds %}{% if targets %}
+        <label>{{ t("screens.group") }}<select name="group"{% if g.staff %} disabled{% endif %}>
+            {% for target in targets if not g.staff or target.id == selected_group %}
+            <option value="{{ target.id }}"{% if target.id == selected_group %} selected{% endif %}>{{ target.name if target.id else t("group.unassigned") }}</option>
+            {% endfor %}
+        </select></label>
+        {% else %}<p>{{ t("group.unassigned") }} · {{ t("group.private" if private else "group.shared") }}</p>{% endif %}{% endif %}
         <label>{{ t("editor.mode") }}
             <select name="mode">
                 {% for mode in ("tv", "kiosk") %}
-                <option value="{{ mode }}">{{ t("editor." ~ mode) }}</option>
+                <option value="{{ mode }}"{% if defaults and mode == defaults.mode %} selected{% endif %}>{{ t("editor." ~ mode) }}</option>
                 {% endfor %}
             </select>
         </label>
         <label>{{ t("admin.interface_language") }}
             <select name="language">
                 {% for code, text in [("ru","Русский"),("en","English"),("de","Deutsch")] %}
-                <option value="{{ code }}"{% if code == active_language %} selected{% endif %}>{{ text }}</option>
+                <option value="{{ code }}"{% if code == (defaults.language if defaults else active_language) %} selected{% endif %}>{{ text }}</option>
                 {% endfor %}
             </select>
         </label>
-        <label>{{ t("pair.volume") }}<input required min="0" max="100" type="number" name="volume" value="75"></label>
-        <button class="workspace-button workspace-primary">{{ t("pair.allow") }}</button>
+        <label>{{ t("pair.volume") }}<input required min="0" max="100" type="number" name="volume" value="{{ defaults.volume if defaults else 75 }}"></label>
+        {% endif %}
+        <button class="workspace-button workspace-primary">{{ t("group.bind" if workstation else "pair.allow") }}</button>
     </form>
     {% else %}
-    <p>{{ t("pair.instructions") }}</p>
+    <p>{{ t("group.instructions" if workstation else "pair.instructions") }}</p>
     <form method="post" class="workspace-form" autocomplete="off" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="review">
-        <label>{{ t("pair.code") }}
+        <label>{{ t("group.device_code" if workstation else "pair.code") }}
             <input id="screen-code" maxlength="7" type="password" autocomplete="one-time-code" name="code" placeholder="XXX-XXX" dir="ltr" spellcheck="false" autocapitalize="characters">
         </label>
         <label class="workspace-password-toggle">
@@ -53,8 +82,41 @@
             <span>{{ t("pair.show") }}</span>
         </label>
         <label>{{ t("pair.photo") }}<input type="file" name="qr" accept="image/*" capture="environment"></label>
-        <button class="workspace-button workspace-primary">{{ t("pair.continue") }}</button>
+        <label>{{ t("group.gallery") }}<input type="file" name="gallery" accept="image/*"></label>
+        <button class="workspace-button workspace-primary">{{ t("group.compare_device" if workstation else "pair.continue") }}</button>
     </form>
+    {% if pending %}
+    <h2>{{ t("group.invitation") }}</h2>
+    {% for item in pending %}
+    <details>
+        <summary>{{ item.platform|capitalize }} · {{ item.verification[:4] }} · <time data-epoch="{{ item.expires }}"></time></summary>
+        <form method="post" class="workspace-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="invite">
+            <input type="hidden" name="ticket" value="{{ item.id }}">
+            <input type="hidden" name="proof" value="{{ item.verification }}">
+            <strong class="screen-proof">{% for group in item.verification|batch(4) %}<span>{{ group|join }}</span> {% endfor %}</strong>
+            <label><input type="checkbox" name="match" required value="yes">{{ t("pair.match") }}</label>
+            <label>{{ t("screens.name") }}<input required maxlength="120" name="name"></label>
+            <label>{{ t("editor.mode") }}<select name="mode">
+                {% for mode in ("tv","kiosk") %}<option value="{{ mode }}"{% if defaults and mode == defaults.mode %} selected{% endif %}>{{ t("editor." ~ mode) }}</option>{% endfor %}
+            </select></label>
+            <label>{{ t("admin.interface_language") }}<select name="language">
+                {% for code,label in [("ru","Русский"),("en","English"),("de","Deutsch")] %}<option value="{{ code }}"{% if code == (defaults.language if defaults else active_language) %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select></label>
+            <label>{{ t("pair.volume") }}<input required min="0" max="100" type="number" name="volume" value="{{ defaults.volume if defaults else 75 }}"></label>
+            {% if targets %}
+        <label>{{ t("screens.group") }}<select name="group"{% if g.staff %} disabled{% endif %}>
+            {% for target in targets if not g.staff or target.id == selected_group %}
+            <option value="{{ target.id }}"{% if target.id == selected_group %} selected{% endif %}>{{ target.name if target.id else t("group.unassigned") }}</option>
+            {% endfor %}
+        </select></label>
+        {% else %}<p>{{ t("group.unassigned") }} · {{ t("group.private" if private else "group.shared") }}</p>{% endif %}
+            <button class="workspace-button">{{ t("group.invitation") }}</button>
+        </form>
+    </details>
+    {% endfor %}
+    {% endif %}
     {% endif %}
 </section>
 {% endblock %}

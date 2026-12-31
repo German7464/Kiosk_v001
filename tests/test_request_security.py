@@ -286,6 +286,9 @@ class RequestSecurityTests(unittest.TestCase):
         print("Throttle Flask checks: login/fullscreen 429 with Retry-After; expiry permits retry")
 
     def test_current_password_checks_share_authenticated_account_budget(self):
+        from kiosk.core.security import time
+
+        self.enterContext(patch("kiosk.core.security.time", return_value=time()))
         with patch("kiosk.core.request_security.time.monotonic", return_value=100):
             self.login()
             token = self.token()

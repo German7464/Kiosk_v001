@@ -1,0 +1,136 @@
+{% if not g.content_panel %}
+<h2>{{ t("group.people") }}</h2>
+<p>{{ t("group.effects") }}</p>
+<details>
+    <summary>{{ t("screens.new_group") }}</summary>
+    <form method="post" class="workspace-form">
+        {{ token("group") }}
+        <label>{{ t("screens.group") }}<input required name="name" maxlength="120"></label>
+        <button class="workspace-button workspace-primary">{{ t("common.save") }}</button>
+    </form>
+</details>
+{% for group in groups + [none] %}
+<details>
+    <summary>{% if group %}{{ group.name if group.id else t("group.unassigned") }} · {{ t("group.private" if group.closed else "group.shared") }}{% else %}{{ t("group.all") }}{% endif %}</summary>
+    {% if group %}
+    <form method="post" class="workspace-form">
+        {{ token("defaults") }}
+        <input type="hidden" name="group" value="{{ group.id }}">
+        <strong>{{ t("group.defaults") }}</strong>
+        {{ theme_choice(group.defaults.theme, "group.from_site") }}
+        <label>{{ t("editor.mode") }}<select name="mode">
+            {% for mode in ("tv","kiosk") %}<option value="{{ mode }}"{% if group.defaults.mode == mode %} selected{% endif %}>{{ t("editor." ~ mode) }}</option>{% endfor %}
+        </select></label>
+        <label>{{ t("admin.interface_language") }}<select name="language">
+            {% for code in ("ru","en","de") %}<option{% if group.defaults.language == code %} selected{% endif %}>{{ code }}</option>{% endfor %}
+        </select></label>
+        <label>{{ t("pair.volume") }}<input required type="number" min="0" max="100" name="volume" value="{{ group.defaults.volume }}"></label>
+        <button class="workspace-button">{{ t("common.save") }}</button>
+    </form>
+    {% endif %}
+    {% if group and group.id %}
+    <form method="post" class="workspace-form">
+        {{ token("rename") }}
+        <input type="hidden" name="group" value="{{ group.id }}">
+        <label>{{ t("screens.group") }}<input required maxlength="120" name="name" value="{{ group.name }}"></label>
+        <button class="workspace-button">{{ t("common.save") }}</button>
+    </form>
+    {% endif %}
+    <form method="post" class="workspace-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="group" value="{{ group.id if group else 'all' }}">
+        {% if group %}
+        <p>{{ t("group.shared") }} · {{ counts(group.joined) }}</p>
+        <p>{{ t("group.private") }} · {{ counts(group.own) }}</p>
+        {% if not group.closed and group.remaining.screens %}
+        <p>{{ t("group.remaining") }} · {{ counts(group.remaining) }}</p>
+        {% endif %}
+        {% else %}
+        <p>{{ t("group.shared") }} · {{ counts(everyone) }}</p>
+        <strong>{{ t("group.private") }}</strong>
+        {% for item in groups %}
+        <p>{{ item.name if item.id else t("group.unassigned") }} · {{ counts(item.own) }}</p>
+        {% endfor %}
+        {% endif %}
+        <label><input required type="checkbox">{{ t("group.effects") }}</label>
+        {% if not group or group.closed %}<button class="workspace-button" name="action" value="open">{{ t("group.open") }}</button>{% endif %}
+        {% if not group or not group.closed %}<button class="workspace-button" name="action" value="close">{{ t("group.close") }}</button>{% endif %}
+    </form>
+</details>
+{% endfor %}
+{% endif %}
+{% for person in [none] + accounts %}
+<details>
+    <summary>{% if person %}{{ person.username }} · {{ t('group.' ~ person.role) }}{% if person.blocked %} · {{ t('group.locked') }}{% endif %}{% else %}{{ t("screens.new_staff") }}{% endif %}</summary>
+    <form method="post" class="workspace-form" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if person %}<input type="hidden" name="user_id" value="{{ person.id }}">{% endif %}
+        <label>{{ t("admin.username") }}<input required maxlength="64" name="username" value="{{ person.username if person else '' }}"></label>
+        {{ group_select(person.group if person else 0) }}
+        {% if g.system_admin %}
+        <label>{{ t("group.role") }}<select name="role">
+            {% for role in ("staff","admin","system") %}<option value="{{ role }}"{% if person and person.role == role %} selected{% endif %}>{{ t("group." ~ role) }}</option>{% endfor %}
+        </select></label>
+        {% if person and person.role == "system" %}
+        <label>{{ t("group.successor") }}<select name="successor">
+            <option value="">—</option>
+            {% for other in accounts if other.role == 'system' and not other.blocked and other.id != person.id %}<option value="{{ other.id }}">{{ other.username }}</option>{% endfor %}
+        </select></label>
+        {% endif %}
+        {% endif %}
+        {{ password_field("password", "admin.password", "new-password", required=not person, field_id="staff-password-" ~ loop.index, minlength=12, maxlength=128) }}
+        <div class="workspace-actions">
+            <button type="button" class="workspace-button" data-phrase>{{ t("group.generate") }}</button>
+            <button type="button" class="workspace-button" data-copy-phrase>{{ t("group.clipboard") }}</button>
+            <output role="status" data-failure="{{ t('screens.invalid') }}" data-done="{{ t('group.clipboardDone') }}"></output>
+        </div>
+        <p>{{ t("group.work") }}</p>
+        <button name="action" value="{{ 'edit_account' if person else 'create' }}" class="workspace-button workspace-primary">{{ t("common.save") }}</button>
+        {% if person %}
+        <button class="workspace-button" name="action" value="{{ 'unblock' if person.blocked else 'block' }}">{{ t("group.unblock" if person.blocked else "group.block") }}</button>
+        <button name="action" value="delete_account" data-confirm="{{ t('group.forget') }} {{ person.username }}" class="workspace-button workspace-danger">{{ t("admin.delete") }}</button>
+        {% endif %}
+    </form>
+</details>
+{% endfor %}
+<h2>{{ t("group.access") }}</h2>
+<p>{{ t("group.local_help") }}</p>
+{% if owner_panel %}
+<details>
+    <summary>{{ t("group.requests") }} · {{ requests|length + switches|length }}</summary>
+    {% for item in requests + switches %}
+    <form method="post" class="workspace-form" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if item.switch_id %}
+        <strong>{{ t("group.transfer") }} · {{ item.display_name }} · {{ item.name }}</strong>
+        <input type="hidden" name="request_id" value="{{ item.switch_id }}">
+        <input type="hidden" name="verification" value="{{ item.verification }}">
+        <p>{{ item.destination_id }} · {% for group in item.verification|batch(4) %}{{ group|join }} {% endfor %}</p>
+        {% else %}
+        <strong>{{ t("group.bind") }} · {{ item.name }} · {{ item.platform }}</strong>
+        <input type="hidden" name="request_id" value="{{ item.id }}">
+        <input type="hidden" name="words" value="{{ item.words }}">
+        <p>{{ item.words }}</p>
+        {% endif %}
+        <time data-epoch="{{ item.expires_at }}"></time>
+        <label><input required name="confirm" type="checkbox" value="yes">{{ t("pair.match") }}</label>
+        {{ password_field("password", "admin.current_password", "off", field_id="confirm-access-" ~ loop.index) }}
+        <button class="workspace-button" name="action" value="{{ 'accept_transfer' if item.switch_id else 'accept_access' }}">{{ t("group.allow") }}</button>
+        <button class="workspace-button workspace-danger" name="action" value="{{ 'deny_transfer' if item.switch_id else 'deny_access' }}">{{ t("group.deny") }}</button>
+    </form>
+    {% endfor %}
+</details>
+{% endif %}
+<details>
+    <summary>{{ t("group.browser") }}</summary>
+    <p>{{ t("group.browser_help") }}</p>
+    <a class="workspace-button" href="{{ url_for('admin.admin_events') }}">{{ t("admin.events") }}</a>
+</details>
+{% for manager in managers %}
+<form method="post" class="workspace-form">
+    {{ token("revoke_management") }}
+    <input type="hidden" name="manager" value="{{ manager.id }}">
+    <label><input type="checkbox" name="confirm" required value="yes">{{ manager.name }} · {{ manager.platform }} · {{ t("group.keep") }}</label>
+    <button class="workspace-button workspace-danger">{{ t("group.revoke") }}</button>
+</form>
+{% endfor %}

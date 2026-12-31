@@ -152,6 +152,11 @@ def web_resources():
                                      "kiosk/static/img/fluent/LICENSE.txt"], cwd=ROOT).decode().split("\0")
     resources = {Path(path) for path in paths if path}
     resources.add(Path("kiosk/features/training/three_notes.mp3"))
+    resources.update(Path(f"kiosk/templates/admin_{page}.html") for page in ("groups", "sessions", "lock", "feed_review"))
+    resources.add(Path("kiosk/static/js/admin_personal.js"))
+    resources.update(Path(f"kiosk/static/css/assets/{asset}") for asset in ("latin.woff2", "cyrillic.woff2", "LICENSE.txt"))
+    resources.update(Path(path) for path in ("kiosk/templates/content_panel.html", "kiosk/static/css/content_panel.css",
+                                              "kiosk/static/js/content_panel.js"))
     resources.update(Path(f"kiosk/translations/{locale}.json") for locale in ("en", "de", "ru"))
     resources.update(Path(f"kiosk/static/img/screen-axis.{extension}") for extension in ("png", "ico"))
     for path in sorted(resources):

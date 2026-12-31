@@ -49,6 +49,9 @@ class UploadLimitTests(unittest.TestCase):
         return self.client.post(path, data={'title': 'Test', field: (io.BytesIO(data), 'photo.png')})
 
     def test_file_and_pixel_boundaries_and_preservation(self):
+        from kiosk.core.security import time
+
+        self.enterContext(patch("kiosk.core.security.time", return_value=time()))
         data = self.png()
         self.app.config.update(MAX_UPLOAD_FILE_BYTES=len(data), MAX_IMAGE_PIXELS=100)
         self.assertEqual(self.upload(data).status_code, 302)

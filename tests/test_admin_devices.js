@@ -4,10 +4,12 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 function page(action, android) {
-    const pairing = action !== "create";
+    const pairing = ["review", "approve"].includes(action);
+    const target = action === "end" ? "/admin/sessions/action" : pairing ? "/admin/screens/pair" : "/admin/screens";
     const button = { disabled: false, textContent: "Submit" };
     const password = { value: "fixture" };
     const attributes = new Map();
+    if (action !== "create") attributes.set("action", target);
     const listeners = new Map();
     const on = (name, callback) => {
         if (!listeners.has(name)) listeners.set(name, []);
@@ -15,7 +17,7 @@ function page(action, android) {
     };
     const targets = [];
     const form = {
-        method: "post", action: pairing ? "/admin/screens/pair" : "/admin/screens",
+        method: "post", action: { name: "action", value: action },
         enctype: action === "review" ? "multipart/form-data" : "application/x-www-form-urlencoded",
         addEventListener(name, callback) { if (name === "submit") targets.push(callback); },
         getAttribute: name => attributes.get(name),
@@ -36,7 +38,7 @@ function page(action, android) {
     const alerts = [];
     const context = vm.createContext({
         document, addEventListener: on, URLSearchParams,
-        location: { assign: url => destinations.push(url), replace: url => destinations.push(url) },
+        location: { pathname: "/admin/screens", assign: url => destinations.push(url), replace: url => destinations.push(url) },
         alert: message => alerts.push(message),
         FormData: class extends FormData {
             constructor(source) {
@@ -68,7 +70,7 @@ function page(action, android) {
         assert.equal(button.disabled, value);
         assert.equal(attributes.has("aria-busy"), value);
     }
-    return { submit, busy, requests, destinations, alerts, password, form, button,
+    return { target, submit, busy, requests, destinations, alerts, password, form, button,
         restore: () => listeners.get("pageshow").forEach(callback => callback()) };
 }
 
@@ -82,7 +84,7 @@ async function check(action) {
     assert.equal(app.requests.length, 1);
     const request = app.requests[0];
     assert.equal(request.method, "POST");
-    assert.equal(request.url, app.form.action);
+    assert.equal(request.url, app.target);
     assert.ok(request.body instanceof (action === "review" ? FormData : URLSearchParams));
     assert.equal(request.body.get("action"), action);
     assert.equal(request.body.get("csrf_token"), "fixture-token");
@@ -97,9 +99,9 @@ async function check(action) {
     assert.equal(app.requests.length, 2);
     if (action === "create") assert.equal(app.requests[1].body.get("password"), "retry");
     const header = action === "review" ? "X-Axis-Document" : "X-Axis-Location";
-    app.requests[1].resolve({ headers: new Map([[header, app.form.action]]) });
+    app.requests[1].resolve({ headers: new Map([[header, app.target]]) });
     await retry.done;
-    assert.deepEqual(app.destinations, [app.form.action]);
+    assert.deepEqual(app.destinations, [app.target]);
 
     const browser = page(action, false);
     assert.equal(browser.submit().prevented, false);
@@ -111,6 +113,6 @@ async function check(action) {
     assert.equal(browser.submit().prevented, false);
 }
 
-Promise.all(["create", "review", "approve"].map(check)).then(() => {
+Promise.all(["create", "review", "approve", "end"].map(check)).then(() => {
     console.log("Screen management and pairing submissions, duplicate protection and Android retry passed.");
 }).catch(error => { console.error(error); process.exitCode = 1; });

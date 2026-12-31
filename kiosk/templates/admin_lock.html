@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "admin_password_field.html" import password_field with context %}
+{% block title %}{{ t("group.locked") }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static',filename='css/admin_workspace.css') }}">{% endblock %}
+{% block content %}
+<section class="admin-auth">
+    <h1>{{ t("group.locked") }}</h1>
+    <p>{{ login }}</p>
+    <form class="workspace-form" method="post" action="{{ url_for('admin.session_action') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {{ password_field("password", "admin.password", "current-password", error="security.invalid_credentials" if error else none) }}
+        <button class="workspace-button workspace-primary" name="action" value="unlock">{{ t("group.continue") }}</button>
+        <button class="workspace-button" name="action" value="switch" formnovalidate>{{ t("group.switch") }}</button>
+        <button class="workspace-button" name="action" value="logout" formnovalidate>{{ t("admin.logout") }}</button>
+    </form>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static',filename='js/admin_personal.js') }}" data-locked="{{ reference }}"
+        data-entry="{{ url_for('admin.login') }}" data-status="{{ url_for('admin.session_status') }}"></script>
+<script src="{{ url_for('static',filename='js/admin_password.js') }}"></script>{% endblock %}

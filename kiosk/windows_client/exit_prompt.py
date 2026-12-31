@@ -29,9 +29,17 @@ def exit_prompt(window, *, shutdown=False):
 
     window.show()
     window.reset()
-    window.text(text("title"), "Title.TLabel")
-    window.text(text("prompt"))
-    if desktop.client and not desktop.client.exit_access.active:
+    challenge = getattr(getattr(desktop.client, "exit_access", None), "challenge", None)
+    personal = isinstance(challenge,str)
+    if personal:
+        window.text(window.t("display_exit"), "Title.TLabel")
+        username = window.field("employee")
+        password = window.field("password")
+        window.text(window.t("recovery_hint").format(number=challenge))
+    else:
+        window.text(text("title"), "Title.TLabel")
+        window.text(text("prompt"))
+    if not personal and desktop.client and not desktop.client.exit_access.active:
         window.text(text("renew"))
         if desktop.display:
             desktop.display.wake.set()
@@ -50,10 +58,14 @@ def exit_prompt(window, *, shutdown=False):
     def result(outcome):
         if outcome != "accepted":
             window.message.set("")
-            feedback.configure(text=text(outcome))
+            if personal and outcome in ("wrong", "unavailable", "renew"):
+                feedback.configure(text=window.t("exit_denied"))
+            else:
+                feedback.configure(text=text(outcome))
             code.focus_set()
             return
         window.dashboard()
+        window.playback_paused = True
         if shutdown:
             window.exit()
 
@@ -62,10 +74,15 @@ def exit_prompt(window, *, shutdown=False):
             return
         supplied = code.get()
         code.delete(0, "end")
-        window.task(lambda: desktop.leave_kiosk(supplied), result)
+        if personal:
+            login, secret = username.get().strip(), password.get()
+            password.delete(0, "end")
+            window.task(lambda: desktop.leave_display(login, secret, supplied), result)
+        else:
+            window.task(lambda: desktop.leave_kiosk(supplied), result)
 
-    window.actions(("check_exit_code", submit), ("cancel", cancel))
-    if desktop.site and hasattr(window, "control"):
+    window.actions(("confirm" if personal else "check_exit_code", submit), ("cancel", cancel))
+    if not personal and desktop.site and hasattr(window, "control"):
         def screens():
             window.dashboard()
             window.control({"action": "screens"})
@@ -73,7 +90,7 @@ def exit_prompt(window, *, shutdown=False):
         window.actions(("exit_codes", screens))
     code.bind("<Return>", lambda _event: submit())
     code.bind("<Escape>", lambda _event: cancel())
-    code.focus_set()
+    (username if personal else code).focus_set()
 
 
 def manage(window, action):
@@ -81,7 +98,7 @@ def manage(window, action):
     if not desktop.exit_locked():
         action()
         return
-    if not desktop.site:
+    if not desktop.site or isinstance(getattr(desktop.client.exit_access, "challenge", None), str):
         exit_prompt(window)
         return
     from .desktop_login import active_owner

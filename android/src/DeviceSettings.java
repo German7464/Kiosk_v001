@@ -56,11 +56,15 @@ final class DeviceSettings {
         }
         Data.require(profile.getString("server_id").equals(connection.serverId)
             && profile.getString("device_id").matches("[a-f0-9]{32}")
-            && profile.getString("mode").matches("tv|kiosk") && profile.getString("language").matches("ru|en|de")
+            && profile.getString("mode").matches("tv|kiosk|management") && profile.getString("language").matches("ru|en|de")
             && profile.getInt("volume") >= 0 && profile.getInt("volume") <= 100);
         profile.put("ca", connection.authority).put("verification", connection.verification).put("alternate", connection.alternate);
         SharedPreferences.Editor change = store.edit();
         if (transfer) change.remove("manager");
+        if ("management".equals(profile.getString("mode"))) {
+            Data.require(!transfer);
+            change.putString("manager", profile.getString("device_id"));
+        }
         String oldProfile = store.getString("approved", null);
         String oldManager = store.getString("manager", null);
         ServerCandidate previous = pendingServer();

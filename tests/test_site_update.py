@@ -187,7 +187,10 @@ class SiteUpdateTests(unittest.TestCase):
         site = self.start(launch.path.parent / Path(RELEASE).parent)
         self.assertEqual(self.device.heartbeat()["web_version"], WEB)
         with site.app.app_context(), get_database() as db:
-            db.execute("INSERT INTO events(title,status,created_at,updated_at) VALUES ('Later','active','now','now')")
+            from kiosk.features.devices import feeds
+
+            post = db.execute("INSERT INTO events(title,status,created_at,updated_at) VALUES ('Later','active','now','now')").lastrowid
+            feeds.write_placement(db, post, 1, 0)
         site.stop()
         self.assertTrue(self.runtime.failed_launch(launch))
         self.assertEqual(self.runtime.launch(), self.runtime.original)
@@ -201,6 +204,8 @@ class SiteUpdateTests(unittest.TestCase):
             self.bundle(("pages",))
         with site.app.app_context():
             self.assertEqual(get_database().execute("SELECT title FROM events").fetchone()[0], "Later")
+            self.assertEqual(feeds.placement(get_database(), post), 0)
+            self.assertEqual(feeds.feed(get_database(), self.device.profile["device_id"]), ((post, 1),))
         self.assertEqual(self.device.status()["volume"], 29)
         self.assertFalse(site.server.software.available)
 

@@ -2,8 +2,6 @@ import base64
 import io
 import secrets
 
-from kiosk.database import get_database
-from kiosk.features.devices.recipients import available_posts
 from kiosk.updates.storage import require
 
 from .desktop_login import active_owner, sign_in
@@ -343,8 +341,7 @@ class Forms:
                     self.message.set(self.t("review_closed"))
                 return
             self.dashboard()
-            with self.desktop.site.app.app_context():
-                self.new_screen = result if available_posts(get_database(), result) else None
+            self.new_screen = None
             self.message.set(self.t("approved"))
 
         self.task(submit, done)

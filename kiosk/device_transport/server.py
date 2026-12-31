@@ -10,7 +10,7 @@ from werkzeug.wrappers import Request, Response
 
 from kiosk.core.request_security import AuthenticationLimiter
 from kiosk.database import get_database
-from kiosk.features.devices import exit_code
+from kiosk.features.devices import exit_code, display_exit, feeds
 from kiosk.features.devices.registration import Registration, RegistrationError, site_record
 from kiosk.features.devices.sync import SyncError
 from kiosk.updates.platform import file_lock
@@ -30,6 +30,7 @@ FIELDS = {
     "invitation": {"request_id", "invitation"},
     "cancel": {"request_id", "cancel_token"},
     "status": set(),
+    "display-exit": {"username", "password"},
     "heartbeat": {"generation"},
     "fetch": {"generation", "sha256", "offset", "length"},
     "manage": set(),
@@ -61,6 +62,7 @@ class DeviceServer:
         self.public_key = self._site.public_key
         self._ca = binary(self._site.record["ca"])
         self.registration = Registration(self._site.pairing_key)
+        self.exit_attempts = AuthenticationLimiter(account_limit=8, source_limit=20)
         self.management = ManagementPermissions(self)
         self.enrollment = Enrollment(self)
         self.transfers = Transfers(self)
@@ -198,6 +200,8 @@ class DeviceServer:
         row = database.execute("SELECT id, revoked_at FROM devices WHERE public_key=?", (key,)).fetchone()
         check(row, "device_denied", 403)
         check(row["revoked_at"] is None, "revoked_device", 403)
+        if action == "display-exit":
+            return display_exit.authenticate(database, row["id"], data["username"], data["password"], self.exit_attempts)
         if action == "manage":
             return dispatch(self.app, database, row["id"], source, data, enrollment=self.enrollment)
         if action == "request-management":
@@ -209,10 +213,20 @@ class DeviceServer:
         if action in ("cancel-switch", "confirm-switch", "retire-switch"):
             return self.transfers.finish(database, row["id"], action=action, **data)
         if action == "software":
-            return self.software.offer(database, row["id"], **data)
+            result = self.software.offer(database, row["id"], **data)
+            if feeds.value(database,"app." + row["id"]) != data["version"]:
+                with database:
+                    feeds.put(database,"app." + row["id"],data["version"])
+            return result
         if action == "software-chunk":
             return self.software.chunk(row["id"], data["id"], data["offset"], data["length"])
         if action == "heartbeat":
+            ready = data.pop("feed_model", "") == feeds.MODEL
+            check(ready or not feeds.enabled(database), "incompatible_client", 409)
+            stamp = "ready." + row["id"]
+            if ready != (feeds.value(database, stamp) == feeds.MODEL):
+                with database:
+                    feeds.put(database, stamp, feeds.MODEL if ready else "")
             return self.sync.heartbeat(row["id"], **data)
         return self.sync.fetch(row["id"], **data)
 
@@ -239,6 +253,8 @@ class DeviceServer:
         if not binary_request:
             data = document(body, 400)
             fields = FIELDS[action]
+            if action == "heartbeat" and "feed_model" in data:
+                fields = fields | {"feed_model"}
             if action == "heartbeat" and "report" in data:
                 fields = fields | {"report"}
             if action == "heartbeat" and "exit_code" in data:
@@ -259,6 +275,8 @@ class DeviceServer:
                     headers["X-Axis-Software"] = "1"
                 headers["X-Axis-Version"] = profile["server_version"]
                 headers["X-Axis-Profile"] = encode(canonical(profile))
+                if feeds.enabled(database):
+                    headers["X-Axis-Recovery"] = display_exit.recovery_key(self.registration,profile["device_id"]).hex()
                 if profile["mode"] == "kiosk":
                     grant = exit_code.delivery(database, profile["device_id"], receipt)
                     if grant:
@@ -284,6 +302,7 @@ class DeviceServer:
             status, data = 400, {"error": "invalid_request"}
         except (OSError, sqlite3.Error, UpdateError):
             status, data = 503, {"error": "service_unavailable"}
+        headers["X-Axis-Feeds"] = "1"
         headers["Cache-Control"] = "no-store"
         raw = isinstance(data, bytes)
         response = Response(data if raw else canonical(data), status=status, headers=headers,

@@ -26,7 +26,7 @@
     <string name="compare_invite">Compare all six groups with the administrator. Enter the invitation only if they match.\n\n%1$s</string>
     <string name="invitation_hint">Invitation code</string>
     <string name="bad_invitation">Check the code or ask for a new invitation.</string>
-    <string name="pending_qr">Show the QR or code to the administrator within five minutes.\n\n%1$s\n\nCompare all six groups before approval.\n%2$s</string>
+    <string name="pending_qr">Confirm the QR or code on another workstation within five minutes.\n\n%1$s\n\nCompare all six groups.\n%2$s</string>
     <string name="personal">Sign in to manage posts</string>
     <string name="request_management">Request access to manage posts</string>
     <string name="words_match">Words match</string>
@@ -49,14 +49,14 @@
     <string name="retry">Search again</string>
     <string name="no_servers">No servers found. Try the address instead.</string>
     <string name="choose">Choose a server</string>
-    <string name="connect">Connect display</string>
+    <string name="connect">Connect device</string>
     <string name="reconnect">Check new address</string>
     <string name="connecting">Contacting the server…</string>
     <string name="display_only">Choose Kiosk or TV. This version only supports displays.</string>
     <string name="paired">Display approved. Changing servers requires approval from both administrators.</string>
     <string name="pending">A request is already open. Wait for approval or try again in five minutes.</string>
     <string name="confirm">Codes match</string>
-    <string name="approved">The server reports approval. Check this code on the administrator’s screen before connecting.\n\n%1$s\n\nIf any character differs, cancel.</string>
+    <string name="approved">Compare the codes on both devices. Cancel if any character differs.\n\n%1$s</string>
     <string name="limited">Too many attempts. Wait five minutes and try again.</string>
     <string name="expired">The request has closed. Start again for a new code.</string>
     <string name="revoked">Access revoked. Contact the administrator to register again.</string>
@@ -64,7 +64,7 @@
     <string name="unreachable">Cannot connect. Check the address, port and network, then try again.</string>
     <string name="app_name">SCREEN AXIS</string>
     <string name="setup">Device setup</string>
-    <string name="unpaired">Find a server or enter its address. An administrator approves the display and its playback settings.</string>
+    <string name="unpaired">Find the server or enter its address. Confirm the code on another approved workstation.</string>
     <string name="address">Server name or IPv4 address</string>
     <string name="port">HTTPS port</string>
     <string name="mode">Startup mode</string>
@@ -90,4 +90,10 @@
         <item>TV</item>
         <item>Management</item>
     </string-array>
+    <string name="exit_display">Leave playback</string>
+    <string name="exit_login">Username</string>
+    <string name="exit_password">Password</string>
+    <string name="exit_recovery">Offline, leave the login fields blank. Enter the one-time code or give the owner recovery number %1$s.</string>
+    <string name="exit_denied">Check your connection, password and group access.</string>
+    <string name="linked_workstation">Workstation linked. Sign in with your own account.</string>
 </resources>

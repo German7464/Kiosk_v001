@@ -55,7 +55,11 @@ def management_request(mode):
     if request.endpoint in {"admin.kiosk_login", "admin.fullscreen_validate", "admin.kiosk_auth_status"}:
         abort(404)
     g.management_binding = [device, run]
+    from kiosk.features.devices import feeds
+
     g.scoped = mode == "restricted"
+    g.group_feeds = g.scoped and feeds.enabled(get_database())
+    g.content_panel = g.group_feeds and feeds.workspace(get_database())
     if "admin_session" in session and session.get("management_binding") != g.management_binding:
         session.clear()
         abort(403)
@@ -64,11 +68,17 @@ def management_request(mode):
 
 def personal_user(database, *, username=None):
     selector = "users.username=?" if username is not None else "users.id=?"
-    return database.execute(
+    user = database.execute(
         f"""SELECT id, username, password_hash, role FROM users JOIN user_roles ON user_id=id
             WHERE {selector} AND (? OR role='admin')""",
         (username if username is not None else session.get("admin_user_id"), g.scoped),
     ).fetchone()
+    if user:
+        from kiosk.features.devices import feeds
+
+        if feeds.enabled(database) and not feeds.role(database, user["id"]):
+            return None
+    return user
 
 
 def restrict_staff(user):
@@ -77,6 +87,28 @@ def restrict_staff(user):
     if request.endpoint in UNSCOPED_WRITES:
         abort(403)
     g.staff = user["role"] == "staff"
+    if g.get("group_feeds"):
+        from kiosk.features.devices import feeds
+
+        db = get_database()
+        g.system_admin = feeds.role(db, user["id"]) == "system"
+        if g.staff and request.endpoint == "admin.screen_status" and not request.args.get("event", type=int):
+            abort(403)
+        if request.endpoint in {"admin.sessions", "admin.pair_screen", "admin.pair_workstation", "admin.copy_post", "admin.workspace_action", "admin.workspace_status"}:
+            return
+        post = request.view_args.get("event_id") or request.view_args.get("post_id")
+        if post:
+            read, edit, control = feeds.permissions(db, user["id"], post)
+            preview = request.endpoint == "admin.published_media" or (
+                request.endpoint == "admin.post_preview" and request.args.get("published") == "1"
+            )
+            if not read or not edit and not preview:
+                abort(404)
+            if not control and request.endpoint in {"admin.toggle_event", "admin.delete_event"}:
+                abort(403)
+        if g.staff and request.endpoint not in STAFF_ENDPOINTS and request.endpoint != "admin.recover_post":
+            abort(403)
+        return
     if not g.staff:
         return
     if request.endpoint not in STAFF_ENDPOINTS:

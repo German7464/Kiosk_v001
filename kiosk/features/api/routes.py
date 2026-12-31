@@ -154,6 +154,10 @@ def get_event(event_id):
 
 
 def event_detail(database, event_id):
+    from kiosk.features.devices import feeds
+
+    source_id = event_id
+    event_id = int(feeds.value(database, f"approved.{event_id}", event_id))
     row = database.execute(
         f"""
         SELECT id, title, short_description, full_description, event_date, place,
@@ -170,8 +174,10 @@ def event_detail(database, event_id):
 
     slides, audio = read_story_media(database, event_id)
     presentation = database.execute("SELECT * FROM post_presentation WHERE event_id = ?", (event_id,)).fetchone()
-    return {"event": row_to_event(row, get_event_tags(database, event_id), slides.get(event_id, []),
-                                  audio.get(event_id), presentation)}
+    event = row_to_event(row, get_event_tags(database, event_id), slides.get(event_id, []),
+                         audio.get(event_id), presentation)
+    event["id"] = source_id
+    return {"event": event}
 
 
 def all_tags(database, *, visibility="", screen=3):

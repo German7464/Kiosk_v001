@@ -68,6 +68,8 @@ final class SiteConnection {
     private String nonce;
     JSONObject assigned;
     JSONObject exitGrant;
+    String recoveryKey;
+    private boolean feedProtocol;
     boolean software;
 
     private static X509Certificate propose(ServerCandidate endpoint) throws Exception {
@@ -172,6 +174,7 @@ final class SiteConnection {
                 }
             }
             int status = http.getResponseCode();
+            feedProtocol = "1".equals(http.getHeaderField("X-Axis-Feeds"));
             nonce = http.getHeaderField("X-Axis-Nonce");
             if (status != 200) {
                 int after = http.getHeaderFieldInt("Retry-After", 0);
@@ -187,6 +190,7 @@ final class SiteConnection {
             if (action.equals("heartbeat")) {
                 String profile = http.getHeaderField("X-Axis-Profile");
                 assigned = profile == null ? null : Data.json(Base64.getDecoder().decode(profile));
+                recoveryKey = http.getHeaderField("X-Axis-Recovery");
                 String exit = http.getHeaderField("X-Axis-Kiosk-Exit");
                 exitGrant = exit == null ? null : Data.json(Base64.getDecoder().decode(exit));
                 software = "1".equals(http.getHeaderField("X-Axis-Software"));
@@ -224,6 +228,10 @@ final class SiteConnection {
     }
 
     JSONObject invoke(String action, JSONObject payload) throws Exception {
+        if (action.equals("heartbeat")) {
+            if (nonce == null) Data.require(serverId.equals(identify().getString("server_id")));
+            if (feedProtocol) payload.put("feed_model", "group-feeds-v1");
+        }
         int limit = action.equals("heartbeat") ? 8 * 1024 * 1024 : action.equals("software") ? 96 * 1024 : 8192;
         return Data.json(post(action, payload, limit));
     }

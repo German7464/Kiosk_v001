@@ -6,7 +6,8 @@
     const report = note === firstPlayback;
     const { deliveryRead, version, progress, changed, signIn, offline } = note.dataset;
     const waiting = note.textContent;
-    const selected = Number(note.dataset.selected);
+    const empty = note.dataset.empty;
+    let selected = Number(note.dataset.selected);
     let applied = Number(note.dataset.applied);
     let delay = 4000;
     let timer, pending, ended = false;
@@ -53,14 +54,16 @@
                 ended = firstPlayback.hidden;
                 return;
             }
-            if (next.version !== Number(version) || next.selected !== selected ||
-                !Number.isInteger(next.applied) || next.applied > selected || next.applied < applied) return outdated();
-            if (next.applied !== applied) {
+            if (next.version !== Number(version) || !Number.isInteger(next.selected) || next.selected < 0 ||
+                !Number.isInteger(next.applied) || next.applied > next.selected || next.applied < 0 ||
+                (!empty && (next.selected !== selected || next.applied < applied))) return outdated();
+            if (next.applied !== applied || selected !== next.selected) {
+                selected = next.selected;
                 applied = next.applied;
-                count.textContent = progress.replace("{applied}", applied).replace("{selected}", selected);
+                count.textContent = selected ? progress.replace("{applied}", applied).replace("{selected}", selected) : empty;
             }
-            ended = applied === selected;
-            describe(!ended && (!firstPlayback || firstPlayback.hidden) && Date.now() - started > 90000 ? waiting : "");
+            ended = !empty && applied === selected;
+            describe(applied < selected && (!firstPlayback || firstPlayback.hidden) && Date.now() - started > 90000 ? waiting : "");
         } catch {
             if (pending === request) {
                 if (firstPlayback) firstPlayback.hidden = true;

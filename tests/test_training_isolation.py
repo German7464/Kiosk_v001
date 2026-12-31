@@ -78,7 +78,9 @@ class TrainingIsolationTests(unittest.TestCase):
 
     def example(self, page):
         state = json.loads(re.search(r"data-state='([^']+)'", page.text)[1])
-        self.assertEqual(state["recipients"]["devices"], [])
+        self.assertCountEqual(state["recipients"]["devices"], self.training["state"]["targets"])
+        self.assertEqual(len(state["recipients"]["devices"]), 2)
+        self.assertNotIn("data-screen-choice", page.text)
         self.event("text")
         state["text"] = "Practice text stays private"
         self.event("photo")
@@ -92,7 +94,7 @@ class TrainingIsolationTests(unittest.TestCase):
         self.assertEqual(preview.status_code, 200)
         self.assertIn(state["text"], preview.text)
         self.event("targets")
-        state["recipients"]["devices"] = self.training["state"]["targets"]
+        self.assertCountEqual(state["recipients"]["devices"], self.training["state"]["targets"])
         return self.save(state)
 
     def send(self, state):

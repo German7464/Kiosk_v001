@@ -1,4 +1,31 @@
 function setupRecipients(root, readState, onChange) {
+    if (root.hasAttribute("data-placement")) {
+        const group = root.querySelector("[data-group]");
+        const shared = root.querySelector("[data-shared]");
+        const notice = root.querySelector("[data-feed-name]");
+        const initial = structuredClone(readState().recipients);
+        function render() {
+            const state = readState();
+            state.screens = "both";
+            if (!state.recipients || "devices" in state.recipients) state.recipients = structuredClone(initial);
+            group.value = String(state.recipients.group);
+            const selected = group.selectedOptions[0];
+            notice.textContent = selected ? selected.textContent + " · " + selected.dataset.feed : "";
+            if (shared) {
+                shared.disabled = !selected || selected.dataset.private === "1";
+                shared.checked = !shared.disabled && state.recipients.shared;
+            }
+        }
+        root.addEventListener("change", () => {
+            const target = readState().recipients;
+            target.group = Number(group.value);
+            target.shared = Boolean(shared?.checked && group.selectedOptions[0]?.dataset.private === "0");
+            render();
+            onChange();
+        });
+        return {render, filter:render, previewMode:() => "kiosk",
+            valid:() => group.selectedIndex >= 0 && readState().recipients?.policy === initial.policy};
+    }
     const screens = Array.from(root.querySelectorAll("[data-screen-mode]"));
     const shared = root.querySelector("[data-shared]");
     const preset = root.querySelector("[data-screen-preset]");

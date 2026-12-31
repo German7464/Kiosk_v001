@@ -462,14 +462,10 @@
                 }
             }, true);
         } else if (kind === "targets") {
-            targets = [...anchor.querySelectorAll("input[data-screen-mode]")].filter(item => state.targets.includes(item.value));
-            if (targets.length !== 2 || targets.some(input => input.disabled)) return failure("permission");
+            if (state.targets.length !== 2) return failure("permission");
             message.textContent = step.label.replace("{names}", state.screens.map(screen => "«" + screen.name + "»").join(", "));
-            listen(anchor, "change", attempt);
-            if (reviewing && targets.every(input => input.checked)) {
-                const done = button(foot, "done", t.next, attempt, true);
-                listen(anchor, "change", () => { done.disabled = !targets.every(input => input.checked); });
-            }
+            button(foot, "next", t.next, forward, true);
+            return spotlight(anchor);
         } else if (kind === "apply") {
             targets = [anchor];
             listen(crop, "close", () => {
@@ -557,7 +553,6 @@
             if (kind === "crop" && crop.open) return forward();
             if (kind === "apply" && acted && !crop.open && settled && initial !== model.revision) return forward();
             if (kind === "apply" && acted && !crop.open && ++tries > 180) return failure("timeout");
-            if (kind === "targets" && (!reviewing || acted) && targets.every(input => input.checked) && settled) return forward();
             if (kind === "preview" || kind === "tv") {
                 const frame = find("iframe", preview);
                 if (preview.open && !preview.contains(card)) {

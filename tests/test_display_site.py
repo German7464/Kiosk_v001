@@ -98,7 +98,9 @@ class DisplaySiteTests(unittest.TestCase):
         legacy = browser_client(site.app)
         self.assertEqual(legacy.get("/admin/login").status_code, 404)
         with site.app.app_context(), get_database() as db:
-            db.execute("DELETE FROM settings WHERE key='access_mode'")
+            db.execute("DELETE FROM settings WHERE key='access_mode' OR key GLOB 'axis.*'")
+            db.execute("DELETE FROM device_group_members")
+            db.execute("DELETE FROM device_groups")
             db.executemany("INSERT INTO events(id,title,status,created_at,updated_at) VALUES (?,?,?,'now','now')",
                            [(1, "TV", "active"), (2, "Private", "hidden"), (3, "Kiosk", "active")])
             db.execute("INSERT INTO post_presentation VALUES (3,1,'post','[]',NULL)")

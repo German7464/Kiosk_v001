@@ -149,9 +149,27 @@ class Desktop:
     def exit_locked(self):
         if not self.client:
             return False
+        if isinstance(self.client.exit_access.challenge, str):
+            return bool(self.window("playback"))
         if not self.client.exit_access.active:
             return bool(self.client.profile and self.client.profile.get("mode") == "kiosk" and self.window("playback"))
         return not self.unlocked or self.client.exit_access.receipt() != self.unlocked
+
+    def leave_display(self, username, password, code):
+        if not self.exit_locked():
+            return "unavailable"
+        if username or password:
+            result = self.client.exit_display(username, password)
+        else:
+            access = self.client.exit_access
+            result = access.attempt(code) if access.active else "renew"
+            if result in ("renew", "wrong"):
+                result = access.recover(code)
+        if result == "accepted":
+            self.close_playback()
+            self.close_management()
+            self.unlocked = True
+        return result
 
     def leave_kiosk(self, code):
         if not self.exit_locked():
@@ -169,7 +187,7 @@ class Desktop:
     def open(self, *, manager=False, credentials=None):
         if manager:
             if self.exit_locked():
-                require(self.site and credentials, "management_denied")
+                require(not self.client.exit_access.challenge and self.site and credentials, "management_denied")
                 server = self.site.server
                 with server.app.app_context():
                     database, _ = server._checked_database()

@@ -26,7 +26,7 @@
     <string name="compare_invite">Alle sechs Gruppen mit dem Administrator vergleichen. Einladung nur bei Übereinstimmung eingeben.\n\n%1$s</string>
     <string name="invitation_hint">Einladungscode</string>
     <string name="bad_invitation">Code prüfen oder neue Einladung anfordern.</string>
-    <string name="pending_qr">Innerhalb von fünf Minuten QR oder Code dem Administrator zeigen.\n\n%1$s\n\nVor der Freigabe alle sechs Gruppen vergleichen.\n%2$s</string>
+    <string name="pending_qr">QR oder Code innerhalb von fünf Minuten an einem anderen Arbeitsplatz bestätigen.\n\n%1$s\n\nAlle sechs Gruppen vergleichen.\n%2$s</string>
     <string name="personal">Zur Beitragsverwaltung anmelden</string>
     <string name="request_management">Zugriff auf Verwaltung anfragen</string>
     <string name="words_match">Wörter stimmen überein</string>
@@ -49,14 +49,14 @@
     <string name="retry">Erneut suchen</string>
     <string name="no_servers">Kein Server gefunden. Adresse manuell eingeben.</string>
     <string name="choose">Server auswählen</string>
-    <string name="connect">Bildschirm koppeln</string>
+    <string name="connect">Gerät verbinden</string>
     <string name="reconnect">Neue Adresse prüfen</string>
     <string name="connecting">Verbindung wird hergestellt…</string>
     <string name="display_only">Bitte Kiosk oder TV wählen. Diese Version unterstützt nur die Anzeige.</string>
     <string name="paired">Bildschirm gekoppelt. Ein Serverwechsel erfordert die Freigabe beider Administratoren.</string>
     <string name="pending">Anfrage läuft bereits. Freigabe abwarten oder in fünf Minuten erneut versuchen.</string>
     <string name="confirm">Codes stimmen überein</string>
-    <string name="approved">Der Server meldet die Freigabe. Code vor dem Verbinden auf dem Adminbildschirm vergleichen.\n\n%1$s\n\nBei Abweichungen abbrechen.</string>
+    <string name="approved">Codes beider Geräte vergleichen. Bei Abweichungen abbrechen.\n\n%1$s</string>
     <string name="limited">Zu viele Versuche. In fünf Minuten erneut versuchen.</string>
     <string name="expired">Die Anfrage wurde geschlossen. Erneut verbinden, um einen neuen Code zu erhalten.</string>
     <string name="revoked">Zugriff widerrufen. Zur erneuten Kopplung an die Administration wenden.</string>
@@ -64,7 +64,7 @@
     <string name="unreachable">Verbindung fehlgeschlagen. Adresse, Port und Netzwerk prüfen und erneut versuchen.</string>
     <string name="app_name">SCREEN AXIS</string>
     <string name="setup">Gerät einrichten</string>
-    <string name="unpaired">Server suchen oder Adresse eingeben. Die Administration bestätigt Bildschirm und Wiedergabeeinstellungen.</string>
+    <string name="unpaired">Server suchen oder Adresse eingeben. Code an einem anderen zugelassenen Arbeitsplatz bestätigen.</string>
     <string name="address">Servername oder IPv4-Adresse</string>
     <string name="port">HTTPS-Port</string>
     <string name="mode">Startmodus</string>
@@ -90,4 +90,10 @@
         <item>TV</item>
         <item>Verwaltung</item>
     </string-array>
+    <string name="exit_display">Wiedergabe beenden</string>
+    <string name="exit_login">Benutzername</string>
+    <string name="exit_password">Passwort</string>
+    <string name="exit_recovery">Offline Anmeldefelder leer lassen. Einmalcode eingeben oder dem Eigentümer die Nummer %1$s mitteilen.</string>
+    <string name="exit_denied">Verbindung, Passwort und Gruppenrechte prüfen.</string>
+    <string name="linked_workstation">Arbeitsplatz verknüpft. Mit eigenem Konto anmelden.</string>
 </resources>

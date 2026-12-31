@@ -1,0 +1,92 @@
+import unittest
+from unittest.mock import Mock
+
+from kiosk.features.admin import feed_review
+from kiosk.features.devices import feeds
+from kiosk.updates.device_schema import verify_feeds
+from tests import test_group_feeds
+
+
+class ContentPanelTests(unittest.TestCase):
+    def setUp(self):
+        fixture = test_group_feeds.GroupSite()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        self.site = fixture
+        self.db = fixture.db
+        self.owner = fixture.owner
+        self.worker = fixture.client
+        with self.db:
+            feeds.put(self.db, "model", feeds.WORKSPACE)
+
+    def state(self, client):
+        response = client.get("/admin/workspace/status")
+        self.assertEqual(response.status_code, 200)
+        return response.json
+
+    def change(self, client, op, group, ids=None, **fields):
+        fields.setdefault("revision", self.state(client)["revision"])
+        return client.post("/admin/workspace/action", json=dict(op=op, group=group, ids=ids, **fields))
+
+    def test_panel(self):
+        for url in ("/admin/posts", "/admin/screens", "/admin/screens?service=1", "/admin/posts/create?group=1"):
+            self.assertEqual(self.owner.get(url).status_code, 200)
+        self.assertIn(b"content_panel.js", self.worker.get("/admin/posts").data)
+        self.assertEqual(self.worker.get("/admin/screens").status_code, 403)
+        self.assertFalse(self.state(self.worker)["people"])
+        self.assertFalse(self.state(self.worker)["screens"])
+        self.assertFalse(self.state(self.worker)["items"][0]["edit"])
+        self.assertEqual(self.change(self.worker, "copy", 2, [1]).status_code, 403)
+        self.assertEqual(self.change(self.worker, "copy", 3, [1]).status_code, 200)
+        self.assertEqual(self.change(self.worker, "delete", 3, [1]).status_code, 403)
+        self.assertFalse(feeds.feed(self.db, self.site.kiosk))
+        self.assertEqual(self.change(self.owner, "copy", 2, [1]).status_code, 200)
+        stamp = self.state(self.owner)["revision"]
+        self.assertEqual(self.change(self.owner, "detach", 1, [1]).status_code, 200)
+        self.assertTrue(feeds.detached(self.db, 1))
+        self.assertFalse(feeds.feed(self.db, self.site.tv))
+        self.assertEqual(self.change(self.owner, "delete", 1, [1], revision=stamp).status_code, 409)
+        self.assertEqual(self.change(self.owner, "copy", 1, [1]).status_code, 200)
+        self.assertTrue(feeds.feed(self.db, self.site.tv))
+        self.assertEqual(self.change(self.owner, "delete", 1, [1]).status_code, 200)
+        self.assertEqual(len(self.state(self.owner)["items"]), 2)
+        self.assertTrue(feeds.feed(self.db, self.site.kiosk))
+        verify_feeds(self.db)
+
+    def test_transfer(self):
+        fields = dict(symbol="coffee", name="Cafe", mode="tv", language="ru", volume="25", theme="")
+        result = self.change(self.owner, "group", 0, fields=fields, create=True)
+        self.assertEqual(result.status_code, 200)
+        target = result.json["group"]
+        self.assertEqual(feeds.value(self.db, f"symbol.{target}"), "coffee")
+        self.assertEqual(self.change(self.owner, "move", 1, users=[2]).status_code, 200)
+        self.assertEqual(self.change(self.owner, "removeGroup", target, old=1).status_code, 200)
+        self.assertEqual(feeds.work(self.db, 2), target)
+        self.assertEqual(feeds.placement(self.db, 1), target)
+        self.assertEqual(feeds.display(self.db, self.site.tv), target)
+        self.assertEqual(self.change(self.owner, "removeGroup", target, old=0).status_code, 400)
+        verify_feeds(self.db)
+
+    def test_enrollment_destination_is_checked_on_server(self):
+        for client, selected, expected in ((self.owner, None, 0), (self.owner, 2, 2), (self.worker, 2, 3)):
+            enrollment = Mock()
+            enrollment.approve.return_value = self.site.tv
+            client.environ_base["screen_axis.enrollment"] = enrollment
+            with self.db:
+                feeds.move_screen(self.db, self.site.tv, 0)
+            form = dict(action="approve", match="yes", name="Unit", mode="tv", language="ru", volume="45")
+            if selected is not None:
+                form["group"] = selected
+            self.assertEqual(client.post("/admin/screens/pair", data=form).status_code, 302)
+            self.assertEqual(feeds.display(self.db, self.site.tv), expected)
+
+    def test_transition(self):
+        with self.site.app.test_request_context(), self.db as db:
+            db.execute("BEGIN IMMEDIATE")
+            feeds.put(db, "model", feeds.MODEL)
+            plan, _, _ = feed_review.proposal(db)
+            feed_review.isolate(db, plan, 1)
+            verify_feeds(db)
+            self.assertNotEqual(feeds.feed(db, self.site.tv), feeds.feed(db, self.site.kiosk))
+            self.assertTrue(feeds.feed(db, self.site.kiosk))
+            self.assertFalse(feeds.feed(db, self.site.separate))

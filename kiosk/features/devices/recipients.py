@@ -20,6 +20,13 @@ class Actor:
     session_id: str
 
     def check(self, database, *, admin=False):
+        from kiosk.features.devices import feeds
+
+        if feeds.enabled(database):
+            from kiosk.features.admin.personal import state
+
+            if state(database, self.session_id, self.user, self.device) != "active":
+                raise SelectionError()
         if (not approved_management(database, self.device) or admin and self.role != "admin"
                 or not database.execute(
                     """SELECT 1 FROM user_roles r JOIN admin_sessions s ON r.user_id=s.user_id
@@ -51,6 +58,10 @@ def screen_groups(database, devices):
 
 
 def current_selection(database, actor, event_id, devices=None):
+    from kiosk.features.devices import feeds
+
+    if feeds.enabled(database):
+        return feeds.selection(database, actor, event_id)
     if not event_id:
         screens = devices if devices is not None else allowed_screens(database, actor)
         return {"version": 0, "devices": [row["id"] for row in screens if row["assigned"]], "shared": False}
@@ -121,6 +132,11 @@ def validated_selection(value):
 
 
 def authorize_send(database, actor, event_id, selection, screens):
+    from kiosk.features.devices import feeds
+
+    if feeds.enabled(database):
+        feeds.validate(database, actor, event_id, selection)
+        return
     actor.check(database)
     validated_selection(selection)
     original = current_selection(database, actor, event_id)
@@ -137,6 +153,11 @@ def authorize_send(database, actor, event_id, selection, screens):
 
 
 def assign(database, actor, event_id, selection):
+    from kiosk.features.devices import feeds
+
+    if feeds.enabled(database):
+        feeds.write_placement(database, event_id, actor.user, selection["group"], public=selection["shared"])
+        return
     version = selection["version"] + 1
     database.execute(
         """INSERT INTO post_access(event_id,author_id,shared,version) VALUES (?,?,?,?)

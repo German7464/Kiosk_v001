@@ -18,21 +18,42 @@
     {% endfor %}
 </fieldset>
 {% endmacro %}
+{% macro counts(summary) %}{{ t("group.displays") }} {{ summary.screens }} · {{ t("group.staff_count") }} {{ summary.staff }} · {{ t("group.post_count") }} {{ summary.posts }}{% endmacro %}
+{% macro group_select(selected) %}
+<label>{{ t("screens.group") }}
+<select name="group">
+{% for group in groups %}<option value="{{ group.id }}"{% if group.id == selected %} selected{% endif %}>{{ group.name if group.id else t("group.unassigned") }}{% if not g.content_panel %} · {{ t("group.private" if group.closed else "group.shared") }}{% endif %} · {{ t("group.post_count") }} {{ group.current.posts }}</option>{% endfor %}
+</select></label>
+{% endmacro %}
+{% macro theme_choice(selected, source) %}
+<label>{{ t("appearance.title") }}
+    <select name="theme">
+        <option value="">{{ t(source) }}</option>
+        {% for theme in themes %}
+        <option value="{{ theme.id }}"{% if selected == theme.id %} selected{% endif %}>{{ t("appearance." ~ theme.id) if theme.builtin else theme.name }}</option>
+        {% endfor %}
+    </select>
+</label>
+{% endmacro %}
 {% block workspace %}
 <section class="workspace-panel screen-directory">
     <header>
         <div>
-            <h1>{{ t("screens.title") }}</h1>
+            <h1>{{ t("editor.delivery_status" if event else "group.panel" if g.group_feeds else "screens.title") }}</h1>
             {% if event %}
             <a href="{{ url_for('admin.edit_event', event_id=event.id) }}">{{ event.title }}</a>
             <p>{{ t("screens.applied_help") }}</p>
+            {% if g.group_feeds and devices %}
+            <strong>{{ t("group.progress") | replace("{applied}", devices|selectattr('current')|list|length) | replace("{selected}", devices|length) }}</strong>
+            {% endif %}
             {% endif %}
         </div>
         <a class="workspace-button" href="{{ url_for('admin.screen_status',event=event.id if event else none) }}">{{ t("screens.refresh") }}</a>
-        {% if not g.staff and not event and request.environ.get("screen_axis.enrollment") %}
+        {% if not g.group_feeds and not g.staff and not event and request.environ.get("screen_axis.enrollment") %}
         <a class="workspace-button workspace-primary" href="{{ url_for('admin.pair_screen') }}">{{ t("pair.title") }}</a>
         {% endif %}
     </header>
+    {% if can_migrate and not event %}<a class="workspace-button" href="{{ url_for('admin.feed_review') }}">{{ t("group.review") }}</a>{% endif %}
     {% if not g.scoped %}<h2>{{ t("screens.exit") }}</h2>{% endif %}
     {% if error %}<p role="alert" class="form-error">{{ t(error) }}</p>{% endif %}
     {% if g.scoped and not g.staff and not event %}
@@ -47,14 +68,32 @@
         </form>
     </details>
     {% endif %}
-    {% if not devices %}<p>{{ t("screens.empty") }}</p>{% endif %}
+    {% if g.group_feeds and not event %}
+    <strong>{{ site }} · {{ t("screens.online") }}</strong>
+    <p>{{ t("screens.title") }} {{ devices|length }} · {{ t("screens.online") }} {{ online }} · {{ t("screens.pending") }} {{ pending }} · {{ t("group.errors") }} {{ failed }}</p>
+    {% endif %}
+    {% if not devices %}<p>{{ t("group.empty_delivery" if event and g.group_feeds else "screens.empty") }}</p>{% endif %}
     {% for device in devices %}
-    <article data-screen>
+    <article data-screen{% if g.content_panel and not event %} id="device-{{ device.id }}"{% endif %}>
         <header>
             <h2 dir="auto">{{ device.name }}</h2>
             <strong class="connection" data-online="{{ 'yes' if device.online else 'no' }}">{{ t("screens.online" if device.online else "screens.offline") }}</strong>
         </header>
         <p>{{ device.platform|capitalize }} · {{ t('editor.' ~ device.mode) }}</p>
+        {% if g.group_feeds and not event %}
+        <strong>{{ device.group.name if device.group.id else t("group.unassigned") }}{% if not g.content_panel %} · {{ t("group.private" if device.group.closed else "group.shared") }}{% endif %}</strong>
+        <p>{{ t("group.expected") }} {{ device.expected or t("screens.pending") }} · {{ t("group.app") }} {{ device.application or t("group.unknown") }}</p>
+        <details><summary>{{ t("group.feed") }}</summary>
+            {% for id, version in device.posts %}<p>#{{ id }} · {{ titles[id]|truncate(120) }}</p>{% else %}<p>{{ t("admin.no_events") }}</p>{% endfor %}
+            <a class="workspace-button" href="{{ url_for('admin.create_event',group=device.group.id) }}">{{ t("admin.create_event") }}</a>
+            <form method="post" class="workspace-form">
+                {{ token("move_screen",device) }}
+                {{ group_select(device.group.id) }}
+                <p>{{ t("group.move") }}</p>
+                <button class="workspace-button">{{ t("common.save") }}</button>
+            </form>
+        </details>
+        {% endif %}
         {% if device.assigned_count is defined %}
         {% if not device.assigned_count %}<strong>{{ t("screens.unassigned") }}</strong>{% endif %}
         {% if device.choices is defined %}
@@ -84,6 +123,7 @@
         <p data-first-playback data-version="{{ first_playback.version }}"
            data-delivery-read="{{ url_for('admin.screen_status', event=event.id, delivery=first_playback.version) }}">{{ t("editor.first_playback") }}</p>
         {% endif %}
+        {% if not (g.group_feeds and g.staff) %}
         <dl>
             <div><dt>{{ t("screens.last") }}</dt><dd>{% if device.contact %}<time data-epoch="{{ device.contact }}">{{ device.contact }}</time>{% else %}—{% endif %}</dd></div>
             <div><dt>{{ t("screens.current") }}</dt><dd>{{ device.post or "—" }}</dd></div>
@@ -95,6 +135,21 @@
             {{ device.received|filesizeformat(true) }} / {{ device.total|filesizeformat(true) }}</label>
         {% endif %}
         {% if device.error %}<p role="status" class="form-error">{{ t("screens." ~ device.error) }}</p>{% endif %}
+        {% endif %}
+        {% if g.group_feeds and g.system_admin and not event %}
+        <details data-exit-issue>
+            <summary>{{ t("group.rescue") }}</summary>
+            <form method="post" class="workspace-form" autocomplete="off" data-failure="{{ t('screens.exit_failed') }}"
+                data-password-error="{{ t('security.invalid_credentials') }}" data-throttle="{{ t('security.too_many_attempts') }}">
+                {{ token("recover_display",device) }}
+                <label>{{ t('group.challenge') }}<input required name="challenge" inputmode="numeric" pattern="[0-9]{12}"></label>
+                {{ password_field("password", "admin.password", "off", field_id="rescue-" ~ device.id) }}
+                <button class="workspace-button" disabled>{{ t("screens.issue") }}</button>
+                <p class="form-error" role="alert" hidden></p>
+            </form>
+            <section hidden role="status"><output dir="ltr"></output><p>{{ t("screens.exit_once") }}</p></section>
+        </details>
+        {% endif %}
         {% if device.exit_code %}
         <details data-exit-issue>
             <summary>{{ t("screens.exit") }} · {{ t("screens.exit_" ~ device.exit_code.state) }}</summary>
@@ -120,6 +175,14 @@
             <summary>{{ t("screens.manage") }}</summary>
             <form method="post" class="workspace-form">
                 {{ token("edit",device) }}
+                {% if g.group_feeds %}
+                {{ theme_choice(device.theme, "group.from_group") }}
+                <label><input type="checkbox" name="inherit" value="yes"{% if device.inherit %} checked{% endif %}> {{ t("group.inherit") }}</label>
+                <label>{{ t("pair.volume") }}<input type="number" min="0" max="100" required name="volume" value="{{ device.volume }}"></label>
+                <label>{{ t("admin.interface_language") }}<select name="language">
+                {% for code in ("ru","en","de") %}<option{% if code == device.language %} selected{% endif %}>{{ code }}</option>{% endfor %}
+                </select></label>
+                {% endif %}
                 <label>{{ t("screens.name") }}<input required maxlength="120" type="text" name="name" value="{{ device.name }}"></label>
                 <label>{{ t("editor.mode") }}
                     <select name="mode">
@@ -133,6 +196,7 @@
             <form method="post">{{ token("retry",device) }}<button class="workspace-button">{{ t("screens.retry") }}</button></form>
             <form method="post">
                 {{ token("revoke",device) }}
+                {% if g.group_feeds %}<p>{{ device.name }} · {{ t("group.remove") }} {{ device.managers|length }}</p>{% endif %}
                 <label><input type="checkbox" name="confirm" required value="yes"> {{ t("screens.confirm") }}</label>
                 <button class="workspace-button workspace-danger">{{ t("screens.revoke") }}</button>
             </form>
@@ -141,6 +205,9 @@
     </article>
     {% endfor %}
     {% if g.scoped and not g.staff and not event %}
+    {% if g.group_feeds %}
+    {% include "admin_groups.html" %}
+    {% else %}
     <h2>{{ t("screens.access") }}</h2>
     <details>
         <summary>{{ t("screens.new_group") }}</summary>
@@ -174,6 +241,7 @@
         </form>
     </details>
     {% endfor %}
+    {% endif %}
     {% endif %}
 </section>
 {% endblock %}

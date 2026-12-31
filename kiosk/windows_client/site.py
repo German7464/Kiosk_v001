@@ -38,7 +38,7 @@ def open_device(folder):
 
 
 class ScreenSite:
-    def __init__(self, directory, resources):
+    def __init__(self, directory, resources, *, practice=False):
         self.home = private_folder(directory)
         self.installation = site = Installation(self.home)
         keys = validate_keys(load(resources / "update-trust.json"))
@@ -76,8 +76,15 @@ class ScreenSite:
             "STATIC_FOLDER": static, "PRIVATE_UPLOAD_DIR": database.parent / "uploads",
             "PUBLIC_UPLOAD_DIR": static / "uploads",
         })
+        self.app.extensions["screen_axis_site"] = self
         if new_database:
             with self.app.app_context(), get_database() as db:
+                from kiosk.features.devices import feeds
+
+                db.execute("BEGIN IMMEDIATE")
+                if not practice:
+                    feeds.initialize(db)
+                    feeds.put(db, "model", feeds.WORKSPACE)
                 db.execute("INSERT INTO settings VALUES ('access_mode','restricted',datetime('now'))")
         package = resources / "baseline.kiosk-update"
         version, _ = validate_payload(read_payload(package), site, active, app=self.app, minimum="0.0.0-light.0")

@@ -32,6 +32,14 @@ def shared_filter(database):
     mode = access_mode(database)
     if mode not in ("legacy", "targeted", "restricted"):
         abort(503)
+    if mode == "restricted":
+        from kiosk.features.devices import feeds
+
+        if feeds.enabled(database):
+            return """AND events.id IN (SELECT a.event_id FROM post_access a
+                      JOIN settings p ON p.key='axis.post.' || a.event_id JOIN device_groups g ON g.id=p.value
+                      LEFT JOIN settings c ON c.key='axis.closed.' || g.id
+                      WHERE a.shared=1 AND COALESCE(c.value,'0')='0')"""
     mapped = database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='post_access'").fetchone()
     if not mapped:
         if mode != "legacy":

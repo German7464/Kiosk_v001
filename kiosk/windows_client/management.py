@@ -9,6 +9,8 @@ from .site import private_folder
 
 def companion(desktop):
     profile = desktop.client.profile
+    if profile and profile["mode"] == "management":
+        return desktop.client
     require(profile and valid_id(profile["device_id"], HEX), "display_registration_required")
     root = private_folder(desktop.folder / ("management-" + profile["device_id"]))
     selection = root / "selected.json"
@@ -39,6 +41,15 @@ def remote_access(window):
         window.text(window.t("publish_access"), "Title.TLabel")
         ticket = manager.management_request
         if ticket:
+            if ticket.get("code"):
+                from types import SimpleNamespace
+                from kiosk.features.devices.pairing_qr import image
+                from .setup import groups
+
+                window.text(ticket["code"], "Code.TLabel")
+                window.text(groups(ticket["verification"]), "Code.TLabel")
+                if hasattr(window, "picture"):
+                    window.picture(image(SimpleNamespace(**ticket)))
             window.text(window.t("compare_words"))
             window.text(ticket["words"], "Code.TLabel")
             window.text(expiry(window, ticket))

@@ -29,13 +29,14 @@ public final class DisplayActivity extends Activity {
     private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1);
     private final ExecutorService codes = Executors.newSingleThreadExecutor();
     private KioskExit exit;
+    private KioskExit recovery;
     private SoftwareUpdate software;
     private AlertDialog prompt;
     private DeviceSettings settings;
     private DisplayStore store;
     private SavedDisplay selected;
     private SiteConnection connection;
-    private JSONObject profile;
+    private volatile JSONObject profile;
     private FrameLayout frame;
     private WebView player;
     private volatile boolean closed;
@@ -55,6 +56,7 @@ public final class DisplayActivity extends Activity {
         setContentView(R.layout.display);
         frame = findViewById(R.id.screen);
         exit = new KioskExit(this);
+        recovery = new KioskExit(this,"display_recovery");
         software = new SoftwareUpdate(this);
         findViewById(R.id.exit).setOnClickListener(view -> requestExit());
         if (Build.VERSION.SDK_INT >= 33) {
@@ -71,7 +73,10 @@ public final class DisplayActivity extends Activity {
 
     private void requestExit() {
         if (closed || isFinishing() || prompt != null) return;
-        if (settings.mode() != 0 || !exit.required()) {
+        if (profile == null) return;
+        String device = profile.optString("device_id");
+        String number = recovery.number(device);
+        if (number == null && (settings.mode() != 0 || !exit.required())) {
             finish();
             return;
         }
@@ -87,12 +92,33 @@ public final class DisplayActivity extends Activity {
             .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.to_setup, null)
             .setOnDismissListener(dialog -> prompt = null).create();
         prompt = form;
-        form.setView(code, inset, 0, inset, 0);
+        android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
+        fields.setOrientation(android.widget.LinearLayout.VERTICAL);
+        EditText login = new EditText(this);
+        EditText password = new EditText(this);
+        if (number != null) {
+            form.setTitle(R.string.exit_display);
+            form.setMessage(getString(R.string.exit_recovery, number));
+            login.setHint(R.string.exit_login);
+            password.setHint(R.string.exit_password);
+            login.setSingleLine(true);
+            password.setSingleLine(true);
+            password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            password.setSaveEnabled(false);
+            password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            fields.addView(login);
+            fields.addView(password);
+        }
+        fields.addView(code);
+        form.setView(fields, inset, 0, inset, 0);
         form.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         form.show();
-        code.requestFocus();
+        (number == null ? code : login).requestFocus();
         form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
-            char[] candidate = code.getText().toString().replace(" ", "").toCharArray();
+            String candidate = code.getText().toString().replace(" ", "");
+            String username = login.getText().toString().trim();
+            String secret = password.getText().toString();
+            password.setText("");
             code.setText("");
             code.setEnabled(false);
             button.setEnabled(false);
@@ -100,14 +126,14 @@ public final class DisplayActivity extends Activity {
             form.setCancelable(false);
             form.setMessage(getText(R.string.exit_check));
             codes.execute(() -> {
-                int result = exit.attempt(candidate);
+                int result = checkExit(username, secret, device, number, candidate);
                 runOnUiThread(() -> {
                     if (closed || !form.isShowing()) return;
                     if (result == 0) {
                         form.dismiss();
                         finish();
                     } else {
-                        form.setMessage(getText(result));
+                        form.setMessage(getString(result) + (number == null ? "" : "\n" + getString(R.string.exit_recovery, number)));
                         form.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
                         form.setCancelable(true);
                         code.setEnabled(true);
@@ -117,6 +143,24 @@ public final class DisplayActivity extends Activity {
                 });
             });
         });
+    }
+
+    private int checkExit(String username, String password, String device, String number, String candidate) {
+        if (number != null && (!username.isEmpty() || !password.isEmpty())) {
+            try {
+                SiteConnection server = new SiteConnection(settings.pendingServer(),settings.profile());
+                JSONObject reply = server.invoke("display-exit",new JSONObject().put("username",username).put("password",password));
+                String result = reply.getString("result");
+                return result.equals("accepted") ? 0 : result.equals("wait") ? R.string.exit_wait : R.string.exit_denied;
+            } catch (Exception error) {
+                return R.string.exit_denied;
+            }
+        }
+        int result = exit.required() ? exit.attempt(candidate.toCharArray()) : R.string.exit_renew;
+        if (number != null && result != 0 && result != R.string.exit_wait) {
+            return recovery.recover(device,candidate);
+        }
+        return result;
     }
 
     private void start() {
@@ -177,6 +221,7 @@ public final class DisplayActivity extends Activity {
             if (connection.assigned != null) {
                 JSONObject assigned = connection.assigned;
                 Data.require(assigned.getString("device_id").equals(profile.getString("device_id")));
+                if (connection.recoveryKey != null) recovery.register(assigned.getString("device_id"),connection.recoveryKey);
                 if ("kiosk".equals(assigned.getString("mode"))) {
                     if (connection.exitGrant != null) exit.receive(connection.exitGrant);
                 } else if ("tv".equals(assigned.getString("mode"))) {

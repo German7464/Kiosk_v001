@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{ active_language }}"{% if web_version %} data-web-version="{{ web_version }}"{% endif %}{% if portable_display %} data-portable-display{% endif %}{% if public_display %} data-public-display{% endif %} data-theme-background="{{ appearance.palette.background_mode }}"
+<html{% if panel is defined and panel.me is defined %} data-view="workspace"{% endif %} lang="{{ active_language }}"{% if web_version %} data-web-version="{{ web_version }}"{% endif %}{% if portable_display %} data-portable-display{% endif %}{% if public_display %} data-public-display{% endif %} data-theme-background="{{ appearance.palette.background_mode }}"
     data-theme-font="{{ appearance.palette.font }}" data-theme-tone="{{ 'dark' if appearance.dark else 'light' }}"
     {% if appearance.standard_decor %}data-theme-standard-decor{% endif %} style="{{ appearance_css }}">
 <head>
@@ -59,6 +59,10 @@
     {% else %}
     {% include "admin_maintenance.html" %}
     {% endif %}
+    {% endif %}
+    {% if g.login_ref and not g.training and not appearance_sample %}
+    <script src="{{ url_for('static', filename='js/admin_personal.js') }}" data-login="{{ g.login_ref }}" data-idle="{{ g.personal_idle }}"
+            data-entry="{{ url_for('admin.login') }}" data-status="{{ url_for('admin.session_status') }}"></script>
     {% endif %}
     {% block scripts %}{% endblock %}{% if g.training and request.endpoint != 'admin.post_preview' %}
     {% include "training_settings.html" %}

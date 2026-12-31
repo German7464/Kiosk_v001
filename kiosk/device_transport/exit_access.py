@@ -1,6 +1,6 @@
 import hashlib
 
-from kiosk.features.devices import exit_code
+from kiosk.features.devices import display_exit, exit_code
 from kiosk.updates.platform import file_lock
 from kiosk.updates.storage import UpdateError, canonical, load, safe_node, write
 
@@ -14,6 +14,40 @@ class ExitAccess:
         self.lock = identity.path.with_name("exit.lock")
         self.path = identity.path.with_name("exit.dpapi")
         self.role = "exit-" + hashlib.sha256(identity.public_key).hexdigest()
+
+        self.rescue_path = identity.path.with_name("recovery.dpapi")
+        self.rescue_role = "recovery-" + self.role
+        self.challenge = None
+        if self.rescue_path.exists():
+            with file_lock(self.lock, timeout=1):
+                self.challenge = self._recovery()["challenge"]
+
+    def _recovery(self):
+        info = safe_node(self.rescue_path)
+        check(info.st_size <= 8192 and info.st_nlink == 1, "profile_unavailable")
+        return document(protect(binary(load(self.rescue_path)), self.rescue_role, unlock=True))
+
+    def _store_recovery(self, state):
+        write(self.rescue_path, encode(protect(canonical(state), self.rescue_role)))
+        self.challenge = state["challenge"]
+
+    def install_recovery(self, key):
+        with file_lock(self.lock, timeout=1):
+            if self.rescue_path.exists():
+                current = self._recovery()
+                if current["key"] == key:
+                    self.challenge = current["challenge"]
+                    return
+            self._store_recovery(dict(key=key, challenge=display_exit.challenge(), attempts=0, blocked=0))
+
+    def recover(self, candidate):
+        try:
+            with file_lock(self.lock, timeout=1):
+                state, outcome = display_exit.consume(self._recovery(), candidate)
+                self._store_recovery(state)
+                return outcome
+        except (OSError, KeyError, ValueError, UpdateError, TransportError):
+            return "unavailable"
 
     @property
     def active(self):

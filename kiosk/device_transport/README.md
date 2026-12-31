@@ -1,5 +1,11 @@
 # Approved device transport
 
+## Admission on grouped sites
+
+An authenticated employee uses an already approved management client to compare the site and device proof. The review binds the purpose to the session. Display approval assigns Unassigned and management approval requires a fresh personal login. A companion uses its parent display proof. Revoking the companion preserves the display. Keep invitations, owner recovery and transfer review distinct.
+
+The signed heartbeat negotiates the group feed model. A compatible client can request a personal display exit separately from management. Protect the device-specific recovery material at rest, never include it in diagnostics and rotate the challenge after a successful recovery. The server verifies credentials and current group policy for each online exit. See [device checks](../../docs/TESTING.md#group-feed-checks).
+
 ## Purpose and related files
 
 On Windows the [embedded client](../windows_client/README.md#desktop-host) still goes through ManagementHost. The entry targets are the post list, post creation, training and Screens (optionally with one validated device ID). Every entry needs its own single-use URL and browser cookie. Closing the Qt editor stops the listener. A clean reopen on the same private workstation may reuse the in-memory upstream session subject to the normal device, credential and expiry checks.

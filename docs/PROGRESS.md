@@ -271,6 +271,15 @@ The host Chrome run BrowserTwo saved post 2 v1 once. Two independent LAB players
 
 </details>
 
+## 2026-12-31 · Content and tools panel · Source checkpoint
+
+The panel integrates the existing group and session work on top of 61207af. See [panel behavior](../kiosk/features/admin/README.md#content-and-tools-panel). The staged change excludes parallel launcher design work. Existing sites require explicit owner review and backup before switching. No production data was migrated.
+
+- Windows source checks with isolated fixtures passed for Chrome smoke, admin, story, TV and both delivery scenarios. Group delivery progressed from 0/2 through 1/2 to 2/2. The third device stayed isolated. Each target fetched 3,249,399 bytes initially and no additional media after a caption edit. Windows Qt software playback passed delayed publication and offline checks.
+- Checked Chrome layouts at 320, 390, 768 and 1440 pixels in Russian, English and German. Samsung SM-A307FN Android 11 Chrome over USB passed touch navigation and the default group check. Authorized views and actions returned 200, unauthorized management 403 and stale actions 409.
+- Eleven Node suites passed. A 655-test Python run had one error in the observation seed, which attempted to close an already isolated group. The corrected seed passed the specific recovery test and the focused regressions (60 tests and 48 tests, including a 48-test run against indexed Python changes). No complete post-fix rerun.
+- Continue with packaged Windows and Android verification, guest delivery and upgrade/recovery before acceptance. SSH to PC4 and PC5 exited 255. Local guest copies stayed off. The Samsung browser result does not cover native Android.
+
 ## Admin panel concept review
 
 ### 2026-12-31 · Workspace integration review · Complete

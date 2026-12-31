@@ -15,6 +15,9 @@
             <a data-training-create class="workspace-button workspace-primary" href="{{ url_for('admin.create_event') }}">{{ t("editor.resume") if new_draft else t("admin.create_event") }}</a>
         </div>
     </div>
+    {% if g.group_feeds and events %}
+    <label class="workspace-form">{{ t("group.search") }}<input type="search" data-find-post></label>
+    {% endif %}
     {% if events %}
     <div class="admin-event-card-list" data-training-order>
         {% for event in events %}
@@ -26,18 +29,23 @@
                     <p>{{ event.short_description or t("common.no_short_description") }}</p>
                     <p class="admin-event-meta">{{ t("admin.status") }}: {{ t("common." ~ event.status) }} / {{ t("admin.sort_order") }}: {{ event.sort_order }}</p>
                     <p class="publication-badges">
+                        {% if g.group_feeds %}
+                        <span>{{ event.group.name if event.group.id else t("group.unassigned") }} · {{ t("group.private" if event.group.closed else "group.shared") }}</span>
+                        <span>{{ t("group.author") }} {{ event.author }} · {{ t("group.editor") }} {{ event.editor }}</span>
+                        {% else %}
                         <span>{{ t("screens.filter") }} · {{ t("editor." ~ screens[event.screens]) }}</span>
+                        {% endif %}
                         <span>{{ t("editor.story") if event.mode == "story" or slides.get(event.id) or audio.get(event.id) else t("editor.post") }}</span>
                         {% if event.draft_revision %}<span>{{ t("editor.draft") }}</span>{% endif %}
                         {% if event.id in receipts %}
                         {% set delivery = receipts[event.id] %}
-                        <a data-training-result href="{{ url_for('admin.screen_status', event=event.id) }}">{{ t("screens.applied") }} {{ delivery.applied }} / {{ delivery.selected }}</a>
+                        <a data-training-result href="{{ url_for('admin.screen_status', event=event.id) }}">{% if g.group_feeds %}{{ t("group.progress") | replace("{applied}", delivery.applied) | replace("{selected}", delivery.selected) if delivery.selected else t("group.empty_delivery") }}{% else %}{{ t("screens.applied") }} {{ delivery.applied }} / {{ delivery.selected }}{% endif %}</a>
                         {% endif %}
                     </p>
                 </div>
                 {% if not g.training or event.id != g.training.state.get("comparison") %}
                 <div class="admin-event-actions">
-                    <a data-training-edit class="workspace-button workspace-edit" href="{{ url_for('admin.edit_event', event_id=event.id) }}">{{ t("admin.edit") }}</a>
+                    {% if not g.group_feeds or event.edit %}<a data-training-edit class="workspace-button workspace-edit" href="{{ url_for('admin.edit_event', event_id=event.id) }}">{{ t("admin.edit") }}</a>{% endif %}
                     <button type="button" data-publication-preview="{{ url_for('admin.post_preview', post_id=event.id, screen='kiosk', published=1) }}" data-preview-mode="{{ screens[event.screens] }}">{{ t("editor.preview") }}</button>
                 </div>
                 <details class="workspace-post-tools">
@@ -46,7 +54,20 @@
                     {% if not g.scoped %}
                     <a href="{{ url_for('admin.edit_event_tags', event_id=event.id) }}">{{ t("admin.tags") }}</a>
                     {% endif %}
-                    <form method="post" action="{{ url_for('admin.toggle_event', event_id=event.id) }}">
+                    {% if g.group_feeds and event.status == "active" %}
+                    <form method="post" action="{{ url_for('admin.copy_post',event_id=event.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="revision" value="{{ event.revision }}">
+                        <input type="hidden" name="baseVersion" value="{{ event.updated_at }}">
+                        <select name="group" aria-label="{{ t('group.placement') }}">
+                            {% for group in choices %}<option value="{{ group.id }}">{{ group.name if group.id else t('group.unassigned') }}</option>{% endfor %}
+                        </select>
+                        <button name="copy" value="edit">{{ t("group.copy") }}</button>
+                        <button name="copy" value="publish">{{ t("group.publish") }}</button>
+                    </form>
+                    {% endif %}
+                    {% if not g.group_feeds or event.control %}
+                    <form method="post" action="{{ url_for('admin.toggle_event' , event_id=event.id) }}">
                         <input type="hidden" name="baseVersion" value="{{ event.updated_at }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" data-training-toggle>{{ t("common.hide") if event.status == "active" else t("common.show") }}</button>
@@ -72,6 +93,7 @@
                             class="workspace-button workspace-danger">{{ t("admin.delete") }}</button>
                     </form>
                     </div>
+                {% endif %}
                 </details>
                 {% endif %}
             </div>

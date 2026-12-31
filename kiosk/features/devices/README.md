@@ -1,6 +1,18 @@
 # Device registration
 
+## Group feeds
+
+For a fresh site or a confirmed transition, [feeds.py](feeds.py) defines membership, permissions and immutable edition identifiers. [preferences.py](preferences.py) applies group defaults to inheriting displays. Each registered TV or kiosk has one device_group_members row. Each person has one work group. The permanent group with id 0 is Unassigned. The settings namespace axis stores the model, work and placement keys, role extensions, visibility, editions and policy revision. Existing user_roles, post_access, events and media storage stay in use. The recipient tables below describe the legacy path.
+
+The content panel uses `group-feeds-v2` for storage and retains the existing device heartbeat format. Playback, ordering, editing and employee exit are scoped to one group. The public browser still requires explicit approval for each version. The settings keys `axis.symbol.<group>` and `axis.detached.<post>` hold group icons and catalog-only status. See [panel actions](../admin/README.md#content-and-tools-panel).
+
+On pre-transition v1 sites, all open groups share one ordered list. Closed groups include only their own published entries. Deduplicate equal editions only during playback. Hidden drafts, frozen browser versions and management devices are excluded. TV and kiosk share membership. Moving a person changes edit and exit rights. Moving a screen invalidates its feed without moving content. Opening or closing groups increments content version and invalidates outstanding policy selections. Closing a group revokes browser approvals.
+
+[Group delivery](group_delivery.py) derives totals from current registration and the expected feed signature. Include offline screens and count an application only against the matching current generation. A previous receipt cannot confirm a changed feed. [Display exit](display_exit.py) checks personal credentials and current group access independently of management. Administrators may exit any display. Staff must be in the same group. Only the earlier v1 model also accepts two open groups. Keep the existing per-kiosk emergency code and a per-device owner challenge available separately. See [checks](../../../docs/TESTING.md#group-feed-checks).
+
 ## Delivery confirmation
+
+This section documents the pre-transition assignment path. Group sites use the [current rules](#group-feeds) above.
 
 After registration, [recipient selection](recipients.py) lists active published posts eligible for the new screen's TV or kiosk mode. An administrator can add the screen to a selection from [Screens](../admin/README.md#management-session-and-screen-assignment). Each accepted revision preserves authorship, existing recipients and public visibility. The transaction advances the content version once for the selection. Stale, empty or duplicate selections fail together. A subsequent application receipt still belongs to the exact authorized revision.
 

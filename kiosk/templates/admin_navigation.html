@@ -1,7 +1,7 @@
 {% set endpoint = 'admin.admin_home' if appearance_sample else request.endpoint %}
 {% set sections = (
-    ('admin.admin_home', 'admin.home', ('admin.admin_home', 'admin.change_password_post')),
-    ('admin.admin_events', 'admin.events', ('admin.admin_events',)),
+    ('admin.admin_home', 'group.account' if g.group_feeds else 'admin.home', ('admin.admin_home', 'admin.change_password_post')),
+    ('admin.admin_events', 'group.panel' if g.content_panel else 'admin.events', ('admin.admin_events',)),
     ('admin.admin_tags', 'admin.tags', ('admin.admin_tags', 'admin.create_tag', 'admin.edit_tag', 'admin.edit_tag_post', 'admin.delete_tag')),
     ('admin.admin_settings', 'admin.system_settings', ('admin.admin_settings', 'admin.save_admin_settings')),
     ('admin.diagnostics_home', 'diagnostics.title', ('admin.diagnostics_home', 'admin.diagnostic_report'))
@@ -11,7 +11,11 @@
         {% for route, label, active_routes in sections if not g.staff or route in ("admin.admin_home", "admin.admin_events") %}
         <li><a href="{{ url_for(route, _anchor='system-settings') if route == 'admin.admin_settings' else url_for(route) }}"{% if endpoint in active_routes %} aria-current="{{ 'page' if endpoint == route else 'location' }}"{% endif %}>{{ t(label) }}</a></li>
         {% endfor %}
-        {% if g.management_binding %}
+        {% if g.group_feeds and not g.training %}
+        <li><a href="{{ url_for('admin.sessions') }}" data-sessions="{{ t('group.sessions') }}"{% if endpoint == 'admin.sessions' %} aria-current="page"{% endif %}>{{ t('group.sessions') }}</a></li>
+        <li><a href="{{ url_for('admin.pair_screen') }}"{% if endpoint == 'admin.pair_screen' %} aria-current="page"{% endif %}>{{ t('group.add') }}</a></li>
+        {% if not g.staff and not g.content_panel %}<li><a data-training-screens href="{{ url_for('admin.screen_status') }}"{% if endpoint in ('admin.screen_status','admin.change_screen') and not request.args.get('event') %} aria-current="page"{% endif %}>{{ t('group.panel') }}</a></li>{% endif %}
+        {% elif g.management_binding %}
         <li><a data-training-screens href="{{ url_for('admin.screen_status') }}"{% if endpoint in ('admin.screen_status', 'admin.change_screen', 'admin.pair_screen') %} aria-current="page"{% endif %}>{{ t('screens.title') }}</a></li>
         {% endif %}
         {% if g.scoped and not appearance_sample %}

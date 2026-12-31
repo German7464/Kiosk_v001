@@ -26,7 +26,7 @@
     <string name="compare_invite">Сверьте с администратором все шесть групп символов. Введите приглашение, только если они совпадают.\n\n%1$s</string>
     <string name="invitation_hint">Код приглашения</string>
     <string name="bad_invitation">Проверьте код или попросите новое приглашение.</string>
-    <string name="pending_qr">Покажите администратору QR или код в течение пяти минут.\n\n%1$s\n\nПеред одобрением сверьте все шесть групп символов.\n%2$s</string>
+    <string name="pending_qr">Подтвердите код или QR на другом рабочем месте в течение пяти минут.\n\n%1$s\n\nСверьте все шесть групп символов.\n%2$s</string>
     <string name="personal">Войти для работы с постами</string>
     <string name="request_management">Запросить доступ к управлению</string>
     <string name="words_match">Слова совпадают</string>
@@ -49,14 +49,14 @@
     <string name="retry">Повторить поиск</string>
     <string name="no_servers">Серверы не найдены. Введите адрес вручную.</string>
     <string name="choose">Выберите сервер</string>
-    <string name="connect">Подключить экран</string>
+    <string name="connect">Подключить устройство</string>
     <string name="reconnect">Проверить новый адрес</string>
     <string name="connecting">Подключение к серверу…</string>
     <string name="display_only">Выберите «Киоск» или «ТВ». Эта версия поддерживает только показ.</string>
     <string name="paired">Экран подключён. Для смены сервера потребуется согласие обоих администраторов.</string>
     <string name="pending">Заявка уже открыта. Дождитесь подтверждения или повторите через пять минут.</string>
     <string name="confirm">Коды совпадают</string>
-    <string name="approved">Сервер подтвердил доступ. Перед подключением сверьте код с экраном администратора.\n\n%1$s\n\nЕсли отличается хотя бы один символ, нажмите «Отмена».</string>
+    <string name="approved">Сверьте код на обоих устройствах. Если хотя бы один символ отличается, отмените подключение.\n\n%1$s</string>
     <string name="limited">Слишком много попыток. Повторите через пять минут.</string>
     <string name="expired">Заявка закрыта. Подключитесь снова, чтобы получить новый код.</string>
     <string name="revoked">Доступ отозван. Для повторной регистрации обратитесь к администратору.</string>
@@ -64,7 +64,7 @@
     <string name="unreachable">Нет соединения. Проверьте адрес, порт и сеть, затем повторите.</string>
     <string name="app_name">SCREEN AXIS</string>
     <string name="setup">Настройка устройства</string>
-    <string name="unpaired">Найдите сервер или введите адрес. Администратор подтвердит подключение и настройки показа.</string>
+    <string name="unpaired">Найдите сервер или введите адрес. Подтвердите код на другом допущенном рабочем месте.</string>
     <string name="address">Имя или IPv4-адрес сервера</string>
     <string name="port">Порт HTTPS</string>
     <string name="mode">Режим запуска</string>
@@ -90,4 +90,10 @@
         <item>ТВ</item>
         <item>Управление</item>
     </string-array>
+    <string name="exit_display">Выход из показа</string>
+    <string name="exit_login">Логин</string>
+    <string name="exit_password">Пароль</string>
+    <string name="exit_recovery">Без связи оставьте логин и пароль пустыми. Введите одноразовый код или передайте владельцу номер восстановления %1$s.</string>
+    <string name="exit_denied">Проверьте связь, пароль и доступ к группе.</string>
+    <string name="linked_workstation">Рабочее место привязано. Войдите под своей учётной записью.</string>
 </resources>

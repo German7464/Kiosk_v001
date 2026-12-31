@@ -192,5 +192,15 @@ function watchDisplay(settings, { apply, snapshot = false, initialVersion = null
         }
     }
 
+    if (saved && playback) {
+        document.addEventListener?.("visibilitychange", () => {
+            if (document.hidden) {
+                if (nativeReport) window.screenAxisDisplayReport = null;
+                lastReport = "";
+            } else if (!stopped) {
+                report();
+            }
+        });
+    }
     poll();
 }

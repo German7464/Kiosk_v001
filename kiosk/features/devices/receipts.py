@@ -1,4 +1,6 @@
 import json
+
+from kiosk.features.devices import feeds, group_delivery
 import time
 from datetime import datetime, timezone
 
@@ -31,13 +33,15 @@ def record_report(database, device_id, scope, report, generation, *, current):
                and not report["error"] and report["received"] == report["total"])
     current_post = report["post"] if matched and report["post"] in dict(scope.posts) else None
     matched = matched and current_post == report["post"]
-    if matched and scope.mode != "legacy":
+    if matched and scope.mode not in ("legacy", feeds.MODEL):
         database.executemany(
             """INSERT INTO delivery_receipts (event_id,version,device_id,applied_at) VALUES (?,?,?,?)
                ON CONFLICT(event_id,version,device_id) DO NOTHING""",
             ((event, version, device_id, now) for event, version in scope.posts),
         )
     status = {**report, "post": current_post, "contact": now, "current": bool(matched)}
+    if scope.mode == feeds.MODEL and matched:
+        status["feed"] = group_delivery.signature(database, device_id, scope.posts, scope.screen)
     database.execute(
         """INSERT INTO settings (key,value,updated_at) VALUES (?,?,?)
            ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at""",
@@ -47,6 +51,8 @@ def record_report(database, device_id, scope, report, generation, *, current):
 
 
 def delivery_totals(database, *, author=None, event=None, waiting_device=None):
+    if feeds.enabled(database):
+        return group_delivery.totals(database, author, event, waiting_device)
     match = " AND a.event_id=?" if event is not None else ""
     params = (author, author, author, author) + ((event,) if event is not None else ())
     pending = ""
@@ -71,6 +77,8 @@ def delivery_totals(database, *, author=None, event=None, waiting_device=None):
 
 
 def screen_statuses(database, *, staff=None, event=None):
+    if feeds.enabled(database):
+        return list(group_delivery.statuses(database, event, staff))
     rows = database.execute(
         """SELECT d.id,d.name,d.platform,d.mode,s.value,r.event_id,receipt.applied_at
            FROM devices d

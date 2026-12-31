@@ -105,7 +105,10 @@ def editor(manager, account):
 def publish(request, text, photo, selected):
     page = request("/admin/posts/create").text
     state = decode(re.search(r"data-state='([^']+)'", page)[1])
-    if selected:
+    if "group" in state["recipients"]:
+        if selected:
+            state["recipients"]["group"] = selected
+    elif selected:
         state["recipients"]["devices"] = selected
     else:
         require(len(state["recipients"]["devices"]) == 2, "missing_staff_targets")
@@ -124,10 +127,26 @@ def publish(request, text, photo, selected):
 
 
 def seed(site, clients, access, photos):
+    from kiosk.features.devices import feeds
+    from kiosk.database import get_database
+
+    with site.app.app_context():
+        grouped = feeds.enabled(get_database())
+        isolated = feeds.workspace(get_database())
     targets = [clients[name].profile["device_id"] for name in ("hall", "gallery")]
     with editor(site.manager, access["owner"]) as request:
-        request("/admin/screens", {"action": "create", **access["staff"], "device": targets}, 302)
-        control = publish(request, "Архив. Выставка портретов", photos["phone"], [clients["control"].profile["device_id"]])
+        target = clients["control"].profile["device_id"]
+        if grouped:
+            request("/admin/screens", {"action": "group", "name": "Archive"}, 302)
+            with site.app.app_context():
+                group = get_database().execute("SELECT id FROM device_groups WHERE name='Archive'").fetchone()[0]
+            if not isolated:
+                request("/admin/screens", {"action": "close", "group": group}, 302)
+            request("/admin/screens", {"action": "move_screen", "group": group, "device_id": target}, 302)
+            request("/admin/screens", {"action": "create", **access["staff"], "group": 0}, 302)
+        else:
+            request("/admin/screens", {"action": "create", **access["staff"], "device": targets}, 302)
+        control = publish(request, "Архив. Выставка портретов", photos["phone"], group if grouped else [target])
     with editor(site.manager, access["staff"]) as request:
         request("/admin/settings", expected=403)
         request(f"/admin/posts/{control}/edit", expected=404)

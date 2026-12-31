@@ -1,5 +1,23 @@
 # Server and browser checks
 
+## Group feed checks
+
+Use a fresh temporary site and isolated clients. Capture the old assignment database separately. Run the following from the assigned checkout with the project Python environment.
+
+```powershell
+python -B -m unittest tests.test_content_panel tests.test_group_feeds tests.test_device_enrollment tests.test_exit_access tests.test_site_update tests.test_device_backup
+node tests/test_admin_devices.js
+node tests/test_tv_updates.js
+python -B -m tools.browser_checks --scenario delivery
+python -B -m tools.browser_checks --scenario delivery --case-arg groups
+python -B -m tests.desktop_qt --source --software --posts --stall-photo
+python -B -m tests.desktop_qt --source --software
+```
+
+The first delivery run protects legacy selection. The second uses TV and kiosk devices in one group, drives the production panel and checks an isolated third client. Require actual painted captions, media load, matching applied generations, 0 to 1 to 2 receipts and zero repeated media bytes on a caption edit. The grouped Python cases exercise the 15:00 copy, the 17:00 correction, loss of scope, conflicting work, browser approval and transition interruption. Verify all five new management POST routes reject missing CSRF tokens in the signed host. Keep time fixed only for database dump comparisons where a routine session touch would otherwise cross a second boundary.
+
+For physical acceptance, record artifact hashes, accounts by role only, USB or network transport, first visible frame and audible result separately. Exercise cold offline recovery, camera permission denial, QR capture, file selection, remote revocation, switching users and a second real disconnected display. Use the [current evidence](PROGRESS.md#resume-here) for the limits of this run.
+
 ## Embedded Windows client
 
 For a connection interruption run `node tests/test_admin_maintenance.js` and the managed `story` case in both widths. The browser test blocks the editor script once, uses the delayed reload link, then interrupts the status request while a tag field has focus. Confirm that the same field, value and photos survive reconnection without clicking a stale offline dialog. The Node cases cover an earlier reviewed update, lost authorization, a changed build, failed local retention and a real maintenance lock. On separate Windows systems keep a client playing, disconnect only the isolated guest, change the post on the server and compare the old frame, new frame and two delivery receipts after reconnect. Record each artifact separately.

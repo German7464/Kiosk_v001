@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from time import time
 
-from flask import session
+from flask import g, has_request_context, session
 
 
 ADMIN_IDLE_SECONDS = 10 * 60
@@ -36,8 +36,16 @@ def create_admin_session(database, user_id):
     identifier = secrets.token_hex(32)
     with database:
         revoke_admin_session(database)
-        database.execute("DELETE FROM admin_sessions WHERE issued_at <= ? OR seen_at <= ?",
-                         (now - ADMIN_SESSION_SECONDS, now - idle_seconds(database)))
+        from kiosk.features.devices import feeds
+
+        if has_request_context() and g.get("management_binding") and feeds.enabled(database):
+            from kiosk.features.admin.personal import attach
+
+            database.execute("DELETE FROM admin_sessions WHERE issued_at <= ?", (now - ADMIN_SESSION_SECONDS,))
+            attach(database, identifier, user_id, g.management_binding[0], now)
+        else:
+            database.execute("DELETE FROM admin_sessions WHERE issued_at <= ? OR seen_at <= ?",
+                             (now - ADMIN_SESSION_SECONDS, now - idle_seconds(database)))
         database.execute("INSERT INTO admin_sessions VALUES (?, ?, ?, ?)", (identifier, user_id, now, now))
     return identifier
 
@@ -60,6 +68,11 @@ def valid_session(database, identifier, user_id, *, touch=False):
     now = int(time())
     if row is None or not 0 <= now - row["issued_at"] < ADMIN_SESSION_SECONDS or not 0 <= now - row["seen_at"] < idle_seconds(database):
         return False
+    if database.execute("SELECT 1 FROM settings WHERE key=?", ("axis.lock." + identifier,)).fetchone():
+        from kiosk.features.devices import feeds
+
+        if feeds.value(database, "lock." + identifier) == "1":
+            return False
     if touch and now - row["seen_at"] >= ADMIN_TOUCH_SECONDS:
         with database:
             return bool(database.execute("UPDATE admin_sessions SET seen_at=? WHERE id=? AND seen_at <= ?",

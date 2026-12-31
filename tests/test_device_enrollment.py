@@ -35,6 +35,76 @@ class EnrollmentTests(unittest.TestCase):
         self.ticket = self.client.begin(self.lab.host, self.lab.port)
         self.db = self.lab.lab.db
 
+    def test_reverse_invitation_and_separate_companion_on_same_display(self):
+        from kiosk.features.devices import feeds
+
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            feeds.initialize(self.db)
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES ('access_mode','restricted','now')")
+        self.review()
+        data = dict(action="invite", match="yes", csrf_token=self.csrf, ticket=self.ticket.request_id,
+                    proof=self.ticket.verification, **self.lab.preferences)
+        status, page = self.console.request(PAIR, form=data)
+        self.assertEqual(status, 200)
+        code = re.search(rb'class="screen-proof">([A-Z2-9-]+)<', page)[1].decode()
+        screen = self.client.accept_invitation(code, self.ticket.verification)
+        self.assertEqual(screen["mode"], "tv")
+        with self.assertRaises(TransportError):
+            self.client.manage("a" * 32, "GET", "/admin/posts")
+        manager = DeviceClient(self.lab.root / "companion", create=True)
+        ticket = manager.request_management(self.client)
+        from types import SimpleNamespace
+
+        self.lab.lab.app.extensions["screen_axis_site"] = SimpleNamespace(manager=self.console.client, server=self.server)
+        status, panel = self.console.request("/admin/screens")
+        self.assertEqual(status, 200)
+        self.assertIn(ticket["words"].encode(), panel)
+        for route in ("/admin/sessions/action", "/admin/sessions/pair", "/admin/screens/review",
+                      "/admin/posts/1/recover", "/admin/posts/1/copy"):
+            with self.subTest(route=route):
+                self.assertEqual(self.console.request(route, form={"action":"logout"})[0], 403)
+        path = "/admin/sessions/pair"
+        form = dict(action="review", code=ticket["code"], csrf_token=self.csrf)
+        self.assertEqual(self.console.request(PAIR, form=form)[0], 400)
+        status, page = self.console.request(path, form=form)
+        self.assertEqual(status, 200)
+        self.assertIn(ticket["words"].encode(), page)
+        review = re.search(rb'name="review" value="([a-f0-9]{32})"', page)[1].decode()
+        data = dict(action="approve", match="yes", csrf_token=self.csrf, review=review, **self.lab.preferences)
+        self.assertEqual(self.console.request(path, form=data)[0], 302)
+        manager.confirm_management(ticket["words"])
+        self.assertEqual(manager.profile["parent_device_id"], screen["device_id"])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM device_group_members").fetchone()[0], 1)
+        data = dict(action="revoke_management", manager=manager.profile["device_id"], confirm="yes", csrf_token=self.csrf)
+        self.assertEqual(self.console.request("/admin/screens", form=data)[0], 302)
+        with self.assertRaises(TransportError):
+            manager.status()
+        self.assertEqual(self.client.heartbeat()["device_id"], screen["device_id"])
+
+    def test_personal_binding_is_distinct_from_a_display(self):
+        from kiosk.features.devices import feeds
+
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            feeds.initialize(self.db)
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES ('access_mode','restricted','now')")
+        path = "/admin/sessions/pair"
+        form = self.review()
+        status, page = self.console.request(path, form=form)
+        self.assertEqual(status, 200)
+        review = re.search(rb'name="review" value="([a-f0-9]{32})"', page)[1].decode()
+        data = dict(action="approve", match="yes", csrf_token=self.csrf, review=review, **self.lab.preferences)
+        self.assertEqual(self.console.request(PAIR, form=data)[0], 400)
+        self.assertEqual(self.console.request(path, form=data)[0], 302)
+        self.assertEqual(self.console.request(path, form=data)[0], 400)
+        profile = self.client.confirm(self.ticket.verification)
+        self.assertEqual(profile["mode"], "management")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM device_group_members").fetchone()[0], 0)
+        self.assertEqual(self.client.manage("a" * 32, "GET", "/admin/posts")[0], 302)
+        with self.assertRaises(TransportError):
+            self.client.heartbeat()
+
     def invite(self, **options):
         settings = {**self.lab.owner, **self.lab.preferences, "verification": self.ticket.verification}
         return self.server.enrollment.issue(self.ticket.request_id, **{**settings, **options})

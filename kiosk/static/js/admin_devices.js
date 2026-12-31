@@ -59,7 +59,7 @@ window.addEventListener("submit", event => {
         return;
     }
     form.setAttribute("aria-busy", "true");
-    form.querySelector("button").disabled = true;
+    if (!event.submitter?.name) form.querySelector("button").disabled = true;
 });
 window.addEventListener("pageshow", () => {
     for (const form of document.querySelectorAll(".screen-directory form[aria-busy]")) {

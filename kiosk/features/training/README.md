@@ -1,5 +1,9 @@
 # Guided practice
 
+## Group practice
+
+The course retains its isolated data, editor, navigation, pause and progress storage. The practice editor prepares two fixed simulated displays and describes the common feed. The learner no longer selects individual machines. The exercise keeps its own delivery simulation and revision changes. It never writes a placement on the operating site. Check the course using the [Qt source run](../../../docs/TESTING.md#group-feed-checks).
+
 ## Purpose
 
 Offer one course on approved management devices. Both staff and administrators use the existing post list, editor, preview and delivery workflow. The short route starts at **My first publication**. Introduction, devices, delivery, media, materials, kiosk/TV and maintenance can also be opened individually. The eight modules contain 58 steps. An administrator can finish 50 exercises and eight interactive demonstrations on a fully equipped LAB. Staff see a demonstration in place of administrator log access. Discovery, approval, changes to permissions, player exit and maintenance use safe simulations. No step requires reading a notice for credit.

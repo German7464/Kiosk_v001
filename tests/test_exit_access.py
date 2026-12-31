@@ -26,6 +26,40 @@ class ExitAccessTests(unittest.TestCase):
         self.client = self.lab.client
         self.db = self.lab.lab.db
 
+    def test_group_exit_and_challenge_after_cold_restart(self):
+        from kiosk.features.devices import display_exit, feeds
+        from werkzeug.security import generate_password_hash
+
+        password = secrets.token_urlsafe(24)
+        with self.db as db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('access_mode','restricted','now')")
+            feeds.initialize(db)
+            db.execute("INSERT INTO device_groups VALUES (2,'Hall')")
+            feeds.move_screen(db, self.device, 0)
+            user = db.execute("INSERT INTO users VALUES (NULL,'worker',?,'now','now')",(generate_password_hash(password),)).lastrowid
+            db.execute("INSERT INTO user_roles VALUES (?,'staff')",(user,))
+            feeds.put(db, f"work.{user}", 2)
+        self.client.heartbeat()
+        self.assertEqual(self.client.exit_display("worker",password),"accepted")
+        with db:
+            feeds.change_openness(db,[2],True)
+        self.assertEqual(self.client.exit_display("worker",password),"wrong")
+        with db:
+            feeds.move_screen(db,self.device,2)
+            db.execute("UPDATE devices SET mode='tv' WHERE id=?",(self.device,))
+        self.assertEqual(self.client.exit_display("worker",password),"accepted")
+        self.assertEqual(self.client.exit_display(**self.lab.owner),"accepted")
+        self.client.heartbeat()
+        number = self.client.exit_access.challenge
+        key = display_exit.recovery_key(self.lab.server.registration,self.device)
+        solution = display_exit.answer(key,number)
+        self.lab.server.stop()
+        self.assertNotEqual(self.cold().exit_display("worker",password),"accepted")
+        self.assertEqual(self.cold().exit_access.challenge,number)
+        self.assertEqual(self.cold().exit_access.recover(solution),"accepted")
+        self.assertNotEqual(self.cold().exit_access.challenge,number)
+        self.assertEqual(self.client.exit_access.recover(solution),"wrong")
+
     def issue(self):
         code, grant = exit_code.new_code()
         with self.db:

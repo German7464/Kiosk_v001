@@ -116,6 +116,10 @@ def _register_device(database, owner, name, platform, public_key, mode, language
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (device_id, settings["name"], platform, public_key, mode, language, volume, owner, now, int(local)),
     )
+    from kiosk.features.devices import feeds
+
+    if not local and feeds.enabled(database):
+        feeds.move_screen(database, device_id, feeds.DEFAULT)
     return device_id
 
 
@@ -212,7 +216,8 @@ class Registration:
             now = int(self._clock())
             previous = database.execute(
                 """SELECT id FROM devices WHERE mode='management' AND revoked_at IS NULL
-                   AND NOT EXISTS (SELECT 1 FROM settings WHERE key='management_parent.' || devices.id)"""
+                   AND NOT EXISTS (SELECT 1 FROM settings WHERE key='management_parent.' || devices.id)
+                   AND NOT EXISTS (SELECT 1 FROM settings WHERE key='axis.remote.' || devices.id)"""
             ).fetchall()
             identifier = uuid4().hex
             client, bind = prepare(identifier)
@@ -349,10 +354,14 @@ class Registration:
             (MAX_ATTEMPTS, ticket_id),
         )
 
-    def finish_request(self, database, row, owner, *, name, mode, language, volume):
+    def finish_request(self, database, row, owner, *, name, mode, language, volume, workstation=False):
         require(database.in_transaction, "transaction_required")
         device = _register_device(database, owner, name, row["platform"], row["public_key"], mode, language, volume,
-                                  int(self._clock()))
+                                  int(self._clock()), local=workstation)
+        if workstation:
+            from kiosk.features.devices import feeds
+
+            feeds.put(database, "remote." + device, 1)
         database.execute("UPDATE pairing_requests SET status='approved', device_id=? WHERE id=?", (device, row["id"]))
         return device
 

@@ -123,6 +123,37 @@ def verify_devices(database):
             "unknown_device_schema")
     check_integrity(database)
     require(database.execute("SELECT COUNT(*) FROM site_identity").fetchone() == (1,), "missing_site_identity")
+    model = database.execute("SELECT value FROM settings WHERE key='axis.model'").fetchone()
+    if model:
+        require(model[0] in ("group-feeds-v1", "group-feeds-v2"), "unknown_device_schema")
+        verify_feeds(database)
+
+
+def verify_feeds(db):
+    require(db.execute("""SELECT 1 FROM device_groups WHERE id=0
+                       AND EXISTS (SELECT 1 FROM settings WHERE key='access_mode' AND value='restricted')
+                       AND EXISTS (SELECT 1 FROM settings WHERE key='axis.policy' AND length(value)=32)
+                       AND NOT EXISTS (SELECT 1 FROM post_recipients)
+                       AND NOT EXISTS (SELECT 1 FROM device_grants)""").fetchone(), "candidate_access_mismatch")
+    require(not db.execute("""SELECT 1 FROM devices d WHERE revoked_at IS NULL AND mode<>'management'
+                           AND (SELECT count(*) FROM device_group_members WHERE device_id=d.id)<>1""").fetchone(),
+            "candidate_access_mismatch")
+    require(not db.execute("""SELECT 1 FROM events e LEFT JOIN post_access a ON a.event_id=e.id
+                           LEFT JOIN settings s ON s.key='axis.post.' || e.id
+                           LEFT JOIN device_groups g ON g.id=s.value
+                           LEFT JOIN settings c ON c.key='axis.closed.' || g.id
+                           LEFT JOIN post_presentation p ON p.event_id=e.id
+                           WHERE a.event_id IS NULL OR g.id IS NULL OR COALESCE(p.screens,3)<>3
+                           OR NOT EXISTS (SELECT 1 FROM settings WHERE key='axis.edition.' || e.id)
+                           OR (a.shared=1 AND (e.status<>'active' OR c.value='1'))""").fetchone(),
+            "candidate_access_mismatch")
+    require(not db.execute("""SELECT 1 FROM user_roles r JOIN settings s ON s.key='axis.work.' || r.user_id
+                           LEFT JOIN device_groups g ON g.id=s.value WHERE g.id IS NULL""").fetchone(),
+            "candidate_access_mismatch")
+    if db.execute("SELECT 1 FROM users").fetchone():
+        require(db.execute("""SELECT 1 FROM user_roles r JOIN settings s ON s.key='local_admin_id' AND s.value=r.user_id
+                           LEFT JOIN settings b ON b.key='axis.blocked.' || r.user_id
+                           WHERE r.role='admin' AND COALESCE(b.value,'0')='0'""").fetchone(), "missing_administrator")
 
 
 def validate_devices(data):

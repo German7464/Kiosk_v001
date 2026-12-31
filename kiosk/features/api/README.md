@@ -1,5 +1,9 @@
 # Public API Feature
 
+## Public and registered feeds
+
+For grouped sites the public display API and media routes expose the explicitly approved open-group version only. If staff change a public item, the browser keeps its previous approved edition. Withdrawal and group closure revoke the public route. Reopening does not grant approval. Both registered playback modes use the [device feed](../devices/README.md#group-feeds) and its media authorization. Tags are filtered against the visible list. Visitor search does not change order or content version. Keep private previews and the management catalog behind the signed client boundary.
+
 ## Purpose
 
 Provides public JSON snapshots and best-effort local diagnostic reporting for display clients.

@@ -204,23 +204,32 @@ public final class SetupActivity extends Activity {
 
     private void manage() {
         if (!settings.paired() || settings.revoked() || !network()) return;
+        if (settings.mode() == 2) {
+            startActivity(new Intent(this, ManagementActivity.class));
+            return;
+        }
         enrollment = new Enrollment(this, settings, settings.pendingServer(),
             () -> startActivity(new Intent(this, ManagementActivity.class)), true);
         enrollment.start();
     }
 
     private void play() {
+        if (settings.mode() == 2) {
+            manage();
+            return;
+        }
+        ManagementSession.forget();
         startActivity(new Intent(this, DisplayActivity.class));
     }
 
     private void paired() {
-        ((TextView) findViewById(R.id.state)).setText(R.string.paired);
-        findViewById(R.id.play).setVisibility(View.VISIBLE);
+        ((TextView) findViewById(R.id.state)).setText(settings.mode() == 2 ? R.string.linked_workstation : R.string.paired);
+        findViewById(R.id.play).setVisibility(settings.mode() == 2 ? View.GONE : View.VISIBLE);
         Button manage = findViewById(R.id.manage);
         manage.setText(settings.canManage() ? R.string.personal : R.string.request_management);
         manage.setVisibility(View.VISIBLE);
         findViewById(R.id.save).setVisibility(View.GONE);
-        findViewById(R.id.transfer).setVisibility(View.VISIBLE);
+        findViewById(R.id.transfer).setVisibility(settings.mode() == 2 ? View.GONE : View.VISIBLE);
         mode.setSelection(settings.mode());
         mode.setEnabled(false);
         volume.setProgress(settings.volume());

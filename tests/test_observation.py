@@ -83,6 +83,12 @@ class ObservationTests(unittest.TestCase):
             self.assertTrue(set(accounts[role].values()).isdisjoint(labels))
 
     def test_restricted_seed_and_recovery(self):
+        self.seed_and_restore(False)
+
+    def test_group_feed_seed_and_recovery(self):
+        self.seed_and_restore(True)
+
+    def seed_and_restore(self, grouped):
         directory = self.directory
         resources = prepare(directory, "b" * 40)
         photos = {}
@@ -93,6 +99,12 @@ class ObservationTests(unittest.TestCase):
         site = ScreenSite(directory / "site", resources)
         try:
             site.setup("Local", **access["owner"], language="ru", host="127.0.0.1", port=0)
+            if not grouped:
+                from kiosk.database import get_database
+
+                with site.app.app_context(), get_database() as db:
+                    db.execute("DELETE FROM settings WHERE key GLOB 'axis.*'")
+                    db.execute("DELETE FROM device_groups")
             clients = {}
             for key, name in SCREENS.items():
                 client = open_device(directory / key)
@@ -103,7 +115,7 @@ class ObservationTests(unittest.TestCase):
                 clients[key] = client
             seed(site, clients, access, photos)
             status = inspect_installation(site.installation)
-            self.assertEqual((status["accounts"], status["grants"]), (2, 2))
+            self.assertEqual((status["accounts"], status["grants"]), (2, 0 if grouped else 2))
             self.assertEqual(sorted(row["selected"] for row in status["posts"]), [1, 2])
             self.assertFalse(any(row["applied"] for row in status["posts"]))
             self.assertEqual(set(status["screens"]), set(SCREENS.values()))

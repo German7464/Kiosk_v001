@@ -28,7 +28,8 @@ from kiosk.features.admin.devices import first_playback_device, register_device_
 from kiosk.features.admin.editor_receipts import OPERATION, receipt
 from kiosk.features.admin.story import InvalidStory, prepare_story_uploads, retire_event_story, save_event_story, stored_story
 from kiosk.features.api.routes import get_event_tags, row_to_event, content_version
-from kiosk.features.devices import recipients
+from kiosk.features.devices import feeds, recipients
+from kiosk.features.admin import personal, publications
 from kiosk.features.devices.management import personal_user, restrict_staff
 from kiosk.features.devices.receipts import delivery_totals
 from kiosk.features.training.routes import register_training
@@ -48,9 +49,20 @@ def admin_required(route_handler):
     @wraps(route_handler)
     def wrapped_route(*args, **kwargs):
         delivery_read = request.endpoint == "admin.screen_status" and "delivery" in request.args
-        background = delivery_read or request.endpoint == "admin.appearance_sample" or (
+        background = delivery_read or request.endpoint == "admin.workspace_status" or request.endpoint == "admin.appearance_sample" or (
             request.endpoint == "admin.update_status" and not valid_csrf(request.headers.get("X-CSRF-Token"))
         )
+        if g.get("group_feeds") and session.get("admin_session"):
+            status = personal.current(get_database())
+            if status == "locked":
+                if background or request.method != "GET" or request.endpoint == "admin.update_status":
+                    return {"error": "locked"}, 401, {"Cache-Control": "no-store"}
+                return redirect(url_for("admin.login"))
+            if status == "ended":
+                session.clear()
+            else:
+                g.login_ref = personal.reference(session["admin_session"])
+                g.personal_idle = personal.idle_seconds(get_database())
         user = current_admin()
         token = session.get("credential_token")
         if (user is None or user["id"] != session.get("admin_user_id") or not isinstance(token, str)
@@ -62,7 +74,7 @@ def admin_required(route_handler):
                 return {"error": "sign_in"}, 401, {"Cache-Control": "no-store"}
             session.clear()
             if request.method == "GET" and request.endpoint in {
-                "admin.screen_status", "admin.admin_events", "admin.training", "admin.create_event", "admin.edit_event", "admin.edit_event_tags", "admin.post_preview",
+                "admin.pair_screen", "admin.pair_workstation", "admin.sessions", "admin.screen_status", "admin.admin_events", "admin.training", "admin.create_event", "admin.edit_event", "admin.edit_event_tags", "admin.post_preview",
             }:
                 options = {"published": "1"} if request.endpoint == "admin.post_preview" and request.args.get("published") == "1" else {}
                 if request.endpoint == "admin.screen_status" and valid_id(request.args.get("assign"), HEX):
@@ -72,6 +84,12 @@ def admin_required(route_handler):
 
         g.admin_user = user
         restrict_staff(user)
+        if g.get("group_feeds") and request.method == "GET" and not background and request.endpoint in {
+                "admin.admin_events", "admin.create_event", "admin.edit_event", "admin.sessions", "admin.admin_home",
+                "admin.screen_status", "admin.pair_workstation", "admin.pair_screen", "admin.admin_tags",
+        }:
+            if request.endpoint != "admin.screen_status" or not request.args:
+                session["resume_work"] = request.path
         return route_handler(*args, **kwargs)
 
     return wrapped_route
@@ -79,6 +97,8 @@ def admin_required(route_handler):
 
 register_device_routes(admin_blueprint, admin_required, managed_actor)
 register_training(admin_blueprint, admin_required)
+personal.register_sessions(admin_blueprint, admin_required)
+publications.register_publications(admin_blueprint, admin_required, managed_actor)
 
 
 def current_admin(username=None):
@@ -456,6 +476,14 @@ def create_tag():
     created_at = datetime.now(timezone.utc).isoformat()
 
     try:
+        database.execute("BEGIN IMMEDIATE")
+        duplicate = next((row for row in database.execute("SELECT id,name FROM tags")
+                          if row["name"].strip().casefold() == name.casefold()), None)
+        if duplicate:
+            database.rollback()
+            if inline:
+                return dict(duplicate)
+            return render_tags("admin.tag_duplicate", name), 409
         created = database.execute(
             """
             INSERT INTO tags (name, created_at, updated_at)
@@ -498,12 +526,17 @@ def edit_tag_post(tag_id):
             tag = get_tag_by_id(tag_id)
             check_action_version(tag, tags=True)
             submitted = {**dict(tag), "name": name}
+            if any(row[0].strip().casefold() == name.casefold() for row in database.execute(
+                    "SELECT name FROM tags WHERE id<>?", (tag_id,))):
+                return render_template("admin_tag_form.html", tag=submitted, error="admin.tag_duplicate"), 409
             if not name:
                 return render_template("admin_tag_form.html", tag=submitted, error="admin.tag_required"), 400
             database.execute(
                 "UPDATE tags SET name = ?, updated_at = ? WHERE id = ?",
                 (name, datetime.now(timezone.utc).isoformat(), tag_id),
             )
+            if g.get("group_feeds"):
+                feeds.put(database, "tags", datetime.now(timezone.utc).isoformat())
             increase_content_version(database)
     except sqlite3.IntegrityError:
         return render_template("admin_tag_form.html", tag=submitted, error="admin.tag_duplicate"), 409
@@ -522,6 +555,8 @@ def delete_tag(tag_id):
         check_action_version(get_tag_by_id(tag_id), tags=True)
         database.execute("DELETE FROM event_tags WHERE tag_id = ?", (tag_id,))
         database.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
+        if g.get("group_feeds"):
+            feeds.put(database, "tags", datetime.now(timezone.utc).isoformat())
         increase_content_version(database)
     flash("flash.tag_deleted")
 
@@ -533,6 +568,11 @@ def delete_tag(tag_id):
 def admin_events():
     database = get_database()
     staff = g.get("staff", False)
+    grouped = g.get("group_feeds")
+    if grouped and not g.get("training") and feeds.workspace(database):
+        from kiosk.features.admin.workspace import page
+        return page(database, managed_actor())
+    own_only = staff and not grouped
     events = database.execute(
         f"""
         SELECT id, short_description, image_thumb, image_kiosk, image_tv, status, sort_order, updated_at,
@@ -540,14 +580,18 @@ def admin_events():
         FROM events
         LEFT JOIN post_presentation ON event_id = id
         LEFT JOIN post_drafts AS d ON d.post_id = id AND d.owner_id = ?
-        {"WHERE events.id IN (SELECT event_id FROM post_access WHERE author_id=?)" if staff else ""}
+        {"WHERE events.id IN (SELECT event_id FROM post_access WHERE author_id=?)" if own_only else ""}
         ORDER BY sort_order, event_date, id
         """,
-        (session["admin_user_id"],) * (2 if staff else 1),
+        (session["admin_user_id"],) * (2 if own_only else 1),
     ).fetchall()
+    choices = []
+    if grouped:
+        from kiosk.features.admin.publications import catalog
+        events, choices = catalog(database, events, managed_actor())
     slides, audio = read_story_media(database, include_hidden=True)
     receipts = delivery_totals(database, author=session["admin_user_id"] if staff else None) if g.get("scoped") else {}
-    return render_template("admin_events.html", events=events, slides=slides, audio=audio,
+    return render_template("admin_events.html", events=events, slides=slides, audio=audio, choices=choices,
                            new_draft=drafts.draft_row(database, session["admin_user_id"], 0),
                            draft_sets=draft_versions(database),
                            receipts=receipts,
@@ -569,16 +613,34 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
     delivery = None
     shared = False
     if actor:
-        devices = recipients.allowed_screens(database, actor)
-        groups = recipients.screen_groups(database, devices)
+        if g.get("group_feeds"):
+            groups = feeds.groups(database)
+            if g.staff:
+                permitted = feeds.placement(database,post_id) if post_id else feeds.work(database,owner)
+                groups = [item for item in groups if item["id"] == permitted]
+        else:
+            devices = recipients.allowed_screens(database, actor)
+            groups = recipients.screen_groups(database, devices)
         published = recipients.current_selection(database, actor, post_id, devices)
-        state.setdefault("recipients", published)
+        if g.get("group_feeds"):
+            state["screens"] = "both"
+            candidate = state.get("recipients", {})
+            if not post_id and not g.staff:
+                requested = candidate.get("group", request.args.get("group", type=int))
+                if requested in {item["id"] for item in groups}:
+                    published["group"] = requested
+            if (not g.staff and candidate.get("policy") == published["policy"]
+                    and candidate.get("version") == published["version"]):
+                published["shared"] = candidate.get("shared", False)
+            state["recipients"] = published
+        else:
+            state.setdefault("recipients", published)
         if active and not g.get("training"):
             delivery = delivery_totals(database, author=owner if g.staff else None, event=post_id,
                                        waiting_device=first_playback_device()).get(post_id)
             shared = published["shared"]
-        if g.get("training") and not revision and not post_id:
-            state["recipients"]["devices"] = []
+        if g.get("training"):
+            state["recipients"]["devices"] = [row["id"] for row in devices]
     secret = current_app.secret_key
     if isinstance(secret, str):
         secret = secret.encode()
@@ -597,6 +659,7 @@ def render_event_form(event=None, form_data=None, error=None, story_error=None):
         editor=drafts.editor_state(state, post_id, revision, event),
         editor_scope=scope if not g.get("training") else "training-" + g.training["run"] + "-" + scope,
         conflict=drafts.broken_draft(row, event),
+        recoverable=g.get("group_feeds") and feeds.value(database, f"conflict.{owner}.{post_id}"),
         active=active,
         delivery=delivery,
         shared=shared,
@@ -660,6 +723,11 @@ def discard_post_draft(post_id):
         row = drafts.draft_row(database, owner, post_id)
         if row and row["revision"] != request.form.get("revision", ""):
             return {"error": "conflict"}, 409
+        if g.get("group_feeds"):
+            from kiosk.features.admin.conflicts import discard
+
+            managed_actor().check(database)
+            discard(database, owner, post_id)
         database.execute("DELETE FROM post_drafts WHERE owner_id = ? AND post_id = ?", (owner, post_id))
     if row:
         folder = drafts.draft_folder(owner, post_id)
@@ -867,13 +935,12 @@ def delete_event(event_id):
         if actor := managed_actor():
             actor.check(database)
             recipients.current_selection(database, actor, event_id)
+            if feeds.enabled(database) and not feeds.permissions(database, actor.user, event_id)[2]:
+                abort(403)
         check_action_version(event)
         if "draftSet" in request.form and request.form["draftSet"] != draft_versions(database, event_id).get(event_id, ""):
             changed_before_action()
-        retire_event_story(database, event, retired)
-        rows = database.execute("SELECT * FROM post_drafts WHERE post_id = ?", (event_id,)).fetchall()
-        database.execute("DELETE FROM post_drafts WHERE post_id = ?", (event_id,))
-        database.execute("DELETE FROM events WHERE id = ?", (event_id,))
+        rows = remove_post(database, event, retired, reviewed=False)
     for row in rows:
         folder = drafts.draft_folder(row["owner_id"], event_id)
         discard_images(folder / name for name in drafts.asset_names(json.loads(row["payload"])))
@@ -889,6 +956,8 @@ def toggle_event(event_id):
     with database:
         database.execute("BEGIN IMMEDIATE")
         event = get_event_by_id(event_id)
+        if feeds.detached(database, event_id):
+            abort(409)
         next_status = "hidden" if event["status"] == "active" else "active"
         check_action_version(event)
         if actor := managed_actor():
@@ -898,7 +967,13 @@ def toggle_event(event_id):
                 presentation = drafts.presentation(database, event_id)
                 screens = drafts.SCREEN_KEYS[presentation["screens"]] if presentation else "both"
                 recipients.authorize_send(database, actor, event_id, targets, screens)
-            recipients.assign(database, actor, event_id, targets)
+            if feeds.enabled(database):
+                if not feeds.permissions(database,actor.user,event_id)[2]:
+                    abort(403)
+                feeds.release_browser(database, event_id)
+                database.execute("UPDATE post_access SET shared=0,version=version+1 WHERE event_id=?", (event_id,))
+            else:
+                recipients.assign(database, actor, event_id, targets)
         database.execute("UPDATE events SET status=?,updated_at=? WHERE id=?",
                          (next_status, datetime.now(timezone.utc).isoformat(), event_id))
         increase_content_version(database)
@@ -911,6 +986,8 @@ def toggle_event(event_id):
 @admin_required
 def move_event(event_id):
     database = get_database()
+    if feeds.workspace(database):
+        abort(409)
     direction = request.form.get("direction")
     submitted = request.form.get("sort_order")
     updated_at = datetime.now(timezone.utc).isoformat()
@@ -921,7 +998,9 @@ def move_event(event_id):
             database.execute("UPDATE events SET sort_order = ?, updated_at = ? WHERE id = ?",
                              (parse_sort_order(submitted), updated_at, event_id))
         elif direction in {"up", "down"}:
-            rows = database.execute("SELECT id FROM events ORDER BY sort_order, event_date, id").fetchall()
+            rows = database.execute("""SELECT id FROM events WHERE NOT EXISTS (
+                                        SELECT 1 FROM settings WHERE key='axis.frozen.' || events.id)
+                                        ORDER BY sort_order, event_date, id""").fetchall()
             ids = [row["id"] for row in rows]
             index = ids.index(event_id)
             adjacent = index + (-1 if direction == "up" else 1)
@@ -939,6 +1018,8 @@ def move_event(event_id):
 
 @admin_blueprint.get("/login")
 def login():
+    if g.get("group_feeds") and personal.current(get_database()) == "locked":
+        return personal.locked_page(personal_user(get_database()))
     return render_login()
 
 
@@ -974,7 +1055,7 @@ def login_post():
     if user is None:
         return render_login(error="security.invalid_credentials", status=401)
 
-    destination = session.get("admin_return") or url_for("admin.admin_home")
+    destination = session.get("admin_return") or url_for("admin.admin_events" if g.get("group_feeds") else "admin.admin_home")
     start_admin_session(user)
     return redirect(destination)
 
@@ -1122,3 +1203,24 @@ def change_password_post():
     flash("flash.account_changed")
 
     return redirect(url_for("admin.login"))
+
+
+def remove_post(database, event, retired, *, reviewed=True):
+    event_id = event["id"]
+    if g.get("group_feeds"):
+        feeds.release_browser(database, event_id, retired)
+    retire_event_story(database, event, retired)
+    rows = database.execute("SELECT * FROM post_drafts WHERE post_id = ?", (event_id,)).fetchall()
+    if g.get("group_feeds"):
+        from kiosk.features.admin.conflicts import discard
+
+        if not reviewed and rows and "draftSet" not in request.form:
+            changed_before_action()
+        for item in rows:
+            discard(database, item["owner_id"], event_id)
+    database.execute("DELETE FROM post_drafts WHERE post_id = ?", (event_id,))
+    database.execute("DELETE FROM events WHERE id = ?", (event_id,))
+    if g.get("content_panel"):
+        database.executemany("DELETE FROM settings WHERE key=?", [(f"axis.{field}.{event_id}",)
+                             for field in ("post", "edition", "editor", "detached")])
+    return rows

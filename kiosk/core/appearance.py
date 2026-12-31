@@ -154,8 +154,8 @@ def read_active(database):
     return read_saved_appearance(database) or {"id": DEFAULT_THEME, "palette": SCREEN_AXIS}
 
 
-def public_appearance(database):
-    palette = read_active(database)["palette"]
+def public_appearance(database, palette=None):
+    palette = palette or read_active(database)["palette"]
     return {"palette": palette, "standard_decor": standard_decor(palette), "dark": luminance(palette["panel"]) < 0.179}
 
 

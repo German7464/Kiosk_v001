@@ -273,9 +273,25 @@ final class Enrollment {
         ticket = connection.invoke("request-management", new JSONObject().put("public_key", publicKey).put("proof", proof));
         words = ticket.getString("words");
         Data.require(words.matches("[\\p{L}]{1,30}( [\\p{L}]{1,30}){4}"));
-        ui.post(() -> {
-            if (!closed) dialog.setMessage(host.getString(R.string.compare_words, words));
-        });
+        if (ticket.has("code")) {
+            Data.require(ticket.getString("verification").equals(connection.verification)
+                && ticket.getString("server_id").equals(connection.serverId));
+            String code = ticket.getString("code");
+            String message = host.getString(R.string.pending_qr, code, grouped()) + "\n" + words;
+            int side = Math.max(256, Math.min(640, qr.getMaxHeight()));
+            int[] pixels = PairingQr.render(connection.serverId, ticket.getString("request_id"), code, connection.verification, side);
+            Bitmap bitmap = Bitmap.createBitmap(pixels, side, side, Bitmap.Config.ARGB_8888);
+            ui.post(() -> {
+                if (closed) return;
+                dialog.setMessage(message);
+                qr.setImageBitmap(bitmap);
+                qr.setVisibility(View.VISIBLE);
+            });
+        } else {
+            ui.post(() -> {
+                if (!closed) dialog.setMessage(host.getString(R.string.compare_words, words));
+            });
+        }
         poll();
     }
 

@@ -82,6 +82,7 @@ class DeviceClient:
         self._candidate = self._identity.record.get("connection")
         self._requests = threading.RLock()
         self.software_available = False
+        self.feed_protocol = False
 
     @property
     def profile(self):
@@ -149,6 +150,7 @@ class DeviceClient:
                     if error == "revoked_device" and response.status == 403 and self.profile:
                         self._save(revoked=True)
                     raise TransportError(error, response.status, int(retry) if re.fullmatch(r"[0-9]{1,5}", retry) else None)
+                self.feed_protocol = response.getheader("X-Axis-Feeds") == "1"
                 if action != "identity":
                     nonce = response.getheader("X-Axis-Nonce")
                     check(valid_id(nonce, SHA))
@@ -172,6 +174,11 @@ class DeviceClient:
                         self._approved(profile)
                     elif version != self.profile["server_version"]:
                         self._save(connection=peer, profile={**self.profile, "server_version": version})
+                    recovery = response.getheader("X-Axis-Recovery")
+                    if recovery:
+                        check(valid_id(recovery,SHA) and result.get("device_id") == self.profile["device_id"]
+                              and result.get("server_id") == self.profile["server_id"])
+                        self.exit_access.install_recovery(recovery)
                     grant = response.getheader(EXIT_HEADER)
                     if grant:
                         check(result.get("server_id") == self.profile["server_id"]
@@ -345,7 +352,7 @@ class DeviceClient:
         check(self.pending and matches(verification, self.pending.verification), "verification_mismatch")
         profile = self._status()
         check(profile != {"pending": True}, "approval_pending")
-        check(profile.get("mode") in ("kiosk", "tv"), "device_denied")
+        check(profile.get("mode") in ("kiosk", "tv", "management"), "device_denied")
         return self._approved(profile)
 
     def accept_invitation(self, invitation, verification):
@@ -421,6 +428,10 @@ class DeviceClient:
         check(not self.revoked, "revoked_device", 403)
         check(self.profile, "not_registered")
         data = {"generation": generation}
+        if not self._nonce:
+            self._identify()
+        if self.feed_protocol:
+            data["feed_model"] = "group-feeds-v1"
         if report is not None:
             data["report"] = report
         receipt = self.exit_access.receipt()
@@ -432,6 +443,13 @@ class DeviceClient:
         if result.get("unchanged"):
             check(generation is not None and result.get("generation") == generation)
         return result
+
+    def exit_display(self, username, password):
+        check(self.profile and self.profile["mode"] in ("tv","kiosk"), "not_registered")
+        try:
+            return self._post("display-exit", {"username":username, "password":password})["result"]
+        except TransportError:
+            return "unavailable"
 
     def software(self, version, pages, *, report=None):
         check(self.profile, "not_registered")

@@ -141,14 +141,14 @@ class TrainingStation:
     def _site(self, folder, title, account, first, port=0, host=LOCAL):
         path = self.directory / folder
         require(first or (path / "store/active.json").is_file(), "missing_site")
-        site = ScreenSite(path, self.resources)
+        site = ScreenSite(path, self.resources, practice=folder == "practice")
         self._cleanup.callback(site.stop)
         site.setup(title, **account, language="ru", host=host, port=port)
         if first:
             with editor(site.manager, account) as request:
                 request("/admin/settings", {"interface_language": "ru", "site_title": title}, 302)
                 if folder == "main":
-                    request("/admin/screens", {"action": "create", **self.staff}, 302)
+                    request("/admin/screens", {"action": "create", "group": 0, **self.staff}, 302)
         return site
 
     def _prepare(self):

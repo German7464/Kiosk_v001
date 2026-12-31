@@ -352,6 +352,7 @@ async function nativeReceipt() {
 }
 
 async function postChangedBeforePaint() {
+    let visibility;
     const frames = [];
     const timers = new Map();
     let active = { revision: "same", post: 9, image: "slide-a" };
@@ -360,7 +361,9 @@ async function postChangedBeforePaint() {
     };
     const context = vm.createContext({
         AbortController, portableSettings() {},
-        document: { documentElement: { hasAttribute: () => true, dataset: { webVersion: "1.0.0-light.18" } } },
+        document: { hidden: true, addEventListener(name, callback) {
+            if (name === "visibilitychange") visibility = callback;
+        }, documentElement: { hasAttribute: () => true, dataset: { webVersion: "1.0.0-light.18" } } },
         window: {
             requestAnimationFrame(fn) { frames.push(fn); },
             setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); },
@@ -372,6 +375,11 @@ async function postChangedBeforePaint() {
         snapshot: true, apply() {}, playback: () => active,
     });
     await new Promise(resolve => setImmediate(resolve));
+    assert.equal(frames.length, 0);
+    context.document.hidden = false;
+    assert.equal(typeof visibility, "function", "A restored display must recheck the first visible frame");
+    visibility();
+    assert.equal(frames.length, 1);
     for (const next of [{ revision: "same", post: 10, image: "slide-a" },
                         { revision: "same", post: 10, image: "slide-b" }, null]) {
         frames.shift()();

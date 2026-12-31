@@ -12,7 +12,7 @@
 {% block content %}
 <section class="admin-panel publication-editor">
     {% set published = active and not g.training and not error and not story_error %}
-    {% set tracked = delivery and delivery.selected %}
+    {% set tracked = delivery and (delivery.selected or g.group_feeds) %}
     <header class="publication-heading">
         <a data-editor-back href="{{ url_for('admin.admin_events') }}">← {{ t("admin.events") }}</a>
         <h1>{{ t("admin.edit_event") if editing else t("admin.create_event") }}</h1>
@@ -21,12 +21,12 @@
         <p id="publication-status" data-publication-status role="status"{% if editor.revision or conflict %} hidden{% endif %}>
             <strong>{{ t("editor.active_help") }}</strong>
             {% if tracked %}
-            <span data-delivery-count>{{ t("editor.delivery_progress") | replace("{applied}", delivery.applied) | replace("{selected}", delivery.selected) }}</span>
-            {% if delivery.applied < delivery.selected %}
+            <span data-delivery-count>{{ t("group.empty_delivery") if not delivery.selected else t("group.progress" if g.group_feeds else "editor.delivery_progress") | replace("{applied}", delivery.applied) | replace("{selected}", delivery.selected) }}</span>
+            {% if g.group_feeds or delivery.applied < delivery.selected %}
             {% if delivery.first_playback %}<strong data-first-playback><br>{{ t("editor.first_playback") }}</strong>{% endif %}
             <span hidden data-delivery-read="{{ url_for('admin.screen_status', event=post_id, delivery=delivery.version) }}"
                 data-version="{{ delivery.version }}" data-selected="{{ delivery.selected }}"
-                data-applied="{{ delivery.applied }}" data-progress="{{ t('editor.delivery_progress') }}"
+                {% if g.group_feeds %}data-empty="{{ t('group.empty_delivery') }}"{% endif %} data-applied="{{ delivery.applied }}" data-progress="{{ t('group.progress' if g.group_feeds else 'editor.delivery_progress') }}"
                 data-changed="{{ t('editor.delivery_changed') }}" data-sign-in="{{ t('maintenance.sign_in') }}"
                 data-offline="{{ t('editor.delivery_offline') }}">{{ t("editor.wait_for_screen") }}</span>
             {% endif %}
@@ -38,6 +38,14 @@
         {% elif active and g.training %}<p>{{ t("training.practiceSaved") }}</p>{% endif %}
         {% if error or story_error %}<p class="form-error">{{ t(error or story_error) }}</p>{% endif %}
     </header>
+    {% if conflict and recoverable %}
+    <form method="post" class="workspace-form" action="{{ url_for('admin.recover_post', post_id=post_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="revision" value="{{ editor.revision }}">
+        <p role="alert">{{ t("group.conflict") }}</p>
+        <button class="workspace-button workspace-primary">{{ t("group.recover") }}</button>
+    </form>
+    {% endif %}
     <noscript><p class="form-error">{{ t("editor.javascript") }}</p></noscript>
     <div data-editor-loading role="status">
         <p>{{ t("kiosk.info_loading") }}…</p>
@@ -172,6 +180,25 @@
             </section>
             <section class="publication-details">
                 <label>{{ t("editor.post_text") }}<textarea name="short_description" rows="5" maxlength="20000"></textarea></label>
+                {% if g.training %}
+                <input type="hidden" name="screens" value="both">
+                <fieldset class="screen-options" data-screen-list>
+                    <legend>{{ t("group.shared") }}</legend>
+                    {% for device in devices %}<span>{{ device.name }}</span>{% endfor %}
+                </fieldset>
+                {% elif g.group_feeds %}
+                <input type="hidden" name="screens" value="both">
+                <fieldset class="screen-options" data-recipients data-placement>
+                    <legend>{{ t("group.placement") }}</legend>
+                    <select aria-label="{{ t('group.placement') }}" data-group{% if editing or g.staff %} disabled{% endif %}>
+                        {% for group in groups %}
+                        <option value="{{ group.id }}" data-private="{{ group.closed|int }}" data-feed="{{ (group.name if group.id else t('group.unassigned')) if g.content_panel else t('group.private' if group.closed else 'group.shared') }}"{% if group.id == editor.recipients.group %} selected{% endif %}>{{ group.name if group.id else t("group.unassigned") }}</option>
+                        {% endfor %}
+                    </select>
+                    <p id="screen-notice" data-feed-name role="status"></p>
+                    {% if not g.staff %}<label><input type="checkbox" data-shared>{{ t("screens.shared") }}</label>{% endif %}
+                </fieldset>
+                {% else %}
                 <fieldset>
                     <legend>{{ t("screens.filter" if g.scoped else "editor.screens") }}</legend>
                     <div class="publication-targets">
@@ -213,10 +240,11 @@
                     {% endif %}
                 </fieldset>
                 {% endif %}
+                {% endif %}
                 <details>
                     <summary>{{ t("editor.tags_and_order") }} <output data-tag-count></output></summary>
                     {% with assigned_tag_ids=editor.tags %}{% include "admin_post_tag_options.html" %}{% endwith %}
-                    <label>{{ t("admin.sort_order") }}<input type="number" name="sort_order" inputmode="numeric" min="-2147483648" max="2147483647"></label>
+                    <label{% if g.group_feeds and g.staff %} hidden{% endif %}>{{ t("admin.sort_order") }}<input type="number" name="sort_order" inputmode="numeric" min="-2147483648" max="2147483647"></label>
                 </details>
             </section>
         </fieldset>
@@ -308,7 +336,7 @@
 <script src="{{ url_for('static', filename='js/admin_recipients.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='js/admin_story_editor.js') }}"></script>
-{% if delivery and delivery.applied < delivery.selected %}
+{% if delivery and (g.group_feeds or delivery.applied < delivery.selected) %}
 <script src="{{ url_for('static', filename='js/admin_delivery.js') }}"></script>
 {% endif %}
 {% endblock %}

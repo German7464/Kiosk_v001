@@ -64,7 +64,7 @@
         form.setAttribute("aria-busy", "true");
         if (event.submitter) event.submitter.disabled = true;
         try {
-            const response = await fetch(form.action, {
+            const response = await fetch(form.getAttribute("action") || location.pathname, {
                 method: "POST",
                 body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data)
             });

@@ -124,6 +124,7 @@ function setupStoryEditor(form) {
     }
 
     async function request(url, data) {
+        if (window.verifyPersonalSession && !await window.verifyPersonalSession()) throw new Error(labels.unknownResult);
         const response = await fetch(url, {
             method: "POST", headers: { "X-CSRF-Token": csrf, Accept: "application/json" },
             body: data, redirect: "error", signal: AbortSignal.timeout(90000),
@@ -674,6 +675,7 @@ function setupStoryEditor(form) {
     });
 
     window.addEventListener("beforeunload", (event) => {
+        if (document.documentElement.hidden) return;
         if (workExists() && !localSaved) event.preventDefault();
     });
     window.addEventListener("pagehide", timeline.stop);

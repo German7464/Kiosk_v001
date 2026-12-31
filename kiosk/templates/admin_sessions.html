@@ -1,0 +1,37 @@
+{% extends "admin_workspace.html" %}
+{% block title %}{{ t("group.sessions") }}{% endblock %}
+{% block workspace_styles %}<link rel="stylesheet" href="{{ url_for('static',filename='css/admin_devices.css') }}">{% endblock %}
+{% macro command(action, ref='') %}
+<form method="post" action="{{ url_for('admin.session_action') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="ref" value="{{ ref }}">
+    <button class="workspace-button" name="action" value="{{ action }}">{{ t("group." ~ action) }}</button>
+</form>
+{% endmacro %}
+{% block workspace %}
+<section class="workspace-panel screen-directory">
+    <header>
+        <h1>{{ t('group.sessions') }} · {{ entries|length }}</h1>
+        <a class="workspace-button workspace-primary" href="{{ url_for('admin.pair_workstation') }}">{{ t('group.bind') }}</a>
+    </header>
+    {% for note in notices %}
+    <article>
+        <strong>{{ t("group.new") }} · {{ note.name }}</strong>
+        <time data-epoch="{{ note.issued }}"></time>
+        {% if note.ref in entries|map(attribute="ref")|list %}
+        <a href="#login-{{ note.ref }}">{{ t("group.sessions") }}</a>
+        {% else %}{{ t("group.ended") }}{% endif %}
+        {{ command("seen",note.ref) }}
+    </article>
+    {% endfor %}
+    {% for item in entries %}
+    <article id="login-{{ item.ref }}">
+        <h2>{{ item.name }} · {{ item.platform|capitalize }}</h2>
+        <p>{{ t("group." ~ item.status) }}{% if item.here %} · {{ t("group.here") }}{% endif %}</p>
+        <p>{{ t("group.start") }} <time data-epoch="{{ item.issued }}"></time> · {{ t("group.activity") }} <time data-epoch="{{ item.seen }}"></time></p>
+        {{ command("end",item.ref) }}
+    </article>
+    {% endfor %}
+    {% if entries|length > 1 %}{{ command("others") }}{% endif %}
+</section>
+{% endblock %}

@@ -8,6 +8,7 @@ from flask import Flask, abort, request
 from kiosk.database import get_database
 from kiosk.device_transport import DeviceClient, TransportError
 from kiosk.device_transport.management_host import ManagementHost
+from kiosk.features.devices import feeds
 from kiosk.features.devices.receipts import delivery_totals
 from kiosk.updates.storage import load
 from kiosk.windows_client.session import DisplaySession
@@ -28,12 +29,25 @@ def run(directory):
         site = ScreenSite(directory / "site", resources)
         cleanup.callback(site.stop)
         site.setup("Local", **owner, language="ru", host="127.0.0.1", port=0)
+        grouped = os.environ.get("KIOSK_BROWSER_PLAYBACK") == "groups"
+        if not grouped:
+            with site.app.app_context(), get_database() as db:
+                db.execute("DELETE FROM settings WHERE key GLOB 'axis.*'")
+                db.execute("DELETE FROM device_groups")
         seed(site.app)
         with site.app.app_context(), get_database() as db:
             db.execute("UPDATE settings SET value='ru' WHERE key='interface_language'")
             if db.execute("SELECT value FROM settings WHERE key='access_mode'").fetchone()[0] != "restricted":
                 raise RuntimeError("Restricted site required")
-            db.execute("INSERT INTO post_access SELECT id,1,0,1 FROM events")
+            if grouped:
+                db.execute("INSERT INTO device_groups VALUES (1,'Archive')")
+                assert feeds.workspace(db)
+                db.execute("UPDATE events SET status='hidden'")
+                db.execute("UPDATE post_presentation SET screens=3")
+                for event, in db.execute("SELECT id FROM events").fetchall():
+                    feeds.write_placement(db, event, 1, 0)
+            else:
+                db.execute("INSERT INTO post_access SELECT id,1,0,1 FROM events")
         host = ManagementHost(site.manager)
         host.start()
         cleanup.callback(host.stop)
@@ -68,6 +82,13 @@ def run(directory):
             client.confirm(ticket.verification)
             connect(mode).synchronize()
         sessions.pop("kiosk").stop()
+        if grouped:
+            isolated = DeviceClient(directory / "archive", create=True)
+            profile = site.pair_local(isolated, **owner, mode="tv", language="de", volume=12)
+            with site.app.app_context(), get_database() as db:
+                feeds.move_screen(db, profile["device_id"], 1)
+            if isolated.heartbeat()["display"]["events"]:
+                raise RuntimeError("Archive is not empty")
 
         @control.get("/_browser-test/entry")
         def entry():
@@ -108,6 +129,8 @@ def run(directory):
                 return {"started": True}
             if action == "open":
                 return {"entry": screen.player.entry_url()}
+            if grouped and action in ("sync", "cold") and isolated.heartbeat()["display"]["events"]:
+                raise RuntimeError("Delivery leaked to the closed group")
             if action in ("sync", "cold"):
                 if screen.thread:
                     abort(409)

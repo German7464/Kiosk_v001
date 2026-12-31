@@ -12,7 +12,7 @@ from kiosk.core.media import media_change, media_path, media_paths
 from kiosk.core.story_audio import InvalidStoryAudio, mp3_profile, process_story_audio
 from kiosk.features.admin.editor_receipts import receipt, record
 from kiosk.features.admin.story import MAX_STORY_PHOTOS, stored_story, story_media_paths, write_event_story
-from kiosk.features.devices import recipients
+from kiosk.features.devices import feeds, recipients
 
 
 FULL_CROP = [0, 0, 1000, 1000]
@@ -231,7 +231,13 @@ def store_draft(database, owner, post_id, revision, base_version, data, upload, 
             state = normalized_state(data, photos, audio)
             if actor:
                 actor.check(database)
-                state["recipients"] = recipients.validated_selection(data.get("recipients"))
+                if feeds.enabled(database):
+                    state["recipients"] = feeds.validate(database, actor, post_id, data.get("recipients"))
+                    state["screens"] = "both"
+                    if actor.role == "staff":
+                        state["sort"] = event["sort_order"] if event else 0
+                else:
+                    state["recipients"] = recipients.validated_selection(data.get("recipients"))
             new_revision = uuid4().hex
             database.execute(
                 """
@@ -358,6 +364,23 @@ def publish_draft(database, owner, post_id, revision, read_event, operation="", 
             if state["audio"] and state["audio"].get("offset", 0) >= sum(frame["duration"] for frame in state["frames"]):
                 raise DraftError("audio_outside")
             previous = published_state(database, event, read_duration=False)
+            grouped = actor and feeds.enabled(database)
+            if grouped:
+                state["screens"] = "both"
+                if post_id:
+                    from kiosk.features.admin.conflicts import preserve
+
+                    preserve(database, event, owner)
+                    if actor.role == "staff":
+                        feeds.pin_browser(database, post_id)
+                    else:
+                        feeds.release_browser(database, post_id, retired)
+                if actor.role == "staff" or feeds.workspace(database):
+                    state["sort"] = event["sort_order"] if event else 0
+                same = all(state[k] == previous[k] for k in ("text","frames","mode")) and sorted(previous["tags"]) == state["tags"]
+                same = same and all((state["audio"] or {}).get(k) == (previous["audio"] or {}).get(k)
+                                    for k in ("source","start","end","loop","offset"))
+                edition = feeds.value(database, f"edition.{post_id}") if same else None
             photos, audio = stored_story(database, event)
             planned = []
             for frame in state["frames"]:
@@ -403,7 +426,12 @@ def publish_draft(database, owner, post_id, revision, read_event, operation="", 
                     (state["text"], state["sort"], now, post_id),
                 )
             write_event_story(database, post_id, planned, audio)
-            if actor:
+            if grouped:
+                target = state["recipients"]
+                if feeds.detached(database, post_id):
+                    feeds.put(database, f"detached.{post_id}", 0)
+                feeds.write_placement(database, post_id, owner, target["group"], public=target["shared"], edition=edition)
+            elif actor:
                 recipients.assign(database, actor, post_id, state["recipients"])
             database.execute(
                 """

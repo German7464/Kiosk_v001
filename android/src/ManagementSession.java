@@ -23,7 +23,14 @@ import java.util.UUID;
 
 final class ManagementSession extends WebViewClient {
     private final String origin;
-    private final String session = UUID.randomUUID().toString().replace("-", "");
+    private static String lastDevice;
+    private static String lastRun;
+    private static String lastCookie;
+    private final String session;
+
+    static synchronized void forget() {
+        lastDevice = lastRun = lastCookie = null;
+    }
     private final SiteConnection site;
     private final java.util.function.IntConsumer failure;
     private final byte[] adapter;
@@ -39,7 +46,17 @@ final class ManagementSession extends WebViewClient {
     private WebResourceResponse nextPage;
     private volatile boolean closed;
 
-    ManagementSession(SiteConnection site, byte[] adapter, java.util.function.IntConsumer failure) {
+    ManagementSession(SiteConnection site, String device, byte[] adapter, java.util.function.IntConsumer failure) {
+        synchronized (ManagementSession.class) {
+            String binding = site.serverId + device;
+            if (!binding.equals(lastDevice)) {
+                forget();
+                lastDevice = binding;
+                lastRun = UUID.randomUUID().toString().replace("-", "");
+            }
+            session = lastRun;
+            cookie = lastCookie;
+        }
         this.site = site;
         this.adapter = adapter;
         this.failure = failure;
@@ -48,7 +65,7 @@ final class ManagementSession extends WebViewClient {
     }
 
     String entry() {
-        return origin + "/admin/login";
+        return origin + "/admin/posts";
     }
 
     private boolean allowed(Uri url) {
@@ -199,7 +216,12 @@ final class ManagementSession extends WebViewClient {
         JSONObject fields = reply.getJSONObject("headers");
         int status = reply.getInt("status");
         Data.require(status >= 200 && status <= 599);
-        if (fields.has("Set-Cookie")) cookie = fields.getString("Set-Cookie").split(";", 2)[0];
+        if (fields.has("Set-Cookie")) {
+            cookie = fields.getString("Set-Cookie").split(";", 2)[0];
+            synchronized (ManagementSession.class) {
+                if (session.equals(lastRun)) lastCookie = cookie;
+            }
+        }
         if (status >= 300 && status < 400) {
             String redirect = fields.getString("Location");
             Data.require(redirect.startsWith("/") && !redirect.startsWith("//") && !redirect.contains("\\") && allowed(Uri.parse(origin + redirect)));
