@@ -193,17 +193,19 @@ class Actions(Forms):
             self.new_screen = None
             self.message.set("")
             return
-        if action in ("manage", "course", "screens", "assign"):
+        if action in ("manage", "course", "screens", "workspace", "assign"):
             require(not self.trial, "checking_trial")
             if site:
                 app.destination = ("/admin/screens" if action == "screens" else "/admin/training" if action == "course" else
                                    "/admin/posts/create" if self.empty else "/admin/posts")
-                if action == "assign":
+                if action == "workspace":
+                    app.destination = "/admin"
+                elif action == "assign":
                     require(self.new_screen and not app.window("editor"), "close_editor")
                     app.destination = "/admin/screens?assign=" + self.new_screen
                 return manage(self, lambda: self.task(lambda: app.open(manager=True)))
             require(client and client.profile, "management_denied")
-            app.destination = {"course": "/admin/training", "screens": "/admin/screens"}.get(action, "/admin/posts")
+            app.destination = {"course": "/admin/training", "screens": "/admin/screens", "workspace": "/admin"}.get(action, "/admin/posts")
             return manage(self, lambda: remote_access(self))
         if action == "repair":
             return self.repair()

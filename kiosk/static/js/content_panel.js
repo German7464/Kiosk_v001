@@ -34,6 +34,16 @@ const paths = {
 }
 const formats = {photo:localize("Фото","Photo","Foto"), film:localize("Видео","Video","Video")}
 const roles = [localize("Главный администратор","System administrator","Systemadministrator"),localize("Администратор","Administrator","Administrator"),localize("Сотрудник","Employee","Mitarbeiter")]
+const menuToggle = document.querySelector(".workspace-menu-toggle")
+menuToggle.addEventListener("click", () => {
+  menuToggle.ariaExpanded = String(menuToggle.ariaExpanded !== "true")
+})
+document.querySelector("#workspace-menu").addEventListener("keydown", event => {
+  if (event.key === "Escape" && menuToggle.ariaExpanded === "true") {
+    menuToggle.ariaExpanded = "false"
+    menuToggle.focus()
+  }
+})
 const app = document.querySelector("#app")
 const modal = document.querySelector("#sheet")
 const notice = document.querySelector("#notice")

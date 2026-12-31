@@ -2,7 +2,7 @@
 
 ## Content and tools panel
 
-On new sites the [panel](../../templates/content_panel.html) opens at `/admin/posts`. Administrators can switch to `/admin/screens`. [The controller](../../static/js/content_panel.js) uses the [panel styles](../../static/css/content_panel.css), the existing editor and the protected TV and kiosk preview. Use the profile to reach account management, training, sessions and the administrator service view. The service view retains recovery, credential generation, device access and ownership transfer.
+Management opens the account home at `/admin`. The shared navigation remains visible beside the panel on desktop and expands above it on small screens. The launcher publication shortcuts still target the panel and editor directly. On new sites the [panel](../../templates/content_panel.html) opens at `/admin/posts`. Administrators can switch to `/admin/screens`. [The controller](../../static/js/content_panel.js) uses the [panel styles](../../static/css/content_panel.css), the existing editor and the protected TV and kiosk preview. Use the profile to reach account management, training, sessions and the administrator service view. The service view retains recovery, credential generation, device access and ownership transfer.
 
 [Workspace operations](workspace.py) read the authorized catalog through GET `/admin/workspace/status` without extending the idle session. POST `/admin/workspace/action` accepts a CSRF-protected JSON command with a snapshot revision. The server rechecks the actor, group, objects and revision inside one write transaction. A stale selection returns 409. Screen and user forms reuse POST `/admin/screens` with a workspace revision. New users and screens default to group 0 for administrators. Staff pairing uses the current work group from the database, regardless of submitted group.
 
@@ -10,7 +10,7 @@ A post has an owning group, an independent event ID and a shared initial edition
 
 ## Group management
 
-On grouped sites, start at Posts inside a bound client. Add screen uses `/admin/screens/pair`. Account management links to `/admin/sessions` and `/admin/sessions/pair`. [Personal sessions](personal.py) track lock state, notices and revocation by login and device. The status route does not count as activity. A password-only resume requires an existing locked session, unchanged credentials and valid device admission. Switching discards that local session.
+On grouped sites, open the panel from Management inside a bound client. Add screen uses `/admin/screens/pair`. Account management links to `/admin/sessions` and `/admin/sessions/pair`. [Personal sessions](personal.py) track lock state, notices and revocation by login and device. The status route does not count as activity. A password-only resume requires an existing locked session, unchanged credentials and valid device admission. Switching discards that local session.
 
 The panel at `/admin/screens` uses [people.py](people.py) and [admin_groups.html](../../templates/admin_groups.html). System administrators manage all roles. Administrators manage ordinary users, screens, published material and groups. Ownership transfer requires another active system administrator. Password generation records only a digest. The local owner can review an existing restricted site at `/admin/screens/review`.
 

@@ -1,14 +1,20 @@
-{% extends "base.html" %}
+{% extends "admin_workspace.html" %}
 {% block title %}{{ t("group.panel") }}{% endblock %}
 {% block viewport_options %}, interactive-widget=resizes-content{% endblock %}
-{% block styles %}
+{% block workspace_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/post_editor.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/content_panel.css') }}">
 {% endblock %}
-{% block content %}
+{% block workspace %}
+<section class="content-container">
+<div class="content-surface" data-view="workspace">
 <div id="app" data-panel="{{ panel|tojson|forceescape }}" data-title="{{ t('group.panel') }}" data-section="{{ 'team' if team else 'home' }}"></div>
 <dialog id="sheet" aria-labelledby="modal-title"></dialog>
 <div id="notice" role="status" aria-live="polite"></div>
+</div>
+</section>
+{% endblock %}
+{% block workspace_overlays %}
 {% include "admin_event_preview_modal.html" %}
 {% endblock %}
 {% block scripts %}

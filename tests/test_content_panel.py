@@ -28,6 +28,21 @@ class ContentPanelTests(unittest.TestCase):
         fields.setdefault("revision", self.state(client)["revision"])
         return client.post("/admin/workspace/action", json=dict(op=op, group=group, ids=ids, **fields))
 
+    def test_management_home_and_panel_share_navigation(self):
+        for client in (self.owner, self.worker):
+            home = client.get("/admin")
+            self.assertEqual(home.status_code, 200)
+            self.assertIn(b' class="workspace-account-header"', home.data)
+            self.assertNotIn(b"content_panel.js", home.data)
+            for page in (home, client.get("/admin/posts")):
+                menu = page.data.split(b'class="workspace-nav"', 1)[1].split(b"</nav>", 1)[0]
+                self.assertEqual(menu.count(b'href="/admin/posts"'), 1)
+                self.assertIn(b'href="/admin"', menu)
+                self.assertEqual(menu.count(b'aria-current="page"'), 1)
+                self.assertNotIn(b'href="/admin/screens"', menu)
+                self.assertEqual(b'/admin/tags' in menu, client is self.owner)
+        self.assertIn(b'workspace-nav', self.owner.get("/admin/screens").data)
+
     def test_panel(self):
         for url in ("/admin/posts", "/admin/screens", "/admin/screens?service=1", "/admin/posts/create?group=1"):
             self.assertEqual(self.owner.get(url).status_code, 200)

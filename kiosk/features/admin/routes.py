@@ -74,7 +74,7 @@ def admin_required(route_handler):
                 return {"error": "sign_in"}, 401, {"Cache-Control": "no-store"}
             session.clear()
             if request.method == "GET" and request.endpoint in {
-                "admin.pair_screen", "admin.pair_workstation", "admin.sessions", "admin.screen_status", "admin.admin_events", "admin.training", "admin.create_event", "admin.edit_event", "admin.edit_event_tags", "admin.post_preview",
+                "admin.admin_home", "admin.pair_screen", "admin.pair_workstation", "admin.sessions", "admin.screen_status", "admin.admin_events", "admin.training", "admin.create_event", "admin.edit_event", "admin.edit_event_tags", "admin.post_preview",
             }:
                 options = {"published": "1"} if request.endpoint == "admin.post_preview" and request.args.get("published") == "1" else {}
                 if request.endpoint == "admin.screen_status" and valid_id(request.args.get("assign"), HEX):
@@ -1055,7 +1055,7 @@ def login_post():
     if user is None:
         return render_login(error="security.invalid_credentials", status=401)
 
-    destination = session.get("admin_return") or url_for("admin.admin_events" if g.get("group_feeds") else "admin.admin_home")
+    destination = session.get("admin_return") or url_for("admin.admin_home")
     start_admin_session(user)
     return redirect(destination)
 

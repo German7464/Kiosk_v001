@@ -503,7 +503,9 @@ class SetupFlow(unittest.TestCase):
             core.empty = False
             core.control({"action": "manage"})
             self.assertEqual(core.desktop.destination, "/admin/posts")
-            self.assertEqual(gate.call_count, 3)
+            core.control({"action": "workspace"})
+            self.assertEqual(core.desktop.destination, "/admin")
+            self.assertEqual(gate.call_count, 4)
 
     def test_countdown_can_be_cancelled_or_started_early(self):
         core = DesktopCore(self.assets, self.root / "countdown", "Test")
@@ -733,11 +735,13 @@ class SetupFlow(unittest.TestCase):
             self.assertEqual(core.desktop.destination, "/admin/training")
             core.control({"action": "manage"})
             self.assertEqual(core.desktop.destination, "/admin/posts")
+            core.control({"action": "workspace"})
+            self.assertEqual(core.desktop.destination, "/admin")
             client.exit_access.active = True
             with patch("kiosk.windows_client.exit_prompt.exit_prompt") as prompt:
                 core.control({"action": "course"})
                 prompt.assert_called_once_with(core)
-                self.assertEqual(access.call_count, 2)
+                self.assertEqual(access.call_count, 3)
 
     def test_editor_close_expires_the_management_session(self):
         core = DesktopCore(self.assets, self.root / "session", "Test")

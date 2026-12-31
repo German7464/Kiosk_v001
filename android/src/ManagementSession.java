@@ -65,7 +65,7 @@ final class ManagementSession extends WebViewClient {
     }
 
     String entry() {
-        return origin + "/admin/posts";
+        return origin + "/admin";
     }
 
     private boolean allowed(Uri url) {

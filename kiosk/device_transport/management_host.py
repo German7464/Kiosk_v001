@@ -107,7 +107,7 @@ class ManagementHost:
         self._entry = self._secret = None
 
     def entry_url(self, destination="/admin/posts"):
-        check(destination in ("/admin/posts", "/admin/posts/create", "/admin/training", "/admin/screens", "/admin/screens/pair", "/admin/login")
+        check(destination in ("/admin", "/admin/posts", "/admin/posts/create", "/admin/training", "/admin/screens", "/admin/screens/pair", "/admin/login")
               or re.fullmatch(r"/admin/screens\?assign=[0-9a-f]{32}", destination), "management_denied", 403)
         with self._lock:
             check(self._thread and not self._closed.is_set() and self.client.profile, "host_unavailable")
@@ -161,7 +161,7 @@ class ManagementHost:
             from json import loads
 
             self.login.authenticated = loads(data).get("state") == "active"
-        elif status == 200 and request.path in {"/admin/posts", "/admin/screens", "/admin/posts/create", "/admin/training"}:
+        elif status == 200 and request.path in {"/admin", "/admin/posts", "/admin/screens", "/admin/posts/create", "/admin/training"}:
             self.login.authenticated = True
         if "Location" in response_headers:
             location = response_headers["Location"]

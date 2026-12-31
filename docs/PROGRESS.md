@@ -271,6 +271,12 @@ The host Chrome run BrowserTwo saved post 2 v1 once. Two independent LAB players
 
 </details>
 
+## 2026-12-31 · Management navigation correction
+
+Base 816a08f with existing launcher work retained locally. Management starts at /admin. The panel shares navigation at /admin/posts and /admin/screens. The post shortcuts remain separate. Windows Qt software on an isolated site passed the launcher to home, panel and return path. Chrome passed 15 layouts, navigation and grouped delivery. Samsung SM-A307FN Chrome over USB passed menu expansion, group and section switching. Python passed 85 focused tests and 51 checks with indexed Python modules. Authorized home and panel returned 200, staff screen administration 403.
+
+PanelNav02 reused the previous lab trust. The laptop, PC4 and PC5 received the eight changed program files with original files retained and data left in place. Verified ScreenAxis.exe SHA256 ebbf8ce5b96cbdba3415f684a42b8b1beefe8248fb1ad115aec3d741b05e2ec7. Guest profiles were left closed. The installed version includes local launcher changes. Native Android and guest acceptance remain unverified.
+
 ## 2026-12-31 · Content and tools panel · Source checkpoint
 
 The panel integrates the existing group and session work on top of 61207af. See [panel behavior](../kiosk/features/admin/README.md#content-and-tools-panel). The staged change excludes parallel launcher design work. Existing sites require explicit owner review and backup before switching. No production data was migrated.

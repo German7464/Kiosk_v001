@@ -4,6 +4,8 @@
 
 - Document [the dedicated VM host for PC4 and PC5](LAB.md#development-devices), SSH access from the development laptop and the dedicated Android test phone connected by USB.
 
+- Restore the Management home and shared navigation around the panel. Keep direct post shortcuts and a compact menu on phones.
+
 - Integrate the Content and tools panel with live posts, isolated group playback, registration, user permissions, group settings, device reports and reviewed migration. See [panel behavior](../kiosk/features/admin/README.md#content-and-tools-panel).
 
 - Align the [workspace prototype](design/admin/README.md#integration-map) with existing editor, pairing, account and display controls. Separate reversible placement removal from permanent deletion and add group icons, device warnings and status details.
