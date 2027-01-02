@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add [daily DEV deployment](DEV_DEPLOYMENT.md) for PC4 and PC5 with a private runtime, retained profiles, verified per-guest deltas, management asset refresh, interactive task control and authenticated health checks. Require Codex to deploy checked application changes and report observed results.
 - Keep unchanged content panels in place on background refresh, show account save progress and return the updated panel without a second request. Shorten SQLite write locks, add password reveal controls and restore Windows TV post details, content version and protected exit.
 
 - Document [the dedicated VM host for PC4 and PC5](LAB.md#development-devices), SSH access from the development laptop and the dedicated Android test phone connected by USB.

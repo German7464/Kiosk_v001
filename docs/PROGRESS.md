@@ -33,6 +33,12 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+### 2027-01-02 · Daily Windows DEV deployment
+
+Use [DEV deployment](DEV_DEPLOYMENT.md) and the [mandatory Codex procedure](../AGENTS.md#mandatory-daily-dev-deployment-for-every-codex-session). Begin the next application task with status. Checkpoint d26e7c3 plus the task-start confirmation fix ran with the existing uncommitted launcher work. Both guests reported source fingerprint `ad996a383996` (307 files), a loaded visible Qt launcher in the Explorer session, one controller and one view, and online display sync. PC4 ran the server and local client. PC5 used its retained key and a normal one-time new TV approval because LAB had no approved PC5 profile. Original LAB EXE digests, settings, signed resources, existing users, events, roles, devices, groups and uploaded files matched. DEV had one user, one event, three device rows and one group. No installed LAB process remained active.
+
+Measured on both Windows 10 build 19045 guests with private Python 3.14.5. Repeat setup sent zero files. Temporary management CSS/HTML/JS edits took 2.01/2.00/2.07 s. Server/client Python took 9.26/9.38 s. Add/rename/delete took 9.16/9.03/9.24 s. Reverting all probes took 8.95 s. Full retransfer took 9.62 s. A protected TV blocked PC4 while PC5 succeeded. After ordinary exit only PC4 needed the remaining file. An earlier transient file access failure recovered on reconciliation. A scheduled restart was accepted without a new process. After checking for an actual launcher lock with one bounded retry, consecutive restarts took 8.77/8.76 s. Stop/start took 1.48/8.06 s. Logs succeeded. Final deploy sent zero files in 1.97 s. Status confirmed no differences. Seven sync tests passed, including six in a 105-test Python pass. Password and story JavaScript checks passed. No guest reboot, deliberate network outage, incompatible production migration, new signed player payload or human visual review is claimed.
+
 ### 2027-01-02 · Panel responsiveness and Windows TV
 
 On PC4 and PC5 (Windows 10 Pro, SSH confirmed), installed the LAB PanelPerf03 EXE SHA-256 `58e05f885e4c4aaaed59b3c769a48c6137ec1491b85973897adcf471d6fb35be` with the final panel JS SHA-256 `79c1cdaa872fc703b8305024917f0bf8588fa270f0621ac22f607c01706c49ed` built in the existing launcher worktree. Retained previous files under perf03/original and perf04/original. Started both shortcut targets. PC5 reached the PC4 server TCP listener on 5443.

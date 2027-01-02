@@ -180,8 +180,13 @@ def main():
     for path in (ROOT, SOURCE, DATA, ROOT / "resources", ROOT / "python", MANIFEST, PENDING, ROOT / "stop"):
         require(path.resolve() == path and not path.is_junction() and not path.is_symlink(), "Unsafe DEV path")
     action = request["action"]
+    if action == "logs":
+        return execute(action, request)
     with (ROOT / "command.lock").open("a+b") as lock:
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise RuntimeError("DEV command already running") from None
         execute(action, request)
 
 
@@ -255,8 +260,15 @@ def execute(action, request):
     if not running() and action != "status":
         (ROOT / "revision").write_text(version)
         (ROOT / "state.json").unlink(missing_ok=True)
-        result = subprocess.run(["schtasks", "/Run", "/TN", TASK], capture_output=True, timeout=8)
-        require(result.returncode == 0, "Scheduled launch failed")
+        for attempt in range(2):
+            result = subprocess.run(["schtasks", "/Run", "/TN", TASK], capture_output=True, timeout=8)
+            require(result.returncode == 0, "Scheduled launch failed")
+            deadline = time.monotonic() + (1 if not attempt else 5)
+            while not running() and time.monotonic() < deadline:
+                time.sleep(.06)
+            if running():
+                break
+        require(running(), "Task did not start, check interactive sign-in and logs")
         started = True
         report(stage="launched")
     info = ready(version, client, device, 35 if started else 8 if PC == "PC5" else 3)
