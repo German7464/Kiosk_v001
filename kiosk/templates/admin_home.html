@@ -5,25 +5,31 @@
 
 {% block workspace %}
 <section class="workspace-panel workspace-account" id="account">
-    {% if g.group_feeds and not appearance_sample %}
-    {% if not g.content_panel %}<a class="workspace-button" href="{{ url_for('admin.sessions') }}">{{ t("group.sessions") }}</a>{% endif %}
-    <form method="post" class="workspace-actions" action="{{ url_for('admin.session_action') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="workspace-button" name="action" value="lock">{{ t("group.lock") }}</button>
-        <button class="workspace-button" name="action" value="switch">{{ t("group.switch") }}</button>
-    </form>
-    {% endif %}
     <header class="workspace-account-header">
-        <div>
-            <h1>{{ t("admin.profile_management" if g.content_panel else "admin.account_title") }}</h1>
-            <p>{{ t("admin.signed_in_as") }} <strong dir="auto">{{ username }}</strong></p>
+        <div class="account-identity">
+            <span class="account-initial" aria-hidden="true">{{ username[0]|upper }}</span>
+            <div>
+                <h1>{{ t("admin.profile_management" if g.content_panel else "admin.account_title") }}</h1>
+                <p>{{ t("admin.signed_in_as") }} <strong dir="auto">{{ username }}</strong></p>
+                {% if g.group_feeds %}<span class="account-role">{{ t('group.system' if g.system_admin else 'group.staff' if g.staff else 'group.admin') }}</span>{% endif %}
+            </div>
         </div>
-        <form method="post" action="{{ url_for('admin.logout') }}">
-            {% if not appearance_sample %}
+        <div class="account-session">
+            {% if g.group_feeds and not appearance_sample %}
+            {% if not g.content_panel %}<a class="workspace-button" href="{{ url_for('admin.sessions') }}">{{ t("group.sessions") }}</a>{% endif %}
+            <form method="post" class="workspace-actions" action="{{ url_for('admin.session_action') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="workspace-button" name="action" value="lock">{{ t("group.lock") }}</button>
+                <button class="workspace-button" name="action" value="switch">{{ t("group.switch") }}</button>
+            </form>
             {% endif %}
-            <button type="submit" class="workspace-button workspace-quiet">{{ t("admin.logout") }}</button>
-        </form>
+            <form method="post" action="{{ url_for('admin.logout') }}">
+                {% if not appearance_sample %}
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% endif %}
+                <button type="submit" class="workspace-button workspace-quiet">{{ t("admin.logout") }}</button>
+            </form>
+        </div>
     </header>
     <div class="workspace-account-actions workspace-form-narrow">
         {% if error and not account_action %}<p class="form-error" role="alert">{{ t(error) }}</p>{% endif %}
@@ -62,6 +68,7 @@
             </form>
         </details>
         {% endfor %}
+    </div>
 </section>
 {% endblock %}
 

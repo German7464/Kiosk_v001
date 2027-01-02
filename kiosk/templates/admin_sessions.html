@@ -9,9 +9,9 @@
 </form>
 {% endmacro %}
 {% block workspace %}
-<section class="workspace-panel screen-directory">
+<section class="workspace-panel screen-directory session-list">
     <header>
-        <h1>{{ t('group.sessions') }} · {{ entries|length }}</h1>
+        <h1>{{ t('group.sessions') }} <span class="section-count">{{ entries|length }}</span></h1>
         <a class="workspace-button workspace-primary" href="{{ url_for('admin.pair_workstation') }}">{{ t('group.bind') }}</a>
     </header>
     {% for note in notices %}
@@ -25,9 +25,9 @@
     </article>
     {% endfor %}
     {% for item in entries %}
-    <article id="login-{{ item.ref }}">
+    <article id="login-{{ item.ref }}"{% if item.here %} class="session-current"{% endif %}>
         <h2>{{ item.name }} · {{ item.platform|capitalize }}</h2>
-        <p>{{ t("group." ~ item.status) }}{% if item.here %} · {{ t("group.here") }}{% endif %}</p>
+        <p>{{ t("group." ~ item.status) }}{% if item.here %} <strong class="account-role">{{ t("group.here") }}</strong>{% endif %}</p>
         <p>{{ t("group.start") }} <time data-epoch="{{ item.issued }}"></time> · {{ t("group.activity") }} <time data-epoch="{{ item.seen }}"></time></p>
         {{ command("end",item.ref) }}
     </article>

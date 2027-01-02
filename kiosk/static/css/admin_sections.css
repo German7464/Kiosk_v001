@@ -144,3 +144,106 @@
         .workspace-button { min-height: 44px }
     }
 }
+
+.workspace-account-header {
+    align-items: center;
+    gap: 18px;
+    padding-bottom: 20px;
+    margin-bottom: 20px;
+}
+.account-identity,.account-session,.account-session .workspace-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    margin: 0;
+    gap: 8px;
+    min-width: 0;
+}
+.account-identity {
+    gap: 14px;
+    flex-wrap: nowrap;
+    > div { min-width: 0 }
+    p { margin: 5px 0; color: var(--muted) }
+    strong { color: var(--ink) }
+}
+.account-initial {
+    display: grid;
+    place-items: center;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    flex: none;
+    color: var(--section-accent);
+    background: var(--workspace-tint);
+    font-size: 24px;
+    font-weight: 650;
+}
+.account-role {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 580;
+    background: var(--workspace-tint);
+    color: var(--section-accent);
+    padding: 4px 9px;
+    border-radius: 7px;
+}
+.account-session .workspace-quiet { color: var(--ink) }
+.workspace-account-actions {
+    max-width: 42rem;
+    width: 100%;
+    gap: 10px;
+}
+.workspace-account-disclosure {
+    background: var(--section-row);
+    > summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 56px;
+        padding: 12px 18px;
+        border-radius: 12px;
+        font-size: 15px;
+        color: var(--ink);
+        list-style: none;
+    }
+    > summary::-webkit-details-marker { display: none }
+    > summary::after {
+        content: "";
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border: solid var(--section-accent);
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
+    }
+    &[open] > summary::after { transform: rotate(225deg) }
+    &[open] > summary, > summary:hover { color: var(--section-accent) }
+    > form { padding: 16px; gap: 12px }
+    .workspace-field-help { font-size: 13px }
+}
+.session-list article {
+    padding: 16px;
+    border-radius: 12px;
+    background: var(--section-row);
+    border: 1px solid var(--workspace-line);
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center;
+    > :not(form) { grid-column: 1 }
+    > form { grid-column: 2; grid-row: 1 / span 3 }
+    p { color: var(--muted) }
+    .account-role { margin-inline-start: 5px }
+    &[id] .workspace-button { color: var(--danger-ink) }
+    &.session-current { border-color: var(--section-accent) }
+}
+@container (max-width: 620px) {
+    .session-list article {
+        grid-template-columns: minmax(0,1fr);
+        > form { grid-area: auto }
+    }
+    .account-session { width: 100% }
+    .account-session .workspace-actions { flex: 1 1 100% }
+    .account-session .workspace-button { flex: 1 1 auto }
+    .account-initial { width: 42px; height: 42px; font-size: 18px }
+    .account-identity { align-items: start; gap: 10px }
+}
