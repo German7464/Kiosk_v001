@@ -1,5 +1,9 @@
 # Codex Workflow
 
+## Daily source deployment
+
+Use [DEV deployment](DEV_DEPLOYMENT.md) for the PC4 server and PC5 client. Check `dev.ps1 status` before development and follow the [mandatory deployment rule](../AGENTS.md#mandatory-daily-dev-deployment-for-every-codex-session). Keep installed LAB and release evidence separate.
+
 ## Before Editing
 
 Start with [AGENTS.md](../AGENTS.md) and check the [assigned working copy](#working-copy). For an active development run, read [Resume here](PROGRESS.md#resume-here), the relevant [stage](../PLANS.md) and the affected row in the [scenario map](README.md#task-map). Use the [operator guide](PILOT_OPERATOR.md) and [release evidence](TESTING.md#release-evidence) for the published build. Consult [earlier stage history](TZ_PROGRESS.md) only to resolve a specific question.

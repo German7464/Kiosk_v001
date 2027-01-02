@@ -1,5 +1,9 @@
 # Server and browser checks
 
+## Daily source deployment
+
+Use [DEV deployment](DEV_DEPLOYMENT.md) for the PC4 server and PC5 client. Check `dev.ps1 status` before development and follow the [mandatory deployment rule](../AGENTS.md#mandatory-daily-dev-deployment-for-every-codex-session). Keep installed LAB and release evidence separate.
+
 ## Group feed checks
 
 Use a fresh temporary site and isolated clients. Capture the old assignment database separately. Run the following from the assigned checkout with the project Python environment.

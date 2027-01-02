@@ -1,5 +1,9 @@
 # Windows, Samsung and TV lab
 
+## Daily source deployment
+
+Use [DEV deployment](DEV_DEPLOYMENT.md) for the PC4 server and PC5 client. Check `dev.ps1 status` before development and follow the [mandatory deployment rule](../AGENTS.md#mandatory-daily-dev-deployment-for-every-codex-session). Keep installed LAB and release evidence separate.
+
 ## Development devices
 
 **PC4 and PC5 run in VirtualBox on a dedicated VM host.** The development laptop connects to each Windows guest over the LAN using SSH. Leave any older VM copies on the laptop powered off. For Android work, connect the dedicated physical Samsung test phone to the laptop by USB and use Android Debug Bridge (ADB).

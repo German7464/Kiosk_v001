@@ -8,6 +8,14 @@ Check existing edits for overlap. Coordinate overlapping writes with the current
 
 Use the [scenario map](docs/README.md) to trace requests through storage, templates, browser scripts, and tests. Preserve compatible routes, data, translations, and local changes.
 
+## Mandatory daily DEV deployment for every Codex session
+
+At the start of application development, read [DEV deployment](docs/DEV_DEPLOYMENT.md) and run `.\dev.ps1 status`. For changes to SCREEN AXIS behavior, application code, UI, templates, CSS, JavaScript, Python, translations or resources, **automatically run `.\dev.ps1 deploy` on PC4 and PC5** after each coherent change set and its necessary checks. Do this without a reminder in every chat. Before applying changes, explicitly tell the user in Russian that you are starting `dev.ps1 deploy` for PC4 and PC5. Do not deploy on every save.
+
+Use this script as the standard daily path. Do not substitute ad hoc file copies, EXE rebuilds or reinstalls. If the script fails, identify the affected machine and reason, inspect diagnostics, fix the problem within scope (including the script itself) and retry verification. Report actual results for PC4 and PC5 separately, including server/client health, files transferred and elapsed time from the command. Do not claim application or readiness without a successful run and verified health. Report blocked or partial results explicitly.
+
+Skip deployment for discussion, analysis without code changes, prompt preparation, documentation-only edits, explicit instructions to skip it, and tasks requiring a specific installed LAB baseline or separate control environment. Keep DEV tools out of product builds.
+
 ## Active SCREEN AXIS development
 
 For a development assignment, start at [Resume here](docs/PROGRESS.md#resume-here), then read the current [acceptance stage](PLANS.md) and [autonomous workflow](docs/CODEX_WORKFLOW.md#autonomous-development). The six stages define outcomes. Checks 00–22 do not require individual prompts. On a full-plan run, proceed across verified results and complete independent work even when another check is blocked. Respect a narrower user request.

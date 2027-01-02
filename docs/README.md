@@ -2,6 +2,10 @@
 
 Start with [AGENTS.md](../AGENTS.md) and the [branch workflow](CODEX_WORKFLOW.md). For an installation, open the [operator guide](PILOT_OPERATOR.md). For the published source commit, package compatibility and verification boundaries, see [release evidence](TESTING.md#release-evidence).
 
+## Daily source deployment
+
+Use [DEV deployment](DEV_DEPLOYMENT.md) for the PC4 server and PC5 client. Check `dev.ps1 status` before development and follow the [mandatory deployment rule](../AGENTS.md#mandatory-daily-dev-deployment-for-every-codex-session). Keep installed LAB and release evidence separate.
+
 ## Continue development
 
 | Question | Authoritative page |
