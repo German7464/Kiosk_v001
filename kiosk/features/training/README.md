@@ -1,5 +1,9 @@
 # Guided practice
 
+## On hold until explicit owner instruction
+
+Training is disabled across the Windows launcher and management interface. Entry points are marked for pre-release refinement and debugging. Offers and practice routes are unavailable. Existing progress and settings remain stored. Follow the [training freeze](../../../AGENTS.md#training-freeze-for-every-codex-session). The course descriptions below document the retained implementation, not instructions to maintain or activate it.
+
 ## Group practice
 
 The course retains its isolated data, editor, navigation, pause and progress storage. The practice editor prepares two fixed simulated displays and describes the common feed. The learner no longer selects individual machines. The exercise keeps its own delivery simulation and revision changes. It never writes a placement on the operating site. Check the course using the [Qt source run](../../../docs/TESTING.md#group-feed-checks).

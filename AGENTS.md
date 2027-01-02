@@ -8,6 +8,10 @@ Check existing edits for overlap. Coordinate overlapping writes with the current
 
 Use the [scenario map](docs/README.md) to trace requests through storage, templates, browser scripts, and tests. Preserve compatible routes, data, translations, and local changes.
 
+## Training freeze for every Codex session
+
+The owner has paused all guided training until an explicit instruction. Keep the pre-release refinement and debugging notice visible and training inactive. Do not develop, adapt, maintain, debug, translate, test as a development task, or re-enable training without a direct owner request specifically covering that work. This includes desktop onboarding, offers, tutorials, practice scenarios, steps, hints, visual highlights, progress and training assets. Ordinary application changes, UI redesigns, general bug fixes, release preparation and automatic deployment never imply permission to update training. Keep existing progress intact. A request to change training does not authorize reactivation unless the owner explicitly requests it. This rule applies to future chats and takes precedence over general maintenance instructions.
+
 ## Mandatory daily DEV deployment for every Codex session
 
 At the start of application development, read [DEV deployment](docs/DEV_DEPLOYMENT.md) and run `.\dev.ps1 status`. For changes to SCREEN AXIS behavior, application code, UI, templates, CSS, JavaScript, Python, translations or resources, **automatically run `.\dev.ps1 deploy` on PC4 and PC5** after each coherent change set and its necessary checks. Do this without a reminder in every chat. Before applying changes, explicitly tell the user in Russian that you are starting `dev.ps1 deploy` for PC4 and PC5. Do not deploy on every save.

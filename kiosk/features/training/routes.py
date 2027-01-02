@@ -3,6 +3,7 @@ from werkzeug.exceptions import HTTPException
 
 from kiosk.core.i18n import translate
 from kiosk.features.api.pages import system_settings
+from kiosk.features import training as guided_practice
 
 from . import appearance, editor_lessons, scenarios
 from .course import CHAPTERS, catalogue, course_result
@@ -39,6 +40,17 @@ def page_data(db, previous):
 
 
 def register_training(blueprint, admin_required):
+    @blueprint.app_context_processor
+    def training_availability():
+        return {"training_enabled": guided_practice.ENABLED}
+
+    @blueprint.before_request
+    def guard_training():
+        if not guided_practice.ENABLED and request.endpoint in {
+            "admin.training", "admin.training_view", "admin.training_appearance",
+        }:
+            abort(404)
+
     @blueprint.post("/training/appearance")
     @admin_required
     def training_appearance():

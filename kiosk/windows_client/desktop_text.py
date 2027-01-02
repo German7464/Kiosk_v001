@@ -292,6 +292,11 @@ def labels(language):
     result = {key: items[index] for key, items in {**LABELS, **TEXT}.items()
               if key not in ("browser", "browser_unavailable")}
     messages = load_language_file(Config.RESOURCE_DIR / "kiosk" / "translations", language)
+    from kiosk.features import training
+
+    if not training.ENABLED:
+        result["trainingHold"] = messages["training.releaseHold"]
+
     result.update({key.split(".", 1)[1]: text for key, text in messages.items() if key.startswith("training.")
                    and key.split(".", 1)[1] in {"title", "step", "skip", "more", "contents", "resume", "stop",
                                                 "skipped", "checked", "demonstrated", "partial", "offlineKeep",

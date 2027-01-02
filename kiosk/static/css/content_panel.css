@@ -601,3 +601,11 @@ nav [aria-current] .icon{stroke-width:2}
   .workspace-menu-toggle[aria-expanded=false] + .workspace-nav{display:none}
   .content-surface #app{height:calc(100dvh - 46px)}
 }
+
+.menu-command[data-do="training"]:disabled {
+    color: var(--muted);
+    opacity: 1;
+    cursor: default;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

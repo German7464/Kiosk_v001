@@ -9,6 +9,7 @@ from waitress import create_server, wasyncore
 
 from kiosk.config import Config
 from kiosk.device_transport.management_host import LOOPBACK, match
+from kiosk.features import training
 from kiosk.features.training.appearance import valid
 
 
@@ -130,10 +131,14 @@ class LauncherHost:
             data = request.get_json()
             if not isinstance(data, dict) or not isinstance(data.get("action"), str):
                 abort(400)
+            if not training.ENABLED and data["action"] in ("course", "lesson"):
+                abort(404)
             return jsonify(self.ask("action", data))
 
         @app.post("/training/appearance")
         def appearance():
+            if not training.ENABLED:
+                abort(404)
             try:
                 data = json.loads(request.form["appearance"])
                 if not valid(data):

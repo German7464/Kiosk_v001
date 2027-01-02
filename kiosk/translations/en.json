@@ -148,6 +148,7 @@
   "training.materials.assign": "Tick Expo so visitors can filter posts by this tag.",
   "training.materials.revise": "Choose Publish. The training screens will receive a new version of the same post.",
   "training.materials.verify": "Compare the two posts in the list and choose your answer.",
+  "training.releaseHold": "Refinement and debugging before release",
   "training.title": "Training",
   "training.start": "Start",
   "training.resume": "Continue",

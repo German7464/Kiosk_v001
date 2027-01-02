@@ -8,7 +8,7 @@
 {% block workspace %}
 <section class="content-container">
 <div class="content-surface" data-view="workspace">
-<div id="app" data-panel="{{ panel|tojson|forceescape }}" data-title="{{ t('group.panel') }}" data-section="{{ 'team' if team else 'home' }}"></div>
+<div id="app"{% if not training_enabled %} data-training-hold="{{ t('training.releaseHold') }}"{% endif %} data-panel="{{ panel|tojson|forceescape }}" data-title="{{ t('group.panel') }}" data-section="{{ 'team' if team else 'home' }}"></div>
 <dialog id="sheet" data-show-password="{{ t('kiosk.show_password') }}" aria-labelledby="modal-title"></dialog>
 <div id="notice" role="status" aria-live="polite"></div>
 </div>

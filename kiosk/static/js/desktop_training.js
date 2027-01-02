@@ -1,5 +1,14 @@
 (() => {
     const { byId, make, text, show } = Desktop;
+    if (text.trainingHold) {
+        const guide = byId("guide");
+        guide.disabled = true;
+        guide.title = guide.ariaLabel = text.title + " · " + text.trainingHold;
+        guide.append(make("small", text.trainingHold, "training-hold"));
+        byId("tourOffer").hidden = true;
+        window.DesktopTraining = { initialize() {}, stop() {}, refreshEditor() {}, dismissed: true };
+        return;
+    }
     const definitions = JSON.parse(byId("training-data").textContent).chapters;
     const steps = Object.fromEntries(["site", "pairing", "launcher", "playback", "support"]
         .map(chapter => [chapter, definitions[chapter]]));

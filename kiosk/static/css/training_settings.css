@@ -268,3 +268,34 @@
         border-color: transparent transparent var(--panel);
     }
 }
+
+.desktop #guide:disabled:not([hidden]) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 10px;
+    max-width: 15rem;
+    white-space: normal;
+    text-align: left;
+    cursor: default;
+    opacity: 1;
+    color: var(--muted);
+    background: transparent;
+}
+
+.desktop #guide:disabled svg {
+    grid-row: 1 / 3;
+}
+
+.desktop #guide .training-hold {
+    grid-column: 2;
+    font-weight: 400;
+    font-size: .75rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+    .toolbar #guide:disabled .training-hold {
+        display: none;
+    }
+}

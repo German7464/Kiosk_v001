@@ -33,6 +33,10 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+### 2027-01-02 · Training on hold
+
+Respect the [owner's training freeze](../AGENTS.md#training-freeze-for-every-codex-session) in future work. The hold covers desktop tours, offers, course navigation, training actions and practice endpoints. No progress reset. The hold, panel and request-security suites passed 23 tests. Authenticated management and panel returned 200, disabled training requests returned 404. Checked JS syntax. DEV deployed 15 files per guest in 9.30 s. PC4 server and PC5 authenticated display sync passed. Both loaded visible launcher windows with revision `12e97b8a04c6` and zero differences. No visual review on a phone or packaged LAB deployment.
+
 ### 2027-01-02 · Daily Windows DEV deployment
 
 Use [DEV deployment](DEV_DEPLOYMENT.md) and the [mandatory Codex procedure](../AGENTS.md#mandatory-daily-dev-deployment-for-every-codex-session). Begin the next application task with status. Checkpoint d26e7c3 plus the task-start confirmation fix ran with the existing uncommitted launcher work. Both guests reported source fingerprint `ad996a383996` (307 files), a loaded visible Qt launcher in the Explorer session, one controller and one view, and online display sync. PC4 ran the server and local client. PC5 used its retained key and a normal one-time new TV approval because LAB had no approved PC5 profile. Original LAB EXE digests, settings, signed resources, existing users, events, roles, devices, groups and uploaded files matched. DEV had one user, one event, three device rows and one group. No installed LAB process remained active.

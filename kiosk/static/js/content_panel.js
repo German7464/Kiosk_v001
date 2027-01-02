@@ -698,7 +698,7 @@ function filters(){
 }
 function profile(){
   show(currentUser().name,cmd("account",localize("Моя учётная запись","My account","Mein Konto"),"person")+cmd("sessions",localize("Мои сеансы","My sessions","Meine Sitzungen"),"clock")+
-    (isAdmin()?cmd("access",localize("Доступ и обслуживание","Access and maintenance","Zugriff und Wartung"),"lock"):cmd("pair",localize("Добавить экран","Add screen","Bildschirm hinzufügen"),"screen"))+cmd("training",localize("Обучение","Training","Schulung"),"help"))
+    (isAdmin()?cmd("access",localize("Доступ и обслуживание","Access and maintenance","Zugriff und Wartung"),"lock"):cmd("pair",localize("Добавить экран","Add screen","Bildschirm hinzufügen"),"screen"))+cmd("training", [localize("Обучение","Training","Schulung"),app.dataset.trainingHold].filter(Boolean).join(" · "),"help","",Boolean(app.dataset.trainingHold)))
 }
 function help(){
   show(localize("Работа с группой","Group tools","Gruppenwerkzeuge"),`<h3>${localize("Группа","Group","Gruppe")}</h3>${hint(isAdmin()?localize("Нажмите на название, чтобы выбрать группу. Кнопка «⋯» рядом открывает информацию, настройки экранов и общий таймер бездействия. Группа «Нераспределённые» постоянная.","Select the group name to switch. Use ⋯ for details, display settings and the global timer. Unassigned is permanent.","Gruppenname zum Wechseln wählen. ⋯ öffnet Details, Einstellungen und Zeitlimit. Nicht zugewiesen bleibt bestehen."):localize("Рабочую группу назначает администратор. Удалять и скрывать можно только свои посты.","Your administrator assigns your group. Only hide or delete your own posts.","Die Gruppe wird zugewiesen. Nur eigene Beiträge löschen oder ausblenden."))}
@@ -751,7 +751,7 @@ function runCommand(command,event) {
     case "access":return location.assign("/admin/screens?service=1")
     case "account":return location.assign("/admin")
     case "pair":return pairScreen()
-    case "training":return location.assign("/admin/training")
+    case "training":if(!app.dataset.trainingHold)location.assign("/admin/training");return
     case "section":
       if(key===ui.page||!isAdmin())return
       history.replaceState(null,"",key==="home"?"/admin/posts":"/admin/screens")
