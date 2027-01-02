@@ -29,7 +29,7 @@
     --section-accent: var(--theme-accent);
     --section-action: var(--theme-primary);
     --section-button-text: var(--theme-on-button);
-    &[class] h1 {
+    h1 {
         font-size: clamp(21px,1.9vw,29px);
         font-weight: 680;
         line-height: 1.24;
@@ -49,18 +49,26 @@
     }
     .workspace-primary:hover { filter: brightness(1.09); text-decoration: none }
 }
-.admin-workspace[data-theme-edits=""] > :is(.tag-directory,.tag-editor,.diagnostic-panel,.workspace-account,.screen-directory) {
-    --panel: #131d2e;
-    --section-row: #192538;
-    --section-accent: #8dbbff;
-    --section-action: #2364dc;
-    --section-button-text: white;
-    --workspace-line: #283549;
-    --workspace-tint: #1b355e;
-    --muted: #a1b0c6;
-    --soft: #223149;
-    --line: #385070;
+.admin-workspace > :is(.tag-directory,.tag-editor,.diagnostic-panel,.workspace-account,.screen-directory) {
     background: var(--panel);
+    .admin-workspace:not([data-theme-edits~="panel"]) > & {
+        --panel: #131d2e;
+        --section-row: #192538;
+        --soft: #223149;
+    }
+    .admin-workspace:not([data-theme-edits~="accent"]) > & {
+        --section-accent: #8dbbff;
+        --workspace-tint: #1b355e;
+    }
+    .admin-workspace:not([data-theme-edits~="border"]) > & {
+        --workspace-line: #283549;
+        --line: #385070;
+    }
+    .admin-workspace:not([data-theme-edits~="muted"]) > & { --muted: #a1b0c6 }
+    .admin-workspace:not([data-theme-edits~="button"],[data-theme-edits~="button_end"],[data-theme-edits~="on_button"]) > & {
+        --section-action: #2364dc;
+        --section-button-text: white;
+    }
 }
 .section-title h1 { margin: 0 }
 .section-count {
@@ -246,4 +254,21 @@
     .account-session .workspace-button { flex: 1 1 auto }
     .account-initial { width: 42px; height: 42px; font-size: 18px }
     .account-identity { align-items: start; gap: 10px }
+}
+
+.settings-layout > .workspace-section-nav {
+    padding: 6px;
+    gap: 6px;
+    .workspace-button { flex: 0 1 auto }
+}
+.screen-directory[data-pairing] {
+    .workspace-form { width: min(100%,40rem) }
+    .screen-proof { overflow-wrap: anywhere }
+    header { padding-bottom: 14px; border-bottom: 1px solid var(--workspace-line) }
+}
+@container (max-width: 460px) {
+    .settings-layout .workspace-section-nav .workspace-button { flex: 1 1 100% }
+    .workspace-panel .workspace-actions > .workspace-button { flex: 1 1 auto }
+    .account-session > form:last-child, .account-session > form:last-child button { width: 100% }
+    .account-session > form:last-child button { background: var(--section-row) }
 }

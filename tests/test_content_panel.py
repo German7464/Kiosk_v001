@@ -4,9 +4,10 @@ from unittest.mock import Mock, patch
 
 from werkzeug.security import generate_password_hash
 
+from kiosk.core.appearance import BUILTINS, SCREEN_AXIS
 from kiosk.database import get_database
 
-from kiosk.features.admin import feed_review
+from kiosk.features.admin import appearance, feed_review
 from kiosk.features.devices import feeds
 from kiosk.updates.device_schema import verify_feeds
 from tests import test_group_feeds
@@ -32,6 +33,20 @@ class ContentPanelTests(unittest.TestCase):
     def change(self, client, op, group, ids=None, **fields):
         fields.setdefault("revision", self.state(client)["revision"])
         return client.post("/admin/workspace/action", json=dict(op=op, group=group, ids=ids, **fields))
+
+    def test_management_palette_is_shared_with_the_panel(self):
+        for theme, palette in BUILTINS.items():
+            with self.subTest(theme=theme):
+                with self.db:
+                    appearance.activate(self.db, theme, palette)
+                changed = {key for key, value in palette.items() if SCREEN_AXIS[key] != value}
+                for path in ("/admin/posts", "/admin/screens", "/admin/tags", "/admin/diagnostics", "/admin"):
+                    response = self.owner.get(path)
+                    self.assertEqual(response.status_code, 200, path)
+                    html = response.get_data(as_text=True)
+                    edits = html.split('data-theme-edits="', 1)[1].split('"', 1)[0].split()
+                    self.assertEqual(set(edits), changed, path)
+                    self.assertIn("--theme-panel:" + palette["panel"], html)
 
     def test_management_home_and_panel_share_navigation(self):
         for client in (self.owner, self.worker):

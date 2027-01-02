@@ -1,5 +1,11 @@
 # Admin Feature
 
+## Management appearance
+
+The [management components](../../static/css/admin_sections.css) style account and session actions, tag editing, diagnostic reports and related forms. Tag search distinguishes an empty directory from zero matches. [Diagnostic filters](../../static/js/admin_filters.js) start collapsed in narrow panels unless extra criteria are active. The server still handles filtering, pagination and downloads.
+
+The content and team views use the site palette. The workspace records which fields differ from SCREEN AXIS so the original panel shades remain intact for unchanged fields. The [inert panel sample](../../templates/admin_panel_sample.html) uses the same stylesheet with synthetic data. Changing the draft palette updates the selected preview. Applying a theme uses the existing settings transaction and version rules.
+
 ## Content and tools panel
 
 Management opens the account home at `/admin`. The [shared sidebar](../../static/js/admin_sidebar.js) remembers the collapsed desktop state locally. At 820 CSS pixels and below it starts closed without overwriting the desktop preference. Escape closes the profile first and then collapses the menu. The launcher publication shortcuts still target the panel and editor directly. On new sites the [panel](../../templates/content_panel.html) opens at `/admin/posts`. Administrators can switch to `/admin/screens`. [The controller](../../static/js/content_panel.js) uses the [panel styles](../../static/css/content_panel.css), the existing editor and the protected TV and kiosk preview. The profile shows the login and role. Its dropdown is the only sidebar location for Profile management and Devices and sessions, including unread counts. Administrators can still reach recovery, credential generation, device access and ownership transfer through Screen service on a device in Screens and users.
@@ -136,7 +142,7 @@ If a draft, upload or publication reply is lost, the editor automatically looks 
 - `POST /admin/settings`
 - `GET /admin/settings/logo/original`
 - `POST /admin/settings/appearance`
-- `GET /admin/settings/appearance/preview/<home|kiosk|tv|admin>`
+- `GET /admin/settings/appearance/preview/<home|kiosk|tv|admin|panel>`
 
 ## Related API Endpoints
 
@@ -173,7 +179,7 @@ The `settings` table continues to reference the uploaded original and public PNG
 
 The theme library lives in `appearance_themes`. The built-in palettes come from `kiosk/core/appearance.py`. The applied ID and a palette snapshot are stored together under `settings.active_appearance`. The web renderer and the offline launcher use SCREEN AXIS when a valid saved selection is unavailable. Existing Classic and custom selections keep their stored palettes. Restore Classic still selects Classic. Both kiosk and TV use the palette on the first paint and update it from the display poll without remounting their player. Protected publication previews use the applied theme.
 
-The Appearance section below System settings edits a copy of a built-in theme or a saved custom theme. Its four previews reflect the selected palette and unsaved edits. Feed and TV use a silent snapshot of the published content for their screen, with the same filtering and ordering as `GET /api/display?screen=kiosk|tv`. Reopening a tab loads a fresh snapshot. Home and Admin use the current browser viewport proportions. Admin shows the current account workspace in a read-only frame. Appearance has its own save action and updates live screens only when applied. See the [editor and display behavior](../../../docs/WEB.md#installation-appearance).
+The Appearance section below System settings edits a copy of a built-in theme or a saved custom theme. Its five previews reflect the selected palette and unsaved edits. Feed and TV use a silent snapshot of the published content for their screen, with the same filtering and ordering as `GET /api/display?screen=kiosk|tv`. Reopening a tab loads a fresh snapshot. Home and Admin use the current browser viewport proportions. Admin shows the current account workspace in a read-only frame. Appearance has its own save action and updates live screens only when applied. See the [editor and display behavior](../../../docs/WEB.md#installation-appearance).
 
 ## Publication editor
 

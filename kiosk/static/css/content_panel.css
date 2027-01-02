@@ -604,13 +604,9 @@ nav [aria-current] .icon{stroke-width:2}
 }
 [data-theme-edits~="panel"] .content-surface[data-view=workspace] {
     --custom-ok-bg: var(--ok-bg);
-
     --custom-good: var(--good);
-
     --custom-tint: var(--tint);
-
     --custom-hover: var(--hover);
-
     --paper: var(--theme-panel);
     --row: var(--soft);
     --hover: color-mix(in srgb, var(--paper) 91%, var(--text));
@@ -618,20 +614,22 @@ nav [aria-current] .icon{stroke-width:2}
 }
 [data-theme-edits~="accent"] .content-surface[data-view=workspace] {
     --custom-accent: var(--accent);
-
     --custom-tint: var(--tint);
     --accent: var(--theme-accent);
     --tint: color-mix(in srgb, var(--paper) 90%, var(--accent));
 }
 [data-theme-edits~="text"] .content-surface[data-view=workspace] {
     --custom-text: var(--text);
- --text: var(--theme-text) }
+    --text: var(--theme-text);
+}
 [data-theme-edits~="muted"] .content-surface[data-view=workspace] {
     --custom-sub: var(--sub);
- --sub: var(--theme-muted) }
+    --sub: var(--theme-muted);
+}
 [data-theme-edits~="border"] .content-surface[data-view=workspace] {
     --custom-line: var(--line);
- --line: var(--theme-border) }
+    --line: var(--theme-border);
+}
 :is([data-theme-edits~="background"],[data-theme-edits~="background_end"],[data-theme-edits~="background_mode"]) .content-surface[data-view=workspace] {
     --bg: var(--theme-background);
     background: var(--theme-page);

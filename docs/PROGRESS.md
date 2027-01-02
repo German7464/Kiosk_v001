@@ -33,6 +33,14 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+### 2027-01-02 · Management theme and responsive sections
+
+DEV af6c4986d402 on PC4 and PC5. The first theme deployment deferred PC4 while the editor was open. After the owner closed it, both guests synchronized. Final deployment refreshed six files per guest, removed none, PC4 2.12 s and PC5 2.20 s. Status verified PC4 server and client, PC5 connected, original devices and zero differences. No EXE build.
+
+69 focused Python tests and Node password and device checks passed. Seven authenticated routes returned 200 in ru/en/de. Windows Chrome passed managed admin and appearance scenarios in desktop and mobile layouts, mobile story, nine panel palettes and isolated section checks at 320, 390, 820, 821, 1024, 1440 and 1920 CSS px. Evidence under build/browser-checks/admin-8841713afbbd4fb99b28e65bbbe0fd54 and admin-a4876316de8040039dd5ee50640c8292.
+
+Physical Samsung SM-A307FN Chrome 159 via USB with isolated fixtures. Automatic tab creation failed. Opening a fresh tab with the phone UI worked. The first fixture used /admin/ and returned 404. The direct pass used /admin and returned 200. Profile, tags, sessions, diagnostics and posts fit 411 CSS px. Verified filter expansion, tag search without matches and password cancellation. Captures in build/phone0*.png. Removed temporary routing and stopped fixtures. Browser results do not cover the native APK or packaged release. Ready for owner review.
+
 ### 2027-01-02 · Profile menu consolidation
 
 Profile and sessions now appear once under the login. Keep screen-specific service available for recovery. Content panel, group feed and request security suites passed 29 tests (owner and staff HTTP 200 on /admin, /admin/posts and /admin/sessions). Managed Windows Chrome admin and isolated sidebar checks passed at 320–1440 CSS pixels. No physical phone check. DEV e9c1d6913290 refreshed two templates per guest in 2.19 s. Both healthy with zero differences, PC5 connected. Ready for owner review.

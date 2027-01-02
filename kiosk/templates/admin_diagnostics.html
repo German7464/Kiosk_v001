@@ -56,24 +56,24 @@
         <details class="filter-options" open>
             <summary>{{ t("diagnostics.filters") }}{% if applied_count %} <span class="section-count">{{ applied_count }}</span>{% endif %}</summary>
             <div class="filter-fields">
-        <label>{{ t("diagnostics.from") }}<input type="date" name="start" value="{{ filters.start }}"></label>
-        <label>{{ t("diagnostics.to") }}<input type="date" name="end" value="{{ filters.end }}"></label>
-        {% if not filters.mode %}
-        <label>{{ t("diagnostics.source") }}<select name="component">
-            <option value="">{{ t("diagnostics.any") }}</option>
-            {% for source in ('launcher', 'server', 'kiosk', 'tv') %}
-            <option{% if filters.component == source %} selected{% endif %}>{{ source }}</option>
-            {% endfor %}
-        </select></label>
-        <label>{{ t("diagnostics.screen") }}<input name="device" maxlength="32" list="diagnostic-displays" value="{{ filters.device }}"></label>
-        <datalist id="diagnostic-displays">
-            {% for display in data.devices %}<option value="{{ display.device }}">{{ display.screen }}</option>{% endfor %}
-        </datalist>
-        <label>{{ t("diagnostics.event") }}<select name="event">
-            <option value="">{{ t("diagnostics.any") }}</option>
-            {% for event in events %}<option{% if filters.event == event %} selected{% endif %}>{{ event }}</option>{% endfor %}
-        </select></label>
-        {% endif %}
+                <label>{{ t("diagnostics.from") }}<input type="date" name="start" value="{{ filters.start }}"></label>
+                <label>{{ t("diagnostics.to") }}<input type="date" name="end" value="{{ filters.end }}"></label>
+                {% if not filters.mode %}
+                <label>{{ t("diagnostics.source") }}<select name="component">
+                    <option value="">{{ t("diagnostics.any") }}</option>
+                    {% for source in ('launcher', 'server', 'kiosk', 'tv') %}
+                    <option{% if filters.component == source %} selected{% endif %}>{{ source }}</option>
+                    {% endfor %}
+                </select></label>
+                <label>{{ t("diagnostics.screen") }}<input name="device" maxlength="32" list="diagnostic-displays" value="{{ filters.device }}"></label>
+                <datalist id="diagnostic-displays">
+                    {% for display in data.devices %}<option value="{{ display.device }}">{{ display.screen }}</option>{% endfor %}
+                </datalist>
+                <label>{{ t("diagnostics.event") }}<select name="event">
+                    <option value="">{{ t("diagnostics.any") }}</option>
+                    {% for event in events %}<option{% if filters.event == event %} selected{% endif %}>{{ event }}</option>{% endfor %}
+                </select></label>
+                {% endif %}
             </div>
         </details>
         <div class="diagnostic-actions">

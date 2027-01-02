@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Connect the panel to site themes with an inert preview. Align tag management, diagnostics, profiles and sessions with the panel and refine compact settings and pairing controls.
+
 - Consolidated Profile management and Devices and sessions in the login dropdown. Removed duplicate links and the general service shortcut. Screen service remains available per device.
 
 - Move the signed-in profile and login above Profile management in the collapsible management sidebar. Remember desktop collapse independently of mobile and remove the content header help button.

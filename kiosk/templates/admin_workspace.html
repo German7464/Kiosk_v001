@@ -5,7 +5,7 @@
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_workspace.css') }}">
 {% block workspace_styles %}{% endblock %}
-{% if not g.training and request.endpoint != 'admin.admin_events' %}
+{% if not g.training and not panel is defined %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_sections.css') }}">
 {% endif %}
 {% endblock %}

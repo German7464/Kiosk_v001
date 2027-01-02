@@ -18,7 +18,7 @@
             {% if g.group_feeds and not appearance_sample %}
             {% if not g.content_panel %}<a class="workspace-button" href="{{ url_for('admin.sessions') }}">{{ t("group.sessions") }}</a>{% endif %}
             <form method="post" class="workspace-actions" action="{{ url_for('admin.session_action') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="workspace-button" name="action" value="lock">{{ t("group.lock") }}</button>
                 <button class="workspace-button" name="action" value="switch">{{ t("group.switch") }}</button>
             </form>
