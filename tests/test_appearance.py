@@ -88,7 +88,7 @@ class AppearanceTests(unittest.TestCase):
             verify(kiosk_ids, tv_ids)
 
     def test_previews_leave_admin_session_and_flashes_alone(self):
-        for screen in ("home", "kiosk", "tv", "admin"):
+        for screen in ("home", "kiosk", "tv", "admin", "panel"):
             self.assertEqual(self.preview(screen).status_code, 302)
         self.login()
         with self.client.session_transaction() as session:
@@ -97,7 +97,7 @@ class AppearanceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.database)) as database, database:
             database.execute("UPDATE admin_sessions SET seen_at=?", (seen,))
         version = self.version()
-        for screen in ("home", "kiosk", "tv", "admin"):
+        for screen in ("home", "kiosk", "tv", "admin", "panel"):
             response = self.preview(screen)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.headers["Cache-Control"], "no-store")
@@ -105,6 +105,10 @@ class AppearanceTests(unittest.TestCase):
             self.assertNotIn("Set-Cookie", response.headers)
             self.assertNotIn(b'name="csrf-token"', response.data)
             self.assertNotIn(b"data-flash-message", response.data)
+        panel = self.preview("panel")
+        self.assertIn(b'content-surface', panel.data)
+        self.assertNotIn(b'content_panel.js', panel.data)
+        self.assertIn("sandbox allow-same-origin", panel.headers["Content-Security-Policy"])
         admin = self.preview("admin")
         self.assertIn("sandbox allow-same-origin", admin.headers["Content-Security-Policy"])
         self.assertIn(b'class="admin-workspace" inert', admin.data)
@@ -230,7 +234,7 @@ class AppearanceTests(unittest.TestCase):
         self.login()
         self.assertEqual(FlaskClient.post(self.client, self.endpoint, json={"action": "apply", "id": "dark"}).status_code, 403)
         for path in ("/admin/settings", "/admin/diagnostics", "/admin/posts/create",
-                     *(self.endpoint + "/preview/" + screen for screen in ("home", "kiosk", "tv", "admin"))):
+                     *(self.endpoint + "/preview/" + screen for screen in ("home", "kiosk", "tv", "admin", "panel"))):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200, path)
             if "/preview/" in path:

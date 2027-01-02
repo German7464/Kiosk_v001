@@ -54,7 +54,14 @@
 
     function preview() {
         const document = frame.contentDocument;
-        if (document?.URL === frame.src) applyAppearance(appearance(palette()), document.documentElement);
+        if (document?.URL !== frame.src) return;
+        const values = palette();
+        applyAppearance(appearance(values), document.documentElement);
+        const workspace = document.querySelector("[data-theme-edits]");
+        if (workspace) {
+            const defaults = themes.find(theme => theme.id === "screen_axis").palette;
+            workspace.dataset.themeEdits = fields.filter(key => values[key] !== defaults[key]).join(" ");
+        }
     }
 
     function sync() {
@@ -194,7 +201,7 @@
         if (window.confirm(labels.delete_question)) change("delete", selected.id);
     });
     function sizePagePreview() {
-        if (viewport.dataset.screen !== "home" && viewport.dataset.screen !== "admin") return;
+        if (!["home", "admin", "panel"].includes(viewport.dataset.screen)) return;
         const width = viewport.dataset.screen === "admin" ? Math.min(window.innerWidth, 960) : window.innerWidth;
         const height = Math.round(window.innerHeight * width / window.innerWidth);
         const scale = viewport.clientWidth / width;
@@ -210,7 +217,7 @@
         sizePagePreview();
         frame.dataset.loading = "";
         previewNotice.hidden = true;
-        if (screen.value === "admin") frame.setAttribute("sandbox", "allow-same-origin");
+        if (["admin", "panel"].includes(screen.value)) frame.setAttribute("sandbox", "allow-same-origin");
         else frame.removeAttribute("sandbox");
         frame.src = screen.dataset.src;
     }

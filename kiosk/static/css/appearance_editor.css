@@ -102,11 +102,11 @@
     text-align: center;
     overflow: auto;
 }
-.appearance-viewport:is([data-screen="home"], [data-screen="admin"]) {
+.appearance-viewport:is([data-screen="home"], [data-screen="admin"], [data-screen="panel"]) {
     height: var(--preview-height);
     box-sizing: content-box;
 }
-.appearance-viewport:is([data-screen="home"], [data-screen="admin"]) iframe {
+.appearance-viewport:is([data-screen="home"], [data-screen="admin"], [data-screen="panel"]) iframe {
     position: absolute;
     inset: 0 auto auto 0;
     width: var(--preview-width);

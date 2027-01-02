@@ -44,11 +44,11 @@
                     <p>{{ t("appearance.preview_help") }}</p>
                 </header>
                 <fieldset class="appearance-tabs" aria-label="{{ t('appearance.preview') }}">
-                    {% for screen in ["home", "kiosk", "tv", "admin"] %}
+                    {% for screen in ["home", "kiosk", "tv", "admin", "panel"] %}
                     <label>
                         <input type="radio" name="screen" value="{{ screen }}"
                             data-src="{{ url_for('admin.appearance_sample', screen=screen) }}" {% if screen == "home" %}checked{% endif %}>
-                        <span>{{ t('appearance.screen_' ~ screen) }}</span>
+                        <span>{{ t('group.panel' if screen == 'panel' else 'appearance.screen_' ~ screen) }}</span>
                     </label>
                     {% endfor %}
                 </fieldset>

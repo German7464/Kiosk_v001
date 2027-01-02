@@ -345,6 +345,14 @@ async function main() {
         const previewAudio = { volume: 37, muted: false };
         await settings.run(`localStorage.setItem("kiosk.postSound", JSON.stringify(${JSON.stringify(previewAudio)}))`);
         await field(settings, '[name="background"]', "#172135");
+        await openPreview(settings, "panel", "#172135");
+        assert.deepEqual(await settings.run(`(() => {
+            const doc = ${previewDocument};
+            const surface = doc.querySelector(".content-surface");
+            const style = doc.defaultView.getComputedStyle(surface);
+            return [surface.closest(".admin-workspace").inert, style.getPropertyValue("--paper").trim(),
+                style.getPropertyValue("--bg").trim(), style.fontFamily.includes("Verdana")];
+        })()`), [true, "#1c2940", "#172135", true]);
         for (const screen of Object.keys(urls)) {
             samples[screen] = await openPreview(settings, screen, "#172135");
             if (screen === "kiosk" || screen === "tv") {

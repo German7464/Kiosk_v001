@@ -9,6 +9,7 @@ from time import time
 from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 
+from kiosk.core.appearance import SCREEN_AXIS
 from kiosk.core.branding import site_title
 from kiosk.core.credentials import AccountError, admin_password_matches, change_admin_credentials, local_admin, session_credential_token, uses_default_credentials
 from kiosk.core.diagnostic_review import (
@@ -384,11 +385,19 @@ def change_appearance():
     return appearance.change_theme()
 
 
+@admin_blueprint.context_processor
+def management_theme():
+    return {"panel_defaults": SCREEN_AXIS}
+
+
 @admin_blueprint.get("/settings/appearance/preview/<screen>")
 @admin_required
 def appearance_sample(screen):
-    if screen == "admin":
-        return render_admin_account(appearance_sample=True), 200, {
+    if screen in ("admin", "panel"):
+        sample = render_admin_account(appearance_sample=True) if screen == "admin" else render_template(
+            "admin_panel_sample.html", appearance_sample=True
+        )
+        return sample, 200, {
             "Content-Security-Policy": "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; sandbox allow-same-origin",
         }
     return appearance.render_sample(screen, BUILD_VERSION)

@@ -1,0 +1,26 @@
+{% extends "admin_workspace.html" %}
+{% block title %}{{ t("group.panel") }}{% endblock %}
+{% block workspace_styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/content_panel.css') }}">
+{% endblock %}
+{% block workspace %}
+<section class="content-container">
+    <div class="content-surface" data-view="workspace">
+        <div id="app">
+            <header class="mast">
+                <div class="brand"><img src="{{ url_for('static', filename='img/screen-axis.png') }}" alt=""><span>SCREEN AXIS<small>{{ t('group.panel') }}</small></span></div>
+            </header>
+            <main class="workarea" data-side="local">
+                <div class="context"><button class="choose-group"><span class="info"><small>{{ t('group.panel') }}</small><strong>Office</strong></span></button></div>
+                <div class="panes">
+                    <section class="pane local">
+                        <header class="pane-heading"><h1>{{ t('admin.events') }} <em>1</em></h1><div class="commands"><button class="primary">{{ t('admin.edit') }}</button></div></header>
+                        <div class="pane-tools"><span class="playback">10 s</span></div>
+                        <div class="line-item"><span class="info"><strong>15:00</strong><small>Office</small></span><span class="ok-dot"></span></div>
+                    </section>
+                </div>
+            </main>
+        </div>
+    </div>
+</section>
+{% endblock %}

@@ -8,7 +8,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="admin-workspace"{% if appearance_sample %} inert{% endif %}>
+<div class="admin-workspace"{% if appearance_sample %} inert{% endif %} data-theme-edits="{% for key, value in panel_defaults.items() if appearance.palette[key] != value %}{{ key }} {% endfor %}">
     {% include "admin_navigation.html" %}
     {% block workspace %}{% endblock %}
 </div>
