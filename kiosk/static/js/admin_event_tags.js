@@ -5,6 +5,7 @@
     const create = document.querySelector("[data-create-tag]");
     const feedback = document.querySelector("[data-tag-feedback]");
 
+    const empty = document.querySelector("[data-no-matches]");
     function filter() {
         const query = search.value.trim().toLowerCase();
         let exact = false;
@@ -12,6 +13,7 @@
             item.hidden = !item.dataset.tagName.includes(query);
             exact ||= item.dataset.tagName === query;
         }
+        if (empty) empty.hidden = Boolean(list.querySelector("[data-tag-item]:not([hidden])"));
         if (create) create.hidden = !query || exact;
         if (feedback) feedback.hidden = true;
     }

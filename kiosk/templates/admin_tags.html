@@ -3,8 +3,10 @@
 {% block title %}{{ t("admin.tags") }}{% endblock %}
 
 {% block workspace %}
-<section class="workspace-panel">
-    <h1>{{ t("admin.tag_management") }}</h1>
+<section class="workspace-panel tag-directory">
+    <header class="section-title">
+        <h1>{{ t("admin.tag_management") }} <span class="section-count">{{ tags|length }}</span></h1>
+    </header>
     <form class="admin-inline-form" method="post" action="{{ url_for('admin.create_tag') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>
@@ -16,15 +18,15 @@
         <button type="submit" class="workspace-button workspace-primary">{{ t("admin.create_tag") }}</button>
     </form>
     {% if tags %}
-    <label class="admin-tag-search">
+    <label class="tag-query">
         <span>{{ t("admin.search_tags") }}</span>
-        <input type="search" data-tag-search>
+        <input type="search" data-tag-search placeholder="{{ t('kiosk.tag_search_placeholder') }}">
     </label>
     <div class="admin-tag-list" data-tag-list>
         {% for tag in tags %}
         <article class="admin-tag-row" data-tag-item data-tag-name="{{ tag.name|lower|e }}">
             <div class="admin-tag-row-content">
-                <h2>{{ tag.name }}</h2>
+                <h2 dir="auto">{{ tag.name }}</h2>
                 <p>{{ t("admin.assigned_events") }}: {{ tag.event_count }}</p>
             </div>
             <div class="admin-row-actions">
@@ -40,8 +42,9 @@
         </article>
         {% endfor %}
     </div>
+    <p class="section-empty" role="status" data-no-matches hidden>{{ t("kiosk.tag_no_results") }}</p>
     {% else %}
-    <p class="admin-copy">{{ t("admin.no_tags") }}</p>
+    <p class="section-empty">{{ t("admin.no_tags") }}</p>
     {% endif %}
 </section>
 {% endblock %}

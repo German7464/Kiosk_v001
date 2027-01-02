@@ -3,7 +3,7 @@
 {% block title %}{{ t("admin.edit_tag") }}{% endblock %}
 
 {% block workspace %}
-<section class="workspace-panel">
+<section class="workspace-panel tag-editor">
     <h1>{{ t("admin.edit_tag") }}</h1>
     <form class="workspace-form workspace-form-narrow" method="post" action="{{ url_for('admin.edit_tag_post', tag_id=tag.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -16,7 +16,7 @@
         </label>
         <div class="workspace-actions">
             <button type="submit" class="workspace-button workspace-primary">{{ t("admin.save_tag") }}</button>
-            <a href="{{ url_for('admin.admin_tags') }}">{{ t("common.back_to_tags") }}</a>
+            <a class="workspace-button workspace-quiet" href="{{ url_for('admin.admin_tags') }}">{{ t("common.back_to_tags") }}</a>
         </div>
     </form>
 </section>
