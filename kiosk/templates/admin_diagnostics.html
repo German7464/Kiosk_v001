@@ -52,6 +52,10 @@
         </select></label>
         {% endif %}
         <label>{{ t("diagnostics.search") }}<input type="search" name="query" maxlength="160" value="{{ filters.query }}"></label>
+        {% set applied_count = [filters.start, filters.end, filters.component, filters.device, filters.event]|select|list|length %}
+        <details class="filter-options" open>
+            <summary>{{ t("diagnostics.filters") }}{% if applied_count %} <span class="section-count">{{ applied_count }}</span>{% endif %}</summary>
+            <div class="filter-fields">
         <label>{{ t("diagnostics.from") }}<input type="date" name="start" value="{{ filters.start }}"></label>
         <label>{{ t("diagnostics.to") }}<input type="date" name="end" value="{{ filters.end }}"></label>
         {% if not filters.mode %}
@@ -70,18 +74,21 @@
             {% for event in events %}<option{% if filters.event == event %} selected{% endif %}>{{ event }}</option>{% endfor %}
         </select></label>
         {% endif %}
+            </div>
+        </details>
         <div class="diagnostic-actions">
-            <button type="submit" class="workspace-button">{{ t("diagnostics.apply") }}</button>
+            <button type="submit" class="workspace-button workspace-primary">{{ t("diagnostics.apply") }}</button>
             <a href="{{ url_for('admin.diagnostics_home', section=section, mode=filters.mode) }}">{{ t("diagnostics.reset") }}</a>
         </div>
     </form>
 
+    <script src="{{ url_for('static', filename='js/admin_filters.js') }}"></script>
     <div class="diagnostic-actions diagnostic-downloads">
         {% if not filters.mode %}
         <a href="{{ url_for('admin.download_diagnostics', kind=section) }}">{{ t("diagnostics.all_" ~ section) }}</a>
         <a href="{{ url_for('admin.download_diagnostics', kind=section, filtered=1, **filters) }}">{{ t("diagnostics.filtered") }}</a>
         {% endif %}
-        <span>{{ t("diagnostics.found") }} · {{ total }}</span>
+        <strong>{{ t("diagnostics.found") }} <span class="section-count">{{ total }}</span></strong>
     </div>
     <ol class="diagnostic-list">
         {% for row in rows %}
@@ -107,7 +114,7 @@
         {% endif %}
         </li>
         {% else %}
-        <li>{{ t("diagnostics.empty") }}</li>
+        <li class="section-empty">{{ t("diagnostics.empty") }}</li>
         {% endfor %}
     </ol>
     {% if pages > 1 %}

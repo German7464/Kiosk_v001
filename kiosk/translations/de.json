@@ -627,6 +627,7 @@
     "diagnostics.range": "Verfügbare Protokolle (UTC)",
     "diagnostics.empty": "Keine Einträge",
     "diagnostics.partial": "Ein Teil der Daten ist nicht verfügbar",
+    "diagnostics.filters": "Filter",
     "diagnostics.search": "Suche",
     "diagnostics.from": "Von (UTC)",
     "diagnostics.to": "Bis (UTC)",

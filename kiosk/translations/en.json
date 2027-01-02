@@ -627,6 +627,7 @@
     "diagnostics.range": "Available logs (UTC)",
     "diagnostics.empty": "No records",
     "diagnostics.partial": "Some data is unavailable",
+    "diagnostics.filters": "Filters",
     "diagnostics.search": "Search",
     "diagnostics.from": "From (UTC)",
     "diagnostics.to": "To (UTC)",

@@ -627,6 +627,7 @@
     "diagnostics.range": "Сохранённые журналы (UTC)",
     "diagnostics.empty": "Записей нет",
     "diagnostics.partial": "Часть данных недоступна",
+    "diagnostics.filters": "Фильтры",
     "diagnostics.search": "Поиск",
     "diagnostics.from": "С даты (UTC)",
     "diagnostics.to": "По дату (UTC)",

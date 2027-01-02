@@ -153,3 +153,91 @@
         padding: 10px;
     }
 }
+
+.diagnostic-panel .diagnostic-header {
+    align-items: center;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--workspace-line);
+    > div { min-width: 0 }
+    h1 { margin: 4px 0 }
+    p { font-size: 13px }
+}
+.diagnostic-tabs {
+    gap: 5px;
+    border-bottom: 1px solid var(--workspace-line);
+    a {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        font-weight: 580;
+        color: var(--muted);
+        text-decoration: none;
+    }
+    a[aria-current] {
+        color: var(--section-accent);
+        background: transparent;
+        border-radius: 0;
+        box-shadow: inset 0 -3px var(--section-accent);
+    }
+    a:hover { background: var(--soft) }
+}
+.diagnostic-range { font-size: 13px }
+.diagnostic-filters {
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: end;
+    background: var(--section-row);
+    border-color: var(--workspace-line);
+    border-radius: 12px;
+    gap: 14px;
+    padding: 16px;
+    label { color: var(--muted); font-size: 13px }
+    .diagnostic-actions { grid-column: 2; grid-row: 1; min-height: 42px }
+}
+.filter-options {
+    grid-column: 1 / -1;
+    min-width: 0;
+    summary { font-weight: 600; color: var(--section-accent); padding: 6px 0 }
+}
+.filter-fields {
+    margin-top: 8px;
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(auto-fit,minmax(min(158px,100%),1fr));
+}
+.diagnostic-downloads {
+    gap: 8px;
+    strong { order: -1; margin-right: auto }
+    a { padding: 10px; text-decoration: none; border-radius: 9px; background: var(--section-row) }
+    a:hover { text-decoration: underline }
+}
+.diagnostic-list li,.diagnostic-report,.diagnostic-displays li {
+    min-width: 0;
+    background: var(--section-row);
+    border-radius: 12px;
+    border-color: var(--workspace-line);
+}
+.diagnostic-list summary,.diagnostic-result {
+    min-height: 32px;
+    align-items: center;
+    text-decoration: none;
+    strong { color: var(--ink); min-width: 0; flex: 1 1 260px }
+    time { font-variant-numeric: tabular-nums }
+    &:hover strong { color: var(--section-accent) }
+}
+.diagnostic-panel pre {
+    font: 13px/1.6 Consolas, monospace;
+    padding: 14px;
+    border-radius: 10px;
+    background: var(--panel);
+}
+.diagnostic-displays summary { padding: 12px 0; font-weight: 600 }
+@container (max-width: 640px) {
+    .diagnostic-filters { grid-template-columns: minmax(0,1fr); gap: 8px; padding: 12px }
+    .diagnostic-filters .diagnostic-actions { grid-column: auto; grid-row: auto }
+    .diagnostic-tabs a { flex: 1 1 auto; font-size: 13px; padding-inline: 8px }
+    .diagnostic-downloads strong { width: 100% }
+    .diagnostic-header .diagnostic-primary { width: 100% }
+    .diagnostic-list summary strong,.diagnostic-result strong { flex-basis: 100% }
+    .filter-options summary { padding: 12px 0 }
+}
