@@ -533,3 +533,115 @@ dialog.workspace-display-dialog.workspace-panel {
     color: var(--muted);
     overflow-wrap: anywhere;
 }
+
+.workspace-nav:has(.workspace-menu-toggle) {
+    padding: 0;
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    scrollbar-width: thin;
+}
+
+.workspace-menu-toggle,
+.workspace-profile summary {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    width: 100%;
+    box-sizing: border-box;
+    background: transparent;
+    color: inherit;
+    border: 0;
+    padding: 0 .75rem;
+    min-height: 44px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.workspace-menu-toggle:hover,
+.workspace-profile summary:hover {
+    background: var(--workspace-tint);
+}
+
+.workspace-menu-toggle:focus-visible,
+.workspace-profile summary:focus-visible {
+    outline: 2px solid var(--theme-accent);
+    outline-offset: -3px;
+}
+
+.workspace-menu-toggle[aria-expanded=false] svg {
+    transform: scaleX(-1);
+}
+
+#workspace-links {
+    padding: 0 .5rem .5rem;
+}
+
+.workspace-profile {
+    padding-block: .4rem;
+    border-block: 1px solid var(--workspace-line);
+    margin-bottom: .4rem;
+}
+
+.workspace-profile summary {
+    padding: .35rem;
+    border-radius: .65rem;
+    list-style: none;
+}
+
+.workspace-profile summary::-webkit-details-marker {
+    display: none;
+}
+
+.workspace-profile summary::after {
+    content: "";
+    width: .45rem;
+    height: .45rem;
+    flex: none;
+    margin: 0 .25rem .25rem auto;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+.workspace-profile[open] summary::after {
+    transform: rotate(225deg);
+    margin-block: .25rem 0;
+}
+
+.workspace-profile b {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: 50%;
+    background: #244888;
+    color: #fff;
+}
+
+.workspace-profile summary span {
+    min-width: 0;
+}
+
+.workspace-profile small {
+    display: block;
+    font-size: .75rem;
+    font-weight: 400;
+    color: var(--muted);
+}
+
+@media (width > 820px) {
+    .admin-workspace:has(.workspace-menu-toggle[aria-expanded=false]) {
+        grid-template-columns: 48px minmax(0, 1fr);
+    }
+
+    .workspace-menu-toggle[aria-expanded=false] {
+        padding: 0;
+        justify-content: center;
+    }
+
+    .workspace-menu-toggle[aria-expanded=false] span {
+        display: none;
+    }
+}

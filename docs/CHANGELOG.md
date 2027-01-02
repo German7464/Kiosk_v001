@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Move the signed-in profile and login above Profile management in the collapsible management sidebar. Remember desktop collapse independently of mobile and remove the content header help button.
+
 - Pause desktop and management training, mark inactive entries for pre-release work and retain saved progress. The owner must explicitly request further training work or reactivation.
 - Add [daily DEV deployment](DEV_DEPLOYMENT.md) for PC4 and PC5 with a private runtime, retained profiles, verified per-guest deltas, management asset refresh, interactive task control and authenticated health checks. Require Codex to deploy checked application changes and report observed results.
 - Keep unchanged content panels in place on background refresh, show account save progress and return the updated panel without a second request. Shorten SQLite write locks, add password reveal controls and restore Windows TV post details, content version and protected exit.

@@ -23,7 +23,6 @@ const paths = {
   more:"M5 12h.01M12 12h.01M19 12h.01", grip:"M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01",
   expand:"M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6",
   select:"M20 12v7q0 2-2 2H5q-2 0-2-2V5q0-2 2-2h11M8 11l4 4L22 4",
-  help:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9a3 3 0 0 1 6 0c0 3-3 2-3 5m0 3h.01",
   copy:"M8 9q0-1 1-1h11q1 0 1 1v11q0 1-1 1H9q-1 0-1-1ZM4 16H3V3h13v1",
   layers:"M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
   grid:"M3 3h7v7H3Zm11 0h7v7h-7ZM3 14h7v7H3Zm11 0h7v7h-7Z",
@@ -34,16 +33,6 @@ const paths = {
 }
 const formats = {photo:localize("Фото","Photo","Foto"), film:localize("Видео","Video","Video")}
 const roles = [localize("Главный администратор","System administrator","Systemadministrator"),localize("Администратор","Administrator","Administrator"),localize("Сотрудник","Employee","Mitarbeiter")]
-const menuToggle = document.querySelector(".workspace-menu-toggle")
-menuToggle.addEventListener("click", () => {
-  menuToggle.ariaExpanded = String(menuToggle.ariaExpanded !== "true")
-})
-document.querySelector("#workspace-menu").addEventListener("keydown", event => {
-  if (event.key === "Escape" && menuToggle.ariaExpanded === "true") {
-    menuToggle.ariaExpanded = "false"
-    menuToggle.focus()
-  }
-})
 const app = document.querySelector("#app")
 const modal = document.querySelector("#sheet")
 const notice = document.querySelector("#notice")
@@ -179,16 +168,10 @@ function changeOrder(records,offset,before) {
 
 
 function masthead(){
-  const profile=currentUser()
   return `<header class="mast">
     <div class="brand"><img src="/static/img/screen-axis.png" alt=""><span>SCREEN AXIS<small>${escapeText(app.dataset.title)}</small></span></div>
     ${isAdmin()?`<nav aria-label="${localize("Разделы","Sections","Bereiche")}">${[["home",localize("Контент","Content","Inhalte"),"layers"],["team",localize("Экраны и пользователи","Screens and users","Bildschirme und Benutzer"),"screen"]].map(([key,title,symbol])=>
       action("section:"+key,title,symbol,"",title,ui.page===key?'aria-current="page"':"")).join("")}</nav>`:""}
-    <div class="tools">
-      ${only("help","help",localize("Как пользоваться","Help","Hilfe"),"help-button")}
-      <button class="profile" data-do="profile" title="${localize("Профиль","Profile","Profil")}"><b class="avatar">${escapeText(identity(profile.name))}</b>
-      <span class="info"><strong>${escapeText(profile.name)}</strong><small>${roles[ui.role]}</small></span>${icon("down")}</button>
-    </div>
   </header>`
 }
 
@@ -387,6 +370,11 @@ function refreshNode(current,next){
 }
 
 function render(reset=false,background=false){
+  const profile=document.querySelector(".workspace-profile summary")
+  if(profile&&profile.querySelector("strong").textContent!==currentUser().name){
+    profile.querySelector("strong").textContent=currentUser().name
+    profile.querySelector("b").textContent=identity(currentUser().name)
+  }
   sessionStorage.setItem(memory,JSON.stringify({group:ui.group,tab:ui.tab}))
   const active=document.activeElement?.dataset.do
   const scrolls=[...app.querySelectorAll(".rows")].map(el=>el.scrollTop)
@@ -696,20 +684,6 @@ function filters(){
       render(true)
     })
 }
-function profile(){
-  show(currentUser().name,cmd("account",localize("Моя учётная запись","My account","Mein Konto"),"person")+cmd("sessions",localize("Мои сеансы","My sessions","Meine Sitzungen"),"clock")+
-    (isAdmin()?cmd("access",localize("Доступ и обслуживание","Access and maintenance","Zugriff und Wartung"),"lock"):cmd("pair",localize("Добавить экран","Add screen","Bildschirm hinzufügen"),"screen"))+cmd("training", [localize("Обучение","Training","Schulung"),app.dataset.trainingHold].filter(Boolean).join(" · "),"help","",Boolean(app.dataset.trainingHold)))
-}
-function help(){
-  show(localize("Работа с группой","Group tools","Gruppenwerkzeuge"),`<h3>${localize("Группа","Group","Gruppe")}</h3>${hint(isAdmin()?localize("Нажмите на название, чтобы выбрать группу. Кнопка «⋯» рядом открывает информацию, настройки экранов и общий таймер бездействия. Группа «Нераспределённые» постоянная.","Select the group name to switch. Use ⋯ for details, display settings and the global timer. Unassigned is permanent.","Gruppenname zum Wechseln wählen. ⋯ öffnet Details, Einstellungen und Zeitlimit. Nicht zugewiesen bleibt bestehen."):localize("Рабочую группу назначает администратор. Удалять и скрывать можно только свои посты.","Your administrator assigns your group. Only hide or delete your own posts.","Die Gruppe wird zugewiesen. Nur eigene Beiträge löschen oder ausblenden."))}
-    <h3>${localize("Контент","Content","Inhalte")}</h3>${hint(localize("Плюс в каталоге возвращает пост в его группу или добавляет независимую копию в другую. Галочка означает, что такая версия уже есть. «Убрать пост» сохраняет оригинал в каталоге. «Удалить пост» удаляет его у всех без возврата. Независимые копии сохраняются.","Use + to restore a post or copy to another group. Remove keeps the catalog entry. Delete is permanent. Copies survive.","Mit + wiederherstellen oder in andere Gruppe kopieren. Entfernen erhält den Katalogeintrag. Löschen ist endgültig. Kopien bleiben erhalten."))}
-    ${hint(localize("Нажмите на пост для предпросмотра на ТВ или в киоске. Для редактирования откройте меню «⋯».","Click a post to preview it. Edit via ⋯.","Beitrag für Vorschau anklicken. Bearbeiten über ⋯."))}
-    <h3>${localize("Выбор и порядок","Selection and order","Auswahl und Reihenfolge")}</h3>${hint(localize("Команда «Выбрать» работает внутри одной панели. На компьютере доступны Ctrl и Shift. Администратор меняет порядок перетаскиванием или командами «Выше» и «Ниже».","Select items in one pane with Ctrl or Shift. Administrators can drag posts or move up and down.","Mit Strg oder Umschalt in einem Bereich auswählen. Administratoren ändern die Reihenfolge per Ziehen oder Pfeilen."))}
-    <h3>${localize("Экраны и пользователи","Screens and users","Bildschirme und Benutzer")}</h3>${hint(localize("Перенос меняет группу экрана или сотрудника.","Move changes group membership.","Verschieben ändert die Gruppenzugehörigkeit."))}`)
-}
-
-
-
 let undoSnapshot
 let timer
 function notify(message,undo=false,close=false){
@@ -744,14 +718,8 @@ function runCommand(command,event) {
     case "close":return closeSheet()
     case "undo":return restore()
     case "dismiss":return notice.replaceChildren()
-    case "help":return help()
-    case "profile":return profile()
     case "delivery":return location.assign("/admin/screens?event="+id)
-    case "sessions":return location.assign("/admin/sessions")
-    case "access":return location.assign("/admin/screens?service=1")
-    case "account":return location.assign("/admin")
     case "pair":return pairScreen()
-    case "training":if(!app.dataset.trainingHold)location.assign("/admin/training");return
     case "section":
       if(key===ui.page||!isAdmin())return
       history.replaceState(null,"",key==="home"?"/admin/posts":"/admin/screens")
@@ -1052,7 +1020,7 @@ setInterval(async()=>{
     if(original!==data||skipRefresh())return
     if(fresh.me.id!==data.me.id||fresh.me.role!==ui.role||fresh.me.group!==data.me.group)return location.reload()
     const changed=fresh.revision!==data.revision
-    const repaint=changed||visibleStatus(fresh)!==visibleStatus(data)
+    const repaint=changed||fresh.me.name!==data.me.name||visibleStatus(fresh)!==visibleStatus(data)
     if(changed){
       deselect()
       undoSnapshot=null

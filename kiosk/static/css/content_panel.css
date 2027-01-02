@@ -1,6 +1,5 @@
 @font-face{font-family:Inter;src:url(assets/latin.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:Inter;src:url(assets/cyrillic.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-.workspace-menu-toggle{display:none}
 .page:has(.content-container){padding:12px;box-sizing:border-box}
 .admin-workspace:has(.content-container){width:100%;gap:12px}
 .content-container{container-type:inline-size;min-width:0}
@@ -39,7 +38,7 @@ h3{font-size:16px}
 strong,b{font-weight:620}
 button,input,textarea,select{font:inherit;color:inherit;min-width:0}
 button,a,input,select,textarea{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-button,.inline,.bar,.heading,.commands,.brand,.tools,.mast,nav,.search,.searchbar,.tabrow,.filters,.meta,.hero-top,.hero-bottom,.arrows,.info small,.selection,.variant,.checkline,footer,#notice,.lane-count,.board-controls,.group-strip{display:flex;align-items:center;gap:9px}
+button,.inline,.bar,.heading,.commands,.brand,.mast,nav,.search,.searchbar,.tabrow,.filters,.meta,.hero-top,.hero-bottom,.arrows,.info small,.selection,.variant,.checkline,footer,#notice,.lane-count,.board-controls,.group-strip{display:flex;align-items:center;gap:9px}
 button,a{cursor:pointer;transition:background-color .14s,box-shadow .14s,transform .12s,color .14s}
 button{
   background:transparent;font-weight:550;min-height:38px;justify-content:center;line-height:1.35;
@@ -71,7 +70,7 @@ button:disabled{opacity:.42;cursor:default}
 button.wide{margin:18px 0 0}
 .icon+.info{text-align:left}
 @media(hover:hover){
-  button:hover:not(:disabled,:active,.primary,.active,.accent,.avatar,.danger,.glass,.caption,.added,.card-body,.entry-body,.add-card),.variant:hover,.card:hover,.entry:hover{background-color:var(--hover)}
+  button:hover:not(:disabled,:active,.primary,.active,.accent,.danger,.glass,.caption,.added,.card-body,.entry-body,.add-card),.variant:hover,.card:hover,.entry:hover{background-color:var(--hover)}
   .primary:hover,.danger:hover,.avatar:hover,.add-card:hover{filter:brightness(1.09)}
   .add-card:hover{box-shadow:0 0 0 1px currentColor}
   .quiet:hover,.muted:hover,.meta button:hover{color:var(--text)}
@@ -118,9 +117,7 @@ nav button{position:relative;padding-inline:12px;color:var(--sub);font-size:14px
 nav button[aria-current]{color:var(--accent)}
 nav button[aria-current]::after{content:"";position:absolute;inset:auto 6px -1px;height:3px;border-radius:3px;background:var(--accent)}
 nav small,.mobile-tabs,.destination,.order-mobile,.group-strip{display:none}
-.tools{margin-left:auto;gap:12px}
 .switcher{gap:5px;border:1px solid var(--line);font-size:13px;white-space:nowrap;min-height:34px;padding:5px 9px}
-.avatar{width:37px;height:37px;min-height:37px;padding:0;background:#d7e7ff;color:#244574;border-radius:50%;font-weight:680;font-size:13px}
 .phone-test{color:var(--sub)}
 .manage{margin:0 auto;width:min(100%,1080px);padding:var(--pad)}
 .manage .inline{margin-top:22px}
@@ -185,13 +182,8 @@ footer{padding:15px 20px;justify-content:flex-end;border-top:1px solid var(--lin
 nav{gap:20px}
 nav button{font-weight:600;gap:10px;font-size:15px}
 nav [aria-current] .icon{stroke-width:2}
-.profile{gap:10px;border-left:1px solid var(--line);border-radius:0;padding:0 0 0 20px}
-.profile .info{gap:1px;max-width:180px}
-.profile .info strong{font-size:13px}
-.profile .info small{font-size:11px}
-.avatar,.portrait,.device-icon,.included,.drop-arrow,.thumbnail i,.grip{display:grid;place-items:center;flex:none}
-.avatar,.portrait{background:#244888;color:#dfeeff}
-.tools .icon{color:var(--sub)}
+.portrait,.device-icon,.included,.drop-arrow,.thumbnail i,.grip{display:grid;place-items:center;flex:none}
+.portrait{background:#244888;color:#dfeeff}
 .workarea{display:flex;flex-direction:column;min-width:0;width:min(100% - var(--pad)*2,1600px);margin-inline:auto;padding-bottom:var(--gap)}
 .context,.group-tools,.context-status,.context-status>span,.panes,.pane-heading,.pane-tools,.type-tabs,.utilities,.line-item,.row-actions,.state,.protected,.bulk,.bulk-commands,.group-option,.order-tools,.search-tools,.catalog-search{display:flex;align-items:center}
 .context{margin:clamp(18px,2vw,32px) 0;gap:12px}
@@ -380,7 +372,6 @@ nav [aria-current] .icon{stroke-width:2}
   .gallery .main-action .state{grid-area:auto;justify-self:start}
 }
 @container(max-width:1190px){
-  .profile .info{display:none}
   .mast{gap:26px}
   nav{gap:7px}
   .context-status{gap:4px 10px}
@@ -399,8 +390,6 @@ nav [aria-current] .icon{stroke-width:2}
   &{--pad:17px;--edge:14px;--gap:13px}
   .mast{min-height:65px;gap:12px}
   nav button{gap:6px;font-size:14px}
-  .tools{gap:5px}
-  .profile{padding-left:12px}
   .context-status{gap:3px 14px}
   .context-status .offline{width:100%;justify-content:end}
   .pane-heading{margin-bottom:6px;flex-wrap:wrap}
@@ -424,7 +413,6 @@ nav [aria-current] .icon{stroke-width:2}
 }
 @container(max-width:890px){
   nav button{padding:7px}
-  .profile .icon{display:none}
   .context{gap:8px}
   .pane-heading .commands .primary .icon{display:none}
   .type-tabs button{font-size:12px}
@@ -440,8 +428,6 @@ nav [aria-current] .icon{stroke-width:2}
   .brand img{width:34px;height:34px}
   .brand span{font-size:13px}
   .brand small{font-size:10px}
-  .profile{padding-left:0;border:none}
-  .profile .icon,.tools .help-button{display:block}
   .test-phone{display:none}
   nav{position:absolute;inset:auto 0 0;z-index:3;gap:0;background:var(--paper);border-top:1px solid var(--line);height:var(--bottom);padding-bottom:env(safe-area-inset-bottom)}
   nav button{flex:1;padding:4px 1px;flex-direction:column;justify-content:center;align-items:center;gap:4px;font-size:11px;white-space:normal}
@@ -597,8 +583,6 @@ nav [aria-current] .icon{stroke-width:2}
   .admin-workspace:has(.content-container){gap:0}
   .admin-workspace:has(.content-container) .workspace-nav{border-radius:0}
   .content-surface{border-radius:0}
-  .workspace-menu-toggle{display:flex;align-items:center;gap:12px;padding:0 16px;height:46px;color:var(--ink);background:var(--panel);border:0;font:inherit;cursor:pointer}
-  .workspace-menu-toggle[aria-expanded=false] + .workspace-nav{display:none}
   .content-surface #app{height:calc(100dvh - 46px)}
 }
 

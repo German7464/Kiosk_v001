@@ -33,6 +33,10 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+### 2027-01-02 · Collapsible management sidebar
+
+The profile and role menu now sits above Profile management. Desktop remembers the collapsed state. Small screens open the menu on demand. Management, content, group and request checks passed (29 tests). Authenticated GET /admin and /admin/posts returned 200. Managed Windows Chrome admin passed. Isolated sidebar checks covered 320, 390, 820, 821, 1024 and 1440 CSS pixels, profile opening, desktop persistence and page overflow. Russian captures are in build/browser-checks/admin-9bf25d30c11d40eead1be92c80c607e5. The physical Samsung browser check was blocked by command policy. DEV sent nine files per guest in 8.62 s. PC5 verified 40666a663644 and stayed paired. PC4 deferred application because management was open. After the owner closes management, retry dev.ps1 deploy and verify both targets.
+
 ### 2027-01-02 · Training on hold
 
 Respect the [owner's training freeze](../AGENTS.md#training-freeze-for-every-codex-session) in future work. The hold covers desktop tours, offers, course navigation, training actions and practice endpoints. No progress reset. The hold, panel and request-security suites passed 23 tests. Authenticated management and panel returned 200, disabled training requests returned 404. Checked JS syntax. DEV deployed 15 files per guest in 9.30 s. PC4 server and PC5 authenticated display sync passed. Both loaded visible launcher windows with revision `12e97b8a04c6` and zero differences. No visual review on a phone or packaged LAB deployment.

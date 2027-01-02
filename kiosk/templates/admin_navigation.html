@@ -1,15 +1,38 @@
 {% set endpoint = 'admin.admin_home' if appearance_sample else request.endpoint %}
 {% set sections = (
-    ('admin.admin_home', 'admin.home', ('admin.admin_home', 'admin.change_password_post')),
+    ('admin.admin_home', 'admin.profile_management', ('admin.admin_home', 'admin.change_password_post')),
     ('admin.admin_events', 'group.panel' if g.content_panel else 'admin.events', ('admin.admin_events', 'admin.screen_status', 'admin.change_screen') if g.content_panel else ('admin.admin_events',)),
     ('admin.admin_tags', 'admin.tags', ('admin.admin_tags', 'admin.create_tag', 'admin.edit_tag', 'admin.edit_tag_post', 'admin.delete_tag')),
     ('admin.admin_settings', 'admin.system_settings', ('admin.admin_settings', 'admin.save_admin_settings')),
     ('admin.diagnostics_home', 'diagnostics.title', ('admin.diagnostics_home', 'admin.diagnostic_report'))
 ) %}
-{% if panel is defined and panel.me is defined %}
-<button type="button" class="workspace-menu-toggle" aria-controls="workspace-menu" aria-expanded="false"><span aria-hidden="true">☰</span> {{ t('admin.home') }}</button>
-{% endif %}
+{% set sidebar = g.content_panel and not appearance_sample and not g.training and g.admin_user %}
 <nav id="workspace-menu" class="workspace-nav" aria-label="{{ t('admin.home') }}">
+    {% if sidebar %}
+    <button type="button" class="workspace-menu-toggle" aria-controls="workspace-links" aria-expanded="true"
+        data-collapse="{{ t('admin.collapse_menu') }}" data-expand="{{ t('admin.expand_menu') }}">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16M16 9l-3 3 3 3"/>
+        </svg>
+        <span>{{ t('admin.menu') }}</span>
+    </button>
+    <div id="workspace-links">
+        <details class="workspace-profile">
+            <summary title="{{ t('admin.profile') }}">
+                <b aria-hidden="true">{{ g.admin_user.username[0]|upper }}</b>
+                <span><strong dir="auto">{{ g.admin_user.username }}</strong>
+                    <small>{{ t('group.system' if g.system_admin else 'group.staff' if g.staff else 'group.admin') }}</small>
+                </span>
+            </summary>
+            <a href="{{ url_for('admin.admin_home', _anchor='account') }}">{{ t('admin.my_account') }}</a>
+            <a href="{{ url_for('admin.sessions') }}">{{ t('group.sessions') }}</a>
+            {% if g.staff %}
+            <a href="{{ url_for('admin.pair_screen') }}">{{ t('group.add') }}</a>
+            {% else %}
+            <a href="{{ url_for('admin.screen_status', service=1) }}">{{ t('admin.service_menu') }}</a>
+            {% endif %}
+        </details>
+    {% endif %}
     <ul>
         {% for route, label, active_routes in sections if not g.staff or route in ("admin.admin_home", "admin.admin_events") %}
         <li><a href="{{ url_for(route, _anchor='system-settings') if route == 'admin.admin_settings' else url_for(route) }}"{% if endpoint in active_routes %} aria-current="{{ 'page' if endpoint == route else 'location' }}"{% endif %}>{{ t(label) }}</a></li>
@@ -34,4 +57,6 @@
         <li><a href="{{ url_for(route) }}" data-display-link{% if route == 'kiosk_feed' %} data-training-feed{% elif route == 'tv' %} data-training-tv{% endif %} aria-haspopup="dialog">{{ t(label) }}</a></li>
         {% endfor %}
     </ul>
+    {% if sidebar %}</div>{% endif %}
 </nav>
+{% if sidebar %}<script src="{{ url_for('static', filename='js/admin_sidebar.js') }}"></script>{% endif %}

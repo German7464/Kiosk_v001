@@ -41,6 +41,11 @@ class ContentPanelTests(unittest.TestCase):
             self.assertNotIn(b"content_panel.js", home.data)
             for page in (home, client.get("/admin/posts")):
                 menu = page.data.split(b'class="workspace-nav"', 1)[1].split(b"</nav>", 1)[0]
+                self.assertIn(b'aria-controls="workspace-links"', page.data)
+                self.assertIn(b'admin_sidebar.js', page.data)
+                self.assertLess(menu.index(b'class="workspace-profile"'), menu.index(b'href="/admin"'))
+                self.assertEqual(b'/admin/screens?service=1' in menu, client is self.owner)
+                self.assertIn(self.state(client)["me"]["name"], menu.decode())
                 self.assertEqual(menu.count(b'href="/admin/posts"'), 1)
                 self.assertIn(b'href="/admin"', menu)
                 self.assertEqual(menu.count(b'aria-current="page"'), 1)
