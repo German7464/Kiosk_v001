@@ -56,7 +56,7 @@ def update_device(database, actor, credentials):
     if grouped and action in ("assign", "grants"):
         raise SelectionError()
     if grouped and action in ("create", "edit_account", "block", "unblock", "delete_account"):
-        people.account(database, actor, request.form)
+        people.account(database, actor, request.form, credentials)
         return
     if grouped and action in ("group", "rename", "move_screen", "open", "close"):
         people.change_group(database, actor, request.form)
@@ -359,6 +359,12 @@ def register_device_routes(blueprint, admin_required, managed_actor):
             if g.get("group_feeds") and request.form.get("action") in {
                     "accept_transfer", "deny_transfer", "accept_access", "deny_access"}:
                 return review_access_request(db, actor)
+            if g.get("group_feeds") and request.form.get("action") in ("create", "edit_account"):
+                actor.check(db, admin=True)
+                password = request.form.get("password", "")
+                if password or request.form["action"] == "create":
+                    validate_password(password)
+                    credentials = generate_password_hash(password)
             if not g.get("group_feeds") and request.form.get("action") == "create":
                 username = request.form.get("username", "").strip()
                 if not USERNAME_PATTERN.fullmatch(username):
@@ -377,6 +383,9 @@ def register_device_routes(blueprint, admin_required, managed_actor):
                         abort(409)
                 update_device(db, actor, credentials)
             if "workspace_revision" in request.form:
+                if request.form.get("workspace_snapshot") == "1":
+                    from kiosk.features.admin.workspace import snapshot
+                    return {"saved": True, "panel": snapshot(db, actor)}, 200, {"Cache-Control": "no-store"}
                 return {"saved": True}
         except (ValueError, sqlite3.IntegrityError) as error:
             if isinstance(error, SelectionError) and error.status == 409:

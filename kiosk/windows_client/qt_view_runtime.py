@@ -20,6 +20,27 @@ from .qt_view_io import local_origin
 from .qt_view_policy import Page, profile_for, same_origin, save_download
 
 
+TV_CONTROLS = """
+(() => {
+    const header = document.querySelector("html[data-portable-display] .tv-header");
+    const button = header?.querySelector("[data-tv-fullscreen]");
+    if (!button || button.dataset.nativeExit) return;
+    header.querySelector(".tv-system-name").style.gridColumn = "auto";
+    header.querySelector(".tv-status").style.display = "flex";
+    button.hidden = false;
+    button.style.display = "grid";
+    button.dataset.nativeExit = "true";
+    button.title = button.dataset.fullscreenExit;
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-pressed", "true");
+    button.addEventListener("click", event => {
+        event.stopImmediatePropagation();
+        if (event.isTrusted) window.close();
+    }, true);
+})()
+"""
+
+
 class Canvas(QWebEngineView):
     def contextMenuEvent(self, event):
         if self.lastContextMenuRequest().isContentEditable():
@@ -193,6 +214,8 @@ class Host(QObject):
             elif not self.ready:
                 self.fail("initial_load")
             return
+        if self.kind == "playback":
+            self.page.runJavaScript(TV_CONTROLS, QWebEngineScript.ScriptWorldId.ApplicationWorld)
         self.ready = True
         self.frame.reveal_view(self.view)
         self.window_state()

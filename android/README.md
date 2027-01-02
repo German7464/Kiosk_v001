@@ -8,7 +8,7 @@ The signed connection negotiates feed support. The native display uses a separat
 
 ## Purpose
 
-One APK per build variant provides setup, discovery, display approval and saved playback for phones, tablets and TV launchers. The system locale selects English, Russian or German setup controls. The administrator assigns the mode, display language and volume. A saved or discovered address has no authority. Production preparation stops at an unsigned APK. For [check 11](../PLANS.md#d-publish-from-an-approved-computer-or-phone), the owner accepts the Android TV emulator together with the designated physical Samsung. Real televisions remain a future compatibility test.
+One APK per build variant provides setup, discovery, display approval and saved playback for phones, tablets and TV launchers. The protected exit login includes a separate password visibility checkbox. Submitting or pausing masks the password again. The system locale selects English, Russian or German setup controls. The administrator assigns the mode, display language and volume. A saved or discovered address has no authority. Production preparation stops at an unsigned APK. For [check 11](../PLANS.md#d-publish-from-an-approved-computer-or-phone), the owner accepts the Android TV emulator together with the designated physical Samsung. Real televisions remain a future compatibility test.
 
 [SetupActivity](src/SetupActivity.java) supplies system bar, display cutout and keyboard insets to the [scrolling setup form](res/layout/setup.xml). Its viewport clips content to that padding. Check first launch and the scrolled connection controls with the keyboard open and closed, also with three-button navigation.
 

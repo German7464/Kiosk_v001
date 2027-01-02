@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep unchanged content panels in place on background refresh, show account save progress and return the updated panel without a second request. Shorten SQLite write locks, add password reveal controls and restore Windows TV post details, content version and protected exit.
+
 - Document [the dedicated VM host for PC4 and PC5](LAB.md#development-devices), SSH access from the development laptop and the dedicated Android test phone connected by USB.
 
 - Restore the Management home and shared navigation around the panel. Keep direct post shortcuts and a compact menu on phones.

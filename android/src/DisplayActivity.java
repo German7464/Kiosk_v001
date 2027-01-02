@@ -13,6 +13,7 @@ import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -32,6 +33,7 @@ public final class DisplayActivity extends Activity {
     private KioskExit recovery;
     private SoftwareUpdate software;
     private AlertDialog prompt;
+    private CheckBox revealPassword;
     private DeviceSettings settings;
     private DisplayStore store;
     private SavedDisplay selected;
@@ -90,7 +92,10 @@ public final class DisplayActivity extends Activity {
         int inset = Math.round(24 * getResources().getDisplayMetrics().density);
         AlertDialog form = new AlertDialog.Builder(this).setTitle(R.string.exit_title).setMessage(R.string.exit_intro)
             .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.to_setup, null)
-            .setOnDismissListener(dialog -> prompt = null).create();
+            .setOnDismissListener(dialog -> {
+                prompt = null;
+                revealPassword = null;
+            }).create();
         prompt = form;
         android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
         fields.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -108,6 +113,15 @@ public final class DisplayActivity extends Activity {
             password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
             fields.addView(login);
             fields.addView(password);
+            revealPassword = new CheckBox(this);
+            revealPassword.setText(R.string.show_password);
+            revealPassword.setSaveEnabled(false);
+            revealPassword.setOnCheckedChangeListener((control, checked) -> {
+                int cursor = password.getSelectionEnd();
+                password.setTransformationMethod(checked ? null : android.text.method.PasswordTransformationMethod.getInstance());
+                if (cursor >= 0) password.setSelection(cursor);
+            });
+            fields.addView(revealPassword);
         }
         fields.addView(code);
         form.setView(fields, inset, 0, inset, 0);
@@ -118,6 +132,7 @@ public final class DisplayActivity extends Activity {
             String candidate = code.getText().toString().replace(" ", "");
             String username = login.getText().toString().trim();
             String secret = password.getText().toString();
+            if (revealPassword != null) revealPassword.setChecked(false);
             password.setText("");
             code.setText("");
             code.setEnabled(false);
@@ -350,6 +365,7 @@ public final class DisplayActivity extends Activity {
     @Override
     protected void onPause() {
         visible = false;
+        if (revealPassword != null) revealPassword.setChecked(false);
         if (player != null) player.onPause();
         super.onPause();
     }

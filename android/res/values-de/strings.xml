@@ -92,6 +92,7 @@
     </string-array>
     <string name="exit_display">Wiedergabe beenden</string>
     <string name="exit_login">Benutzername</string>
+    <string name="show_password">Passwort anzeigen</string>
     <string name="exit_password">Passwort</string>
     <string name="exit_recovery">Offline Anmeldefelder leer lassen. Einmalcode eingeben oder dem Eigentümer die Nummer %1$s mitteilen.</string>
     <string name="exit_denied">Verbindung, Passwort und Gruppenrechte prüfen.</string>

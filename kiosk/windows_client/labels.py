@@ -232,6 +232,7 @@ LABELS = {
     "device_address": ("Если поиск не помог, введите на экране адрес {host} и порт {port}.",
                        "If the site is missing, enter address {host} and port {port} on that screen.",
                        "Wenn die Suche erfolglos bleibt, auf dem Bildschirm die Adresse {host} und Port {port} eingeben."),
+    "show_password": ("Показать пароль", "Show password", "Passwort anzeigen"),
     "password": ("Пароль", "Password", "Passwort"),
     "new": ("На новой площадке задайте пароль от 12 до 128 символов.",
             "For a new site, choose a password of 12 to 128 characters.",

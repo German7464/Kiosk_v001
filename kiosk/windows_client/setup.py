@@ -117,6 +117,10 @@ class SetupWindow:
             widget.insert(0, str(value))
         widget.grid(row=self.row, column=1, sticky="ew", pady=3)
         self.row += 1
+        if key == "password":
+            visible, _ = self.checkbox("show_password")
+            visible.trace_add("write", lambda *_: widget.configure(show="" if visible.get() else "•") if widget.winfo_exists() else None)
+            widget.bind("<Unmap>", lambda event: visible.set(False))
         return widget
 
     def actions(self, *commands):

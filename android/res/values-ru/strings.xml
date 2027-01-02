@@ -92,6 +92,7 @@
     </string-array>
     <string name="exit_display">Выход из показа</string>
     <string name="exit_login">Логин</string>
+    <string name="show_password">Показать пароль</string>
     <string name="exit_password">Пароль</string>
     <string name="exit_recovery">Без связи оставьте логин и пароль пустыми. Введите одноразовый код или передайте владельцу номер восстановления %1$s.</string>
     <string name="exit_denied">Проверьте связь, пароль и доступ к группе.</string>

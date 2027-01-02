@@ -81,7 +81,7 @@ The live home reload applies only to content changes. A page-only switch waits f
 
 TV mode loads `/api/display?screen=tv` initially, then polls `/api/version` at 10-second intervals. A version change triggers a staggered snapshot refresh and retains the current card while it remains available on TV. Display requests have a five-second timeout and run one at a time. A failed initial load is retried and a later request failure preserves the last applied cards for the current page lifetime.
 
-Dedicated Windows and Android TV players show the venue across the header. The shared `display_controls.css` hides version and post diagnostics and the redundant fullscreen button on saved pages. Ordinary browser TV pages retain the button where fullscreen is supported.
+Saved TV pages use a venue-only header by default on Android. On Windows the Qt playback host restores the content version, current post position, ID and exit button after loading the verified page, including offline. A trusted click requests the same protected exit as Esc. This does not modify signed page files. Ordinary browser TV pages retain the button where fullscreen is supported.
 
 TV switches compatible page styles after both media and caption completion or while empty. Hidden tabs defer activation. A single completed photo can accept the switch without a new timer.
 

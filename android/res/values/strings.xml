@@ -92,6 +92,7 @@
     </string-array>
     <string name="exit_display">Leave playback</string>
     <string name="exit_login">Username</string>
+    <string name="show_password">Show password</string>
     <string name="exit_password">Password</string>
     <string name="exit_recovery">Offline, leave the login fields blank. Enter the one-time code or give the owner recovery number %1$s.</string>
     <string name="exit_denied">Check your connection, password and group access.</string>

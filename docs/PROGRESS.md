@@ -33,6 +33,14 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+### 2027-01-02 · Panel responsiveness and Windows TV
+
+On PC4 and PC5 (Windows 10 Pro, SSH confirmed), installed the LAB PanelPerf03 EXE SHA-256 `58e05f885e4c4aaaed59b3c769a48c6137ec1491b85973897adcf471d6fb35be` with the final panel JS SHA-256 `79c1cdaa872fc703b8305024917f0bf8588fa270f0621ac22f607c01706c49ed` built in the existing launcher worktree. Retained previous files under perf03/original and perf04/original. Started both shortcut targets. PC5 reached the PC4 server TCP listener on 5443.
+
+Isolated Qt runs with disposable site owners exercised setup, diagnostics, management, users, group selector, screens, post creation, crop, publication, online and offline TV and kiosk. The first automated input and kiosk clicks timed out before paint. Waiting for the views before interacting passed on both. Final runs retained the panel header across polling, toggled passwords, saved two users each (PC4 418/394 ms, PC5 378/364 ms) and confirmed TV information and protected exit requests. No writes to real accounts. Severe lag on the owner's data remains unconfirmed. Compare timings there if it recurs.
+
+99 Python tests passed, including POST /admin/screens 200 and stale 409. Password and story player Node checks passed. Managed Windows Chrome retained header and focus on a simulated group rename. Samsung SM-A307FN Android 11 Chrome checked panel navigation and password reveal over ADB forwarding before the last reconciliation change. Native LAB APK built but not installed. These checks do not certify a release.
+
 ### 2026-12-28 · Lab access
 
 The owner moved PC4 and PC5 to a [dedicated VM host](LAB.md#development-devices). From the development laptop, both guests replied to two of two pings. SSH verified each saved host key and `hostname` returned `PC4` and `PC5` respectively, both with exit code 0. The laptop copies stayed off. For the next device task, [verify the current guest address and identity](LAB.md#find-the-current-pc4-or-pc5-address) or [connect the dedicated Android test phone by USB](LAB.md#samsung-by-usb-with-adb). This access check did not test the phone or application and leaves acceptance counts unchanged.

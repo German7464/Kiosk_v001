@@ -292,3 +292,7 @@ For isolated credentials, media and browser checks, follow the [testing guide](.
 ## Before retiring a browser profile
 
 Use the original browser, profile and site address for each incomplete edit. Keep its local data and original tab until the editor has checked any pending save. Sign in again when prompted. Restore local changes, check the text, frames, photos and sound, then finish the draft or publish to the intended recipients. If a reply was lost, let the editor look up the original operation before selecting Retry. Verify the saved post or server draft in the approved application with the same account. Keep any unsaved source files and the original profile if verification fails. Browser storage belongs to its original origin. An approved application cannot pick it up automatically. Retire access only after every author has accounted for their work.
+
+## Panel refresh and account saves
+
+The panel polls every 15 seconds while idle. It keeps existing controls in place when the revision and visible delivery and screen states are unchanged. Account dialogs use the shared password visibility control. The server validates the administrator before hashing outside the write transaction and checks permissions and revision again inside it. A panel request to `POST /admin/screens` with `workspace_revision` and `workspace_snapshot=1` receives the updated role-scoped panel with caching disabled. Older clients can still request the acknowledgement alone.

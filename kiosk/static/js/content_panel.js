@@ -370,13 +370,36 @@ function pane(side){
   </section>`
 }
 
-function render(reset=false){
+function refreshNode(current,next){
+  if(current.isEqualNode(next))return
+  if(current.nodeType!==1||next.nodeType!==1||current.tagName!==next.tagName||
+     current.attributes.length!==next.attributes.length||
+     [...next.attributes].some(attr=>current.getAttribute(attr.name)!==attr.value)){
+    current.replaceWith(next)
+    return
+  }
+  if(current.childNodes.length!==next.childNodes.length){
+    current.replaceChildren(...next.childNodes)
+    return
+  }
+  const children=[...next.childNodes]
+  children.forEach((child,index)=>refreshNode(current.childNodes[index],child))
+}
+
+function render(reset=false,background=false){
   sessionStorage.setItem(memory,JSON.stringify({group:ui.group,tab:ui.tab}))
   const active=document.activeElement?.dataset.do
   const scrolls=[...app.querySelectorAll(".rows")].map(el=>el.scrollTop)
-  app.innerHTML=masthead()+`<main class="workarea" data-side="${ui.side}">${contextBar()}${mobileTabs()}<div class="panes">${pane("local")}${pane("all")}</div></main>`
+  const markup=masthead()+`<main class="workarea" data-side="${ui.side}">${contextBar()}${mobileTabs()}<div class="panes">${pane("local")}${pane("all")}</div></main>`
+  if(background){
+    const template=document.createElement("template")
+    template.innerHTML=markup
+    const children=[...template.content.childNodes]
+    if(children.length===app.childNodes.length)children.forEach((child,index)=>refreshNode(app.childNodes[index],child))
+    else app.replaceChildren(...children)
+  }else app.innerHTML=markup
   if(!reset)app.querySelectorAll(".rows").forEach((el,i)=>el.scrollTop=scrolls[i]||0)
-  if(active)app.querySelector('[data-do="'+active+'"]')?.focus({preventScroll:true})
+  if(active&&(!background||document.activeElement===document.body))app.querySelector('[data-do="'+active+'"]')?.focus({preventScroll:true})
 }
 
 
@@ -464,7 +487,7 @@ const check=(label,name,on)=>`<label class="checkline"><input type="checkbox" na
 const groupField=(selected,omit=-1,label=localize("Группа","Group","Gruppe"))=>selectField(label,"group",accessibleGroups().filter(g=>g.id!==omit).map(g=>[g.id,g.name]),selected)
 const cmd=(id,title,symbol,cls="",disabled=false)=>action(id,title,symbol,"menu-command "+cls,title,disabled?"disabled":"")
 function closeSheet(){
-  if(!modal.open)return
+  if(!modal.open||busy)return
   modal.close()
   modal.replaceChildren()
   opener?.focus({preventScroll:true})
@@ -635,7 +658,7 @@ function memberForm(record,type) {
   const title=person?localize("пользователя","user","Benutzer"):localize("экран","screen","Bildschirm")
   const gid=record?.group??unassigned
   const extra=person?
-    selectField(localize("Роль","Role","Rolle"),"role",roles.map((name,i)=>[i,name]).filter(([id])=>id>ui.role||ui.role===0),record?.role??2)+field(record?localize("Новый пароль (необязательно)","New password (optional)","Neues Passwort (optional)"):localize("Пароль","Password","Passwort"),'<input type="password" autocomplete="new-password" name="password" '+(record?"":"required")+">"):
+    selectField(localize("Роль","Role","Rolle"),"role",roles.map((name,i)=>[i,name]).filter(([id])=>id>ui.role||ui.role===0),record?.role??2)+field(record?localize("Новый пароль (необязательно)","New password (optional)","Neues Passwort (optional)"):localize("Пароль","Password","Passwort"),'<input id="member-password" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="off" name="password" minlength="12" maxlength="128" '+(record?"":"required")+">"):
     displayFields(record,true)
   show(record?localize("Редактировать ","Edit ","Bearbeiten – ")+title:localize("Добавить ","Add ","Hinzufügen – ")+title,
     nameInput(person?localize("Логин","Login","Anmeldename"):localize("Название экрана","Screen name","Bildschirmname"),record?.name)+(record?groupLabel(group(gid)):groupField(gid))+extra+
@@ -643,7 +666,22 @@ function memberForm(record,type) {
       if(!checkName(form,person?data.people:data.screens,record))return
       screenAction(person?{action:record?"edit_account":"create",user_id:record?.id||"",username:form.name,password:form.password,group:form.group??gid,role:["system","admin","staff"][+form.role]}:{...displayValues(form),action:"edit",device_id:record.id})
     })
-  if(!person)modal.querySelector("[name=inherit]").onchange=e=>modal.querySelector(".display-fields").hidden=e.target.checked
+  if(person){
+    const login=modal.querySelector("[name=name]")
+    login.maxLength=64
+    login.autocapitalize="off"
+    login.spellcheck=false
+    login.pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{0,63}"
+    login.title=localize("Начните с латинской буквы или цифры. Далее можно также использовать точку, дефис и подчёркивание.","Start with a letter A–Z or digit. Dots, hyphens and underscores are also allowed after it.","Mit A–Z oder einer Ziffer beginnen. Danach sind auch Punkt, Bindestrich und Unterstrich erlaubt.")
+    login.after(document.createElement("small"))
+    login.nextElementSibling.textContent=login.title
+    const password=modal.querySelector("[name=password]")
+    const toggle=AxisPassword.control(password,modal.dataset.showPassword,localize("Пароль","Password","Passwort"))
+    toggle.className="checkline"
+    password.closest(".field").after(toggle)
+    password.after(document.createElement("small"))
+    password.nextElementSibling.textContent=localize("От 12 до 128 символов","12 to 128 characters","12 bis 128 Zeichen")
+  }else modal.querySelector("[name=inherit]").onchange=e=>modal.querySelector(".display-fields").hidden=e.target.checked
 }
 function filters(){
   show(localize("Фильтры","Filters","Filter"),selectField(localize("Группа","Group","Gruppe"),"source",[[-1,localize("Все группы","All groups","Alle Gruppen")],...allGroups().map(g=>[g.id,g.name])],ui.source)+
@@ -939,27 +977,41 @@ function restore(){
   if(undoSnapshot)save(undoSnapshot,localize("Изменение отменено","Change undone","Änderung zurückgenommen"))
 }
 function screenAction(fields){
-  save(null,localize("Сохранено","Saved","Gespeichert"),null,fields)
+  const message=fields.action==="create"
+    ?localize("Добавлен пользователь ","User added: ","Benutzer hinzugefügt: ")+fields.username+" · "+group(+fields.group).name
+    :localize("Сохранено","Saved","Gespeichert")
+  save(null,message,null,fields)
 }
 async function save(command,message,reverse=null,fields=null){
   if(busy)return
   busy=true
   const headers={"X-CSRF-Token":$('meta[name="csrf-token"]').content}
   if(command)headers["Content-Type"]="application/json"
-  const body=command?JSON.stringify({revision:data.revision,group:ui.group,...command}):new URLSearchParams({...fields,workspace_revision:data.revision})
-  modal.querySelectorAll("button").forEach(button=>button.disabled=true)
+  const body=command?JSON.stringify({revision:data.revision,group:ui.group,...command}):new URLSearchParams({...fields,workspace_revision:data.revision,workspace_snapshot:"1"})
+  const form=modal.querySelector("form")
+  const submit=form?.querySelector("button[type=submit]")
+  const caption=submit?.textContent
+  const enabled=[...modal.querySelectorAll("button:enabled,input:enabled,select:enabled,textarea:enabled")]
+  form?.setAttribute("aria-busy","true")
+  if(submit)submit.textContent=localize("Сохранение…","Saving…","Speichern…")
+  enabled.forEach(control=>control.disabled=true)
   try{
     const response=await fetch(command?"/admin/workspace/action":"/admin/screens",{method:"POST",headers,body})
     if(response.status===401||response.redirected)return location.reload()
+    if(response.status===429)throw Error(localize("Слишком много попыток. Подождите и повторите.","Too many attempts. Wait and try again.","Zu viele Versuche. Bitte warten und erneut versuchen."))
     if(!response.ok)throw Error(response.status===409?localize("Данные изменились. Обновите страницу.","Data changed. Refresh the page.","Daten geändert. Seite neu laden."):localize("Проверьте значения и права доступа.","Check values and permissions.","Werte und Rechte prüfen."))
     const result=await response.json()
-    const fresh=await fetch("/admin/workspace/status",{cache:"no-store"})
-    if(!fresh.ok)throw Error(localize("Проверьте результат после обновления страницы.","Refresh to check the result.","Neu laden und Ergebnis prüfen."))
-    data=await fresh.json()
+    if(result.panel)data=result.panel
+    else{
+      const fresh=await fetch("/admin/workspace/status",{cache:"no-store"})
+      if(!fresh.ok)throw Error(localize("Проверьте результат после обновления страницы.","Refresh to check the result.","Neu laden und Ergebnis prüfen."))
+      data=await fresh.json()
+    }
     undoSnapshot=reverse?{...reverse,group:ui.group,revision:data.revision}:null
     if(result.group!=null&&command?.op!=="move")ui.group=result.group
     if(!group(ui.group))ui.group=data.me.group
     if(!group(ui.source))ui.source=-1
+    busy=false
     closeSheet()
     deselect()
     render()
@@ -973,20 +1025,35 @@ async function save(command,message,reverse=null,fields=null){
     }else notify(text)
   }finally{
     busy=false
-    modal.querySelectorAll("button").forEach(button=>button.disabled=false)
+    form?.removeAttribute("aria-busy")
+    if(submit)submit.textContent=caption
+    enabled.forEach(control=>control.disabled=false)
   }
 }
+let refreshing=false
+function visibleStatus(snapshot){
+  return JSON.stringify([
+    snapshot.screens.map(s=>[s.id,s.online,!!s.error]),
+    snapshot.items.map(p=>[p.id,p.delivery?.selected,p.delivery?.applied])
+  ])
+}
+function skipRefresh(){
+  return document.hidden||busy||modal.open||postPreview.open||dragging||document.activeElement?.id==="query"
+}
 setInterval(async()=>{
-  if(document.hidden||busy||modal.open||postPreview.open||dragging)return
+  if(refreshing||skipRefresh())return
+  refreshing=true
   const original=data
   try{
     const response=await fetch("/admin/workspace/status",{cache:"no-store"})
     if(response.status===401)return location.reload()
     if(!response.ok)throw Error()
     const fresh=await response.json()
-    if(original!==data||busy||modal.open||dragging)return
+    if(original!==data||skipRefresh())return
     if(fresh.me.id!==data.me.id||fresh.me.role!==ui.role||fresh.me.group!==data.me.group)return location.reload()
-    if(fresh.revision!==data.revision){
+    const changed=fresh.revision!==data.revision
+    const repaint=changed||visibleStatus(fresh)!==visibleStatus(data)
+    if(changed){
       deselect()
       undoSnapshot=null
       notify(localize("Данные обновлены","Data updated","Daten aktualisiert"))
@@ -994,6 +1061,7 @@ setInterval(async()=>{
     data=fresh
     if(!group(ui.group))ui.group=data.me.group
     if(!group(ui.source))ui.source=-1
-    if(document.activeElement?.id!=="query")render()
+    if(repaint)render(false,true)
   }catch{notify(localize("Нет связи. Данные могут устареть.","Offline. Data may be stale.","Offline. Angaben eventuell veraltet."))}
+  finally{refreshing=false}
 },15000)

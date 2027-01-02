@@ -1,5 +1,10 @@
+import secrets
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+
+from werkzeug.security import generate_password_hash
+
+from kiosk.database import get_database
 
 from kiosk.features.admin import feed_review
 from kiosk.features.devices import feeds
@@ -42,6 +47,31 @@ class ContentPanelTests(unittest.TestCase):
                 self.assertNotIn(b'href="/admin/screens"', menu)
                 self.assertEqual(b'/admin/tags' in menu, client is self.owner)
         self.assertIn(b'workspace-nav', self.owner.get("/admin/screens").data)
+
+    def test_account_save_releases_writer_during_hash_and_returns_current_panel(self):
+        def unlocked_hash(value):
+            self.assertFalse(get_database().in_transaction)
+            return generate_password_hash(value)
+
+        state = self.state(self.owner)
+        fields = dict(action="create", username="panel-test", password=secrets.token_urlsafe(16),
+                      group=0, role="staff", workspace_revision=state["revision"], workspace_snapshot="1")
+        with patch("kiosk.features.admin.devices.generate_password_hash", side_effect=unlocked_hash) as hashing:
+            response = self.owner.post("/admin/screens", data=fields)
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.cache_control.no_store)
+            panel = response.json["panel"]
+            person = next(p for p in panel["people"] if p["name"] == fields["username"])
+            self.assertEqual(person["group"], 0)
+            self.assertNotIn(fields["password"], response.text)
+            self.assertNotIn("password_hash", response.text)
+            self.assertNotEqual(panel["revision"], fields["workspace_revision"])
+            fields.update(action="edit_account", user_id=person["id"], password="", username="renamed")
+            self.assertEqual(self.owner.post("/admin/screens", data=fields).status_code, 409)
+            fields.update(workspace_revision=panel["revision"])
+            self.assertEqual(self.owner.post("/admin/screens", data=fields).status_code, 200)
+            hashing.assert_called_once()
+        self.assertIn(b"admin_password.js", self.owner.get("/admin/screens").data)
 
     def test_panel(self):
         for url in ("/admin/posts", "/admin/screens", "/admin/screens?service=1", "/admin/posts/create?group=1"):

@@ -9,7 +9,7 @@
 <section class="content-container">
 <div class="content-surface" data-view="workspace">
 <div id="app" data-panel="{{ panel|tojson|forceescape }}" data-title="{{ t('group.panel') }}" data-section="{{ 'team' if team else 'home' }}"></div>
-<dialog id="sheet" aria-labelledby="modal-title"></dialog>
+<dialog id="sheet" data-show-password="{{ t('kiosk.show_password') }}" aria-labelledby="modal-title"></dialog>
 <div id="notice" role="status" aria-live="polite"></div>
 </div>
 </section>
@@ -18,6 +18,7 @@
 {% include "admin_event_preview_modal.html" %}
 {% endblock %}
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/admin_password.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_event_preview.js') }}"></script>
 <script type="module" src="{{ url_for('static', filename='js/content_panel.js') }}"></script>
 {% endblock %}

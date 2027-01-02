@@ -3,9 +3,7 @@ import secrets
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from werkzeug.security import generate_password_hash
-
-from kiosk.core.credentials import USERNAME_PATTERN, local_admin, validate_password
+from kiosk.core.credentials import USERNAME_PATTERN, local_admin
 from kiosk.features.devices import feeds
 from kiosk.features.devices.recipients import SelectionError
 from kiosk.features.devices.registration import display_name
@@ -68,7 +66,7 @@ def directory(db, actor):
             if current == "system" or role == "staff"]
 
 
-def account(db, actor, form):
+def account(db, actor, form, digest):
     actor.check(db, admin=True)
     action = form.get("action")
     system = feeds.role(db, actor.user) == "system"
@@ -94,8 +92,7 @@ def account(db, actor, form):
             "SELECT 1 FROM users WHERE username=? COLLATE NOCASE AND id<>?", (username, user if existing else -1)
         ).fetchone())
         if password or not existing:
-            validate_password(password)
-            digest = generate_password_hash(password)
+            check(isinstance(digest, str) and digest)
         if not existing:
             user = db.execute("INSERT INTO users(username,password_hash,created_at,updated_at) VALUES (?,?,?,?)",
                               (username, digest, stamp, stamp)).lastrowid

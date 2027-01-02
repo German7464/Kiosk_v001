@@ -1,5 +1,6 @@
 {% extends "admin_workspace.html" %}
 {% from "admin_password_field.html" import password_field with context %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/admin_password.js') }}"></script>{% endblock %}
 {% block title %}{{ t("group.review") }}{% endblock %}
 {% macro group_name(key) %}{{ (plan.groups|selectattr("id","equalto",key)|first).name if plan.copies is defined and key else plan.names[key] if key else t('group.unassigned') }}{% endmacro %}
 {% macro groups(field, mapping, items) %}
