@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Consolidated Profile management and Devices and sessions in the login dropdown. Removed duplicate links and the general service shortcut. Screen service remains available per device.
+
 - Move the signed-in profile and login above Profile management in the collapsible management sidebar. Remember desktop collapse independently of mobile and remove the content header help button.
 
 - Pause desktop and management training, mark inactive entries for pre-release work and retain saved progress. The owner must explicitly request further training work or reactivation.

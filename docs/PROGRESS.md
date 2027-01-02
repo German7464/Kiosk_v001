@@ -33,6 +33,10 @@ Read the current summary first. Start only the work assigned by the owner. Each 
 
 ## Resume here
 
+### 2027-01-02 · Profile menu consolidation
+
+Profile and sessions now appear once under the login. Keep screen-specific service available for recovery. Content panel, group feed and request security suites passed 29 tests (owner and staff HTTP 200 on /admin, /admin/posts and /admin/sessions). Managed Windows Chrome admin and isolated sidebar checks passed at 320–1440 CSS pixels. No physical phone check. DEV e9c1d6913290 refreshed two templates per guest in 2.19 s. Both healthy with zero differences, PC5 connected. Ready for owner review.
+
 ### 2027-01-02 · Collapsible management sidebar
 
 The profile and role menu now sits above Profile management. Desktop remembers the collapsed state. Small screens open the menu on demand. Management, content, group and request checks passed (29 tests). Authenticated GET /admin and /admin/posts returned 200. Managed Windows Chrome admin passed. Isolated sidebar checks covered 320, 390, 820, 821, 1024 and 1440 CSS pixels, profile opening, desktop persistence and page overflow. Russian captures are in build/browser-checks/admin-9bf25d30c11d40eead1be92c80c607e5. The physical Samsung browser check was blocked by command policy. DEV sent nine files per guest in 8.62 s. PC5 verified 40666a663644 and stayed paired. PC4 deferred application because management was open. After management closed, dev.ps1 deploy completed in 11.09 s (PC4 nine files, PC5 zero). Follow-up status verified both launchers, PC4 server, PC5 connection, unchanged device identities and zero differences at 40666a663644.

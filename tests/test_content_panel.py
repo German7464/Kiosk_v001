@@ -39,12 +39,19 @@ class ContentPanelTests(unittest.TestCase):
             self.assertEqual(home.status_code, 200)
             self.assertIn(b' class="workspace-account-header"', home.data)
             self.assertNotIn(b"content_panel.js", home.data)
-            for page in (home, client.get("/admin/posts")):
+            for page in (home, client.get("/admin/posts"), client.get("/admin/sessions")):
+                self.assertEqual(page.status_code, 200)
                 menu = page.data.split(b'class="workspace-nav"', 1)[1].split(b"</nav>", 1)[0]
                 self.assertIn(b'aria-controls="workspace-links"', page.data)
                 self.assertIn(b'admin_sidebar.js', page.data)
-                self.assertLess(menu.index(b'class="workspace-profile"'), menu.index(b'href="/admin"'))
-                self.assertEqual(b'/admin/screens?service=1' in menu, client is self.owner)
+                profile = menu.split(b'class="workspace-profile"', 1)[1].split(b"</details>", 1)[0]
+                self.assertEqual(profile.count(b"<a "), 2)
+                for target in (b'href="/admin"', b'href="/admin/sessions"'):
+                    self.assertIn(target, profile)
+                    self.assertEqual(menu.count(target), 1)
+                self.assertIn(b"data-sessions=", profile)
+                self.assertNotIn(b"/admin/screens?service=1", menu)
+                self.assertNotIn(b"/admin#account", menu)
                 self.assertIn(self.state(client)["me"]["name"], menu.decode())
                 self.assertEqual(menu.count(b'href="/admin/posts"'), 1)
                 self.assertIn(b'href="/admin"', menu)

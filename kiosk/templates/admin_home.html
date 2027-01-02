@@ -6,7 +6,7 @@
 {% block workspace %}
 <section class="workspace-panel workspace-account" id="account">
     {% if g.group_feeds and not appearance_sample %}
-    <a class="workspace-button" href="{{ url_for('admin.sessions') }}">{{ t("group.sessions") }}</a>
+    {% if not g.content_panel %}<a class="workspace-button" href="{{ url_for('admin.sessions') }}">{{ t("group.sessions") }}</a>{% endif %}
     <form method="post" class="workspace-actions" action="{{ url_for('admin.session_action') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="workspace-button" name="action" value="lock">{{ t("group.lock") }}</button>
@@ -15,7 +15,7 @@
     {% endif %}
     <header class="workspace-account-header">
         <div>
-            <h1>{{ t("admin.account_title") }}</h1>
+            <h1>{{ t("admin.profile_management" if g.content_panel else "admin.account_title") }}</h1>
             <p>{{ t("admin.signed_in_as") }} <strong dir="auto">{{ username }}</strong></p>
         </div>
         <form method="post" action="{{ url_for('admin.logout') }}">
